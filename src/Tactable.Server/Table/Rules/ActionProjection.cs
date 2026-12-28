@@ -29,8 +29,7 @@ internal static class ActionProjection
                         ? [Option(SkirmishOpening.Prepare, "重新部署", null)]
                         : ready.Contains(seat)
                         ? [Option(SkirmishOpening.Unready, "取消准备", null)]
-                        : [Option(SkirmishOpening.Prepare, "确认本方阵容",
-                            room.Seats.Values.Any(s => s.PlayerId is null) ? "请等待双方入座" : null)];
+                        : [Option(SkirmishOpening.Prepare, "确认本方阵容", SkirmishRoster.PrepareReason(room, seat))];
             }
             else if (deploymentWindowSeat is not null)
             {

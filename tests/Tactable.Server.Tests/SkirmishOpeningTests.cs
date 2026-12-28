@@ -1406,6 +1406,33 @@ public sealed class SkirmishOpeningTests
         static string[] Ids(TableView view) => view.Action.Choice!.Options!.Select(o => o.Id).Order().ToArray();
     }
 
+    [Fact]
+    public async Task PreparePreviewChecksOnlyOwnRosterAndUsesSubmissionReason()
+    {
+        await using var game = new Game();
+        await game.JoinStandard(await game.Demo());
+        var red = await game.Red.Apply(new { type = "group.create", owner = "p1", unitDefId = "p1-unit-3" }, game.Token);
+        var blue = await game.Blue.View(v => v.Seq == red.Seq, game.Token);
+        Assert.True(Prepare(blue).Enabled);
+        var rejected = await game.Red.Do(new { type = "skirmish.prepare" }, game.Token);
+        Assert.False(rejected.Ok);
+        Assert.False(Prepare(red).Enabled);
+        Assert.Equal(rejected.Error, Prepare(red).Reason);
+
+        for (var i = 1; i <= 15; i++)
+            red = await game.Red.Apply(new { type = "card.add", defId = $"p1-card-{i:00}", zoneId = "p1-deck" }, game.Token);
+        Assert.True(Prepare(red).Enabled);
+        var other = await game.Blue.Apply(new { type = "group.create", owner = "p2", unitDefId = "p2-unit-3" }, game.Token);
+        Assert.False(Prepare(other).Enabled);
+        var unchanged = await game.Red.View(v => v.Seq == other.Seq, game.Token);
+        Assert.True(Prepare(unchanged).Enabled);
+        Assert.Null(Prepare(unchanged).Reason);
+        var ready = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
+        Assert.Equal("p1", Assert.Single(ready.SkirmishReadySeats!));
+
+        static ActionOptionView Prepare(TableView view) => view.Action.Available.Single(a => a.Type == "skirmish.prepare");
+    }
+
     [Theory]
     [InlineData("unique", "同名部署牌")]
     [InlineData("elite", "同名部署牌")]

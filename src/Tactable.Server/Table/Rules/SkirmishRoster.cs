@@ -69,6 +69,25 @@ internal static class SkirmishRoster
             ? "本方场上有阵容规则不允许的卡牌" : null;
     }
 
+    internal static string? PrepareReason(RoomState room, string seat)
+    {
+        if (room.Seats.Values.Any(s => s.PlayerId is null))
+            return "请等待双方入座";
+        if (!room.Board.Groups.Any(group => group.Owner == seat))
+            return null;
+
+        // 确认前只检查本席，不能从按钮状态推断对方的组军进度。
+        try
+        {
+            Validate(new(room, room.Board, seat, null, new(), new(SkirmishOpening.Prepare), preview: true), seat);
+            return null;
+        }
+        catch (OperationError error)
+        {
+            return error.Message;
+        }
+    }
+
     internal static int Validate(RuleBatchContext rules, string seat)
     {
         var package = rules.Room.Package;
