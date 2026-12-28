@@ -247,9 +247,20 @@ function Reveal({ after, token, className, children }: { after: number | undefin
   );
 }
 
+/** 贴在骰卡顶上的标题有多高：它盖住的那一截不算看得见。 */
+const headOf = (panel: HTMLElement) => panel.querySelector<HTMLElement>(".roll-card header")?.offsetHeight ?? 0;
+
+/** 把骰卡里的一块滚进看得见的地方，已经露全就不动。骰卡在面板或外面那层里滚，两层都看一眼；不用 scrollIntoView，免得连整页一起滚。 */
+function reveal(panel: HTMLElement, el: HTMLElement) {
+  for (const box of [panel, panel.parentElement]) {
+    if (!box) continue;
+    const { top, bottom } = box.getBoundingClientRect();
+    box.scrollTop += scrollOffset(el.getBoundingClientRect(), { top: box === panel ? top + headOf(panel) : top, bottom });
+  }
+}
+
 /**
  * 把骰卡的结果滚进看得见的地方。两行合计和结论放得下就一起露出来，放不下只保证结论。骰子还在滚就回到顶上看骰子。
- * 骰卡在面板或外面那层里滚，两层都看一眼；不用 scrollIntoView，免得连整页一起滚。
  */
 function showResult(panel: HTMLElement | null, rolling: boolean) {
   const outer = panel?.parentElement;
@@ -257,14 +268,26 @@ function showResult(panel: HTMLElement | null, rolling: boolean) {
   if (!panel || !outer) return;
   if (rolling) return void (panel.scrollTop = outer.scrollTop = 0);
   if (!result) return;
-  // 标题贴在骰卡顶上，它盖住的那一截不算看得见。
-  const head = panel.querySelector<HTMLElement>(".roll-card header")?.offsetHeight ?? 0;
-  const room = Math.min(panel.clientHeight - head, outer.clientHeight);
-  const el = result.offsetHeight <= room ? result : (result.querySelector<HTMLElement>(".verdict") ?? result);
-  for (const box of [panel, outer]) {
-    const { top, bottom } = box.getBoundingClientRect();
-    box.scrollTop += scrollOffset(el.getBoundingClientRect(), { top: box === panel ? top + head : top, bottom });
-  }
+  const room = Math.min(panel.clientHeight - headOf(panel), outer.clientHeight);
+  reveal(panel, result.offsetHeight <= room ? result : (result.querySelector<HTMLElement>(".verdict") ?? result));
+}
+
+/** 给骰池加一颗：能加的颜色在骰子下面单独占一行。不做浮层，骰卡自己会滚，弹出去的会被裁掉（RG-028）。 */
+export function AddMenu({ dice, onPick }: { dice: DieDef[]; onPick: (id: string) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const panel = ref.current?.closest<HTMLElement>(".dice-panel");
+    if (panel) reveal(panel, ref.current!);
+  }, []);
+  return (
+    <div className="add-menu" ref={ref}>
+      {dice.map((d) => (
+        <button key={d.id} className="die-add" style={{ ["--die" as string]: d.color }} onClick={() => onPick(d.id)}>
+          {zhName(d)}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 // ---------- 面板 ----------
@@ -593,6 +616,8 @@ function RollCard(p: {
         const list = r.dice.map((d, i) => [d, i] as const).filter(([d]) => d.pool === pool);
         // 固定检定不掷骰，没有骰子这一排。
         if (pool === "test" && !list.length && r.test?.automaticSuccesses !== undefined) return null;
+        // 检定骰没有能加的，不给＋。
+        const addable = locked ? [] : p.pkg.dice.filter((d) => pool === "free" || d.pool === pool);
         return (
           <div key={pool} className={`roll-pool ${pool}`}>
             {(pool === "attack" || pool === "defense") && <span className="pool-name">{pool === "attack" ? "攻击骰" : "防御骰"}</span>}
@@ -609,31 +634,19 @@ function RollCard(p: {
               />
             ))}
             {(pool === "attack" || pool === "defense") && !list.length && <span className="pool-empty">无</span>}
-            {!locked && (
-              <span className="add-die">
-                <button className="die-plus" onClick={() => setAdding(adding === pool ? null : pool)} title="加一颗骰">
-                  +
-                </button>
-                {adding === pool && (
-                  <span className="add-menu">
-                    {p.pkg.dice
-                      .filter((d) => pool === "free" || d.pool === pool)
-                      .map((d) => (
-                        <button
-                          key={d.id}
-                          className="die-add"
-                          style={{ ["--die" as string]: d.color }}
-                          onClick={() => {
-                            setAdding(null);
-                            op({ type: "roll.addDice", dice: [d.id], pool });
-                          }}
-                        >
-                          {zhName(d)}
-                        </button>
-                      ))}
-                  </span>
-                )}
-              </span>
+            {addable.length > 0 && (
+              <button className="die-plus" aria-expanded={adding === pool} onClick={() => setAdding(adding === pool ? null : pool)} title="加一颗骰">
+                +
+              </button>
+            )}
+            {addable.length > 0 && adding === pool && (
+              <AddMenu
+                dice={addable}
+                onPick={(id) => {
+                  setAdding(null);
+                  op({ type: "roll.addDice", dice: [id], pool });
+                }}
+              />
             )}
           </div>
         );

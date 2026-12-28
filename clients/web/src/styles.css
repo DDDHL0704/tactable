@@ -3769,9 +3769,6 @@ button.initiative:hover {
 .die-tools button:hover {
   background: rgba(255, 255, 255, 0.12);
 }
-.add-die {
-  position: relative;
-}
 .die-plus {
   width: 30px;
   height: 30px;
@@ -3780,20 +3777,20 @@ button.initiative:hover {
   background: transparent;
   color: var(--muted);
 }
+.die-plus[aria-expanded="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+/* 能加的颜色：骰池里单独一行，放不下就换行。按钮比托盘里的大一点，手指点得准。 */
 .add-menu {
-  position: absolute;
-  bottom: 36px;
-  left: 0;
-  /* 往上弹，会叠到贴顶的标题上。 */
-  z-index: 5;
+  flex: 1 0 100%;
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 6px;
-  border-radius: var(--radius);
-  background: var(--panel-2);
-  border: 1px solid var(--line-2);
-  box-shadow: var(--float-shadow);
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.add-menu .die-add {
+  padding: 7px 14px;
+  font-size: 12px;
 }
 .roll-result {
   display: grid;
