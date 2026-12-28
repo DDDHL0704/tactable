@@ -536,7 +536,13 @@ public sealed class StoryDeploymentTests
         {
             Assert.DoesNotContain(view.Figures, f => f.UnitDefId == "p1-unit-1" && f.X is not null);
             view = await officer.Apply(new { type = "story.trigger", eventId = "check" }, token);
-            var seen = await hero.View(v => v.Seq == view.Seq, token);
+            var choice = view.Action.Choice!;
+            var original = Assert.Single(choice.Options!, option => option.Id == "1,1");
+            Assert.Equal((width, height), (original.W, original.H));
+            Assert.Contains(choice.Options!, option => option.W == height && option.H == width);
+            view = await officer.Apply(new { type = "choice.resolve", choiceId = choice.Id, optionId = original.Id,
+                seq = view.Seq, requestId = Guid.NewGuid().ToString() }, token);
+            var seen = await hero.View(v => v.Seq == view.Seq && v.Action.Choice is null, token);
             var figure = Assert.Single(seen.Figures, f => f.UnitDefId == "p1-unit-1");
             Assert.Equal((width, height), (figure.W, figure.H));
         }
@@ -836,8 +842,14 @@ public sealed class StoryDeploymentTests
         var hidden = await hero.View(view => view.Seq == reserved.Seq, token);
         Assert.DoesNotContain(hidden.Groups, group => group.Owner == "p1");
 
-        var deployed = await officer.Apply(new { type = "story.trigger", eventId = "second-arrives" }, token);
-        var visible = await hero.View(view => view.Seq == deployed.Seq, token);
+        var placing = await officer.Apply(new { type = "story.trigger", eventId = "second-arrives" }, token);
+        var options = placing.Action.Choice!.Options!;
+        Assert.Contains(options, option => option.W == 1 && option.H == 2);
+        var waiting = await hero.View(view => view.Seq == placing.Seq && view.Action.Choice is not null, token);
+        Assert.DoesNotContain(waiting.Groups, group => group.Owner == "p1");
+        var deployed = await Choose(placing, options.First(option => option.W == 2 && option.H == 1).Id);
+        Assert.Null(deployed.Action.Choice);
+        var visible = await hero.View(view => view.Seq == deployed.Seq && view.Action.Choice is null, token);
         Assert.Equal("p1-unit-4", Assert.Single(visible.Groups, group => group.Owner == "p1").UnitDefId);
         Assert.NotNull(Assert.Single(visible.Figures, figure => figure.Owner == "p1").X);
 

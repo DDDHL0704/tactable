@@ -6,6 +6,21 @@ internal sealed record MovementFootprint(Cell Cell, int W, int H)
 {
     public static MovementFootprint Of(FigureView figure) => new(new(figure.X!.Value, figure.Y!.Value), figure.W, figure.H);
 
+    public FigureView Orient(FigureView figure) => figure.W == W && figure.H == H ? figure : figure with { W = W, H = H };
+
+    public bool Overlaps(MovementFootprint other) =>
+        Cell.X < other.Cell.X + other.W && other.Cell.X < Cell.X + W
+        && Cell.Y < other.Cell.Y + other.H && other.Cell.Y < Cell.Y + H;
+
+    public ChoiceOptionView Option(int defaultWidth, string? id = null)
+    {
+        id ??= FormattableString.Invariant($"{Cell.X},{Cell.Y}");
+        var label = CellLabel.For(Cell.X, Cell.Y);
+        if (W != H)
+            label += $"（{W}×{H}）";
+        return new(W == defaultWidth ? id : id + ":turn", label) { Cell = Cell, W = W, H = H };
+    }
+
     public IEnumerable<MovementFootprint> Covering(Cell destination)
     {
         (int W, int H)[] sizes = W == H ? [(W, H)] : [(W, H), (H, W)];

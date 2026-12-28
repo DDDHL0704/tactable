@@ -323,7 +323,7 @@ internal sealed partial class StoryEngine
                 board.Trackers.Add(ModePreset.WithTrackerValue(entry, entry.Value));
             }
             foreach (var group in setup.Groups.Where(group => !group.Reserve))
-                logs.Add(Deploy(group.Ref));
+                logs.Add(Deploy(group.Ref)!);
         }
 
         var level = story.Forced.FirstOrDefault()?.ThreatLevel ?? story.Step?.ThreatLevel;
@@ -379,7 +379,7 @@ internal sealed partial class StoryEngine
                     (action.UnitDefId is null || action.UnitDefId == group.UnitDefId)
                     && (action.HeroId is null || action.HeroId == state.HeroIdsByGroup.GetValueOrDefault(groupId))))
                 continue;
-            RecordLog(PlaceGroup(group, cells, "英雄方部署区"));
+            RecordLog(PlaceGroup(group, cells, "英雄方部署区")!);
         }
     }
 
@@ -800,7 +800,7 @@ internal sealed partial class StoryEngine
         {
             for (var i = frame.NextAction; i < actions.Length && !IsEnded && !StoryActionsPaused; i++)
             {
-                var action = actions[i];
+                var action = WithDeploymentPlacement(actions[i], frame);
                 placementFrames[^1] = frame with { NextAction = i + 1 };
                 var entry = action switch
                 {

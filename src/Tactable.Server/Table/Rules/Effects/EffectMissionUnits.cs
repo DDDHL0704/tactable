@@ -16,13 +16,14 @@ internal sealed partial class EffectExecution
         // 标记所在格放得下就放那里，被占了改放最近的空位。
         var prototype = new FigureView("", "", Seat, unit.Id, label, null, null, unit.Size.W, unit.Size.H, 0, 0, [], [], false);
         var cells = StoryPlacement.NearestDeploymentCells(rules.Room, Board, prototype, [new(token.X, token.Y)], [], 0, replacingToken: token);
-        if (PickCell("unitCell", cells, $"选择 {label} 的落点") is not { } cell)
+        if (PickFit("unitCell", prototype.W, cells, $"选择 {label} 的落点") is not { } fit)
             return;
 
         new BoardActions(rules.Room, Board, Seat, default, rules).RemoveBoardToken(token);
         var group = BoardActions.AddGroup(Board, unit, Seat, label) with { SeatCompanion = Read<bool>("companion") };
         Board.Groups[^1] = group;
-        var figure = Board.Figures[^1];
+        var cell = fit.Cell;
+        var figure = fit.Orient(Board.Figures[^1]);
         BoardActions.WriteStatusPlacement(Board, figure, cell);
         GroupAttachments.Deployed(rules, group);
         rules.Log("unit.join", $"{EffectLabel}，{label} 加入 {rules.Room.Seats[Seat].Label}，位于{CellLabel.For(cell.X, cell.Y)}");

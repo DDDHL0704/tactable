@@ -18,7 +18,12 @@ internal sealed partial class BoardActions
         hooks.RegisterChoice(StatusPlacementHandler, (context, option, data) =>
         {
             var pending = data!.Value.Deserialize<StatusPlacementOrder>(Database.Json)!;
-            var selection = option.Split(',');
+            var selection = option.Split(':')[0].Split(',');
+            if (option.EndsWith(":turn", StringComparison.Ordinal))
+            {
+                var figure = pending.Figures[pending.Selected.Length];
+                pending.Figures[pending.Selected.Length] = figure with { W = figure.H, H = figure.W };
+            }
             var cell = new Cell(int.Parse(selection[0], System.Globalization.CultureInfo.InvariantCulture),
                 int.Parse(selection[1], System.Globalization.CultureInfo.InvariantCulture));
             var actions = new BoardActions(context.Room, context.Board, "p1", default, context);
@@ -45,13 +50,13 @@ internal sealed partial class BoardActions
         while (selected.Length < placing.Length)
         {
             var figure = placing[selected.Length];
-            var candidates = ranked?.Invoke(selected) ?? StoryPlacement.Candidates(room, stepBoard, new("p1"), null, [], figure,
+            var candidates = ranked?.Invoke(selected) ?? StoryPlacement.Fits(room, stepBoard, new("p1"), null, [], figure,
                 deploy: true, excluded: excluded);
             Cell cell;
             if (explicitCells is not null)
             {
                 cell = explicitCells[selected.Length];
-                if (!candidates.Contains(cell))
+                if (!candidates.Contains(new(cell, figure.W, figure.H)))
                     throw new OperationError(board.Story?.DeploymentWindow is { RegionId: not null, StrictRegion: false }
                         ? "指定的部署格必须在剧本部署区最近的可用格内" : "指定的部署格不可用");
             }
@@ -60,19 +65,19 @@ internal sealed partial class BoardActions
                 // 同组共用一个底座尺寸。只提供仍能放下其余棋子的落点。
                 if (ranked is null)
                     candidates = candidates.Where(cell =>
-                        CanFitRemaining(candidates, cell, figure, placing.Length - selected.Length - 1)).ToArray();
+                        CanFitRemaining(candidates, cell, placing.Length - selected.Length - 1)).ToArray();
                 if (candidates.Length == 0)
                     throw new OperationError("没有足够的合法部署格");
                 if (candidates.Length > 1 && rules is { IsPreview: false })
                 {
-                    var options = candidates.Select(cell => new ChoiceOptionView(
-                        FormattableString.Invariant($"{cell.X},{cell.Y}"), CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
+                    var options = candidates.Select(fit => fit.Option(figure.W)).ToArray();
                     rules.Ask("p1", StoryEngine.PlacementChoiceKind, "选择部署格", options, StatusPlacementHandler,
                         JsonSerializer.SerializeToElement(pending with { Selected = selected }, Database.Json),
                         new(figure.Id, GroupDisplay.Figure(board, figure), selected.Length + 1, placing.Length, selected));
                     return "等待选择部署格";
                 }
-                cell = candidates[0];
+                cell = candidates[0].Cell;
+                placing[selected.Length] = figure = candidates[0].Orient(figure);
             }
             WriteStatusPlacement(stepBoard, figure, cell);
             selected = [.. selected, cell];
@@ -87,7 +92,7 @@ internal sealed partial class BoardActions
     }
 
     // 同组底座相同。每放一枚就排除占格，并保留仍能解释全部已选位置的部署点。
-    private Func<IReadOnlyList<Cell>, Cell[]> RankedStatusCells(StatusPlacementOrder pending, string? regionId,
+    private Func<IReadOnlyList<Cell>, MovementFootprint[]> RankedStatusCells(StatusPlacementOrder pending, string? regionId,
         Cell? point = null, bool automatic = false)
     {
         var figure = pending.Figures[0];
@@ -111,33 +116,32 @@ internal sealed partial class BoardActions
         // 多格底座还要检查内部边，筛过合法落点再比较到部署点的距离。
         var checkBase = massive || figure.W > 1 || figure.H > 1;
         var terrain = checkBase ? null : TableGeometry.Terrain(board, room.Package, figure, moving: true);
-        var allowed = checkBase ? StoryPlacement.Candidates(room, board, new(figure.Owner), area, [],
+        var allowed = checkBase ? StoryPlacement.Fits(room, board, new(figure.Owner), area, [],
             figure, deploy: true).ToHashSet() : null;
         var geometry = TableGeometry.For(board, room.Package);
-        IEnumerable<(Cell Cell, int Distance)> Rank(HashSet<Cell> points)
+        IEnumerable<(MovementFootprint Cell, int Distance)> Rank(HashSet<Cell> points)
         {
-            if (strict)
-                return points.OrderBy(c => c.Y).ThenBy(c => c.X).Select(cell => (cell, 0));
-            var ranked = geometry.CellsByDistance(points);
+            IEnumerable<(Cell Cell, int Distance)> ranked = strict
+                ? points.OrderBy(c => c.Y).ThenBy(c => c.X).Select(cell => (cell, 0))
+                : geometry.CellsByDistance(points);
             if (figure is { W: 1, H: 1 })
-                return ranked;
-            return ranked.SelectMany(item =>
-                from dy in Enumerable.Range(0, figure.H)
-                from dx in Enumerable.Range(0, figure.W)
-                select (Cell: new Cell(item.Cell.X - dx, item.Cell.Y - dy), item.Distance)).DistinctBy(item => item.Cell);
+                return ranked.Select(item => (new MovementFootprint(item.Cell, 1, 1), item.Distance));
+            var shape = new MovementFootprint(default, figure.W, figure.H);
+            return ranked.SelectMany(item => shape.Covering(item.Cell).Select(fit => (Cell: fit, item.Distance)))
+                .DistinctBy(item => item.Cell);
         }
 
         // 增援每次可另选一点。部署和增援都逐点算最近格，剧本限区才合并计算。
         var separate = board.Story?.DeploymentWindow?.RegionId is null && point is null;
         IEnumerable<HashSet<Cell>> groups = separate ? origins.Select(cell => new HashSet<Cell> { cell }) : [origins];
         var viable = groups.Select(points => Rank(points)
-            .Where(item => allowed?.Contains(item.Cell) != false && CanPlace(figure, item.Cell, occupied, area, terrain))
+            .Where(item => allowed?.Contains(item.Cell) != false && CanPlace(item.Cell.Orient(figure), item.Cell.Cell, occupied, area, terrain))
             .ToArray()).Where(rank => rank.Length > 0);
         // 自动增援先选有位置的点，不能因为别处有空点就跳过它。
         var ranks = (pending.Reinforce ? viable : viable.OrderBy(rank => rank[0].Distance)).ToArray();
         return selected =>
         {
-            var choices = new HashSet<Cell>();
+            var choices = new HashSet<MovementFootprint>();
             foreach (var rank in ranks)
             {
                 var remaining = rank;
@@ -149,7 +153,7 @@ internal sealed partial class BoardActions
                         foreach (var item in nearest)
                         {
                             if (pending.Figures.Length > i + 1 && !CanFitRemaining(remaining.Select(r => r.Cell).ToArray(),
-                                item.Cell, figure, pending.Figures.Length - i - 1))
+                                item.Cell, pending.Figures.Length - i - 1))
                                 continue;
                             if (automatic)
                                 return [item.Cell];
@@ -157,11 +161,10 @@ internal sealed partial class BoardActions
                         }
                         break;
                     }
-                    var placed = selected[i];
+                    var placed = new MovementFootprint(selected[i], pending.Figures[i].W, pending.Figures[i].H);
                     if (!nearest.Any(item => item.Cell == placed))
                         break;
-                    remaining = remaining.Where(item => Math.Abs(item.Cell.X - placed.X) >= figure.W
-                        || Math.Abs(item.Cell.Y - placed.Y) >= figure.H).ToArray();
+                    remaining = remaining.Where(item => !item.Cell.Overlaps(placed)).ToArray();
                 }
             }
             return [.. choices];
@@ -202,26 +205,26 @@ internal sealed partial class BoardActions
         return actions.DeploymentOrigins(regionId).OrderBy(cell => cell.Y).ThenBy(cell => cell.X).ToArray();
     }
 
-    internal static Cell[] FreeDeploymentCells(RoomState room, BoardState board, FigureView figure,
+    internal static MovementFootprint[] FreeDeploymentCells(RoomState room, BoardState board, FigureView figure,
         int remaining, Cell? origin)
     {
         var window = board.Story?.DeploymentWindow;
         var strict = window?.StrictRegion == true;
         var area = strict ? new BoardActions(room, board, "p1", default)
             .DeploymentOrigins(window!.RegionId) : null;
-        var candidates = StoryPlacement.Candidates(room, board, new("p1") { StrictRegion = strict }, area, [], figure,
+        var candidates = StoryPlacement.Fits(room, board, new("p1") { StrictRegion = strict }, area, [], figure,
             deploy: true);
         if (origin is not { } point || strict)
-            return candidates.Where(cell => CanFitRemaining(candidates, cell, figure, remaining)).ToArray();
+            return candidates.Where(cell => CanFitRemaining(candidates, cell, remaining)).ToArray();
 
         // 只考虑从部署点可达、还能放下同组其余棋子的最近格。
         var distances = TableGeometry.For(board, room.Package, figure).CellsByDistance([point])
             .ToDictionary(item => item.Cell, item => item.Distance);
-        var reachable = candidates.Select(cell => (Cell: cell, Distance: Footprint(figure, cell)
+        var reachable = candidates.Select(cell => (Cell: cell, Distance: cell.Cells()
                 .Min(occupied => distances.GetValueOrDefault(occupied, int.MaxValue))))
             .Where(item => item.Distance < int.MaxValue).ToArray();
         var reachableCells = reachable.Select(item => item.Cell).ToArray();
-        var viable = reachable.Where(item => CanFitRemaining(reachableCells, item.Cell, figure, remaining)).ToArray();
+        var viable = reachable.Where(item => CanFitRemaining(reachableCells, item.Cell, remaining)).ToArray();
         var nearest = viable.Length == 0 ? int.MaxValue : viable.Min(item => item.Distance);
         return viable.Where(item => item.Distance == nearest).Select(item => item.Cell).ToArray();
     }
@@ -234,16 +237,15 @@ internal sealed partial class BoardActions
         return actions.PlaceStatusGroup(new(groupId, figures, false, 0, []), requested);
     }
 
-    internal static bool CanFitRemaining(Cell[] candidates, Cell placed, FigureView figure, int remaining)
+    internal static bool CanFitRemaining(MovementFootprint[] candidates, MovementFootprint placed, int remaining)
     {
         if (remaining == 0)
             return true;
-        var available = candidates.Where(cell =>
-            Math.Abs(cell.X - placed.X) >= figure.W || Math.Abs(cell.Y - placed.Y) >= figure.H).ToArray();
+        var available = candidates.Where(fit => !fit.Overlaps(placed)).ToArray();
         if (available.Length < remaining)
             return false;
-        if (figure.W == 1 && figure.H == 1)
+        if (placed.W == 1 && placed.H == 1)
             return true;
-        return available.Any(cell => CanFitRemaining(available, cell, figure, remaining - 1));
+        return available.Any(cell => CanFitRemaining(available, cell, remaining - 1));
     }
 }

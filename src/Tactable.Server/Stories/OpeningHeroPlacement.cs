@@ -14,7 +14,7 @@ internal static class OpeningHeroPlacement
     private const string Seat = "p2";
 
     private sealed record Order(string[] RemainingGroupIds);
-    private sealed record Placement(string[] RemainingGroupIds, string GroupId, Cell[] Cells);
+    private sealed record Placement(string[] RemainingGroupIds, string GroupId, Cell[] Cells, int[]? Turned = null);
 
     internal static void Register(RuleHooks hooks)
     {
@@ -26,10 +26,13 @@ internal static class OpeningHeroPlacement
         hooks.RegisterChoice(PlaceHero, (rules, option, data) =>
         {
             var placement = data!.Value.Deserialize<Placement>(Database.Json)!;
-            var pieces = option.Split(',');
+            var pieces = option.Split(':')[0].Split(',');
             var cell = new Cell(int.Parse(pieces[0], System.Globalization.CultureInfo.InvariantCulture),
                 int.Parse(pieces[1], System.Globalization.CultureInfo.InvariantCulture));
-            ChooseCells(rules, placement with { Cells = [.. placement.Cells, cell] });
+            var turned = placement.Turned ?? [];
+            if (option.EndsWith(":turn", StringComparison.Ordinal))
+                turned = [.. turned, placement.Cells.Length];
+            ChooseCells(rules, placement with { Cells = [.. placement.Cells, cell], Turned = turned });
         });
     }
 
@@ -103,15 +106,15 @@ internal static class OpeningHeroPlacement
         var figures = Figures(rules.Board, placement.GroupId);
         var deployment = OpeningDeployment.For(rules, false, Origins);
         var selected = placement.Cells;
+        var turned = placement.Turned ?? [];
         var later = rules.Board.Figures.Count(item => placement.RemainingGroupIds.Contains(item.GroupId));
-        var candidates = deployment.Next(rules, figures, ref selected, later);
+        var candidates = deployment.Next(rules, figures, ref selected, ref turned, later);
         if (candidates.Length > 0)
         {
             var figure = figures[selected.Length];
-            var options = candidates.Select(cell => new ChoiceOptionView(
-                FormattableString.Invariant($"{cell.X},{cell.Y}"), CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
+            var options = candidates.Select(fit => fit.Option(figure.W)).ToArray();
             rules.Ask(Seat, StoryEngine.PlacementChoiceKind, "选择英雄部署格", options, PlaceHero,
-                JsonSerializer.SerializeToElement(placement with { Cells = selected }, Database.Json),
+                JsonSerializer.SerializeToElement(placement with { Cells = selected, Turned = turned }, Database.Json),
                 new(figure.Id, GroupDisplay.Figure(rules.Board, figure), selected.Length + 1, figures.Length, selected));
             return;
         }

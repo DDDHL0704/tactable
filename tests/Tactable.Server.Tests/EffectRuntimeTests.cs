@@ -3042,6 +3042,8 @@ public sealed class EffectRuntimeTests
 
         Assert.Equal(new[] { "第 2 行第 2 列、第 2 行第 3 列", "第 1 行第 3 列、第 2 行第 3 列" },
             batch.Choice!.Options.Select(option => option.Label));
+        Assert.Collection(batch.Choice.Options, o => Assert.True(o is { W: 2, H: 1 }),
+            o => Assert.True(o is { W: 1, H: 2 }));
         state.Selections["placementFootprint"] = batch.Choice.Options[1].Id;
         var resumed = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new RuleBatch("placement"));
         new EffectExecution(resumed, state).Continue();
@@ -8570,7 +8572,9 @@ public sealed class EffectRuntimeTests
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public async Task SurgeDeploymentChoiceUsesTheRemainingBudgetAndPlacementRules(bool reinforce, bool choosePoint)
+    [InlineData(true, true, true)]
+    public async Task SurgeDeploymentChoiceUsesTheRemainingBudgetAndPlacementRules(bool reinforce, bool choosePoint,
+        bool rectangular = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -8606,7 +8610,8 @@ public sealed class EffectRuntimeTests
                 {
                     Figures = 1, Attack = new("ranged", ["aim"]), Surges = []
                 } : unit),
-                    training with { Id = "reserve-crew", Name = "后备小队", Figures = 2, Cost = 3, ReinforceCost = 3 },
+                    training with { Id = "reserve-crew", Name = "后备小队", Figures = 2, Cost = 3, ReinforceCost = 3,
+                        Size = rectangular ? new(2, 1) : training.Size },
                     training with { Id = "costly-crew", Name = "重装小队", Figures = 2,
                         Cost = surges + 1, ReinforceCost = surges + 1 },
                     training with { Id = "oversized-crew", Name = "大型小队", Figures = 1, Cost = 3,
@@ -8659,6 +8664,14 @@ public sealed class EffectRuntimeTests
             Assert.Equal(["cell:0:3", "cell:0:6"], finished.Action.Choice!.Options!.Select(option => option.Id));
             Assert.DoesNotContain(finished.Figures, figure => figure.GroupId == eligible.Id && figure.X == 0 && figure.Y == 6);
             finished = await commander.Apply(Choose(finished, "cell:0:6"), token);
+            if (rectangular)
+            {
+                var options = finished.Action.Choice!.Options!;
+                Assert.Contains(options, o => o is { Id: "cell:0:6", W: 2, H: 1 });
+                var turned = Assert.Single(options, o => o is { Id: "cell:0:6:turn", W: 1, H: 2 });
+                finished = await commander.Apply(Choose(finished, turned.Id), token);
+                Assert.Contains(finished.Figures, f => f.GroupId == eligible.Id && f is { X: 0, Y: 6, W: 1, H: 2 });
+            }
             Assert.Contains(finished.Figures, figure => figure.GroupId == eligible.Id && figure.X == 0 && figure.Y == 6);
         }
         Assert.Equal(9, finished.Trackers.Single(tracker => tracker.Id == "threat").Value);

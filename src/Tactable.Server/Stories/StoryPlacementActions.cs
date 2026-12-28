@@ -19,6 +19,28 @@ internal sealed partial class StoryEngine
 
     private readonly List<PlacementFrame> placementFrames = [];
 
+    // 动态部署即便只写了区域或坐标，也要选朝向。开局固定摆位仍按原图。
+    private StoryAction WithDeploymentPlacement(StoryAction action, PlacementFrame frame)
+    {
+        if (batch is null || action.Placement is not null)
+            return action;
+        if (action.Type == "deploy")
+        {
+            var definition = script.Setup!.Groups.Single(group => group.Ref == action.GroupRef);
+            var cells = action.Cells ?? (action.RegionId is null ? definition.Cells : null);
+            var region = action.RegionId ?? definition.RegionId;
+            if (cells is null ? region is null : frame.EventId is null)
+                return action;
+            var size = room.Package.Units.Single(unit => unit.Id == definition.UnitDefId).Size;
+            if (size.W != size.H)
+                return action with { Cells = cells, Placement = new(definition.Seat) { RegionId = region } };
+        }
+        if (action.Type == "deploy.reserved" && action.RegionId is { } reservedRegion
+            && ReservedGroups(action.ReservationId!).Any(group => board.Figures.Any(f => f.GroupId == group.Id && f.W != f.H)))
+            return action with { Placement = new("p1") { RegionId = reservedRegion } };
+        return action;
+    }
+
     public void ResumePlacement(string option, JsonElement data)
     {
         var pending = data.Deserialize<PlacementChoice>(Database.Json)!;
@@ -26,9 +48,15 @@ internal sealed partial class StoryEngine
         placementFrames.AddRange(pending.Frames);
         var frame = placementFrames[^1];
         var actions = frame.EventId is { } id ? script.Events.Single(item => item.Id == id).Actions : script.Setup?.Actions;
-        var action = actions![frame.NextAction - 1];
+        var action = WithDeploymentPlacement(actions![frame.NextAction - 1], frame);
         var selected = pending.Selected;
-        var cell = pending.Candidates.Single(cell => PlacementOptionId(cell) == option);
+        var cell = pending.Candidates.Single(cell => PlacementOptionId(cell) == option.Split(':')[0]);
+        var turn = option.EndsWith(":turn", StringComparison.Ordinal);
+        if (turn && action.Type != "figure.replace")
+        {
+            var figure = pending.Figures[selected.Length];
+            pending.Figures[selected.Length] = figure with { W = figure.H, H = figure.W };
+        }
         // 一次推几格写成连着几条逐格推动，选了停下，后面几条就不再问。
         if (action is { Type: "token.move", Placement.PushSpaces: not null } && ObjectToken(action.Ref!) is { } pushed
             && cell == new Cell(pushed.X, pushed.Y))
@@ -36,7 +64,7 @@ internal sealed partial class StoryEngine
         var entry = action.Type == "deploy.openWindow"
             ? OpenNearestWindow(action, frame.Timing, cell)
             : action.Type == "figure.replace"
-            ? ReplaceFigure(action, frame.Timing, cell)
+            ? ReplaceFigure(action, frame.Timing, cell, turn)
             : ChoosesDeploymentOrigin(action) && pending.SelectedOrigin is null
             ? ContinuePlacement(action, pending.Figures, selected, frame.Timing, cell)
             : SelectPlacement(action, pending.Figures, cell, ref selected)
@@ -200,7 +228,8 @@ internal sealed partial class StoryEngine
             || !StoryVisibility.CanSeeToken(state, movingToken.Id, placement.Seat)))
             return new(action.Type, "当前没有可移动的标记物", placement.Seat);
 
-        var area = PlacementArea(placement);
+        var area = action.Type == "deploy" && action.Cells is { } anchors
+            ? anchors.Select(c => new Cell(c[0], c[1])).ToHashSet() : PlacementArea(placement);
         var deploy = IsDeployment(action);
         var stepBoard = board with { Figures = [.. board.Figures] };
         for (var i = 0; i < selected.Length; i++)
@@ -225,7 +254,7 @@ internal sealed partial class StoryEngine
             }
             var points = originsForChoice.Distinct()
                 .OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
-                .Where(cell => StoryPlacement.Candidates(room, stepBoard, placement, area, [cell], first,
+                .Where(cell => StoryPlacement.Fits(room, stepBoard, placement, area, [cell], first,
                     deploy: true).Length > 0).ToArray();
             if (points.Length == 0)
                 return new(action.Type, placement.Origin.RegionIds is null
@@ -254,10 +283,12 @@ internal sealed partial class StoryEngine
             }
             var furtherSteps = movingToken is not null && placement == new StoryPlacementDef(placement.Seat) { PushSpaces = 1 }
                 ? FollowingPushes(action).TakeWhile(next => next.Placement == placement).Count() : 0;
-            var candidates = placement.Origin?.Kind == "splitCells"
+            var fits = figure is null ? null : placement.Origin?.Kind == "splitCells"
                 ? SplitCandidates(placement, area, figures, selected)
-                : StoryPlacement.Candidates(room, stepBoard, placement, area, origins, figure, movingToken,
-                    deploy: deploy, furtherPushSteps: furtherSteps);
+                : StoryPlacement.Fits(room, stepBoard, placement, area, origins, figure, deploy: deploy);
+            var candidates = fits?.Select(fit => fit.Cell).ToArray()
+                ?? StoryPlacement.Candidates(room, stepBoard, placement, area, origins, null, movingToken,
+                    furtherPushSteps: furtherSteps);
             if (candidates.Length == 0)
                 return new(action.Type, "当前没有合法放置格", placement.Seat);
             if (candidates.Length > 1)
@@ -270,9 +301,12 @@ internal sealed partial class StoryEngine
                 AskPlacement(placement.Seat, prompt, figures, selected, candidates, timing, selectedOrigin,
                     figure is null ? null : new(figure.Id, GroupDisplay.Figure(board, figure), selected.Length + 1, figures.Length, selected),
                     // “至多几格”拆成一格一格问，当前这格就是不再推。
+                    poses: fits?.Select(fit => fit.Option(figure!.W)).ToArray(),
                     stay: placement.PushSpaces is not null && movingToken is not null ? new(movingToken.X, movingToken.Y) : null);
                 return null;
             }
+            if (fits is not null)
+                figures[selected.Length] = figure = fits[0].Orient(figure!);
             var log = SelectPlacement(action, figures, candidates[0], ref selected);
             if (log is not null)
                 return log;
@@ -283,7 +317,7 @@ internal sealed partial class StoryEngine
     }
 
     // 各起点分到的棋子数最多差一枚。没满的起点各取离它最近的合法格，由放置方挑。
-    private Cell[] SplitCandidates(StoryPlacementDef placement, HashSet<Cell>? area, FigureView[] figures, Cell[] selected)
+    private MovementFootprint[] SplitCandidates(StoryPlacementDef placement, HashSet<Cell>? area, FigureView[] figures, Cell[] selected)
     {
         var points = placement.Origin!.Cells!.Select(cell => new Cell(cell[0], cell[1])).ToArray();
         var (even, extra) = Math.DivRem(figures.Length, points.Length);
@@ -293,12 +327,12 @@ internal sealed partial class StoryEngine
         {
             var near = Enumerable.Range(0, points.Length)
                 .Where(p => counts[p] < even || counts[p] == even && counts.Count(count => count > even) < extra)
-                .Select(p => (Point: p, Cells: StoryPlacement.Candidates(room, stepBoard, placement, area, [points[p]],
+                .Select(p => (Point: p, Cells: StoryPlacement.Fits(room, stepBoard, placement, area, [points[p]],
                     figures[i], measureFootprint: true))).ToArray();
             if (i == selected.Length)
                 return near.SelectMany(item => item.Cells).Distinct().ToArray();
             // 已选的格重新归到起点，才知道哪个起点满了。
-            counts[near.First(item => item.Cells.Contains(selected[i])).Point]++;
+            counts[near.First(item => item.Cells.Contains(new(selected[i], figures[i].W, figures[i].H))).Point]++;
             WritePlacement(stepBoard, figures[i], selected[i]);
         }
     }
@@ -322,12 +356,13 @@ internal sealed partial class StoryEngine
     }
 
     private void AskPlacement(string seat, string prompt, FigureView[] figures, Cell[] selected, Cell[] candidates,
-        string? timing, Cell? selectedOrigin = null, PlacementChoiceView? figurePlacement = null, Cell? stay = null)
+        string? timing, Cell? selectedOrigin = null, PlacementChoiceView? figurePlacement = null, Cell? stay = null,
+        ChoiceOptionView[]? poses = null)
     {
-        var options = candidates.Select(cell => cell == stay ? new ChoiceOptionView(PlacementOptionId(cell), "停在这里")
+        var options = poses ?? candidates.Select(cell => cell == stay ? new ChoiceOptionView(PlacementOptionId(cell), "停在这里")
             : new ChoiceOptionView(PlacementOptionId(cell), CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
         var data = new PlacementChoice([.. placementFrames], SaveChoiceSignals(timing),
-            figures, selected, candidates, selectedOrigin);
+            figures, selected, candidates.Distinct().ToArray(), selectedOrigin);
         batch!.Ask(seat, PlacementChoiceKind, prompt, options, PlacementChoiceKind,
             JsonSerializer.SerializeToElement(data, Database.Json), figurePlacement, source: ChoiceSource.Mission(room));
     }
@@ -388,7 +423,7 @@ internal sealed partial class StoryEngine
     private static void WritePlacement(BoardState target, FigureView figure, Cell cell)
     {
         var index = target.Figures.FindIndex(item => item.Id == figure.Id);
-        target.Figures[index] = target.Figures[index] with { X = cell.X, Y = cell.Y };
+        target.Figures[index] = target.Figures[index] with { X = cell.X, Y = cell.Y, W = figure.W, H = figure.H };
     }
 
     private HashSet<Cell>? PlacementArea(StoryPlacementDef placement)

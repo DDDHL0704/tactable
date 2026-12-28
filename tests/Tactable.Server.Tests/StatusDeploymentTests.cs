@@ -923,6 +923,18 @@ public sealed class StatusDeploymentTests
         Assert.Equal(!indoor, deploy.Enabled);
         if (!indoor)
         {
+            if (strict)
+            {
+                var choose = await commander.Apply(new { type = "status.deploy", groupId = group.Id, chooseCells = true }, token);
+                var choice = Assert.IsType<ChoiceView>(choose.Action.Choice);
+                Assert.Contains(choice.Options!, o => o is { Id: "0,0", W: 2, H: 3 });
+                var turned = Assert.Single(choice.Options!, o => o is { Id: "0,0:turn", W: 3, H: 2 });
+                var landed = await commander.Apply(new { type = "choice.resolve", choiceId = choice.Id,
+                    optionId = turned.Id, seq = choose.Seq, requestId = "turn" }, token);
+                Assert.Contains(landed.Figures, f => f.GroupId == group.Id && f is { X: 0, Y: 0, W: 3, H: 2 });
+                Assert.Equal(0, Threat(landed));
+                Assert.Equal(9, Threat(await commander.Apply(new { type = "undo" }, token)));
+            }
             var placed = await commander.Apply(new { type = "status.deploy", groupId = group.Id,
                 cells = new[] { new { x = 1, y = 0 } } }, token);
             Assert.Equal(0, Threat(placed));

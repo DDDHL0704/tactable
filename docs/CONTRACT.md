@@ -1029,7 +1029,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 剧本可选填正整数 `script.optionalDeploymentMinHeroDistance`。状态阶段部署和标为 `optionalDeployment: true` 的剧本窗口部署，底座每格到任一在场英雄的数格距离都不得小于此值。按当前门、墙和地形计算，无法数到的格不受限。先排除过近的格，再找最近合法位置。自动部署、指定坐标、逐枚选格和可选部署期间的指挥方同伴部署均适用。开场剧情同伴、增援、非可选窗口、剧情直接部署和涌动部署不受限。省略时沿用原规则。
 
-剧本可设 `script.statusPlacementAnywhere: true`，让状态阶段的部署和增援在整张当前地图选空格。先结算费用窗口，再为 p1 逐枚发 `story.placeCell` 待选。选项编号为 `"x,y"`，单一候选自动选。选完才摆放和扣威胁。指定 `cells` 或 `cell` 时也检查底座、地形、占位和阻挡边。此配置下省略 `regionId`，通常只提交 `groupId` 即可。费用与落点待选同批恢复和撤销。
+剧本可设 `script.statusPlacementAnywhere: true`，让状态阶段的部署和增援在整张当前地图选空格。先结算费用窗口，再为 p1 逐枚发 `story.placeCell` 待选。默认朝向的选项编号为 `"x,y"`，单一候选自动选。选完才摆放和扣威胁。指定 `cells` 或 `cell` 时也检查底座、地形、占位和阻挡边。此配置下省略 `regionId`，通常只提交 `groupId` 即可。费用与落点待选同批恢复和撤销。
 
 剧本可设 `script.ignoreAccuracyPenalties: true`，整个任务里攻击不受精度减值影响。隐匿等状态的减值，以及单位、牌和议程等效果的负数 `modifyRoll` 精度修正都不算。来源是 `scenario` 或 `mission` 的效果照算，所以任务自己的减值仍写成效果，例如夜间攻击 −2 精度。各种加值不受影响。
 
@@ -1267,7 +1267,7 @@ type ChoiceView = {
   movingTokenId?: string;
   figureId?: string;   // 这次选择是替哪枚棋子做的，可在图上标出来
   optionCount: number; id?: string; kind?: string; prompt?: string;
-  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number }; cardId?: string;
+  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number }; w?: number; h?: number; cardId?: string;
               moveCost?: MovementCost; source?: ChoiceSource }[];
   source?: ChoiceSource;
   placement?: { figureId: string; figureLabel: string; index: number; total: number;
@@ -2239,7 +2239,7 @@ type StoryResultDef = {
 
 `token.move` 的 `placement` 可填非负整数 `pushSpaces`。只提供从该标记物当前格沿合法移动路线能抵达的落点。困难地形和路过棋子各按一格算。落点仍检查占位，可用 `allowOccupied: true` 允许与棋子共格。当前格满足落点条件时也可选。连着几条 `token.move` 由同一方推同一枚标记时，选当前格就是停下，后面几条不再问。中立人物标记只填同一座位和 `pushSpaces: 1` 逐格推时，可经过棋子和其他中立人物。经过有人格时不能停下，且剩余步数内必须能走到空格。此配置与 `ignoreTerrain: true` 互斥。
 
-一格可用时自动选，多格时按 `action.choice.kind: "story.placeCell"` 发给指定座位，选项编号为 `"x,y"`。放标记时 `prompt` 写明放什么、放在哪个区域，例如“选择信标的放置格，放在仓库”。用 `pushSpaces` 推标记时，当前那格的选项写“停在这里”，不带 `cell`，前端按普通按钮显示。`prompt` 末尾写还剩几格，可以停时写“最多还能推 2 格”，必须推满时写“还要推 2 格”。零格时本动作记失败，后续动作照常执行。多枚棋子依次选格，已选格计入占用，全部选完才摆放。棋子放置与状态阶段部署的待选给选择方 `placement`。它带当前棋子、从 1 起的顺序和总数，以及按选取顺序排列的零基落点。标记物放置省略此字段。没选完时，后续剧情动作和首轮开始都会等候。待选可重连和重启后续跑，摆放与触发操作同批撤销。
+只有一个落法时自动选，多个落法时按 `action.choice.kind: "story.placeCell"` 发给指定座位，默认朝向的选项编号为 `"x,y"`。放标记时 `prompt` 写明放什么、放在哪个区域，例如“选择信标的放置格，放在仓库”。用 `pushSpaces` 推标记时，当前那格的选项写“停在这里”，不带 `cell`，前端按普通按钮显示。`prompt` 末尾写还剩几格，可以停时写“最多还能推 2 格”，必须推满时写“还要推 2 格”。零格时本动作记失败，后续动作照常执行。多枚棋子依次选格，已选格计入占用，全部选完才摆放。棋子放置与状态阶段部署的待选给选择方 `placement`。它带当前棋子、从 1 起的顺序和总数，以及按选取顺序排列的零基落点。标记物放置省略此字段。没选完时，后续剧情动作和首轮开始都会等候。待选可重连和重启后续跑，摆放与触发操作同批撤销。
 
 `origin: {kind: "activeDeployment"}` 从该座位当前启用的部署区和有效部署标记取起点。剧本 `token.place` 可用此起点和 `within`。每个格取到所有起点的最短距离，按 `within` 和可选的 `minDistance` 筛选，直接让该座位选落点。此用法只接受范围放置，省略 `nearest`。
 
@@ -2258,6 +2258,10 @@ type StoryResultDef = {
 `origin.kind: "deploymentRegions"` 可加 `nearestToOpenedDoor: true`。先从本批次刚打开的门两侧数格，只保留距离最近的指定部署点。没有开门信号或所有指定点都数不到时，本动作记作没有可用部署点。距离并列时仍可选择。选定起点后按上述规则找棋子落点。开门事件带的剧情待选解决后，仍可使用同一开门信号。
 
 剧本动作 `deploy.openWindow` 可填 `optionalDeployment: true`，让本窗口触发可选部署专用的能力和 `deploy.optional`。省略时沿用普通剧本窗口。
+
+战役部署、增援和效果放置长方形棋子时，负责落位的一方选择完整底座。把原朝向和宽高互换的朝向一起检查地形、墙和占位。要求最近时按底座最近一格的距离合并筛选，只留最近一层。只有一种落法就自动确定。图上固定的开局布置不变，`rotateOnSetup` 仍指定默认朝向，推动不能转向。
+
+棋子落位选项用 `cell` 表示左上格，`w`、`h` 表示该选项实际占用的列数和行数。同格可有多个选项，按 `id` 提交，不要用坐标去重。原朝向沿用原编号，转向选项在坐标编号后加 `:turn`。效果 `place` 的占格选择沿用序号。旧待选没有宽高时按原朝向显示，仍提交存档中的编号。状态阶段要手选落法用 `chooseCells: true`，旧式直接指定坐标仍按原朝向校验。
 
 战役的 `story.placeCell` 选格待选在 `options[].cell` 返回候选落点，适用于英雄、盟友、剧本部署和标记移动。`story.chooseToken` 的标记选项返回标记当前格，结束移动的 `done` 不带坐标。地图定位读 `cell`，提交仍用选项编号。旧存档里已生成的待选可能没有该字段。
 
