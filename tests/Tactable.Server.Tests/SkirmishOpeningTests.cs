@@ -1317,10 +1317,10 @@ public sealed class SkirmishOpeningTests
         await game.Decks();
         await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var start = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
-        var rolls = start.Log.Where(entry => entry.Text.Contains("先手骰精度")).ToArray();
+        var rolls = start.Log.Where(entry => entry.Text.Contains("先手骰距离")).ToArray();
         Assert.NotEmpty(rolls);
         Assert.All(rolls.SkipLast(1), roll => Assert.Contains("平手重掷", roll.Text));
-        var last = System.Text.RegularExpressions.Regex.Match(rolls[^1].Text, @"精度 (\d+) 比 (\d+)");
+        var last = System.Text.RegularExpressions.Regex.Match(rolls[^1].Text, @"距离 (\d+) 比 (\d+)");
         var a = int.Parse(last.Groups[1].Value);
         var b = int.Parse(last.Groups[2].Value);
         Assert.NotEqual(a, b);
@@ -1520,8 +1520,9 @@ public sealed class SkirmishOpeningTests
         Assert.Equal(zone == "p1" ? 11 : 0, done.Figures.Single(f => f.GroupId == red.Id).X);
         var deployments = done.Log.Where(entry => entry.Text.Contains("部署到")).ToArray();
         Assert.Equal(2, deployments.Length);
-        var northFirst = (zone == "p1") == both;
-        Assert.Contains(northFirst ? "第 1 行第 1 列" : "第 10 行第 12 列", deployments[0].Text);
+        var first = done.Figures.Single(f => f.GroupId == (both ? blue.Id : red.Id));
+        Assert.Contains(first.Label, deployments[0].Text);
+        Assert.All(deployments, entry => Assert.EndsWith("部署到本方部署区", entry.Text));
         Assert.Equal(both ? "p2" : "p1", done.ActivationTurn);
         Assert.Single(done.Log, entry => entry.Text.Contains("抽到任务"));
         var undo = await game.Red.Apply(new { type = "undo" }, game.Token);

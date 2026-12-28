@@ -41,6 +41,8 @@ export const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion:
 /** 单颗骰子从开滚到落定的时长（毫秒）。几颗一起掷时依次晚一点落定，最后一颗不晚于 ROLL_LAST。 */
 const ROLL_FIRST = 650;
 const ROLL_LAST = 1050;
+/** 战斗过程里，骰子落定后每隔多久多出一行。骰子加四行一共三秒左右。 */
+export const STAGE_STEP = 600;
 /** n 颗骰子各在第几毫秒落定。 */
 export function landTimes(n: number): number[] {
   const step = n > 1 ? Math.min(90, (ROLL_LAST - ROLL_FIRST) / (n - 1)) : 0;

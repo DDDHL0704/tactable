@@ -1,0 +1,305 @@
+import { useReducer, useRef, useState, type ReactNode } from "react";
+import type { ChoiceView, Roll, Seat, TableView } from "../api/types";
+import { IconMelee, IconRanged } from "../ui/icons";
+import { playCue } from "../ui/sound";
+import { Side } from "./AttackConfirm";
+import { combatant, nobody, roller, unquoted, type Lookup } from "./attackPlan";
+import { conclusion, currentBattle, damageTerms, fallOf, hitLine, isCounted, isStaged, LAST_STEP, lifeChange, surgeLine, trackSeen, type ChoiceOption } from "./battle";
+import { CheckStage } from "./CheckStage";
+import { optionLabel, optionParts } from "./choiceText";
+import { faceText, useRollAnimation, weaponName, type RollAnim } from "./DicePanel";
+import { attributeName, figureName, zhName } from "./labels";
+import { asking, RerollRow, StageDice, StageShell, useStage } from "./StageShell";
+import { Extras, LifeBar, StageRow, Sum } from "./stageParts";
+import { SurgeIcon } from "./UnitStats";
+import { weaponLabel } from "./weapons";
+
+export type Battle = {
+  /** 摆着的那一次攻击或检定；没有就是 null。 */
+  roll: Roll | null;
+  /** 收成一条、让出地图的那一次。 */
+  folded: Roll | null;
+  /** 从历史里翻开的旧记录。 */
+  review: boolean;
+  anim: RollAnim | null;
+  /** 正在演的、和排在后面还没看的：历史里先不列，免得提前露出结果。 */
+  unseen: ReadonlySet<string>;
+  /** 掷骰前的桌面：目标原来的生命、打掉以前的样子都从这里拿。旧记录没有。 */
+  before: TableView | null;
+  close: () => void;
+  fold: () => void;
+  unfold: () => void;
+  open: (id: string) => void;
+};
+
+/**
+ * 现在该摆哪一次攻击或检定。没结算完的一直摆着，结算完的摆到玩家点“继续”；进房、刷新时已经打完的不再翻出来。
+ * 撤销以后这次攻击没了就跟着收起，退回没结算完的那一步就照那一步摆。
+ */
+export function useBattle(view: TableView): Battle {
+  const anim = useRollAnimation(view.rolls, view.seq);
+  // 在渲染里跟着桌面更新：新的攻击第一次画出来时就知道该摆哪一次，不会先闪一下别的。
+  const ref = useRef<{ view: TableView; seen: ReadonlySet<string>; before: Map<string, TableView> } | null>(null);
+  ref.current ??= {
+    view,
+    seen: new Set(view.rolls.filter((r) => isStaged(r) && r.applied).map((r) => r.id)),
+    before: new Map(view.rolls.filter((r) => isStaged(r) && !r.applied).map((r) => [r.id, view])),
+  };
+  if (ref.current.view !== view) {
+    const { view: prev, seen, before } = ref.current;
+    const now = trackSeen(seen, prev, view);
+    const known = new Set(prev.rolls.map((r) => r.id));
+    const live = view.rolls.filter((r) => isStaged(r) && !now.has(r.id));
+    ref.current = { view, seen: now, before: new Map(live.map((r) => [r.id, before.get(r.id) ?? (known.has(r.id) ? view : prev)])) };
+  }
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  // 收起、翻开都记着是哪一次、打完没有：打完了或者又来一次，自己回到该看的那一份。
+  const [away, setAway] = useState<string | null>(null);
+  const [opened, setOpened] = useState<{ id: string; over: string | null } | null>(null);
+  const now = currentBattle(view, ref.current.seen);
+  const key = (r: Roll | null) => r && `${r.id} ${r.applied}`;
+  const old = opened && opened.over === key(now) ? (view.rolls.find((r) => r.id === opened.id) ?? null) : null;
+  const folded = !old && now && away === key(now) ? now : null;
+  const roll = old ?? (folded ? null : now);
+  return {
+    roll,
+    folded,
+    review: Boolean(old),
+    anim: roll && anim?.rollId === roll.id ? anim : null,
+    unseen: new Set([...view.rolls.filter((r) => isStaged(r) && r.applied && !ref.current!.seen.has(r.id)).map((r) => r.id), ...(now ? [now.id] : [])]),
+    before: (roll && !old && ref.current.before.get(roll.id)) || null,
+    close: () => {
+      if (old) return setOpened(null);
+      if (!now) return;
+      ref.current = { ...ref.current!, seen: new Set([...ref.current!.seen, now.id]) };
+      redraw();
+    },
+    fold: () => setAway(key(now)),
+    unfold: () => setAway(null),
+    open: (id) => (id === now?.id ? setAway(null) : setOpened({ id, over: key(now) })),
+  };
+}
+
+/** 收起来看地图时留的一条，点了回去。 */
+export function BattleStrip({ battle, look }: { battle: Battle; look: Lookup }) {
+  const r = battle.folded;
+  if (!r) return null;
+  return (
+    <button type="button" className="duel-strip" onClick={battle.unfold}>
+      <span>{r.test ? `${roller(r, look).name} 做${attributeName(r.label)}检定` : `${roller(r, look).name} 攻击 ${foeOf(r, look).name}`}</span>
+      <b>{r.test ? "回到检定" : "回到战斗"}</b>
+    </button>
+  );
+}
+
+/** 挨打的一方。被打掉的物件已经不在桌上，从开打前的桌面里找；再没有就用骰卡里记的名字。 */
+const foeOf = (r: Roll, look: Lookup, before?: TableView | null) => {
+  const target = r.target ?? (r.targetFigureId ? { kind: "figure" as const, id: r.targetFigureId } : null);
+  const find = (view: TableView) => target && combatant(target, { ...look, view }, true);
+  return find(look.view) ?? (before ? find(before) : null) ?? nobody(r.targetLabel ?? "目标", null);
+};
+
+export type BattleStageProps = {
+  look: Lookup;
+  battle: Battle;
+  /** 这一次里停下来等人选的；轮到自己时带选项。 */
+  choice: ChoiceView | null;
+  /** 不在骰子和涌动那一行上选的待选，用平常的待选区画。 */
+  panel: ReactNode;
+  sending: boolean;
+  onResolve: (optionId: string) => void;
+  name: (seat: Seat) => string;
+  /** 刚从确认面板接过来：原地变，不再弹一次。 */
+  still: boolean;
+};
+
+/** 攻击和检定的过程：骰子落定后，命中、涌动、伤害、目标一行行出来，停在结论上，点“继续”才收起。双方看到的是同一份。 */
+export function BattleStage(p: BattleStageProps) {
+  const r = p.battle.roll;
+  if (!r) return null;
+  return r.test ? <CheckStage {...p} key={r.id} roll={r} /> : <Stage {...p} key={r.id} roll={r} />;
+}
+
+function Stage({ look, battle, choice, panel, sending, onResolve, name, still, roll: r }: BattleStageProps & { roll: Roll }) {
+  const { view, pkg } = look;
+  const me = roller(r, look);
+  const foe = foeOf(r, look, battle.before);
+  const fell = fallOf(r, view);
+  const hit = hitLine(r);
+  const surge = surgeLine(r);
+  const damage = damageTerms(r);
+  const was = battle.before && foeOf(r, { ...look, view: battle.before });
+  const life = lifeChange(r, was);
+  const fate = r.applied ? (fell ?? (r.steps?.target?.defeated ? (was ?? foe).end : null)) : null;
+  const end = conclusion(r, foe.name, fate);
+  const { step, done, settled, rolling, shell } = useStage({
+    battle, roll: r, last: LAST_STEP, still,
+    onSettled: () => {
+      if (fate) playCue("defeat");
+      else if (life ? life.after < life.before : damage.net > 0) playCue("hit");
+    },
+  });
+  // 等人重掷时合计还没算出来，涌动和伤害两行先空着。
+  const counted = isCounted(r);
+
+  // 轮到我：重掷直接点骰子，涌动在涌动那一行，别的用平常的待选区。没结算完才归这个面板管。
+  const ask = asking(choice, r, [me.name, foe.name], view, name);
+  const surging = ask.mine?.kind === "surge";
+
+  const weapon = weaponName(r, view, pkg);
+  const armed = weapon && weaponLabel(weapon, view.zones, pkg.cards, r.weaponCardId!);
+  const melee = r.measure?.ranged === false;
+  const distance = r.measure?.distance ?? null;
+  const pool = (side: "attack" | "defense") => (
+    <div className={side === "defense" ? "duel-pool foe" : "duel-pool"}>
+      <StageDice roll={r} pool={side} dice={pkg.dice} rolling={rolling} reroll={step > 0 ? ask.reroll : undefined} sending={sending} onResolve={onResolve} empty={side === "defense" ? "没有防御骰" : "没有骰子"} />
+      {step > 0 && <Extras items={diceNotes(r, side, look)} dice={pkg.dice} />}
+    </div>
+  );
+
+  return (
+    <StageShell label={`${me.name}攻击${foe.name}`} shell={shell} end={end} miss={hit.hit === false} waiting={ask.waiting}>
+      <div className="duel-sides">
+        <Side who={me}>
+          <span className="duel-with">{armed ?? (melee ? "近战攻击" : "远程攻击")}</span>
+        </Side>
+        <span className="duel-mid">
+          {melee ? <IconMelee size={22} /> : <IconRanged size={22} />}
+          <b>{melee ? "近战" : distance === null ? "远程" : `${distance} 格`}</b>
+        </span>
+        <Side who={life ? { ...foe, left: done ? life.after : life.before, max: life.max } : foe} foe />
+        {pool("attack")}
+        {pool("defense")}
+      </div>
+
+      <div className="duel-rows battle">
+        {step > 0 && ask.reroll.size > 0 && <RerollRow ask={ask} options={ask.others} sending={sending} onResolve={onResolve} />}
+        <StageRow name="命中" shown={step >= 1} value={step >= 1 && hit.hit !== null && (hit.hit ? "命中" : "未命中")} tone={hit.hit === false ? "bad" : "good"}>
+          {step >= 1 && hit.text}
+          {step >= 1 && hit.why && <p className="duel-why">{hit.why}</p>}
+        </StageRow>
+        <StageRow name="涌动" shown={step >= 2 && counted} value={step >= 2 && counted && <Left n={surge.left} />}>
+          {step >= 2 && counted && surge.text}
+          {step >= 2 && surge.spent.length > 0 && (
+            <ul className="duel-surges">
+              {surge.spent.map((s, i) => (
+                <li key={i}>
+                  <Cost n={s.cost} />
+                  {unquoted(s.label)}
+                </li>
+              ))}
+            </ul>
+          )}
+          {step >= 2 && surging && <SurgeButtons choice={ask.mine!} sending={sending} onResolve={onResolve} />}
+        </StageRow>
+        <StageRow name="伤害" shown={step >= 3 && counted} value={step >= 3 && counted && <>{damage.net}<small className="unit">点</small></>}>
+          {step >= 3 && counted &&
+            (damage.terms.length ? (
+              <Sum terms={damage.terms} />
+            ) : (
+              "没打中，不算伤害"
+            ))}
+        </StageRow>
+        <StageRow name="目标" shown={settled} value={settled && fate} tone="bad">
+          {life && (
+            <>
+              生命 {life.before}
+              {settled && life.after !== life.before && ` → ${life.after}`} / {life.max}
+              <LifeBar left={life.before} max={life.max} after={settled ? life.after : undefined} />
+            </>
+          )}
+          {!life && settled && (r.damageSuffered != null ? `实际扣掉 ${r.damageSuffered} 点生命` : foe.name)}
+          {settled && <Aftermath roll={r} look={look} />}
+        </StageRow>
+      </div>
+      {done && ask.mine && !ask.reroll.size && !surging && <div className="duel-ask">{panel}</div>}
+      {done && r.attackDetails && r.attackDetails.length > 0 && (
+        <details className="roll-details">
+          <summary>逐步明细</summary>
+          <ol>
+            {r.attackDetails.map((d, i) => (
+              <li key={i}>{d}</li>
+            ))}
+          </ol>
+        </details>
+      )}
+    </StageShell>
+  );
+}
+
+const Left = ({ n }: { n: number }) => (
+  <>
+    <small>剩</small>
+    {n}
+    <small className="unit">点</small>
+  </>
+);
+
+const Cost = ({ n }: { n: number }) => (
+  <i className="s-surge" title={`花 ${n} 点涌动`}>
+    {Array.from({ length: n }, (_, i) => (
+      <SurgeIcon key={i} />
+    ))}
+  </i>
+);
+
+/** 花涌动的按钮：花几点、换什么，下面写选了以后会怎样。 */
+function SurgeButtons({ choice, sending, onResolve }: { choice: ChoiceView; sending: boolean; onResolve: (id: string) => void }) {
+  return (
+    <span className="duel-options surge">
+      {(choice.options ?? []).map((o: ChoiceOption) => {
+        const cost = Number(/^花 (\d+) 点：/.exec(o.label)?.[1] ?? 0);
+        return (
+          <button key={o.id} type="button" className={cost ? undefined : "pass"} disabled={sending} onClick={() => onResolve(o.id)}>
+            <span>
+              {cost > 0 && <Cost n={cost} />}
+              {cost > 0 ? unquoted(optionParts(o.label, false)[1]) : optionLabel(o.label, choice.prompt)}
+            </span>
+            {o.preview && <small>{o.preview}</small>}
+          </button>
+        );
+      })}
+    </span>
+  );
+}
+
+/** 骰子下面的小字：多出来的骰子是谁给的，哪颗重掷过、原来是什么。 */
+function diceNotes(r: Roll, side: "attack" | "defense", look: Lookup) {
+  const s = r.steps;
+  if (!s) return [];
+  const here = (i: number) => r.dice[i]?.pool === side;
+  const def = (i: number) => look.pkg.dice.find((d) => d.id === r.dice[i].dieId);
+  return [
+    ...s.attackSources.filter((x) => here(x.dieIndex)).map((x) => ({ key: `s${x.dieIndex}`, dieId: r.dice[x.dieIndex].dieId, count: 1, text: x.source })),
+    ...s.rerolls.filter((x) => here(x.dieIndex)).map((x, i) => ({
+      key: `r${i}`, dieId: r.dice[x.dieIndex].dieId, count: 1,
+      text: `${x.source ? `${x.source}：` : ""}重掷，${faceText(def(x.dieIndex)?.faces[x.fromFace])} 换成 ${faceText(def(x.dieIndex)?.faces[x.toFace])}`,
+    })),
+  ];
+}
+
+const REASON = { blast: "爆炸波及", cleave: "顺劈", effect: "效果" };
+
+/** 打完带来的别的变化：波及到谁、谁多了什么状态。 */
+function Aftermath({ roll: r, look }: { roll: Roll; look: Lookup }) {
+  const s = r.steps;
+  if (!s || (!s.others.length && !s.conditions.length)) return null;
+  return (
+    <ul className="duel-after">
+      {s.others.map((o, i) => (
+        <li key={`o${i}`}>
+          {REASON[o.reason]}：{o.label} 受到 {o.damage} 点伤害
+        </li>
+      ))}
+      {s.conditions.map((c, i) => {
+        const def = look.pkg.conditions.find((x) => x.id === c.conditionId);
+        return (
+          <li key={`c${i}`}>
+            {figureName(look.view.figures.find((f) => f.id === c.figureId), look.units)} {c.change === "gained" ? "获得" : "去掉"}
+            <b style={{ color: def?.color }}>{def ? zhName(def) : c.conditionId}</b>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

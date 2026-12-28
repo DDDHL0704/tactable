@@ -42,12 +42,43 @@ internal static class ModePreset
         return room;
     }
 
+    private static TrackerView NextValue(BoardState board, TrackerView before, long value) =>
+        value > before.Value && board.Story?.TrackersWithIncreaseBlocked.Contains(before.Id) == true
+            ? before : WithTrackerValue(before, value);
+
+    internal static int? ThreatPerRound(RoomState room)
+    {
+        var board = room.Board;
+        var story = board.Story;
+        if (room.Mode != "campaign" || story?.ResultId is not null || board.PreparingStatusDeployment
+            || story?.StatusStartPending == true || board.Trackers.Find(t => t.Id == Threat && !t.Hidden) is not { } before
+            || !board.Trackers.Any(t => t.Id == ThreatLevel && !t.Hidden))
+            return null;
+
+        // 按剧本有没有私下改变增量的规则统一省略，不能让字段的出现暴露事件是否触发。
+        var script = room.Package.Scenarios.FirstOrDefault(s => s.Id == room.ScenarioId)?.Script;
+        if (script?.Events.Any(e => e.Actions?.Any(a =>
+            a is { Type: "status.setRules", IncreaseThreat: not null } or { Type: "tracker.blockIncrease", Id: Threat }
+            && (!StoryVisibility.Allows(e.Audience, null) || !StoryVisibility.Allows(a.Audience, null))) == true) == true)
+            return null;
+
+        // 增长前还能响应，不能预判玩家会不会使用。只查公开牌区，不查手牌。
+        if (room.Package.Effects?.Any(e => e.Timing.Any(RuleTiming.IsResourceResponse)
+            && (e.Source.Kind != "card" || board.Zones.Any(z => z.Kind == "play" && z.Cards.Any(c =>
+                c.FaceUp && c.SecretOwner is null && c.DefId == e.Source.Ref)))) == true)
+            return null;
+
+        var level = EffectRuntime.TrackerValue(board, ThreatLevel);
+        var after = story?.SkipStatusThreatIncrease == true ? before : NextValue(board, before, (long)before.Value + level);
+        if (story?.AllyThreatPayments > 0)
+            after = NextValue(board, after, (long)after.Value + 2);
+        return after.Value >= before.Value ? after.Value - before.Value : null;
+    }
+
     internal static TrackerView SetTracker(RoomState room, BoardState board, int index, long value)
     {
         var before = board.Trackers[index];
-        if (value > before.Value && board.Story?.TrackersWithIncreaseBlocked.Contains(before.Id) == true)
-            return before;
-        var updated = WithTrackerValue(before, value);
+        var updated = NextValue(board, before, value);
         board.Trackers[index] = updated;
         if (updated.Value != before.Value)
             MissionValues.RefreshHealth(room, board, updated.Id);

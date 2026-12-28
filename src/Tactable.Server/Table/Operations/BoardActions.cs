@@ -213,7 +213,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         if (reason is null && rules?.Board.Activation?.FigureId == figure.Id
             && board.ActionState.BlockedActions.Contains("move"))
             throw new OperationError("本次激活不能执行移动");
-        var destination = x is { } left && y is { } top ? CellLabel.For(left, top) : "备战区";
+        var destination = x is { } left && y is { } top ? LogLocation.To(room, board, left, top) : "到备战区";
         var label = GroupDisplay.Figure(board, figure);
         var path = input.Property("path");
         if (reason is null && figure.X is not null && figure.Y is not null)
@@ -237,7 +237,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
                 board.ActionState = board.ActionState with { MovementPoints = board.ActionState.MovementPoints - cost };
                 board.Figures[index] = figure with { X = x, Y = y, W = end.W, H = end.H };
             }
-            return $"移动 {label} 到 {destination}，花费 {cost} 点{rules?.OperationMovement?.ExtraText()}";
+            return $"移动 {label}{destination}，花费 {cost} 点{rules?.OperationMovement?.ExtraText()}";
         }
 
         if (x is not null && board.Groups.Find(g => g.Id == figure.GroupId) is { SetAside: true } reserved)
@@ -288,7 +288,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             && board.Figures.Where(item => item.GroupId == figure.GroupId && !item.Defeated && !item.IsWithdrawn)
                 .All(EffectRuntime.InPlay))
             GroupAttachments.Deployed(rules, board.Groups.Single(group => group.Id == figure.GroupId));
-        return reason is null ? $"移动 {label} 到{destination}" : $"手动修正 {label} 到 {destination}，理由：{reason}";
+        return reason is null ? $"移动 {label}{destination}" : $"手动修正 {label}{destination}，理由：{reason}";
     }
 
     private string AdjustFigure()
@@ -398,7 +398,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             BackColor = def?.BackColor
         };
         board.Tokens.Add(AttackableOptions.Initialize(TokenFaces.Turn(token, token.FaceUp, seat), def?.Attackable));
-        return $"放置 {LogLabel(token)} 到{CellLabel.For(x, y)}";
+        return $"放置 {LogLabel(token)}{LogLocation.To(room, board, x, y)}";
     }
 
     // 剧本桌面的暗面日志只发给指挥官方，照旧写正面。其他桌面的日志双方都看得到。
@@ -427,7 +427,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         {
             var (x, y) = Cell();
             board.Tokens[index] = token with { X = x, Y = y };
-            return $"移动 {LogLabel(token)} 到{CellLabel.For(x, y)}";
+            return $"移动 {LogLabel(token)}{LogLocation.To(room, board, x, y)}";
         }
 
         return $"{verb}标记物 {LogLabel(token)}";
@@ -472,7 +472,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             id = groups.FirstOrDefault(group => group.EdgeIds.Contains(edge))?.Id ?? edge;
         }
         var door = DoorObjects.Find(board, groups, id) ?? throw new OperationError("找不到门");
-        var label = DoorLabel.For(board.Map, door);
+        var label = DoorLabel.ForLog(room, board, door);
         if (!DoorObjects.IsOpen(board, door))
         {
             DoorObjects.RequireManualOpening(room, board, door, seat);
@@ -511,7 +511,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         board.Map = closed;
         foreach (var (figure, move) in moves)
             FigureConditionHooks.MoveAlongPath(context, figure, [.. move.Path], true, false,
-                (end, report) => context.Log(DoorPush, $"{GroupDisplay.Figure(board, figure)} {FigureConditionHooks.ArrivalText(true, end)}",
+                (end, report) => context.Log(DoorPush, $"{GroupDisplay.Figure(board, figure)} {FigureConditionHooks.ArrivalText(context, true, end)}",
                     FigureDamage.Audience(board, figure.Id), report));
     }
 

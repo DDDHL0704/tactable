@@ -89,6 +89,10 @@ public sealed class AttackPipelineTests
         Assert.Equal(adjacent, preview.Surges.Any(s => s.Label.Contains("近身追击")));
         var offered = await player.Apply(Attack(attacker.Id, target.Id), token);
         Assert.Equal("surge", offered.Action.Choice?.Kind);
+        Assert.Null(offered.Action.Choice!.WaitText);
+        var waiting = await opponent.View(view => view.Seq == offered.Seq, token);
+        Assert.Equal("用涌动", waiting.Action.Choice?.WaitText);
+        Assert.Null(waiting.Action.Choice?.Options);
         Assert.Equal(adjacent, offered.Action.Choice!.Options!.Any(option => option.Label.Contains("近身追击")));
     }
 
@@ -1751,6 +1755,9 @@ public sealed class AttackPipelineTests
         Assert.Equal(1, Assert.Single(view.Rolls).Dice[0].RerollCount);
         Assert.Equal("surge", view.Action.Choice?.Kind);
         view = await player.Apply(Choose(view, "0"), token);
+        var steps = Assert.Single(view.Rolls).Steps!;
+        Assert.Equal(1, Assert.Single(steps.SurgesSpent).Cost);
+        Assert.Equal(new StepSurge(Dice: 2, Modifiers: 1, Evaded: 0, Spent: 1, Left: 2), steps.Surge);
         view = await player.Apply(Choose(view, "1"), token);
         if (view.Action.Choice?.Kind == "surge")
             view = await player.Apply(Choose(view, "finish"), token);
@@ -1819,6 +1826,8 @@ public sealed class AttackPipelineTests
             if (oppositeVisibilityCopy)
                 Assert.Equal(2, view.Action.Choice!.Options!.Count(o => o.Label.Contains("打标记（第 ")));
             view = await player.Apply(Choose(view, "0"), token);
+            Assert.Equal(visibility == "all" ? "打标记" : "涌动能力",
+                Assert.Single(Assert.Single(view.Rolls).Steps!.SurgesSpent).Label);
             // 公开的同名项只有一个，不能从编号推知有暗牌。
             Assert.Contains($"花费 1 点涌动，使用「{(visibility == "all" ? "打标记" : "涌动能力")}」。",
                 Assert.Single(view.Rolls).AttackDetails!);
@@ -2881,6 +2890,55 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData("all")]
+    [InlineData("p2")]
+    public async Task RemovedDiceUseOnlyPublicSourcesInPreviewAndBothRollViews(string visibility)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            var scenario = package["scenarios"]!.AsArray().First()!;
+            scenario["nameZh"] = "演练任务";
+            package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p2-unit-1")!["size"] =
+                JsonNode.Parse("""{"w":1,"h":1}""");
+            package["effects"] = JsonNode.Parse($$"""
+                [{"id":"adjust-pool","schemaVersion":1,"source":{"kind":"scenario","ref":"{{scenario["id"]}}"},
+                  "mode":"triggered","visibility":"{{visibility}}","timing":["attack.dicePool"],"operations":[
+                    {"type":"removeDie","pool":"defense","count":2},
+                    {"type":"replaceDie","pool":"attack","from":"strike","to":"green"}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 2, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var request = Attack(attacker.Id, target.Id);
+        var preview = await player.Invoke<AttackPreview>("QueryAttackPreview", [request], token);
+        Assert.True(preview.CanSubmit, preview.Reason);
+        var expected = new PreviewDie("guard", visibility == "all" ? "演练任务" : null);
+        Assert.Equal(expected, Assert.Single(preview.RemovedDefenseDice!));
+        Assert.Null(preview.RemovedAttackDice);
+        Assert.Empty(preview.DefenseDice);
+        var replacement = Assert.Single(preview.AttackDice);
+        Assert.Equal("green", replacement.DieId);
+        Assert.Equal(expected.Source ?? "攻击效果", replacement.Source);
+
+        var view = await player.Apply(request, token);
+        var other = await opponent.View(v => v.Seq == view.Seq, token);
+        foreach (var roll in new[] { Assert.Single(view.Rolls), Assert.Single(other.Rolls) })
+        {
+            Assert.Equal(expected, Assert.Single(roll.Steps!.RemovedDefenseDice!));
+            Assert.Null(roll.Steps.RemovedAttackDice);
+            Assert.Equal(replacement.Source, Assert.Single(roll.Steps.AttackSources).Source);
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task InsertedAttackCanClearOnlyItsDefenseDice(bool removeAttackDie)
@@ -2949,6 +3007,21 @@ public sealed class AttackPipelineTests
         Assert.Equal(removeAttackDie ? 0 : 1, inserted.Dice.Length);
         Assert.Equal(1, normal.Modifiers.Block);
         Assert.Equal(1, inserted.Modifiers.Block);
+        Assert.Empty(inserted.Steps!.AttackSources);
+        Assert.Single(normal.Steps!.RemovedDefenseDice!);
+        // 清空包含目标基础骰和追加攻击自带的骰，不含被禁止加入的效果骰。
+        var cleared = inserted.Steps.RemovedDefenseDice!;
+        Assert.Equal(2, cleared.Length);
+        Assert.All(cleared, die =>
+        {
+            Assert.Equal("guard", die.DieId);
+            Assert.NotNull(die.Source);
+        });
+        if (removeAttackDie)
+            Assert.Equal(new PreviewDie("strike", cleared[0].Source), Assert.Single(inserted.Steps.RemovedAttackDice!));
+        else
+            Assert.Null(inserted.Steps.RemovedAttackDice);
+        Assert.Contains(inserted.Steps.Modifiers, m => m.Field == "block" && m.Amount == 1 && m.Source != null);
         Assert.True(inserted.Applied);
     }
 
@@ -3773,14 +3846,14 @@ public sealed class AttackPipelineTests
             var selecting = await player.Apply(Attack(attacker, defender), token);
             var choice = Assert.IsType<ChoiceView>(selecting.Action.Choice);
             Assert.Equal("attack.cell", choice.Kind);
-            Assert.StartsWith("第 2 行第 4 列，距离 ", choice.Options![0].Label);
-            Assert.StartsWith("第 2 行第 5 列，距离 ", choice.Options[1].Label);
+            Assert.StartsWith("第 2 行第 4 列，相距 ", choice.Options![0].Label);
+            Assert.StartsWith("第 2 行第 5 列，相距 ", choice.Options[1].Label);
             Assert.Equal(2, choice.OptionCount);
             Assert.Equal(1, selecting.Action.ActionsLeft);
             Assert.Empty(selecting.Rolls);
             Assert.Empty(stages);
             var waiting = await opponent.View(view => view.Seq == selecting.Seq, token);
-            Assert.Equal(new ChoiceView(2) { Attack = new(attacker, new("figure", defender), null, null) }, waiting.Action.Choice);
+            Assert.Equal(new ChoiceView(2) { Attack = new(attacker, new("figure", defender), null, null), WaitText = "选目标占格" }, waiting.Action.Choice);
             Assert.Equal("p1", waiting.Action.WaitingFor);
             Assert.Equal("这个待选由另一方选择",
                 (await opponent.Do(Choose(selecting, "1"), token)).Error);
@@ -3791,6 +3864,11 @@ public sealed class AttackPipelineTests
             Assert.Equal(new Cell(4, 1), roll.TargetCell);
             Assert.Equal(3, roll.Measure!.Distance);
             Assert.Equal(new[] { "strike", "green", "guard" }, roll.Dice.Select(die => die.DieId));
+            var pending = Assert.IsType<AttackSteps>(roll.Steps);
+            Assert.Equal(new DieSource(1, "专注"), Assert.Single(pending.AttackSources));
+            Assert.Equal(3, pending.Accuracy.Need);
+            Assert.Empty(pending.Rerolls);
+            Assert.Equal(pending.Target!.Before, pending.Target.After);
             Assert.All(roll.Dice, die => Assert.InRange(die.Face, 0, 5));
             Assert.Null(roll.Seed);
             Assert.Contains(rolled.Log, entry => entry.Text.Contains("攻击骰") && entry.Text.Contains("伤害"));
@@ -3810,6 +3888,7 @@ public sealed class AttackPipelineTests
         var current = await restored.Connect(roomId, "巡逻队", token);
         Assert.Equal(rolled.Action.Choice!.Id, current.Action.Choice!.Id);
         Assert.Equal(Assert.Single(rolled.Rolls).Dice, Assert.Single(current.Rolls).Dice);
+        Assert.Equal(Assert.Single(rolled.Rolls).Steps!.AttackSources, Assert.Single(current.Rolls).Steps!.AttackSources);
         current = await restored.Apply(Choose(current, "0"), token);
         Assert.DoesNotContain(RuleTiming.AfterAction, stages);
         Assert.Equal(1, Assert.Single(current.Rolls).Dice[0].RerollCount);
@@ -3836,6 +3915,20 @@ public sealed class AttackPipelineTests
         Assert.NotNull(completed.Seed);
         Assert.True(completed.Tally!.Hit);
         Assert.Equal(3, completed.Tally.NetDamage);
+        var steps = Assert.IsType<AttackSteps>(completed.Steps);
+        var rerolled = Assert.Single(steps.Rerolls);
+        Assert.Equal(0, rerolled.DieIndex);
+        Assert.Equal("p1", rerolled.Seat);
+        Assert.Equal(Assert.Single(rolled.Rolls).Dice[0].Face, rerolled.FromFace);
+        Assert.Equal(completed.Dice[0].Face, rerolled.ToFace);
+        Assert.Equal(completed.Tally.Accuracy, steps.Accuracy.Total);
+        Assert.Equal(completed.Tally.NetDamage, steps.Damage.Net);
+        Assert.Equal(completed.Tally.NetSurge, steps.Surge.Left);
+        Assert.Equal(2, steps.Surge.Spent);
+        Assert.Equal(2, steps.SurgesSpent.Sum(s => s.Cost));
+        Assert.True(steps.Target!.Defeated);
+        Assert.Equal(0, steps.Target.After);
+        Assert.Contains(steps.Conditions, c => c == new StepCondition(attacker, "focus", "removed"));
         Assert.Equal(2, completed.Modifiers.SurgeSpent);
         Assert.Contains(completed.AttackDetails!, line => line.Contains("花费 2，剩余 0"));
         Assert.Equal(2, completed.AttackDetails!.Count(line => line.StartsWith("花费 1 点涌动")));
@@ -3932,11 +4025,11 @@ public sealed class AttackPipelineTests
         Assert.True(roll.Applied);
         Assert.False(roll.Tally!.Hit);
         Assert.Equal(0, roll.Tally.NetDamage);
-        Assert.Contains(roll.AttackDetails!, line => line.Contains(dodge ? "未命中（闪避成功）" : "未命中（精度 0"));
+        Assert.Contains(roll.AttackDetails!, line => line.Contains(dodge ? "未命中（闪避成功）" : "未命中（掷出距离 0"));
         Assert.Equal("主目标实际受到 0 点伤害。", roll.AttackDetails![^1]);
         Assert.Equal(0, current.Figures.Single(figure => figure.Id == defender).Damage);
         Assert.Empty(current.Figures.Single(figure => figure.Id == defender).Conditions);
-        Assert.Contains(current.Log, entry => entry.Text.Contains(dodge ? "闪避成功" : "精度 0"));
+        Assert.Contains(current.Log, entry => entry.Text.Contains(dodge ? "闪避成功" : "掷出距离 0"));
     }
 
     [Theory]
@@ -3959,7 +4052,7 @@ public sealed class AttackPipelineTests
 
         Assert.Equal("请先开始激活", (await player.Do(Attack(attacker, defender), token)).Error);
         var active = await player.Apply(new { type = "activation.start", groupId = attacking.GroupId }, token);
-        Assert.Equal("没有合法目标", active.Action.Available.Single(item => item.Type == "attack").Reason);
+        Assert.Equal("近战范围内没有敌人，最近的相距 2 格", active.Action.Available.Single(item => item.Type == "attack").Reason);
         Assert.Equal("当前轮到对方", (await enemy.Do(Attack(attacker, defender), token)).Error);
         Assert.Equal("不能攻击自己", (await player.Do(Attack(attacker, attacker), token)).Error);
         Assert.Equal("目标不相邻", (await player.Do(Attack(attacker, defender), token)).Error);
@@ -4076,7 +4169,7 @@ public sealed class AttackPipelineTests
         Assert.Equal((3, 1), (dropped.X, dropped.Y));
         var stored = Assert.Single(app.Services.GetRequiredService<RoomStore>().LoadActive(), room => room.RoomId == roomId);
         Assert.DoesNotContain(marker.Id, stored.Board.Interaction.Carriers.Keys);
-        Assert.Contains(settled.Log, entry => entry.Seq == settled.Seq && entry.Text.Contains("任务标记 落在"));
+        Assert.Contains(settled.Log, entry => entry.Seq == settled.Seq && entry.Text.Contains("任务标记 落地"));
 
         await commander.Apply(new { type = "undo" }, token);
         var restored = Assert.Single(app.Services.GetRequiredService<RoomStore>().LoadActive(), room => room.RoomId == roomId);
@@ -4452,6 +4545,14 @@ public sealed class AttackPipelineTests
         var roll = Assert.Single(current.Rolls);
         Assert.Equal(1, roll.Tally!.NetDamage);
         Assert.Equal(replaceDamage ? 0 : 1, roll.DamageSuffered);
+        var steps = Assert.IsType<AttackSteps>(roll.Steps);
+        Assert.Equal(roll.DamageSuffered, steps.Target!.Before - steps.Target.After);
+        Assert.Equal(replaceDamage ? 0 : 7, steps.Others.Where(o => o.FigureId == adjacent).Sum(o => o.Damage));
+        if (!replaceDamage)
+        {
+            Assert.Contains(steps.Others, o => o.Reason == "blast");
+            Assert.Contains(steps.Others, o => o.Reason == "cleave");
+        }
         if (replaceDamage)
             Assert.Contains("主目标的 1 点攻击伤害改为 0。", roll.AttackDetails!);
 
@@ -4627,6 +4728,8 @@ public sealed class AttackPipelineTests
         Assert.Contains("stun", conditions);
         Assert.Contains("hidden", conditions);
         Assert.Contains("slow", conditions);
+        foreach (var id in new[] { "stun", "hidden", "slow" })
+            Assert.Contains(new StepCondition(target.Id, id, "gained"), Assert.Single(resolved.Rolls).Steps!.Conditions);
     }
 
     [Theory]

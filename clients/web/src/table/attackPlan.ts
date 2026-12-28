@@ -1,0 +1,218 @@
+// 攻击确认面板要摆的数据：谁打谁、骰子从哪来、伤害分布怎么画。命中率和期望都用服务器给的，这里不推算规则。
+
+import type { AttackPreview, AttackTarget, ConditionDef, ContentPackage, Figure, Owner, Roll, SourcedDie, SourcedModifier, TableView, TokenDef, UnitDef } from "../api/types";
+import { faceOf, figureFace, maxHealth } from "./activation";
+import { figureName, tokenLook, tokenName, zhName } from "./labels";
+import { objectHost, objectParts, type DoorObject } from "./objects";
+import { heldWeapons } from "./weapons";
+
+type Cell = { x: number; y: number };
+
+/** 桌面上找人、找物件要用的几张表，由 Table 备好传进来。 */
+export type Lookup = {
+  view: TableView;
+  pkg: ContentPackage;
+  units: Map<string, UnitDef>;
+  tokenDefs: Map<string, TokenDef>;
+  doors: DoorObject[];
+};
+
+/** 面板上的一方。end 是这一下打满了会怎样：没负伤的英雄是负伤，别的棋子是击败，门和物件是摧毁。 */
+export type Combatant = {
+  name: string;
+  seat: Owner | null;
+  image: string | null;
+  color: string | null;
+  left: number;
+  max: number;
+  conditions: ConditionDef[];
+  end: "负伤" | "击败" | "摧毁";
+};
+
+const remaining = (max: number, damage: number | null | undefined) => ({ left: Math.max(0, max - (damage ?? 0)), max });
+
+function figureSide(f: Figure, { view, pkg, units }: Lookup): Combatant {
+  const unit = units.get(f.unitDefId);
+  const hero = Boolean(view.groups.find((g) => g.id === f.groupId)?.heroId);
+  return {
+    name: figureName(f, units),
+    seat: f.owner,
+    image: unit?.image ?? null,
+    color: null,
+    ...remaining(maxHealth(f, faceOf(unit, f)), f.damage),
+    conditions: f.conditions.flatMap((id) => pkg.conditions.filter((c) => c.id === id)),
+    end: hero && !f.flags.wounded ? "负伤" : "击败",
+  };
+}
+
+/** 攻击目标是谁；目标已经不在桌上时是 null，面板跟着收起。gone 为真时刚被打倒的棋子也算（战斗过程要接着画它）。 */
+export function combatant(target: AttackTarget, look: Lookup, gone = false): Combatant | null {
+  if (target.kind === "figure") {
+    const f = look.view.figures.find((x) => x.id === target.id);
+    return f && (gone || (!f.defeated && f.x !== null)) ? figureSide(f, look) : null;
+  }
+  if (target.kind === "token") {
+    const t = look.view.tokens.find((x) => x.id === target.id);
+    if (t?.health == null) return null;
+    const def = t.defId ? look.tokenDefs.get(t.defId) : undefined;
+    const face = tokenLook(t, def);
+    return { name: tokenName(t, def), seat: t.owner, image: face.image ?? null, color: face.color, ...remaining(t.health, t.damage), conditions: [], end: "摧毁" };
+  }
+  const d = look.doors.find((x) => x.id === target.id);
+  if (d?.health == null) return null;
+  return { name: d.name ?? "门", seat: null, image: null, color: null, ...remaining(d.health, d.damage), conditions: [], end: "摧毁" };
+}
+
+/** 桌上找不到、或者自己看不见的那一方，只有名字。 */
+export const nobody = (name: string, seat: Combatant["seat"]): Combatant => ({ name, seat, image: null, color: null, left: 0, max: 0, conditions: [], end: "击败" });
+
+/** 掷骰的一方；看不见的（暗面）只写座位颜色。 */
+export const roller = (r: Pick<Roll, "attackerFigureId" | "seat">, look: Lookup) =>
+  (r.attackerFigureId ? combatant({ kind: "figure", id: r.attackerFigureId }, look, true) : null) ?? nobody("对方", r.seat);
+
+/** 检定对着谁：门、标记物有没有生命都算，不画生命。 */
+export function checkTarget(target: AttackTarget, look: Lookup): Combatant | null {
+  if (target.kind === "figure") return combatant(target, look, true);
+  const plain = { left: 0, max: 0, conditions: [], end: "摧毁" as const };
+  const t = target.kind === "token" ? look.view.tokens.find((x) => x.id === target.id) : undefined;
+  if (t) {
+    const def = t.defId ? look.tokenDefs.get(t.defId) : undefined;
+    const face = tokenLook(t, def);
+    return { name: tokenName(t, def), seat: t.owner, image: face.image ?? null, color: face.color, ...plain };
+  }
+  const d = look.doors.find((x) => x.id === target.id);
+  return d ? { name: d.name ?? "门", seat: null, image: null, color: null, ...plain } : null;
+}
+
+/** 大型棋子和多格物件要定瞄准哪一格：给出它占的格。只占一格的、门都不用选，是空的。 */
+export function aimCells(target: AttackTarget, view: TableView): Cell[] {
+  if (target.kind === "figure") {
+    const f = view.figures.find((x) => x.id === target.id);
+    if (!f || f.x === null || f.y === null || f.w * f.h < 2) return [];
+    return Array.from({ length: f.w * f.h }, (_, i) => ({ x: f.x! + (i % f.w), y: f.y! + Math.floor(i / f.w) }));
+  }
+  if (target.kind !== "token") return [];
+  const t = view.tokens.find((x) => x.id === target.id);
+  const parts = t ? objectParts(view.tokens, objectHost(view.tokens, t)) : [];
+  return parts.length < 2 ? [] : parts.map(({ x, y }) => ({ x, y }));
+}
+
+export const cellKey = (c: Cell) => `${c.x},${c.y}`;
+
+/**
+ * 默认瞄准哪一格：看得见的里面最近的，远程少一格距离就好打一格。几格一样近时用玩家点中的那一格。
+ * 还没量出来、或者一格都看不见，就按点中的那一格，能不能打由服务器说。
+ */
+export function nearestCell(cells: Cell[], measured: Map<string, { distance: number | null; los: boolean }>, clicked?: Cell): Cell | undefined {
+  const seen = cells.flatMap((c) => {
+    const m = measured.get(cellKey(c));
+    return m?.los && m.distance !== null ? [{ c, d: m.distance }] : [];
+  });
+  if (!seen.length) return clicked ?? cells[0];
+  const near = Math.min(...seen.map((s) => s.d));
+  const best = seen.filter((s) => s.d === near).map((s) => s.c);
+  return best.find((c) => c.x === clicked?.x && c.y === clicked?.y) ?? best[0];
+}
+
+/**
+ * 服务器还没给预览时先摆什么：只有单位和武器上印着的骰子，不算命中和期望。
+ * 手动掷骰（出手的不是正在行动的棋子）交的也是这一份。
+ */
+export function printedDice(attacker: Figure, target: AttackTarget, weaponId: string | null, { view, pkg, units }: Lookup) {
+  const hand = heldWeapons(attacker, view, pkg);
+  const used = hand.find((w) => w.id === weaponId) ?? hand[0];
+  const attack = (used ?? figureFace(units.get(attacker.unitDefId), attacker, view, pkg))?.attack;
+  const foe = target.kind === "figure" ? view.figures.find((f) => f.id === target.id) : undefined;
+  return {
+    weaponCardId: used?.id,
+    type: attack?.type ?? ("ranged" as const),
+    diceChoice: attack?.diceChoice ?? null,
+    attack: attack?.dice ?? [],
+    // 标记物和门没有防御骰，任务规则给的防御由玩家自己加骰或改修正。
+    defense: foe ? (faceOf(units.get(foe.unitDefId), foe)?.defense ?? []) : [],
+  };
+}
+
+/** 挑骰子时这一种还能不能再加一颗：总数、每种骰的上限、同一颜色的上限都算上。 */
+export function canPickDie(id: string, picked: string[], rule: NonNullable<UnitDef["attack"]["diceChoice"]>, pkg: Pick<ContentPackage, "dice">): boolean {
+  if (picked.length >= rule.count) return false;
+  if (picked.filter((x) => x === id).length >= (rule.limits[id] ?? rule.count)) return false;
+  const color = (x: string) => pkg.dice.find((d) => d.id === x)?.color.toLowerCase();
+  return rule.maxPerColor == null || picked.filter((x) => color(x) === color(id)).length < rule.maxPerColor;
+}
+
+/** 概率写成百分数。四舍五入到 0 或 100 的不照写，免得把“差一点”看成“一定”。 */
+export function percent(p: number): string {
+  if (p >= 1 - 1e-9) return "100%";
+  if (p <= 1e-9) return "0%";
+  const n = Math.round(p * 100);
+  return n < 1 ? "不到 1%" : `${Math.min(n, 99)}%`;
+}
+
+/** 平均数写一位小数，正好是整数就不带小数点。 */
+export const mean = (n: number) => n.toFixed(1).replace(/\.0$/, "");
+
+/** 伤害分布的一根柱子。from 到更大的都并进来时 more 为真；kills 是打到这么多目标就倒下。 */
+export type DamageBar = { from: number; more: boolean; p: number; kills: boolean };
+
+/** 伤害分布画成柱子：0 点起一格一根，中间掷不出来的也留位置；太多时把最高的几格并成最后一根。 */
+export function damageBars(damage: { value: number; p: number }[], left: number | null, max = 10): DamageBar[] {
+  const real = damage.filter((d) => d.p > 1e-9);
+  const top = Math.max(0, ...real.map((d) => d.value));
+  const last = Math.min(top, max - 1);
+  return Array.from({ length: last + 1 }, (_, from) => {
+    const more = from === last && top > last;
+    const p = real.filter((d) => (more ? d.value >= from : d.value === from)).reduce((n, d) => n + d.p, 0);
+    return { from, more, p, kills: left !== null && left > 0 && from >= left };
+  });
+}
+
+/** 打完平均还剩多少生命：打过头的不算成负数。 */
+export const leftAfter = (damage: { value: number; p: number }[], left: number) => damage.reduce((n, d) => n + d.p * Math.max(0, left - d.value), 0);
+
+export const FIELD: Record<SourcedModifier["field"], string> = { damage: "伤害", surge: "涌动", accuracy: "距离", pierce: "穿透", block: "格挡", evade: "闪避", dodge: "完全避开" };
+const DEFENSE = new Set<SourcedModifier["field"]>(["block", "evade", "dodge"]);
+
+export function modifierText(m: Pick<SourcedModifier, "field" | "amount">): string {
+  if (m.field === "dodge") return m.amount > 0 ? "完全避开" : "不能完全避开";
+  if (m.field === "pierce" && m.amount > 0) return `穿透 ${m.amount}`;
+  return `${m.amount > 0 ? "+" : "−"}${Math.abs(m.amount)} ${FIELD[m.field]}`;
+}
+
+/** 骰子和固定加成里要写明来源的：dieId 有值是多给的骰子（count 颗），没有就是一项加成。单位和武器自带的骰子不列。 */
+export type Extra = { key: string; dieId?: string; count: number; text: string };
+
+export function extras(side: "attack" | "defense", preview: Pick<AttackPreview, "attackDice" | "defenseDice" | "modifiers">): Extra[] {
+  const out = new Map<string, Extra>();
+  for (const d of (side === "attack" ? preview.attackDice : preview.defenseDice) satisfies SourcedDie[]) {
+    if (!d.source) continue;
+    const key = `${d.dieId}|${d.source}`;
+    const had = out.get(key);
+    out.set(key, { key, dieId: d.dieId, count: (had?.count ?? 0) + 1, text: d.source });
+  }
+  preview.modifiers.forEach((m, i) => {
+    if (m.amount === 0 || DEFENSE.has(m.field) !== (side === "defense")) return;
+    out.set(`m${i}`, { key: `m${i}`, count: 1, text: [modifierText(m), m.source].filter(Boolean).join("，") });
+  });
+  return [...out.values()];
+}
+
+/** 命中那一行怎么写。近战没有门槛就不提距离；要掷出的和相距的不一样（效果提高了门槛）时两个都写。 */
+export function hitText(p: Pick<AttackPreview, "weapon" | "distance" | "requiredAccuracy" | "odds">): string {
+  const near = p.weapon.type === "melee" ? "近战" : p.distance === null ? "" : `相距 ${p.distance} 格`;
+  if (p.requiredAccuracy === null) return near === "近战" ? "近战，不用比距离" : near;
+  const need = p.weapon.type === "melee" || p.requiredAccuracy !== p.distance ? `要掷出距离 ${p.requiredAccuracy}` : "";
+  return [near, need, p.odds ? `平均掷出${need ? "" : "距离"} ${mean(p.odds.accuracyMean)}` : ""].filter(Boolean).join("，");
+}
+
+/** 命中率那一格：一定中、一定不中用字，其余写百分数。 */
+export const hitOdds = (hit: number) => (hit >= 1 - 1e-9 ? "必中" : hit <= 1e-9 ? "打不中" : percent(hit));
+
+/** 骰子的短名：内容包里叫“蓝骰”，方块里只写“蓝”。 */
+export const dieShort = (def: { name: string; nameZh?: string | null } | undefined) => (def ? zhName(def).replace(/骰$/, "") || zhName(def) : "?");
+
+/** 服务器的规则文字给关键字套了【】，面板里旁边就有图标，不用再套。 */
+export const unquoted = (text: string) => text.replace(/[【】]/g, "");
+
+/** 没算进预览的那几句。前面已经写了“没算进去”，服务器句子开头的“未计入”、末尾的“概率未计入”就不重复。 */
+export const uncounted = (notes: string[]) => notes.map((n) => n.replace(/^未计入/, "").replace(/(，概率未计入)?。$/, "")).join("；");

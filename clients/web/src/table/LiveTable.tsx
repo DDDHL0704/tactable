@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { TableClient, type ConnectionState } from "../api/hub";
 import { stepping } from "../api/once";
 import { api } from "../api/rest";
-import type { ContentPackage, TableView } from "../api/types";
+import type { ContentPackage } from "../api/types";
 import { getIdentity } from "../identity";
 import { reviewFailed } from "../campaign/CampaignPage";
 import type { Ping } from "./MapView";
 import { dimPressed, watchPresses } from "./pressed";
 import { usePurse } from "./purse";
+import { caughtUp, useFollow } from "./useFollow";
 import { Table, type TableActions } from "./Table";
 
 /**
@@ -16,7 +17,8 @@ import { Table, type TableActions } from "./Table";
  * reviewOf 是从哪个战役存档的任务记录来回看的（#664）：进房被拒（房间已归档、找不到）就带着原因回那条记录。
  */
 export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: string }) {
-  const [view, setView] = useState<TableView | null>(null);
+  const { follow, push } = useFollow();
+  const view = follow?.view ?? null;
   const [pkg, setPkg] = useState<ContentPackage | null>(null);
   const [connection, setConnection] = useState<ConnectionState>("connecting");
   const [failure, setFailure] = useState<string | null>(null);
@@ -31,7 +33,7 @@ export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: str
     const { playerId, nickname } = getIdentity();
     const client = new TableClient(roomId, playerId, nickname || "玩家");
     clientRef.current = client;
-    const offView = client.onView(setView);
+    const offView = client.onView(push);
     const offState = client.onState((s) => {
       setConnection(s);
       setRefused(client.failure);
@@ -109,7 +111,7 @@ export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: str
   const client = clientRef.current!;
   const actions: TableActions = {
     do: (op) => {
-      const reply = client.do(op);
+      const reply = caughtUp(follow, (o) => client.do(o))(op);
       if (!stepping(op)) dimPressed(reply);
       return reply;
     },
@@ -117,12 +119,14 @@ export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: str
     queryReach: (id, mp) => client.queryReach(id, mp),
     queryMeasure: (from, to) => client.queryMeasure(from, to),
     queryCommandPlays: (plays) => client.queryCommandPlays(plays),
+    queryAttackPreview: (request) => client.queryAttackPreview(request),
+    queryInteractionPreview: (request) => client.queryInteractionPreview(request),
     ping: (x, y) => void client.ping(x, y),
     chat: (text) => void client.chat(text),
   };
   return (
     <>
-      <Table view={view} pkg={pkg} actions={actions} connection={connection} pings={pings} purse={purse} />
+      <Table view={view} follow={follow} pkg={pkg} actions={actions} connection={connection} pings={pings} purse={purse} />
       {archived ? (
         <Refused reason={view.campaignId ? "任务已归档" : "对局已归档"} campaignId={view.campaignId} />
       ) : refused ? (

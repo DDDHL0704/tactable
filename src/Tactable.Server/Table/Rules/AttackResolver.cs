@@ -138,7 +138,7 @@ internal static class AttackResolver
             AttackMissReason.InvalidTarget => "未命中（目标已不合法）",
             AttackMissReason.ForcedMiss => "未命中（效果使攻击失手）",
             AttackMissReason.Dodge => "未命中（闪避成功）",
-            AttackMissReason.InsufficientAccuracy => $"未命中（精度 {outcome.Accuracy}，需要 {outcome.RequiredAccuracy}）",
+            AttackMissReason.InsufficientAccuracy => $"未命中（掷出距离 {outcome.Accuracy}，需要 {outcome.RequiredAccuracy}）",
             _ => $"命中，造成 {outcome.Damage} 点伤害"
         };
         var details = new List<string>
