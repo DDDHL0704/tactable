@@ -993,8 +993,13 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const news = useStoryNews(live);
   const storyOn = news.told && !stageOn;
   // 换轮说一声变了什么，排在看结果、念剧情后面。任务打完了就不说了。
-  const { recap, open: openRound, done: closeRecap } = useRecap(live);
+  const { recap, open: openRound, done: closeRecap, cut: cutRecap } = useRecap(live);
   const recapOn = recap !== null && !stageOn && !storyOn && !armiesShown && !live.story?.result && !live.skirmishResult?.winner;
+  // 只报第几回合的那一道，正播着就开打了：算说完了，不等面板收起再从头播一遍、盖住地图。
+  // 只看开打的那一下；面板开着时才换的轮照旧等收起再说。
+  useEffect(() => {
+    if (stageOn) cutRecap();
+  }, [stageOn]);
   // 面板盖着地图时先攒着，收起来再冒：打完点“继续”，看得到谁头上掉了多少。
   const hits = useBursts(live, moments, stageOn || storyOn || recapOn, conditions);
   const bursts = useMemo(
@@ -1567,7 +1572,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             </>
           )}
         />
-        {recapOn && <RoundRecap key={`${recap.round} ${recap.at}`} recap={recap} pkg={pkg} units={units} seat={view.you} seatName={seatName} book={storyBook} onDone={closeRecap} />}
+        {recapOn && <RoundRecap key={`${recap.round} ${recap.at}`} recap={recap} pkg={pkg} units={units} seat={view.you} seatName={seatName} book={storyBook} topInset={hudBottom} onDone={closeRecap} />}
         <StoryLayer
           view={live}
           pkg={pkg}

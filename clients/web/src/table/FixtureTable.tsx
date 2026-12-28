@@ -89,8 +89,13 @@ export function FixtureTable() {
   }, []);
   useEffect(() => {
     if (!foe) return;
-    const t = setTimeout(() => foeTurn(latest.current, foe[1]).forEach(put), 2500);
-    return () => clearTimeout(t);
+    // 轮到自己做的那几步（红方自己增援）要看完上一步才会去点，隔几秒再走。
+    let at = 2500;
+    const timers = foeTurn(first, foe[1]).map((step) => {
+      if (step.log.at(-1)!.seat === step.you) at += 6000;
+      return setTimeout(() => put(step), at);
+    });
+    return () => timers.forEach(clearTimeout);
   }, []);
   const actions: TableActions = {
     do: caughtUp(follow, async (raw) => {
