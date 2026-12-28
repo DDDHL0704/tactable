@@ -2082,6 +2082,7 @@ function useHudBottom(onChange: (px: number) => void, onBase: (px: number) => vo
 
 function StatusHud({
   view,
+  spare,
   book,
   pkg,
   units,
