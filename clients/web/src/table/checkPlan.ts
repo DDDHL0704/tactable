@@ -55,7 +55,8 @@ export function checkResults(r: Roll, view: TableView): { lines: string[]; more:
   // “某某 与 某某 互动”面板顶上已经写着了，只有它一条时才留。
   // 触发了剧情就写到这一句为止：剧情带来的变化由接着弹出的剧情自己说。
   const story = all.findIndex((text) => text.includes("触发剧情「"));
-  const told = (story < 0 ? all : all.slice(0, story + 1)).filter((text) => !/^.+ 与 .+ 互动$/.test(text));
+  // 为什么触发（“门的状态满足条件，”）是给战报看的，这里只写触发了哪一段。
+  const told = (story < 0 ? all : all.slice(0, story + 1)).filter((text) => !/^.+ 与 .+ 互动$/.test(text)).map((text) => text.replace(/^.+，(触发剧情「.+」)。?$/, "$1"));
   const lines = told.length ? told : all;
   // 只多一条时直接写出来，“还有 1 条”占的地方一样大。
   return lines.length <= MOST + 1 ? { lines, more: 0 } : { lines: lines.slice(0, MOST), more: lines.length - MOST };

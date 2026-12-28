@@ -81,6 +81,12 @@ test("同一枚的几件事一件接一件冒，记账用的状态不冒", () =>
   assert.deepEqual(stack(up, list).map((b) => b.row), [0, 1, 2, 3]);
   // 前面的散了就从最低一行再来。
   assert.deepEqual(stack(up, list.map((b) => ({ ...b, start: b.start + 5000 }))).map((b) => b.row), [0, 1, 0, 1]);
+  // 斜着挨在一起的两枚：下面那枚第二行的“击败”和上面那枚第一行一样高，“负伤”就往上让一行；隔开的、窄的不让。
+  const near = (x, y, texts) => texts.map(([kind, text], n) => ({ id: `${x},${y}`, kind, text, key: `${x},${y}:${n}`, color: null, x, y, w: 1, h: 1, start: 0, delay: n * 380, row: 0 }));
+  const low = near(4, 5, [["hurt", "-6"], ["down", "击败"]]);
+  assert.deepEqual(stack([], [...low, ...near(5, 4, [["hurt", "负伤"]])]).map((b) => b.row), [0, 1, 1]);
+  assert.deepEqual(stack([], [...low, ...near(6, 4, [["hurt", "负伤"]])]).map((b) => b.row), [0, 1, 0]);
+  assert.deepEqual(stack([], [...near(4, 5, [["hurt", "-6"]]), ...near(5, 5, [["hurt", "-2"]])]).map((b) => b.row), [0, 0]);
   // 没分好坏的内容包，状态都冒。
   assert.equal(layBursts(marks, new Map([...defs].map(([id, d]) => [id, { ...d, category: undefined }])), 7, 1000, 0).length, 3);
 });
