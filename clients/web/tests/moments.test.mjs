@@ -29,7 +29,7 @@ test("挪位、掉血、开门、换轮各算一处变化", () => {
   const m = diffMoments(view(), view({ seq: 2, round: 2, figures: [figure({ x: 3, damage: 2 })], map: { id: "m", edges: [door(true)] } }), 0);
   assert.deepEqual(m.moved.map((s) => [s.id, s.trail]), [["f1", [[-2, 0], [0, 0]]]]);
   // 数字冒在挨打时站的格子上。
-  assert.deepEqual(m.marks.map((k) => [k.kind, k.text, k.x]), [["hurt", "-2", 1]]);
+  assert.deepEqual(m.marks.map((k) => [k.kind, k.text, k.x]), [["hurt", "-2", 1], ["come", "打开", 2.5]]);
   assert.deepEqual(m.doors.map((d) => d.edgeId), ["v:3,1"]);
   assert.equal(m.round, true);
 });

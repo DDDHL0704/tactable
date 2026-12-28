@@ -36,7 +36,7 @@ function cellsOf(prev: TableView, next: TableView, m: ReturnType<typeof diffMome
   const thing = (v: TableView, id: string) => v.figures.find((f) => f.id === id) ?? v.tokens.find((t) => t.id === id);
   for (const s of m?.moved ?? []) [prev, next].forEach((v) => add(thing(v, s.id)));
   for (const id of m?.placed ?? []) add(thing(next, id));
-  for (const k of m?.marks ?? []) add({ ...k, x: Math.max(0, Math.floor(k.x)), y: Math.max(0, Math.floor(k.y)) });
+  for (const k of m?.marks ?? []) if (k.kind !== "come") add({ ...k, x: Math.max(0, Math.floor(k.x)), y: Math.max(0, Math.floor(k.y)) });
   for (const d of m?.doors ?? []) {
     const at = /^[vh]:(\d+),(\d+)$/.exec(d.edgeId);
     if (at) add({ x: Math.min(next.map.width - 1, Number(at[1])), y: Math.min(next.map.height - 1, Number(at[2])) });
