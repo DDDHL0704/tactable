@@ -3573,7 +3573,7 @@ public sealed class AttackPipelineTests
             if (tagged)
                 units.Single(unit => (string?)unit!["id"] == "p1-unit-2")!["tags"] = new JsonArray("Support");
             package["effects"] = JsonNode.Parse("""
-                [{"id":"training-reroll","textZh":"集中火力：可以重掷一颗骰子。","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1",
+                [{"id":"training-reroll","textZh":"稳住准星：可以重掷一颗骰子。","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1",
                     "attackScope":{"kind":"attacker","relation":"self"}},
                   "mode":"triggered","timing":["attack.roll"],
                   "conditions":{"type":"all","all":[
@@ -3601,7 +3601,7 @@ public sealed class AttackPipelineTests
             Assert.Equal(new[] { "0", "finish" }, view.Action.Choice!.Options!.Select(option => option.Id));
             var rollId = Assert.Single(view.Rolls).Id;
             Assert.Equal(rollId, view.Action.Choice.RollId);
-            Assert.Equal("集中火力", view.Action.Choice.Source?.Ability);
+            Assert.Equal("稳住准星", view.Action.Choice.Source?.Ability);
             Assert.Equal(patrol.Label, view.Action.Choice.Source?.Label);
             // 选占格、选重掷和花涌动沿用同一个操作序号。先等防守方看到本次掷骰。
             var waiting = await defender.View(v => v.Rolls.Any(r => r.Id == rollId), token);
@@ -3612,7 +3612,7 @@ public sealed class AttackPipelineTests
             {
                 var steps = Assert.Single(result.Rolls).Steps!;
                 if (reroll)
-                    Assert.Equal(isPrivate ? "效果重掷" : "集中火力", Assert.Single(steps.Rerolls).Source);
+                    Assert.Equal(isPrivate ? "效果重掷" : "稳住准星", Assert.Single(steps.Rerolls).Source);
                 else
                     Assert.Empty(steps.Rerolls);
             }
