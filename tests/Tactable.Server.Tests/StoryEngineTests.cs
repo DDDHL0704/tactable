@@ -203,7 +203,8 @@ public sealed class StoryEngineTests
     [InlineData(2, 3)]
     [InlineData(3, 2)]
     [InlineData(4, 1)]
-    public async Task OpeningRoundUsesRegisteredHeroCount(int heroCount, int firstRound)
+    [InlineData(2, 3, true)]
+    public async Task OpeningRoundUsesRegisteredHeroCount(int heroCount, int firstRound, bool throughEvent = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -223,6 +224,14 @@ public sealed class StoryEngineTests
             [{"id":"done","winner":"p1","when":{"type":"round","timing":"end","rounds":[3]},
               "story":{"text":"巡查结束"}}]
             """);
+        if (throughEvent)
+        {
+            script["events"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"deadline","name":"轮末","story":{"text":"守候结束"},
+                 "when":{"type":"round","timing":"end","rounds":[3]}}
+                """));
+            script["results"]![0]!["when"] = JsonNode.Parse("""{"type":"event","eventId":"deadline","timing":"ever"}""");
+        }
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
 

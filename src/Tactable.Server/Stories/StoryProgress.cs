@@ -85,6 +85,13 @@ internal sealed partial class StoryEngine
             case { Type: "round", Timing: "end", RoundOffset: not null, EventId: { } id }
                 when PublicEvent(id):
                 return "roundLimit";
+            case { Type: "event", EventId: { } eventId } when script.Events.Any(e =>
+                e.Id == eventId && e.Mode != "manual" && StoryVisibility.Allows(e.Audience, null)
+                && e.When is { Type: "round", Timing: "end", Rounds: [var round] }
+                && round == board.Round && state.LastTriggered.GetValueOrDefault(eventId) == round):
+                return "roundLimit";
+            case { Type: "figure", State: "withdrawn", Op: null } when AllHeroes(condition)
+                && state.HeroGroups.IsSubsetOf(board.Figures.Where(f => f.IsWithdrawn).Select(f => f.GroupId)):
             case { Type: "figure", State: "wounded" } when AllHeroes(condition):
                 return "heroesWounded";
             case { Type: "tracker", Id: { } key } when board.Trackers.Find(t => t.Id == key) is { } tracker
