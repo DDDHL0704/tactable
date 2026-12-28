@@ -25,7 +25,7 @@ test("命中：写清掷出多少、要多少，没中写为什么", () => {
   assert.deepEqual(b.hitLine(roll({ steps: steps() })), { text: "掷出距离 6，要 4", hit: true, why: undefined });
   const more = steps({ accuracy: { dice: 3, modifiers: -2, surge: 2, total: 3, need: 5 }, modifiers: [{ field: "accuracy", amount: -2, source: "隐匿" }] });
   assert.deepEqual(b.hitLine(roll({ steps: more, tally: { ...TALLY, accuracy: 3, hit: false } })), { text: "掷出距离 3，隐匿 −2，涌动 +2，共 3，要 5", hit: false, why: "距离差 2，够不到" });
-  assert.equal(b.hitLine(roll({ tally: { ...TALLY, dodge: 1, hit: false } })).why, "对方掷出闪避，完全避开");
+  assert.equal(b.hitLine(roll({ tally: { ...TALLY, dodge: 1, hit: false } })).why, "对方闪避成功，完全避开");
   assert.equal(b.hitLine(roll({ missReason: "effect", tally: { ...TALLY, hit: false } })).why, "效果让这一下打空了");
   assert.equal(b.hitLine(roll({ measure: { distance: 1, los: true, ranged: false } })).text, "近战，不用比距离");
 });
@@ -44,10 +44,10 @@ test("还能重掷时按现在的骰面写打不打得中、有几点，不写�
   assert.equal(b.damageTerms(r).net, 2);
   // 挡得比掷出的多，写 0，不写负数。
   assert.equal(b.damageTerms({ ...r, steps: steps({ damage: { dice: 1, modifiers: 0, surge: 0, block: 3, pierce: 0, net: 0 } }) }).net, 0);
-  // 够不到、掷出闪避：说明现在打不中，伤害不列算式。
+  // 够不到、对方闪避成功：说明现在打不中，伤害不列算式。
   const short = { ...r, steps: steps({ accuracy: { dice: 2, modifiers: 0, surge: 0, total: 2, need: 4 } }) };
   assert.deepEqual([b.hitLine(short).hit, b.hitLine(short).why], [null, "距离还差 2，现在打不中"]);
-  assert.equal(b.hitLine(r, true).why, "对方掷出闪避，现在打不中");
+  assert.equal(b.hitLine(r, true).why, "对方闪避成功，现在打不中");
   assert.deepEqual(b.damageTerms(r, true), { terms: [], net: 0 });
 });
 

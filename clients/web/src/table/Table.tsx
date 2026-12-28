@@ -59,10 +59,11 @@ import { BattleStage, BattleStrip, useBattle } from "./BattleStage";
 import { useBursts } from "./bursts";
 import { RoundRecap } from "./RoundRecap";
 import { useRecap } from "./recap";
-import { printedDice } from "./attackPlan";
+import { printedDice, unquoted } from "./attackPlan";
 import { armyPoints, rosterStage, sealedArmy, type RosterStage } from "./roster";
 import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, HeroCards, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { optionFace, optionLabel, optionParts, placed } from "./choiceText";
+import { sourceBefore, sourceName } from "./choiceSource";
 import { errorText } from "./errorText";
 import { DicePanel, DieChip } from "./DicePanel";
 import { FoeBeat } from "./FoeBeat";
@@ -740,6 +741,9 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     const cell = aimed.current;
     if (!myChoice) return;
     aimed.current = null;
+    // 同一个座位在另一台设备上打了出去：这边还停在点目标，不收起来会把待选挡住。
+    setTargeting(null);
+    setInteracting(null);
     // 拖进来的那一格正好能放，就放在那里，不用再点一次；只认紧接着的这一步、正在放的就是拖进来的那一组。
     const placingGroup = view.figures.find((f) => f.id === myChoice.placement?.figureId)?.groupId;
     const dropAt = cell?.groupId && cell.groupId === placingGroup && myChoice.kind === "story.placeCell" && view.seq === cell.seq + 1 ? choiceAt([cell]) : undefined;
@@ -3027,6 +3031,8 @@ function ChoicePanel({
       const die = rolled(o) ?? faceOf(o);
       const [lead, gain] = o.preview ? optionParts(text, armed?.id === o.id) : ["", optionLabel(text, choice.prompt)];
       const color = dieColor(o);
+      // 逐项来源（#1169）：和整个待选的来源不同、选项文字里也没写时才补，几张牌同时能发动时分得清是哪张。
+      const from = o.source && (!choice.source || sourceName(o.source) !== sourceName(choice.source)) ? sourceBefore(o.source, o.label) : null;
       return (
         <button
           key={o.id}
@@ -3042,8 +3048,7 @@ function ChoicePanel({
         >
           {die && <DieChip die={die} def={dice.find((d) => d.id === die.dieId)} />}
           {color && <i className="choice-die" style={{ ["--die" as string]: color }} />}
-          {/* 逐项来源（#1169）：和整个待选的来源不同、选项文字里也没写时才补，几张牌同时能发动时分得清是哪张。 */}
-          {o.source && o.source.label !== choice.source?.label && !o.label.includes(o.source.label) && <small className="choice-src">{o.source.label}</small>}
+          {from && <small className="choice-src">{from}</small>}
           {lead && <span className="choice-lead">{lead}</span>}
           {die ? o.label.replace(/\s*第 \d+ 面(?=（|$)/, "") : gain}
         </button>
@@ -3053,7 +3058,7 @@ function ChoicePanel({
       <div className={picks.length ? "choice-panel mine cards" : "choice-panel mine"} role="group" aria-label={choice.prompt}>
         <p className="choice-prompt">
           {choice.source && <ChoiceSourceTag source={choice.source} cards={cards} peeked={peek?.def} onPeek={setPeek} />}
-          {choice.prompt}
+          {unquoted(choice.prompt ?? "")}
         </p>
         {ahead.length > 0 && (
           <div className="choice-options ahead" onMouseLeave={() => setHot(null)}>
@@ -3133,7 +3138,7 @@ function ChoiceSourceTag({ source, cards, peeked, onPeek }: { source: ChoiceSour
       onMouseMove={peeked === def ? undefined : show}
       onMouseLeave={def ? () => onPeek(null) : undefined}
     >
-      {source.label}
+      {sourceName(source)}
     </span>
   );
 }
