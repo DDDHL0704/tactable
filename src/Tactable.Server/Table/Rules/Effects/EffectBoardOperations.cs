@@ -29,7 +29,7 @@ internal sealed partial class EffectExecution
         var delta = Number("delta", stat == "powerLimit" ? 1 : int.MinValue);
         Board.Effects.Stats.Add(new(figure.Id, stat, delta, duration, period)
         {
-            SourceLabel = stat == "accuracy" ? ChoiceSource.For(null)?.Label : null
+            Origin = stat == "accuracy" ? ChoiceSource : null
         });
         if (stat == "health")
             EffectRuntime.RefreshHealth(rules.Room, Board, figure.Id);
