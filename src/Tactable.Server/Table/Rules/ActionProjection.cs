@@ -101,9 +101,35 @@ internal static class ActionProjection
                 };
         }
         var choiceRollId = choice?.RollId ?? board.Attack?.Id;
-        if (choiceView is not null && choiceRollId is not null
-            && board.Rolls.Find(roll => roll.Id == choiceRollId) is { } roll && StoryVisibility.CanSeeRoll(board, roll, seat))
-            choiceView = choiceView with { RollId = roll.Id };
+        var choiceRoll = choiceRollId is null ? null : board.Rolls.Find(item => item.Id == choiceRollId);
+        // 花威胁时还没有骰卡，按稍后写入的检定方和棋子判断可见范围。
+        bool SeesChoiceRoll(string? viewer) => choiceRoll is not null
+            ? StoryVisibility.CanSeeRoll(board, choiceRoll, viewer)
+            : choice is { Kind: "interact.checkThreat", RollId: not null, ResumeSeat: { } actorSeat, FigureId: { } tester }
+                && StoryVisibility.Allows(actorSeat, viewer) && StoryVisibility.CanSeeFigure(board, tester, viewer);
+        if (choiceView is not null && choiceRollId is not null && SeesChoiceRoll(seat))
+            choiceView = choiceView with { RollId = choiceRollId };
+        // 只按已经公开的攻击、掷骰或棋子说明等待原因。不能按手牌或候选项决定是否显示。
+        if (choiceView is not null && seat is not null && choice!.Seat != seat && !choice.HideOptionCount
+            && (choice.Source is null || choice.Source.For(seat) is not null))
+        {
+            choiceView = choiceView with
+            {
+                WaitText = choice.Kind switch
+                {
+                    "interact.checkThreat" when choiceView.RollId is not null && SeesChoiceRoll(choice.Seat) => "决定是否花费威胁",
+                    "interact.checkStrainReroll" when choiceView.RollId is not null && SeesChoiceRoll(choice.Seat) => "决定要不要重掷",
+                    "attack.target" when choiceView.Attack is not null => "选攻击目标",
+                    "attack.cell" when choiceView.Attack is not null => "选目标占格",
+                    "attack.confirm" when choiceView.Attack is not null => "确认攻击",
+                    "attack.reroll" when choiceView.RollId is not null => "重掷骰子",
+                    "surge" when choiceView.RollId is not null => "用涌动",
+                    "door.push" or "figure.massivePush" when choice.FigureId is { } id
+                        && StoryVisibility.CanSeeFigure(board, id, seat) => "选推到哪格",
+                    _ => null
+                }
+            };
+        }
         var baseActions = activation?.FigureId is null ? 0 : board.ActionState.BaseActions;
         return new(phase, activeSeat, activation?.Id, activation?.GroupId, activation?.FigureId,
             activation?.FigureId is null ? 0 : baseActions + board.ActionState.GrantedActions - activation.ActionsLeft, activation?.ActionsLeft ?? 0,

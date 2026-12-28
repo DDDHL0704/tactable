@@ -3069,6 +3069,7 @@ public sealed class CampaignAgendaTests
         {
             var attach = Assert.Single(offered.Action.Available, option => option.Type == "effect.activate"
                 && option.Id!.Contains("attach-field-orders", StringComparison.Ordinal));
+            Assert.Equal(Assert.Single(offered.Zones.SelectMany(zone => zone.Cards), card => card.OwnedCardId == ownedId).Id, attach.CardId);
             offered = await officer.Apply(new { type = "effect.activate", effectId = attach.Id }, game.Token);
         }
         Assert.Equal([targetGroup.Id, "@skip"], offered.Action.Choice!.Options!.Select(option => option.Id));
@@ -3101,6 +3102,7 @@ public sealed class CampaignAgendaTests
             await hero.Apply(new { type = "activation.end" }, game.Token);
             var next = await officer.Apply(new { type = "activation.start", groupId = patrolGroup.Id }, game.Token);
             var effect = Assert.Single(next.Action.Available, option => option.Type == "effect.activate");
+            Assert.Null(effect.CardId);
             var first = await officer.Apply(new { type = "effect.activate", effectId = effect.Id }, game.Token);
             var partial = await Pick(officer, first, targetGroup.FigureIds[0], game.Token);
             Assert.Contains(Cards(partial, "p1-play"), card => card.OwnedCardId == ownedId);

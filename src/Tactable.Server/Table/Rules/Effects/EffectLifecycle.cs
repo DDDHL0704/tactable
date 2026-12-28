@@ -142,7 +142,8 @@ internal static partial class EffectRuntime
         return AvailableActivations(rules)
             .Where(effect => action.ActiveSeat == seat || effect.Definition.Source.DuringAnyActivation)
             .Select(effect => new ActionOptionView(effect.Id, "effect.activate", effect.PromptLabel, true)
-                { Description = Description(effect), Cost = CostLabel(effect) });
+                { Description = Description(effect), Cost = CostLabel(effect),
+                    CardId = effect.Definition.Source.Kind == "card" ? effect.CardId : null });
     }
 
     // 牌和单位的文字前端查得到，任务效果不在公开内容包里，要带上。
