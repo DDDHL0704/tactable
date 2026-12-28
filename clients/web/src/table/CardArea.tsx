@@ -148,6 +148,10 @@ export function CardArea({ view, pkg, seat, run, queryPlays, onAgenda, slotted }
 
   const zoneRef = useRef<HTMLDivElement>(null);
   useRevealNew(zoneRef, view.zones.filter((z) => z.owner === seat), act);
+  // 手机上牌区很长，点开的弃牌排在屏幕外面，看着像没反应：滚到看得见，本来就看得见的不动。
+  useEffect(() => {
+    if (showDiscard) zoneRef.current?.querySelector(".card-row.discard")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [showDiscard]);
   const uses = useMemo(() => (act ? usesByCard(view) : undefined), [view, act]);
 
   const row = (kind: Shown, z: Zone | undefined, hero?: boolean) => {
@@ -204,7 +208,7 @@ export function CardArea({ view, pkg, seat, run, queryPlays, onAgenda, slotted }
       {discard && !roster && (
         <button className={showDiscard ? "pile on" : "pile"} title={`弃牌堆 ${discard.count} 张，点一下${showDiscard ? "收起" : "翻看"}`} onClick={() => setShowDiscard((v) => !v)}>
           <i className="card-face" />
-          <b>{discard.count}</b>
+          弃牌 <b>{discard.count}</b>
         </button>
       )}
     </div>

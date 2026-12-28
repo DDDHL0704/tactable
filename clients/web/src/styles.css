@@ -2054,6 +2054,7 @@ select {
   gap: 7px;
   height: 40px;
   padding: 3px 9px 3px 4px;
+  font-size: 12px;
   background: var(--well);
 }
 .pile:disabled {
@@ -2069,7 +2070,6 @@ select {
 }
 .supply-pile {
   cursor: default;
-  font-size: 12px;
 }
 .mini-card.supply {
   box-shadow: inset 0 2px 0 var(--supply);
