@@ -352,6 +352,12 @@ export function clearShift(
 /** 没量到状态条时按一行估的高度（Table 的 .status-hud）。 */
 const HUD_SPACE = 56;
 
+/**
+ * 整张图从地图区顶上多少像素往下摆。base 是状态条本身占的，below 是连同展开的待选区；scaleAt 算出从那里往下摆时图有多大。
+ * 待选区开着时让开它（开局选部署英雄时部署区常在图顶上）；让开会把图缩到六成以下时不让，宁可盖住一点。2D、3D 共用。
+ */
+export const fitTop = (base: number, below: number, scaleAt: (top: number) => number) => (below > base && scaleAt(below) >= scaleAt(base) * 0.6 ? below : base);
+
 export function MapView(props: MapViewProps) {
   const { map } = props;
   const boxRef = useRef<HTMLDivElement>(null);
@@ -419,11 +425,10 @@ export function MapView(props: MapViewProps) {
       const mw = b.w * CELL;
       const mh = b.h * CELL + 12;
       // 地图正上方浮着状态条（回合、轮到谁），整张图放在它下面，不被挡住。
-      // 待选区开着时也让开它（开局选部署英雄时部署区常在图顶上）；待选区太高、让开后地图不到一半高时不让，免得图缩得太小。
-      const below = topInsetRef.current + 6;
-      const top = below > hudSpaceRef.current && height - below >= height * 0.5 ? below : hudSpaceRef.current;
       // 只露出几格的小图不放得太大，免得一格占半个屏幕。
-      const k = Math.min(1.5, Math.min(width / mw, (height - top) / mh) * 0.92);
+      const scaleAt = (top: number) => Math.min(1.5, Math.min(width / mw, (height - top) / mh) * 0.92);
+      const top = fitTop(hudSpaceRef.current, topInsetRef.current + 6, scaleAt);
+      const k = scaleAt(top);
       const now = viewRef.current;
       const right = now.tx + (b.x + b.w) * CELL * now.k;
       const bottom = now.ty + (b.y + b.h) * CELL * now.k;

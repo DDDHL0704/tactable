@@ -8,7 +8,7 @@ import { maxHealth } from "./activation";
 import { barSpots, pickSpots, type BarSpot, type Box } from "./hudSpots";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { clearShift, cornerMark, doorSpan, edgeSegment, extendRoute, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
+import { clearShift, cornerMark, doorSpan, edgeSegment, extendRoute, fitTop, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
 import { extraTags } from "./moveCost";
 import type { DoorObject } from "./objects";
@@ -158,6 +158,8 @@ function hudMaterial(key: string, w: number, h: number, draw: (g: CanvasRenderin
   return m;
 }
 
+/** 默认镜头从正上方往南倒多少（弧度，约 50°）。 */
+const TILT = 0.87;
 const HP_W = 100;
 const HP_H = 28;
 const TAG_H = 36;
@@ -697,6 +699,13 @@ class Board3D {
   private lastFrame = 0;
   /** 状态条本身的下沿（像素，见 MapViewProps.hudSpace），默认镜头把整图放在它下面。 */
   private hudSpace = 0;
+  /** 状态条连同展开的待选区的下沿（像素，见 MapViewProps.topInset）。 */
+  private topInset = 0;
+  /** 默认镜头上次给顶上留了多少像素。 */
+  private fitted = 0;
+  /** 换人行动后还没把让位时缩小的整图放回来。 */
+  private turnKey = "";
+  private regrow = false;
   /** 最近一次要露出来的格子（见 reveal）：窗口一变镜头自动复位时，接着再让一次，免得复位把它们又挪回骰卡底下。 */
   private revealing: { cells: { x: number; y: number }[]; topInset: number; dock: () => { left: number; top: number } | null } | null = null;
   private down: {
@@ -991,37 +1000,65 @@ class Board3D {
     this.viewTouched = true;
   }
 
-  /** 镜头从南边斜 50° 看过去，距离按视角算到整张图刚好放下，再留一点边。 */
-  /** 状态条折行变高（窄屏激活时）：没手动动过镜头就重新摆一次，和 2D 一样。 */
-  setHudSpace(px: number) {
-    if (px === this.hudSpace) return;
-    this.hudSpace = px;
-    if (!this.viewTouched) this.recenter();
+  /**
+   * 状态条变高、待选区展开或收起、换人行动。没手动动过镜头时和 2D 一样重新摆：
+   * 状态条本身变了就摆；待选区盖住地图北边才摆，收起时不马上放大回去，等换了人行动、能放大一成以上再放。
+   */
+  setHud(space: number, inset: number, turnKey: string) {
+    const base = space !== this.hudSpace;
+    if (turnKey !== this.turnKey) this.regrow = true;
+    [this.hudSpace, this.topInset, this.turnKey] = [space, inset, turnKey];
+    if (this.viewTouched || !this.map) return;
+    const top = this.topSpace();
+    const grow = this.regrow && this.fitDistance(this.fitted) > this.fitDistance(top) * 1.1;
+    if (grow) this.regrow = false;
+    if (base || grow || (top > this.fitted && this.northEdge() < inset + 6)) this.recenter();
   }
 
-  resetView() {
-    const map = this.map;
-    if (!map) return;
-    const tilt = 0.87;
+  /** 整图最北边在屏幕上离地图区顶多少像素。 */
+  private northEdge() {
+    const b = mapBounds(this.map!);
+    this.camera.updateMatrixWorld();
+    return ((1 - new THREE.Vector3(b.x + b.w / 2, 0, b.y).project(this.camera).y) / 2) * this.viewHeight;
+  }
+
+  /** 顶上留多少像素：平常只让出状态条，待选区开着时连它一起让。 */
+  private topSpace() {
+    const base = this.hudSpace ? Math.min(this.hudSpace + 6, this.viewHeight / 2) : 0;
+    return fitTop(base, this.topInset + 6, (top) => 1 / this.fitDistance(top));
+  }
+
+  /** 顶上留出 top 像素时，镜头离多远整张图刚好放下（再留一点边）；留不下时是无穷远。 */
+  private fitDistance(top: number) {
+    if (top >= this.viewHeight) return Infinity;
     // 和 2D 一样按有板块的格子取景。
-    const b = mapBounds(map);
+    const b = mapBounds(this.map!);
     const fullHalf = THREE.MathUtils.degToRad(this.camera.fov / 2);
-    // 顶上让出状态条：纵向只按状态条下面那块算能不能放下（视角的正切按高度同比缩），横向不变。
-    const top = this.hudSpace ? Math.min(this.hudSpace + 6, this.viewHeight / 2) : 0;
+    // 纵向只按状态条下面那块算能不能放下（视角的正切按高度同比缩），横向不变。
     const vHalf = Math.atan((Math.tan(fullHalf) * (this.viewHeight - top)) / this.viewHeight);
     const hHalf = Math.atan(Math.tan(fullHalf) * this.camera.aspect);
     // 斜着看时离镜头最近的南边显得最宽，按南边算横向能不能放下。
-    const dw = b.w / 2 / Math.tan(hHalf) + (b.h / 2) * Math.sin(tilt);
-    const dh = ((b.h / 2) * Math.cos(tilt)) / Math.tan(vHalf) + (b.h / 2) * Math.sin(tilt);
-    const d = Math.max(dw, dh) * 1.06;
+    const dw = b.w / 2 / Math.tan(hHalf) + (b.h / 2) * Math.sin(TILT);
+    const dh = ((b.h / 2) * Math.cos(TILT)) / Math.tan(vHalf) + (b.h / 2) * Math.sin(TILT);
+    return Math.max(dw, dh) * 1.06;
+  }
+
+  /** 镜头从南边斜 50° 看过去，整张图刚好放在状态条下面。 */
+  resetView() {
+    const map = this.map;
+    if (!map) return;
+    const b = mapBounds(map);
+    const top = this.topSpace();
+    this.fitted = top;
+    const d = this.fitDistance(top);
     // 再把镜头和对准点一起沿屏幕向上挪半个状态条高，整图就落在状态条下面那块的正中。
     // 屏幕向上在世界里是 (0, sin, -cos)；挪的距离按对准点那个深度一个像素多大换算。
-    const shift = ((top / 2) * 2 * d * Math.tan(fullHalf)) / this.viewHeight;
-    const up = new THREE.Vector3(0, Math.sin(tilt), -Math.cos(tilt)).multiplyScalar(shift);
+    const shift = (top * d * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))) / this.viewHeight;
+    const up = new THREE.Vector3(0, Math.sin(TILT), -Math.cos(TILT)).multiplyScalar(shift);
     const cx = b.x + b.w / 2;
     const cz = b.y + b.h / 2;
     this.controls.target.set(cx, 0, cz).add(up);
-    this.camera.position.set(cx, Math.cos(tilt) * d, cz + Math.sin(tilt) * d).add(up);
+    this.camera.position.set(cx, Math.cos(TILT) * d, cz + Math.sin(TILT) * d).add(up);
     this.controls.update();
     this.viewTouched = false;
   }
@@ -2189,13 +2226,14 @@ export function MapView3D(props: MapViewProps) {
   }, [ready, trailKey]);
 
   const hudSpace = props.hudSpace ?? 0;
+  const topInset = props.topInset ?? 0;
+  const turnKey = props.turnKey ?? "";
   useEffect(() => {
-    if (ready) boardRef.current?.setHudSpace(hudSpace);
-  }, [ready, hudSpace]);
+    if (ready) boardRef.current?.setHud(hudSpace, topInset, turnKey);
+  }, [ready, hudSpace, topInset, turnKey]);
 
   // 待选格子、交战双方被状态条或骰卡、详情盖住时挪镜头（和 2D 一样，盖住的那块变了再挪一次）。
   const focusKey = props.focus?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
-  const topInset = props.topInset ?? 0;
   const dockKey = props.dock?.key ?? "";
   useEffect(() => {
     if (ready) boardRef.current?.reveal(focusKey ? (latest.current.focus ?? []) : [], topInset, () => latest.current.dock?.measure() ?? null);
