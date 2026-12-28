@@ -59,7 +59,7 @@ import { BattleStage, BattleStrip, useBattle } from "./BattleStage";
 import { useBursts } from "./bursts";
 import { RoundRecap } from "./RoundRecap";
 import { useRecap } from "./recap";
-import { printedDice } from "./attackPlan";
+import { printedDice, unquoted } from "./attackPlan";
 import { armyPoints, rosterStage, sealedArmy, type RosterStage } from "./roster";
 import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, HeroCards, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { optionFace, optionLabel, optionParts, placed } from "./choiceText";
@@ -741,6 +741,9 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     const cell = aimed.current;
     if (!myChoice) return;
     aimed.current = null;
+    // 同一个座位在另一台设备上打了出去：这边还停在点目标，不收起来会把待选挡住。
+    setTargeting(null);
+    setInteracting(null);
     // 拖进来的那一格正好能放，就放在那里，不用再点一次；只认紧接着的这一步、正在放的就是拖进来的那一组。
     const placingGroup = view.figures.find((f) => f.id === myChoice.placement?.figureId)?.groupId;
     const dropAt = cell?.groupId && cell.groupId === placingGroup && myChoice.kind === "story.placeCell" && view.seq === cell.seq + 1 ? choiceAt([cell]) : undefined;
@@ -3055,7 +3058,7 @@ function ChoicePanel({
       <div className={picks.length ? "choice-panel mine cards" : "choice-panel mine"} role="group" aria-label={choice.prompt}>
         <p className="choice-prompt">
           {choice.source && <ChoiceSourceTag source={choice.source} cards={cards} peeked={peek?.def} onPeek={setPeek} />}
-          {choice.prompt}
+          {unquoted(choice.prompt ?? "")}
         </p>
         {ahead.length > 0 && (
           <div className="choice-options ahead" onMouseLeave={() => setHot(null)}>
