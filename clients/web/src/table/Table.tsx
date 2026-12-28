@@ -1452,7 +1452,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             // 跟着对方看时，播报换了一句、冒了新的字也再让一次。
             dock: { key: glide ? [dock.key, beatOn && foeStep?.key, Boolean(follow?.left), hits.at].join(" ") : dock.key, measure: dock.measure },
             refitKey: `${view.round}:${view.phase ?? ""}`,
-            turnKey: view.action?.figureId ?? "",
+            // 没人在行动时的待选（开局放英雄、状态阶段部署）选完了也放回来，不然轮到自己激活时地图还停在让位的地方。
+            turnKey: view.action?.figureId ?? (view.action?.choice ? "choice" : ""),
             resetView,
             turnView,
             // 逐枚放置时已经选好的格子带序号，服务器记着。
