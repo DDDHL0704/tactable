@@ -77,6 +77,13 @@ internal static class StoryValidation
         var objectives = package.Tokens.Where(token => token.Kind == "objective").Select(token => token.Id).ToHashSet();
         var conditions = package.Conditions.Select(condition => condition.Id).ToHashSet();
         var cards = package.Cards.Select(card => card.Id).ToHashSet();
+        foreach (var mission in package.Storybooks.SelectMany(book => book.Missions))
+            Require(mission.CardDefId is null || cards.Contains(mission.CardDefId), $"任务 {mission.Id} 的任务牌不存在");
+        foreach (var card in package.Cards)
+        {
+            Require(card.RewardCardDefId is null || cards.Contains(card.RewardCardDefId), $"牌 {card.Id} 的奖励牌不存在");
+            Require(card.RewardUnitDefId is null || units.ContainsKey(card.RewardUnitDefId), $"牌 {card.Id} 的奖励单位不存在");
+        }
         var validators = scenarios.ToDictionary(pair => pair.Key, pair =>
             new ScriptValidation(pair.Value, maps[pair.Value.MapId], units, tokens, objectives, conditions, cards, books, dice));
         foreach (var validator in validators.Values)
@@ -158,6 +165,7 @@ internal static class StoryValidation
             objectives.UnionWith(Ids(script.Objectives, objective => objective.Id));
             Require(script.Objectives.All(ValidObjective), $"场景 {scenario.Id} 有无效目标");
             events = Ids(script.Events, item => item.Id);
+            Require(script.Tokens is null, $"场景 {scenario.Id} 的标记必须写在场景里");
             results = Ids(script.Results, item => item.Id);
             Require(script.RosterExclusions?.All(entry => IsSeat(entry.Key)
                 && entry.Value is { Length: > 0 }
@@ -275,6 +283,9 @@ internal static class StoryValidation
 
             foreach (var token in scenario.Tokens)
             {
+                Require(token.PublicKind is not { } kind || token.FaceUp == false && !string.IsNullOrWhiteSpace(kind)
+                    && !kind.Any(c => char.IsDigit(c) || "红橙黄绿蓝紫白黑灰".Contains(c)),
+                    $"场景 {scenario.Id} 的暗面公开种类不能含颜色或编号");
                 Require(IsAudience(token.Audience), $"场景 {scenario.Id} 的标记物可见范围无效");
                 if (token.Ref is not null)
                     AddTokenRef(token.Ref);
@@ -303,7 +314,7 @@ internal static class StoryValidation
                         && stages.Values.Any(stage => stage.Regions?.Any(region => region.Id == link.FromRegionId) == true
                             && stage.Regions.Any(region => region.Id == link.ToRegionId)))
                     && links.DistinctBy(link => (link.FromRegionId, link.ToRegionId)).Count() == links.Length,
-                    $"场景 {scenario.Id} 的跨区远程攻击方向重复、缺少精度或区域和标记引用无效");
+                    $"场景 {scenario.Id} 的跨区远程攻击方向重复、缺少距离或区域和标记引用无效");
             Require(script.MobileDistanceEndpointRefs is null || ValidTokenRefs(script.MobileDistanceEndpointRefs),
                 $"场景 {scenario.Id} 的计距端点引用了无效标记物");
             Require(script.ObjectSightEndpointRefs is null || ValidTokenRefs(script.ObjectSightEndpointRefs),
@@ -399,6 +410,9 @@ internal static class StoryValidation
                 // 大型固定目标可以用一个标记记状态，另列可操作的站位。
                 var tokenRegion = item.Target is { Kind: "token", Ref: not null }
                     && !item.RequireSameSpace && !item.RequireAdjacent && item.ActorRegionId is { } region && regions.Contains(region);
+                Require(!item.PublicWhileHidden || item.Target is { Kind: "token", Ref: not null }
+                    && !string.IsNullOrWhiteSpace(item.Label),
+                    $"场景 {scenario.Id} 的公开互动必须按标记引用指定，并单写公开名称，不能含正面或结果文字");
                 Require(validTarget && (item.Target.Kind == "door"
                         || !item.KeepDoorClosed && (item.ActorRegionId is null || tokenRegion))
                     && (item.Label is null || !string.IsNullOrWhiteSpace(item.Label))
@@ -665,6 +679,8 @@ internal static class StoryValidation
             && ids.All(id => !string.IsNullOrWhiteSpace(id)) && ids.Distinct().Count() == ids.Length;
 
         private static bool ValidObjective(Objective? objective) => objective is not null && IsSeat(objective.Seat)
+            && (objective.ProgressKinds is null || objective.ProgressKinds.All(kind =>
+                kind is "removed" or "wounded" or "tracker" or "checked" or "retainedSuccesses"))
             && IsAudience(objective.Audience) && !string.IsNullOrWhiteSpace(objective.Id) && !string.IsNullOrWhiteSpace(objective.Text);
 
         private bool ValidCondition(StoryCondition? condition) => (condition?.InteractionId is null

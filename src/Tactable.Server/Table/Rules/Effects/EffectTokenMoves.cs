@@ -23,8 +23,8 @@ internal sealed partial class EffectExecution
         Board.Tokens[b] = right with { X = left.X, Y = left.Y };
         if (ArgText("storeAs") is { } key)
             state.Values[key] = JsonSerializer.SerializeToElement(new[] { left.Id, right.Id });
-        rules.Log("token.swap", $"{EffectLabel}，{TokenFaces.PublicLabel(left)}（{CellLabel.For(left.X, left.Y)}）"
-            + $"和{TokenFaces.PublicLabel(right)}（{CellLabel.For(right.X, right.Y)}）交换位置");
+        rules.Log("token.swap", $"{EffectLabel}，{TokenFaces.PublicLabel(left)}"
+            + $"和{TokenFaces.PublicLabel(right)}交换位置");
         state.Changed = true;
     }
 

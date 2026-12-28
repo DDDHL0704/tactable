@@ -294,7 +294,7 @@ internal sealed partial class StoryEngine
         DoorObjects.Initialize(board, Doors);
         board.Tokens.Clear();
         foreach (var token in scenario.Tokens)
-            PlaceToken(token.Ref, token.DefId, token.X, token.Y, token.FaceUp ?? true, token.Audience, token.Attackable, token.Name, token.NameZh);
+            PlaceToken(token.Ref, token.DefId, token.X, token.Y, token.FaceUp ?? true, token.Audience, token.Attackable, token.Name, token.NameZh, token.PublicKind);
         RoomState.LinkAttackTargets(scenario.Tokens, board.Tokens);
         state.Objectives.AddRange(script.Objectives);
         foreach (var region in CurrentStage.Regions ?? [])
@@ -723,7 +723,10 @@ internal sealed partial class StoryEngine
         state.DeployedFigures.UnionWith(board.Figures.Where(IsDeployed).Select(figure => figure.Id));
         if (!state.OpeningRulesPending && state.ResultId is null && script.Results.FirstOrDefault(result =>
                 result.Mode != "manual" && Matches(result.When, timing)) is { } result)
+        {
+            state.ResultReason = PublicReason(result.When, timing);
             logs.Add(EndMission(result));
+        }
         return state.ResultId is not null;
     }
 

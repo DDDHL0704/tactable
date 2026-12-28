@@ -203,7 +203,8 @@ public sealed class StoryEngineTests
     [InlineData(2, 3)]
     [InlineData(3, 2)]
     [InlineData(4, 1)]
-    public async Task OpeningRoundUsesRegisteredHeroCount(int heroCount, int firstRound)
+    [InlineData(2, 3, true)]
+    public async Task OpeningRoundUsesRegisteredHeroCount(int heroCount, int firstRound, bool throughEvent = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -223,6 +224,14 @@ public sealed class StoryEngineTests
             [{"id":"done","winner":"p1","when":{"type":"round","timing":"end","rounds":[3]},
               "story":{"text":"巡查结束"}}]
             """);
+        if (throughEvent)
+        {
+            script["events"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"deadline","name":"轮末","story":{"text":"守候结束"},
+                 "when":{"type":"round","timing":"end","rounds":[3]}}
+                """));
+            script["results"]![0]!["when"] = JsonNode.Parse("""{"type":"event","eventId":"deadline","timing":"ever"}""");
+        }
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
 
@@ -241,6 +250,9 @@ public sealed class StoryEngineTests
             await hero.Apply(new { type = "round.end" }, token);
             var afterStatus = await officer.Apply(new { type = "round.statusDone" }, token);
             Assert.Equal(round == 3 ? "done" : null, afterStatus.Story!.Result?.Id);
+            Assert.Equal(round == 3 ? "roundLimit" : null, afterStatus.Story.Result?.Reason);
+            if (round == 3)
+                Assert.Null(afterStatus.ThreatPerRound);
             Assert.False(afterStatus.StatusEnding);
             if (round < 3)
                 view = await hero.View(next => next.Seq == afterStatus.Seq, token);
@@ -471,7 +483,8 @@ public sealed class StoryEngineTests
             optionId, seq = pending.Seq, requestId = "patrol" }, token);
         Assert.Equal($"{waiting.DisplayLabel} 可以插入行动", next.Action.Choice!.Prompt);
         Assert.Equal(waiting.Id, next.Action.Choice.FigureId);
-        Assert.Contains(next.Log, entry => entry.Seq == pending.Seq && entry.Text.Contains($"移动 {moving.DisplayLabel} 到"));
+        Assert.Contains(next.Log, entry => entry.Seq == pending.Seq
+            && entry.Text.Contains($"移动 {moving.DisplayLabel}") && entry.Movement?.FigureId == moving.Id);
         var finished = await guard.Apply(new { type = "choice.resolve", choiceId = next.Action.Choice.Id,
             optionId = "pass", seq = next.Seq, requestId = "patrol-second" }, token);
 

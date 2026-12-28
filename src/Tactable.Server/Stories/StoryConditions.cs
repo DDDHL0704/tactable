@@ -33,8 +33,7 @@ internal sealed partial class StoryEngine
             && Compare(EffectRuntime.TrackerValue(board, condition.Id!), condition.Op, condition.Number),
         // 结算只认当前实例上尚未用掉的进度，后续检定可能已将它清空。
         "retainedSuccesses" => ObjectToken(condition.Target!.Ref!) is { } token
-            && Compare(board.Interaction.RetainedSuccesses.GetValueOrDefault(token.Id)
-                ?.GetValueOrDefault(MissionInteractions.ProgressId(condition.Id!)) ?? 0, condition.Op, condition.Number),
+            && Compare(RetainedSuccesses(condition, token.Id), condition.Op, condition.Number),
         "objectDamage" => MatchObjectDamage(condition),
         "figureDamage" => MatchFigureDamage(condition),
         "event" => condition.Timing == "now" ? includeSignals && TriggeredThisBatch(condition.EventId!, timing)
@@ -140,6 +139,15 @@ internal sealed partial class StoryEngine
         !DoorObjects.Replaced(map, door)
         && door.EdgeIds.All(id => map.Map.Edges.Any(edge => edge.Id == id && edge.Kind == "door" && edge.Open));
 
+    private int RetainedSuccesses(StoryCondition condition, string tokenId) =>
+        board.Interaction.RetainedSuccesses.GetValueOrDefault(tokenId)
+            ?.GetValueOrDefault(MissionInteractions.ProgressId(condition.Id!)) ?? 0;
+
+    private bool Removed(StoryCondition condition, string reference) =>
+        state.RemovedTokens.TryGetValue(reference, out var removal)
+        && (condition.Reason is null || condition.Reason == removal.Reason)
+        && (condition.Seat is null || condition.Seat == removal.Seat);
+
     private bool MatchToken(StoryCondition condition, bool includeSignals)
     {
         if (condition.InteractionId is { } rule && rule != TokenInteractionId)
@@ -219,9 +227,7 @@ internal sealed partial class StoryEngine
             "flipped" => includeSignals && flipped.Any(item => state.Tokens.GetValueOrDefault(item.Key)?.Ref == reference
                 && (condition.Seat is null || condition.Seat == item.Value)
                 && (condition.DefId is null || board.Tokens.Any(token => token.Id == item.Key && token.FaceUp && token.DefId == condition.DefId))),
-            "removed" => state.RemovedTokens.TryGetValue(reference, out var removal)
-                && (condition.Reason is null || condition.Reason == removal.Reason)
-                && (condition.Seat is null || condition.Seat == removal.Seat),
+            "removed" => Removed(condition, reference),
             "attached" => state.Groups.TryGetValue(condition.GroupRef!, out var groupId)
                 && state.TokenGroupAttachments.Any(item => item.Value == groupId && state.Tokens[item.Key].Ref == reference),
             "present" => board.Tokens.Any(token => state.Tokens.GetValueOrDefault(token.Id)?.Ref == reference

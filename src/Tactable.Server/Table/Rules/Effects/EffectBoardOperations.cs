@@ -27,7 +27,10 @@ internal sealed partial class EffectExecution
         var stat = ArgText("stat")!;
         var period = duration == "attachment" ? Source.CardId! : Period(duration);
         var delta = Number("delta", stat == "powerLimit" ? 1 : int.MinValue);
-        Board.Effects.Stats.Add(new(figure.Id, stat, delta, duration, period));
+        Board.Effects.Stats.Add(new(figure.Id, stat, delta, duration, period)
+        {
+            SourceLabel = stat == "accuracy" ? ChoiceSource.For(null)?.Label : null
+        });
         if (stat == "health")
             EffectRuntime.RefreshHealth(rules.Room, Board, figure.Id);
         state.Changed = true;
@@ -295,7 +298,7 @@ internal sealed partial class EffectExecution
         if (!push && Board.Activation?.FigureId == figure.Id && Board.ActionState.BlockedActions.Contains("move"))
             throw new OperationError("本次激活不能执行移动");
         FigureConditionHooks.MoveAlongPath(rules, figure, path, push, mobileTransit,
-            (end, report) => LogFigureResult(figure, FigureConditionHooks.ArrivalText(push, end, report), movement: report),
+            (end, report) => LogFigureResult(figure, FigureConditionHooks.ArrivalText(rules, push, end, report), movement: report),
             regionExit, spendPoints, Audience);
         state.Changed = true;
     }
@@ -400,7 +403,7 @@ internal sealed partial class EffectExecution
         var placed = footprints[int.Parse(selected)];
         var moved = figure with { X = placed.Cell.X, Y = placed.Cell.Y, W = placed.W, H = placed.H };
         ReplaceFigure(moved);
-        LogFigureResult(figure, $"放置到{CellLabel.For(placed.Cell.X, placed.Cell.Y)}。",
+        LogFigureResult(figure, $"放置{LogLocation.To(rules.Room, Board, placed.Cell.X, placed.Cell.Y)}。",
             movement: MovementView.Place(figure, moved));
         state.Changed = true;
         Insert(Read<EffectOp[]>("onPlaced") ?? []);
@@ -504,7 +507,7 @@ internal sealed partial class EffectExecution
         var cell = cells.Single(item => item.Id == selected).Point.Cell;
         Board.Tokens[Board.Tokens.IndexOf(token)] = token with { X = cell.X, Y = cell.Y };
         var audience = StoryVisibility.Intersect(Audience, Board.Story?.Tokens.GetValueOrDefault(token.Id)?.Audience);
-        rules.Log("token.move", $"将 {label} 推到{CellLabel.For(cell.X, cell.Y)}", audience);
+        rules.Log("token.move", $"推动 {label}{LogLocation.To(rules.Room, Board, cell.X, cell.Y)}", audience);
         state.Changed = true;
         Insert(Read<EffectOp[]>("onMoved") ?? []);
     }
@@ -565,7 +568,7 @@ internal sealed partial class EffectExecution
             state.Values[key] = JsonSerializer.SerializeToElement(placed);
         // 移动单独记一行。折叠日志时，生效那行只留第一句。
         if (moved)
-            rules.Log("token.move", $"{EffectLabel}，{label} 从{CellList(lifted)}移到{CellList(selected.Select(target => target.Point.Cell))}。", Audience);
+            rules.Log("token.move", $"{EffectLabel}，{label} 移动{LogLocation.To(rules.Room, Board, selected.Select(target => target.Point.Cell))}。", Audience);
         else
             state.Details.Add($"放置了 {selected.Count} 枚 {label}。");
         state.Changed = true;
@@ -589,9 +592,6 @@ internal sealed partial class EffectExecution
             rules.Log("token.remove", $"移除标记物 {token.Label}", Audience);
         state.LiftedTokens.RemoveAll(token => defId is null || token.DefId == defId);
     }
-
-    private static string CellList(IEnumerable<Cell> cells) =>
-        string.Join("、", cells.Select(cell => CellLabel.For(cell.X, cell.Y)));
 
     private List<EffectTarget> TokenPlacementCells(List<EffectTarget> candidates, int count, bool optional,
         bool alwaysChoose, string label)

@@ -98,7 +98,7 @@ public sealed class AttackResolverTests
     [Theory]
     [InlineData(1, 1, false, "闪避成功")]
     [InlineData(1, 4, false, "闪避成功")]
-    [InlineData(0, 4, false, "精度 2，需要 4")]
+    [InlineData(0, 4, false, "掷出距离 2，需要 4")]
     [InlineData(0, 1, true, "效果使攻击失手")]
     public void AResolvedMissStillAllowsRecoveryButNotDamageEffects(int dodge, int distance, bool forceMiss,
         string description)

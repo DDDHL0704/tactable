@@ -83,7 +83,7 @@ internal sealed record RewardRecipient(string GrantId, string HeroId);
 
 internal static class CampaignRewards
 {
-    private const string RewardChoice = "campaign.reward";
+    internal const string RewardChoice = "campaign.reward";
     private const string DeferOption = "defer";
     private const string AcceptOption = "accept";
     private const string HeroOptionPrefix = "hero:";

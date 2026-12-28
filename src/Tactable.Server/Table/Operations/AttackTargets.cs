@@ -23,7 +23,7 @@ internal sealed record RangedPosition(Cell? Attacker, Cell? Defender, int Accura
     internal string Label =>
         (Attacker is { } from ? $"攻击方借位 {CellLabel.For(from.X, from.Y)}，" : "")
         + (Defender is { } to ? $"目标借位 {CellLabel.For(to.X, to.Y)}，" : "")
-        + $"精度 {Accuracy:+0;-0;0}";
+        + $"距离 {Accuracy:+0;-0;0}";
 }
 
 internal sealed record AttackPosition(AttackTarget Target, Cell? Cell, int Distance, string? TargetInstanceId = null)
@@ -167,8 +167,22 @@ internal sealed partial class BoardActions
                 previewSight: true, sight: new(IgnoreFigures: modifiers?.IgnoreFigureBlockers == true,
                     FigureSightRegionId: modifiers?.FigureSightRegionId),
                 suppressAbilities: modifiers?.SuppressAbilities == true, required: required)
-                .Where(candidate => candidate.Positions.Length > 0 && excludedTargetIds?.Contains(candidate.Target.Id) != true)
-                .Where(candidate => HasAttackDice(geometry, attacker, attack, weapon, candidate, modifiers))
+                .Where(candidate =>
+                {
+                    if (candidate.Positions.Length == 0)
+                    {
+                        if (ExplainActions)
+                            ExplainAttack(geometry, attacker, candidate);
+                        return false;
+                    }
+                    if (excludedTargetIds?.Contains(candidate.Target.Id) == true)
+                        return false;
+                    if (HasAttackDice(geometry, attacker, attack, weapon, candidate, modifiers))
+                        return true;
+                    if (ExplainActions)
+                        attackBlock = "当前没有可用的攻击骰";
+                    return false;
+                })
                 .Select(candidate => candidate.Target.Id).ToArray();
 
         AttackDef WeaponAttack(AttackWeapon weapon) => weaponAttackType is null ? weapon.Profile.Attack
@@ -205,12 +219,13 @@ internal sealed partial class BoardActions
             ?.Cells.Any(pair => cells.Contains(new Cell(pair[0], pair[1]))) == true;
     }
 
-    private bool DeclarationBlocked(FigureView attacker, string target) =>
-        board.Effects.AttackProhibitions.Any(pair => pair.Matches(attacker.Id, target))
-        || GuardedRole(attacker, target);
+    private string? DeclarationBlock(FigureView attacker, string target, bool visibleOnly = false) =>
+        GuardedRole(attacker, target, visibleOnly) ? "目标有相邻的健康友军保护，不能宣告攻击"
+        : board.Effects.AttackProhibitions.Any(pair => pair.Matches(attacker.Id, target))
+            ? "本轮不能对该棋子宣告攻击" : null;
 
     // 只限制宣告。顺劈、范围伤害和攻击中途换目标不重新宣告。
-    private bool GuardedRole(FigureView attacker, string target)
+    private bool GuardedRole(FigureView attacker, string target, bool visibleOnly)
     {
         if (board.Story is not { } story
             || !story.HeroRoles.Values.Any(role => role.BlockDeclarationWhenGuarded && role.FigureId == target)
@@ -220,6 +235,7 @@ internal sealed partial class BoardActions
             return false;
         var geometry = TableGeometry.For(board, room.Package, hero);
         return board.Figures.Any(other => other.Id != target && CanBeAttacked(other) && !other.IsWounded
+            && (!visibleOnly || StoryVisibility.CanSeeFigure(board, other.Id, seat))
             && MissionAffiliation.Seat(room.Package, other) == "p2"
             && geometry.IsAdjacent(MeasureTarget.ForFigure(target), MeasureTarget.ForFigure(other.Id)));
     }
@@ -228,10 +244,8 @@ internal sealed partial class BoardActions
     {
         if (target is not { Kind: "figure" })
             return;
-        if (GuardedRole(attacker, target.Id))
-            throw new OperationError("目标有相邻的健康友军保护，不能宣告攻击");
-        if (board.Effects.AttackProhibitions.Any(pair => pair.Matches(attacker.Id, target.Id)))
-            throw new OperationError("本轮不能对该棋子宣告攻击");
+        if (DeclarationBlock(attacker, target.Id) is { } reason)
+            throw new OperationError(reason);
     }
 
     private string? DeploymentAttackBlock(FigureView attacker, AttackTarget target)
@@ -489,12 +503,18 @@ internal sealed partial class BoardActions
         foreach (var figure in board.Figures)
             if (Matches("figure", figure.Id) && IsHostileAttackTarget(attacker, figure) && CanBeAttacked(figure) && figure.Id != excluded?.Id
                 // 指定原目标时只是在选择顺劈对象，不会宣告新攻击。
-                && (excluded is not null
-                    ? FigureRules.CanBeTargeted(board, figure) // 顺劈不享受主目标特许。
-                    : !DeclarationBlocked(attacker, figure.Id))
+                && (excluded is null || FigureRules.CanBeTargeted(board, figure))
                 && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat))
+            {
+                if (excluded is null && DeclarationBlock(attacker, figure.Id) is not null)
+                {
+                    if (ExplainActions)
+                        attackBlock ??= DeclarationBlock(attacker, figure.Id, visibleOnly: true);
+                    continue;
+                }
                 yield return AssessTarget(geometry, attacker, attack, new("figure", figure.Id), weapon: weapon,
                     previewSight: previewSight, sight: sight, suppressAbilities: suppressAbilities);
+            }
 
         if (figuresOnly || required?.Kind == "figure")
             yield break;

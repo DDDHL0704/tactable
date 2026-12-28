@@ -329,7 +329,7 @@ internal sealed partial class EffectExecution
         var die = Pick("defenseResult", options, "选择要移除结果的防御骰", always: true);
         if (die is null)
             return;
-        actions.RemoveDefenseResult(rules, int.Parse(die, CultureInfo.InvariantCulture));
+        actions.RemoveDefenseResult(rules, int.Parse(die, CultureInfo.InvariantCulture), ChoiceSource.For(null)?.Label);
         state.Changed = true;
     }
 
@@ -348,7 +348,7 @@ internal sealed partial class EffectExecution
         if (face is null)
             return;
         actions.SetAttackDieFace(rules, index, int.Parse(face, CultureInfo.InvariantCulture), setsRerollResult,
-            requireRerollable: setsRerollResult);
+            requireRerollable: setsRerollResult, source: ChoiceSource.For(null)?.Label);
         state.Changed = true;
     }
 

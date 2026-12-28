@@ -557,6 +557,10 @@ internal sealed partial class RoomService
             Movement = movement
         };
         var details = (storyActions ?? []).TakeLast(199).ToArray();
+        // 公开互动的结果已写进操作摘要，同一条明细不重复显示。
+        if (audience is null && details is [{ Type: "interact" or "token.pickup" or "token.claimSupply", Audience: null } first, ..]
+            && first.Text == text)
+            details = details[1..];
         var log = room.Log.TakeLast(199 - details.Length).Select(item => item.Seq == undoneSeq ? item with { Undone = true } : item).ToList();
         log.Add(entry);
         log.AddRange(details.Select(detail => new LogEntry(seq, entry.At, seat, detail.Text, false)

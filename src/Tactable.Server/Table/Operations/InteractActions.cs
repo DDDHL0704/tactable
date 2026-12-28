@@ -46,7 +46,7 @@ internal sealed partial class BoardActions
 
     private sealed record InteractionSelection(string FigureId, AttackTarget Target, string RuleId,
         string? Operation = null, bool? PayStrainBonus = null, EffectContinuation? Continuation = null,
-        bool CheckedActionResponse = false, bool WaiveAction = false, bool AsHero = false, int BonusSuccesses = 0);
+        bool CheckedActionResponse = false, bool WaiveAction = false, bool AsHero = false, int BonusSuccesses = 0, string? RollId = null);
     private sealed record InteractionCandidate(AttackTarget Target, InteractionRule Rule, string Label,
         int PaidSuccesses = 0)
     {
@@ -222,11 +222,35 @@ internal sealed partial class BoardActions
 
     private string StartInteractionOptions(FigureView figure, InteractionCandidate[] candidates, int targetCount)
     {
+        var operation = input.OptionalText("type");
+        var payOnSelection = PaysInteractionOnSelection(operation);
+        candidates = SelectableInteractions(figure, candidates, targetCount, payOnSelection);
+        var choices = candidates.Select(candidate => new InteractionSelection(figure.Id, candidate.Target,
+            candidate.Rule.Id, IsMarkedCrate(figure, candidate.Target) ? null : payOnSelection ? operation : null)).ToArray();
+        if (choices.Length == 1)
+        {
+            var context = InteractionBatch;
+            var logs = context.Story?.Logs ?? context.Logs;
+            var start = logs.Count;
+            ResolveInteraction(choices[0]);
+            // 只从本次公开的结果提取动作，不复述私有选项、检定或未公开的标记。
+            var result = logs.Skip(start).FirstOrDefault(entry => entry.Audience is null
+                && entry.Type is "interact" or PickUp or ClaimSupply);
+            return result?.Text ?? "完成互动";
+        }
+
+        InteractionBatch.Ask(seat, InteractionChoice, "请选择要进行的互动",
+            candidates.Select(InteractionOptionView).ToArray(),
+            InteractionChoice, JsonSerializer.SerializeToElement(choices, Database.Json));
+        return "请求选择互动";
+    }
+
+    private InteractionCandidate[] SelectableInteractions(FigureView figure, InteractionCandidate[] candidates,
+        int targetCount, bool payOnSelection)
+    {
         if (candidates.Length == 0)
             throw new OperationError(targetCount == 1 ? "目标不在互动范围内或当前不能互动" : "附近没有可互动的目标");
 
-        var operation = input.OptionalText("type");
-        var payOnSelection = PaysInteractionOnSelection(operation);
         if (payOnSelection)
         {
             ActionEngine.RequireFigure(board, seat, figure.Id);
@@ -235,19 +259,7 @@ internal sealed partial class BoardActions
                 throw new OperationError(InteractionCostReason(figure, candidates[0].Rule)!);
             candidates = affordable;
         }
-
-        var choices = candidates.Select(candidate => new InteractionSelection(figure.Id, candidate.Target,
-            candidate.Rule.Id, IsMarkedCrate(figure, candidate.Target) ? null : payOnSelection ? operation : null)).ToArray();
-        if (choices.Length == 1)
-        {
-            ResolveInteraction(choices[0]);
-            return "完成互动";
-        }
-
-        InteractionBatch.Ask(seat, InteractionChoice, "请选择要进行的互动",
-            candidates.Select(InteractionOptionView).ToArray(),
-            InteractionChoice, JsonSerializer.SerializeToElement(choices, Database.Json));
-        return "请求选择互动";
+        return candidates;
     }
 
     private string InteractionChoiceLabel(InteractionCandidate candidate) => candidate.Target.Kind == "token"
@@ -268,15 +280,24 @@ internal sealed partial class BoardActions
         out Dictionary<string, string>? labels)
     {
         var candidates = InteractionOptions(figure, InteractionTargets(), strict: false)
-            .Where(candidate => CanSelectInteraction(figure, candidate)).ToArray();
+            .Where(candidate =>
+            {
+                if (CanSelectInteraction(figure, candidate))
+                    return true;
+                if (ExplainActions && (candidate.Target.Kind != "token" || SeesFace(candidate.Target.Id)))
+                    interactionBlock ??= candidate.Rule.MovementPointCost is { } cost
+                        ? $"互动还差 {cost - board.ActionState.MovementPoints} 个移动点"
+                        : InteractionCostReason(figure, candidate.Rule);
+                return false;
+            }).ToArray();
         var areas = candidates.Select(candidate => candidate.Region).OfType<InteractionRegionView>()
             .DistinctBy(region => region.Id).ToArray();
         regions = areas.Length > 0 ? areas : null;
         var targets = candidates.GroupBy(candidate => candidate.Target.Id).ToArray();
         // 只有一种互动时提交就直接结算，先把要做什么、花多少告诉玩家。多种互动会弹待选，不在这里写。
-        // 看不到正面的标记也不写，剧本给它起的名字会说出它是什么。
         labels = targets.Where(target => (target.Count() == 1 || target.Key == figure.Id)
-                && !(target.First().Target.Kind == "token" && !SeesFace(target.Key)))
+                && (target.First().Target.Kind != "token" || SeesFace(target.Key)
+                    || MissionInteractions.PublicInteraction(room, board, target.First().Rule.MissionInteractionId) is not null))
             .ToDictionary(target => target.Key, target => InteractionChoiceLabel(target.First()));
         if (labels.Count == 0)
             labels = null;
@@ -423,6 +444,8 @@ internal sealed partial class BoardActions
             {
                 if (strict)
                     throw new OperationError(reason);
+                if (ExplainActions)
+                    ExplainInteraction(geometry, actor, target, doorTarget, reason);
                 return [];
             }
             return LegalOptions(geometry, actor, target, doorTarget,
@@ -709,6 +732,8 @@ internal sealed partial class BoardActions
         var figure = new Figure(actor.Id, actor.Owner, []);
         var range = CampaignSupply.Bonuses(room, board, actor).Select(item => item.ObjectRange).DefaultIfEmpty(1).Max();
         var legal = InteractionEngine.LegalInteractions(geometry, figure, [candidate], choices.Select(choice => choice.Rule).ToArray(), range);
+        if (ExplainActions && legal.Count == 0)
+            ExplainInteraction(geometry, actor, target, candidate, choices.Length == 0 ? "当前棋子不符合互动条件" : null);
         return choices.Where(choice => legal.Any(option => option.Rule.Id == choice.Rule.Id))
             .Select(choice => new InteractionCandidate(target, choice.Rule, choice.Label)).ToArray();
     }
@@ -758,9 +783,11 @@ internal sealed partial class BoardActions
             var index = board.Trackers.FindIndex(tracker => tracker.Id == ModePreset.Threat && tracker.Value >= response.Cost);
             if (payThreat is null && index >= 0)
             {
+                selected = selected with { RollId = RoomState.NewId() };
                 context.Ask("p1", CheckThreatChoice, "是否在掷骰前花费威胁以减少成功数？",
                     [new("skip", "跳过"), new("pay", $"花费 {response.Cost} 威胁，减少 {response.Penalty} 成功")],
-                    CheckThreatChoice, JsonSerializer.SerializeToElement(selected, Database.Json), resumeSeat: seat);
+                    CheckThreatChoice, JsonSerializer.SerializeToElement(selected, Database.Json), resumeSeat: seat,
+                    rollId: selected.RollId, figureId: figure.Id);
                 return;
             }
             if (payThreat == true)
@@ -853,14 +880,14 @@ internal sealed partial class BoardActions
         if (candidate.Rule.ResultActionId == InteractWithClosedDoor)
         {
             context.Story!.RecordDoorInteraction(door!.Id, figure, seat);
-            context.Log("interact", $"{figure.Label} 与 {DoorLabel.For(board.Map, door)} 互动");
+            context.Log("interact", $"{figure.Label} 与 {DoorLabel.ForLog(room, board, door)} 互动");
         }
         else if (candidate.Rule.ResultActionId == OpenDoor)
         {
             context.Story?.RecordDoorInteraction(door!.Id, figure, seat);
             DoorObjects.Open(board, door!);
             context.Story?.AfterOperation(room.Board, seat);
-            context.Log("interact", $"打开{DoorLabel.For(board.Map, door!)}");
+            context.Log("interact", $"打开{DoorLabel.ForLog(room, board, door!)}");
         }
         else if (candidate.Rule.ResultActionId == FlipControlToken)
         {
@@ -1136,7 +1163,7 @@ internal sealed partial class BoardActions
                 board.Story!.Tokens[id] = storyToken;
             }
             var audience = storyToken?.Audience;
-            context.Log("token.drop", $"{TokenLabel(token)} 落在{CellLabel.For(cell.X, cell.Y)}", audience);
+            context.Log("token.drop", $"{TokenLabel(token)} 落地{LogLocation.To(context.Room, board, cell.X, cell.Y, "，位于")}", audience);
         }
     }
 
@@ -1250,7 +1277,7 @@ internal sealed partial class BoardActions
                 throw new OperationError("当前单位面没有该属性的检定骰池");
             var pool = attributes.SelectMany(attribute => InteractionEngine.DicePool(unit, figure.IsWounded, attribute)).ToArray();
             CheckDiceCount(pool.Length);
-            var seed = ReplayRandom.GetBytes(32);
+            var seed = context.IsPreview ? new byte[32] : ReplayRandom.GetBytes(32);
             seedText = Convert.ToHexStringLower(seed);
             dice = pool.Select((id, index) => CastAttackDie(id, "test", seed, index)).ToArray();
         }
@@ -1265,7 +1292,7 @@ internal sealed partial class BoardActions
             && FigureDamage.Endurance(room, board, figure) is { } endurance
             && rerollCost <= endurance - figure.Strain;
 
-        var id = RoomState.NewId();
+        var id = selected.RollId ?? RoomState.NewId();
         var seq = room.PendingBatch is null ? room.Seq + 1 : room.Seq;
         board.RecordRoll(new(id, seq, seat, "test", check.Attribute, figure.Id, null, null, dice,
             new(0, 0, 0, 0, 0, 0, 0, []), null, false)
@@ -1400,17 +1427,19 @@ internal sealed partial class BoardActions
         if (index < 0)
             return seedText;
         var roll = board.Rolls[index];
+        var replacement = outputs.FirstOrDefault(output => output.Type == "replaceTestAttribute");
         if (replaceAttribute && roll.AttackerFigureId is { } tester
-            && outputs.FirstOrDefault(output => output.Type == "replaceTestAttribute")
-                ?.Arguments.GetValueOrDefault("attribute").GetString() is { } attribute
+            && replacement?.Arguments.GetValueOrDefault("attribute").GetString() is { } attribute
             && attribute != roll.Label)
         {
             var figure = FigureDamage.RequireFigure(board, tester);
             var face = FigureRules.CurrentFace(ActionEngine.Unit(room, figure), figure.IsWounded);
             if (face.Attributes?.GetValueOrDefault(attribute) is { } pool)
             {
+                context.PreviewCheck?.Sources.AddRange(Enumerable.Repeat(replacement.Source?.For(seat)?.Label, pool.Length));
                 CheckDiceCount(pool.Length);
-                var replacementSeed = seedText is null ? ReplayRandom.GetBytes(32) : Convert.FromHexString(seedText);
+                var replacementSeed = seedText is not null ? Convert.FromHexString(seedText)
+                    : context.IsPreview ? new byte[32] : ReplayRandom.GetBytes(32);
                 seedText ??= Convert.ToHexStringLower(replacementSeed);
                 roll = roll with
                 {
@@ -1434,12 +1463,19 @@ internal sealed partial class BoardActions
             board.Rolls[index] = roll;
             return seedText;
         }
-        var seed = seedText is null ? ReplayRandom.GetBytes(32) : Convert.FromHexString(seedText);
+        var seed = seedText is not null ? Convert.FromHexString(seedText)
+            : context.IsPreview ? new byte[32] : ReplayRandom.GetBytes(32);
         seedText ??= Convert.ToHexStringLower(seed);
         var dice = roll.Dice.ToList();
         var draw = dice.Count + dice.Count(die => die.Rerolled);
         if (conditionDice.Length > 0)
             CheckDiceCount(checked(dice.Count + conditionDice.Length));
+        if (context.PreviewCheck is { } preview)
+        {
+            while (preview.Sources.Count < dice.Count)
+                preview.Sources.Add(null);
+            preview.Sources.AddRange(Enumerable.Repeat("专注", conditionDice.Length));
+        }
         foreach (var die in conditionDice)
             dice.Add(CastAttackDie(die, "test", seed, draw++));
         foreach (var output in addedDice)
@@ -1452,6 +1488,7 @@ internal sealed partial class BoardActions
             if (die is null)
                 continue;
             CheckDiceCount(checked(dice.Count + count));
+            context.PreviewCheck?.Sources.AddRange(Enumerable.Repeat(output.Source?.For(seat)?.Label ?? "检定效果", count));
             for (var i = 0; i < count; i++)
                 dice.Add(CastAttackDie(die, "test", seed, draw++));
         }
@@ -1468,10 +1505,15 @@ internal sealed partial class BoardActions
 
     internal static int TakeTestSuccessModifiers(RuleBatchContext context, string triggerKey)
     {
-        var modifiers = context.EffectOutputs.Where(output => output.TriggerKey == triggerKey && output.Type == "modifyRoll"
-                && output.Arguments.GetValueOrDefault("field").GetString() is "successes" or "surge")
-            .Select(output => output.Arguments.GetValueOrDefault("delta"))
-            .Where(value => value.TryGetInt32(out _)).Sum(value => value.GetInt32());
+        var modifiers = 0;
+        foreach (var output in context.EffectOutputs.Where(output => output.TriggerKey == triggerKey && output.Type == "modifyRoll"
+            && output.Arguments.GetValueOrDefault("field").GetString() is "successes" or "surge"))
+        {
+            if (!output.Arguments.GetValueOrDefault("delta").TryGetInt32(out var amount))
+                continue;
+            modifiers = checked(modifiers + amount);
+            context.PreviewCheck?.Modifiers.Add(new(amount, output.Source?.For(context.Seat)?.Label));
+        }
         context.EffectOutputs.RemoveAll(output => output.TriggerKey == triggerKey && output.Type == "modifyRoll");
         return modifiers;
     }
@@ -1494,6 +1536,11 @@ internal sealed partial class BoardActions
             Passed = result.Passed
         };
         board.Rolls[index] = roll with { Test = test, Applied = true, Seed = state.Seed };
+        if (context.PreviewCheck is { } preview)
+        {
+            preview.Finished = true;
+            return;
+        }
         var figure = FigureDamage.RequireFigure(board, state.Selection.FigureId);
         CommitInteractionCheck(context, figure, state.Candidate, result, test.AutomaticSuccesses, roll.Label!);
         if (state.Candidate.Rule.ResultActionId == ReduceEntryCost)
