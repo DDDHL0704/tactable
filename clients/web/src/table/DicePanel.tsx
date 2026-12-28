@@ -53,7 +53,7 @@ const sym = {
 const symName = { damage: "伤害", surge: "涌动", accuracy: "精度", block: "格挡", evade: "闪避", dodge: "闪避成功" } as const;
 
 /** 一个骰面写成一句话，放在骰子的悬停提示里，比如“精度 3、伤害 2”。 */
-function faceText(face: DieFace | undefined) {
+export function faceText(face: DieFace | undefined) {
   if (!face) return "未知面";
   if (face.label) return face.label;
   const parts = (["accuracy", "damage", "surge", "block", "evade"] as const).filter((k) => face[k]).map((k) => `${symName[k]} ${face[k]}`);
@@ -61,7 +61,7 @@ function faceText(face: DieFace | undefined) {
   return parts.join("、") || "空白面";
 }
 
-function FaceView({ face }: { face: DieFace | undefined }) {
+export function FaceView({ face }: { face: DieFace | undefined }) {
   if (!face) return <span className="face-blank">?</span>;
   if (face.label) return <span className="face-label-text">{face.label}</span>;
   const parts: React.ReactNode[] = [];
@@ -106,7 +106,7 @@ const TUMBLE: Keyframe[] = [
 ];
 
 /** 浅色骰子（白、黄）上的彩色符号看不清，改用深色。 */
-function isLight(color: string | undefined) {
+export function isLight(color: string | undefined) {
   const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color ?? "");
   if (!m) return false;
   const [r, g, b] = m.slice(1).map((h) => parseInt(h, 16) / 255);

@@ -126,7 +126,8 @@ export type UnitDef = {
   strain?: number | null;
   speed: number;
   defense: string[];
-  attack: { type: "melee" | "ranged"; dice: string[] };
+  /** diceChoice：宣告攻击时自己挑骰子的单位。count 是挑几颗，limits 是每种骰最多几颗，maxPerColor 是同一颜色最多几颗。 */
+  attack: { type: "melee" | "ranged"; dice: string[]; diceChoice?: { count: number; limits: Record<string, number>; maxPerColor?: number | null } | null };
   surges?: SurgeOption[];
   cost: number;
   /** 状态阶段补回一枚棋子的威胁费用（#106）；没有就不能增援。 */
@@ -711,6 +712,44 @@ export type Measure = {
   losLines: [number, number, number, number][] | null;
 };
 
+/** 攻击预览的提问（QueryAttackPreview）：cell 是大型目标瞄准的那一格，attackDice 是要自己挑骰时已经挑好的。 */
+export type AttackPreviewRequest = { attackerFigureId: string; target: AttackTarget; weaponCardId?: string; cell?: { x: number; y: number }; attackDice?: string[] };
+/** 骰子和修正来自哪里：source 是专注、改装、技能这些的名字，单位和武器本身的不带。 */
+export type SourcedDie = { dieId: string; source?: string | null };
+export type SourcedModifier = { field: "damage" | "surge" | "accuracy" | "block" | "evade" | "pierce" | "dodge"; amount: number; source?: string | null };
+/**
+ * 攻击预览：没出手之前服务器按现在的桌面算的骰池、命中率和伤害分布。只读，不花行动。
+ * requiredAccuracy 是要掷出的距离，近战没有门槛时是 null。odds 在还没挑骰子、或者算不出来时是 null。
+ */
+export type AttackPreview = {
+  viewOrder: number;
+  canSubmit: boolean;
+  reason?: string | null;
+  weapon: { cardId?: string | null; name?: string | null; type: "melee" | "ranged"; reach?: number | null };
+  distance: number | null;
+  requiredAccuracy: number | null;
+  attackDice: SourcedDie[];
+  defenseDice: SourcedDie[];
+  modifiers: SourcedModifier[];
+  surges: { cost: number; label: string }[];
+  targetHealth: { left: number; max: number } | null;
+  odds: {
+    hit: number;
+    fullDodge: number;
+    accuracyMean: number;
+    surgeMean: number;
+    damageRolledMean: number;
+    blockMean: number;
+    damageMean: number;
+    damage: { value: number; p: number }[];
+    defeat: number | null;
+  } | null;
+  needsDiceChoice?: { count: number; options: string[] } | null;
+  notes: string[];
+};
+/** 正在进行、还没掷骰的攻击：谁打谁，已经定下来的才有。 */
+export type PendingAttack = { attackerFigureId: string; target?: AttackTarget | null; weaponCardId?: string | null; cell?: { x: number; y: number } | null };
+
 /** 遭遇战打出指令牌（#901）：一条是一张牌，有使用条件的带上用它的棋子。 */
 export type CommandPlay = { cardId: string; figureId?: string };
 /** 主动出牌预览（QueryCommandPlays）：在已选的那一批上，再加哪张牌还行。只给本席。 */
@@ -790,6 +829,8 @@ export type ChoiceView = {
   movingTokenId?: string | null;
   /** 这次选择是替哪枚棋子做的（#1215），只发给选择方；同名的有几枚时靠它在图上标出来。 */
   figureId?: string | null;
+  /** 掷骰前的待选（攻击确认、选武器、选目标这些）说的是哪一次攻击。 */
+  attack?: PendingAttack | null;
 };
 export type ActionContext = {
   phase: ActionPhase;

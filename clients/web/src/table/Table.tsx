@@ -3,6 +3,8 @@ import type { ConnectionState } from "../api/hub";
 import { assetUrl } from "../api/rest";
 import type {
   ActionOption,
+  AttackPreview,
+  AttackPreviewRequest,
   AttackTarget,
   Campaign,
   CardDef,
@@ -46,6 +48,8 @@ import { canActivate, faceOf, figureFace, firstFigures, hasActivations, inStatus
 import { awaitingMe } from "./awaiting";
 import { SkirmishEnd } from "./SkirmishEnd";
 import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
+import { AttackConfirm, type AttackConfirmProps, type AttackOrder } from "./AttackConfirm";
+import { printedDice } from "./attackPlan";
 import { armyPoints, rosterStage, sealedArmy, type RosterStage } from "./roster";
 import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { optionLabel, optionParts, placed } from "./choiceText";
@@ -88,6 +92,8 @@ export type TableActions = {
   queryReach: (figureId: string, mp: number) => Promise<{ cells: ReachCell[] }>;
   queryMeasure: (from: MeasureTarget, to: MeasureTarget) => Promise<Measure>;
   queryCommandPlays: (plays: CommandPlay[]) => Promise<CommandPlays>;
+  /** 攻击前的命中率和伤害分布；给不出时是 null。 */
+  queryAttackPreview: (request: AttackPreviewRequest) => Promise<AttackPreview | null>;
   ping: (x: number, y: number) => void;
   chat: (text: string) => void;
 };
@@ -181,7 +187,12 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const [targeting, setTargeting] = useState<string | null>(null);
   // 选攻击目标时先选的武器（#274，房间里的武器牌实例）。不选就不带，服务器按目标定武器，分不出来时发 attack.weapon 待选。
   const [weapon, setWeapon] = useState<string | null>(null);
-  useEffect(() => setWeapon(null), [targeting]);
+  // 点了目标先弹确认面板，点“攻击”才提交；取消就回到选目标。
+  const [aim, setAim] = useState<{ attackerId: string; target: AttackTarget; cell?: { x: number; y: number } } | null>(null);
+  useEffect(() => {
+    setWeapon(null);
+    setAim(null);
+  }, [targeting]);
   // 状态条下沿（含展开的待选区），地图按它把要点的格子让出来。
   const [hudBottom, setHudBottom] = useState(0);
   // 状态条本身（不含提示行、待选区）的下沿，整图适配时留出来（见 useHudBottom）。
@@ -351,12 +362,12 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
    * 提交待选：每次新提交生成新的 requestId，带当前 seq；断线补发用同一个操作对象，requestId 不变（服务器按它去重）。
    * 待选区的按钮和地图上的准星格都走这里。
    */
-  const resolveChoice = (optionId: string) => {
+  const resolveChoice = async (optionId: string) => {
     const c = view.action?.choice;
-    if (!c?.id || choiceSending === c.id) return;
+    if (!c?.id || choiceSending === c.id) return false;
     setChoiceSending(c.id);
     setHoverOption(null);
-    void run({ type: "choice.resolve", choiceId: c.id, optionId, requestId: newId(), seq: view.seq }).finally(() => setChoiceSending(null));
+    return run({ type: "choice.resolve", choiceId: c.id, optionId, requestId: newId(), seq: view.seq }).finally(() => setChoiceSending(null));
   };
 
   // 两人都能点的切换和推进带上玩家看到的桌面序号，同时点也只生效一次（见 seen.ts）。
@@ -498,37 +509,49 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const aimed = useRef<{ x: number; y: number; seq: number; groupId?: string } | null>(null);
   const runAimed = (op: Op, cell?: { x: number; y: number }, groupId?: string) => {
     const sent = run(op);
-    if (!cell) return;
+    if (!cell) return sent;
     const aim = { ...cell, seq: view.seq, groupId };
     aimed.current = aim;
     void sent.then((ok) => {
       if (!ok && aimed.current === aim) aimed.current = null;
     });
+    return sent;
   };
+  // 确认面板里挑好的攻击骰：服务器宣告后逐颗问，照挑好的答（见下面的 useEffect）。
+  const pickedDice = useRef<string[]>([]);
   const attack = (attackerId: string, target: AttackTarget, cell?: { x: number; y: number }) => {
+    setError(null);
+    setAim({ attackerId, target, cell });
+  };
+  /** 确认面板里点了“攻击”，到这里才提交。没成功时面板留着，还在选目标。 */
+  const strike = async (attackerId: string, target: AttackTarget, order: AttackOrder) => {
     const a = view.figures.find((f) => f.id === attackerId);
-    const t = target.kind === "figure" ? view.figures.find((f) => f.id === target.id) : undefined;
-    if (!a || (target.kind === "figure" && !t)) return;
-    setTargeting(null);
+    if (!a) return false;
+    pickedDice.current = [...(order.attackDice ?? [])];
     // 自动攻击（B 包）：服务器掷骰、算结果，重掷、涌动、顺劈这些在待选区里选。
+    let sent: Promise<boolean>;
     if (view.action && attackerId === view.action.figureId) {
-      runAimed({ type: "attack.declare", attackerFigureId: attackerId, target: { kind: target.kind, id: target.id }, ...(liveWeapon ? { weaponCardId: liveWeapon } : {}) }, cell);
-      return;
-    }
-    const hand = heldWeapons(a, view, pkg);
-    const used = hand.find((w) => w.id === weapon) ?? hand[0];
-    void run({
-      type: "attack.roll",
-      attackerFigureId: a.id,
-      // 服务器按这件武器是近战还是远程来量距离。
-      ...(used ? { weaponCardId: used.id } : {}),
-      // 棋子目标照旧传 targetFigureId；标记物和门用第 12 节的 target。
-      ...(t ? { targetFigureId: t.id } : { target }),
+      sent = runAimed(
+        { type: "attack.declare", attackerFigureId: attackerId, target: { kind: target.kind, id: target.id }, ...(order.weaponCardId ? { weaponCardId: order.weaponCardId } : {}) },
+        order.cell,
+      );
+    } else {
       // 手动掷骰时骰子由前端给，服务器照单掷：英雄按选中的武器给骰，没有武器的按当前这一面（负伤面、徒手）的骰池。
-      attackDice: (used ?? figureFace(units.get(a.unitDefId), a, view, pkg))?.attack.dice ?? [],
-      // 标记物和门没有防御骰，任务规则给的防御由玩家自己加骰或改修正。
-      defenseDice: t ? (faceOf(units.get(t.unitDefId), t)?.defense ?? []) : [],
-    });
+      const dice = printedDice(a, target, order.weaponCardId ?? null, { view, pkg, units, tokenDefs, doors });
+      sent = run({
+        type: "attack.roll",
+        attackerFigureId: a.id,
+        // 服务器按这件武器是近战还是远程来量距离。
+        ...(dice.weaponCardId ? { weaponCardId: dice.weaponCardId } : {}),
+        // 棋子目标照旧传 targetFigureId；标记物和门用第 12 节的 target。
+        ...(target.kind === "figure" ? { targetFigureId: target.id } : { target }),
+        attackDice: order.attackDice ?? dice.attack,
+        defenseDice: dice.defense,
+      });
+    }
+    const ok = await sent;
+    if (ok) setTargeting(null);
+    return ok;
   };
 
   // 玩家在激活中关掉了详情：这一次激活里，开始激活、换下一枚、点状态条的移动攻击互动都只选中、不再弹详情，
@@ -654,7 +677,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 待选的选项里带格子坐标的（攻击目标“步兵 2（3，4）”、大型目标的占格“坐标（3，4），距离 2”）：在地图上画准星，点准星格或格上的棋子就选它。
   // 不按 kind 分别处理，以后别的待选带坐标也一样。
   const myChoice = view.action?.choice?.id ? view.action.choice : null;
-  // 打大型单位：刚才点中的就是最近的一格，占格直接用它，不再问一遍。点的是远处的格子时照旧让人自己定，免得吃距离的亏。
+  // 打大型单位：瞄准哪一格在确认面板里选好了，占格直接用它，不再问一遍。挑好的攻击骰同样照着答。
   useEffect(() => {
     const cell = aimed.current;
     if (!myChoice) return;
@@ -662,13 +685,21 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     // 拖进来的那一格正好能放，就放在那里，不用再点一次；只认紧接着的这一步、正在放的就是拖进来的那一组。
     const placingGroup = view.figures.find((f) => f.id === myChoice.placement?.figureId)?.groupId;
     const dropAt = cell?.groupId && cell.groupId === placingGroup && myChoice.kind === "story.placeCell" && view.seq === cell.seq + 1 ? choiceAt([cell]) : undefined;
-    if (dropAt) return resolveChoice(dropAt);
-    if (!cell || myChoice.kind !== "attack.cell") return;
-    const far = (o: { label: string }) => Number(/距离 (\d+)/.exec(o.label)?.[1] ?? Infinity);
+    if (dropAt) return void resolveChoice(dropAt);
     const options = myChoice.options ?? [];
+    if (myChoice.kind === "attack.dice") {
+      const at = pickedDice.current.findIndex((die) => options.some((o) => o.id === die));
+      if (at >= 0) void resolveChoice(pickedDice.current.splice(at, 1)[0]);
+      return;
+    }
+    if (!cell || myChoice.kind !== "attack.cell") return;
     const hit = options.filter((o) => o.cell?.x === cell.x && o.cell?.y === cell.y);
-    if (hit.length === 1 && options.every((o) => far(o) >= far(hit[0]))) resolveChoice(hit[0].id);
+    if (hit.length === 1) void resolveChoice(hit[0].id);
   }, [myChoice?.id]);
+  // 骰子掷出来了，没用上的不留给下一次攻击。
+  useEffect(() => {
+    pickedDice.current = [];
+  }, [lastRollSeq]);
   // 效果让自己选一扇门（遭遇战 openDoor #1093、closeDoor）：选项编号就是门的编号。能选的门在地图上标亮，点门就选它。
   const choiceDoorIds = useMemo(
     () => new Set((myChoice?.options ?? []).filter((o) => doors.some((d) => d.id === o.id)).map((o) => o.id)),
@@ -848,6 +879,37 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   useEffect(() => {
     if (weapon && !liveWeapon && attackOption) setWeapon(null);
   }, [weapon, liveWeapon, attackOption]);
+  // 攻击确认面板：自己点了目标的，或者效果引出的攻击停在掷骰前等确认的（待选 attack.confirm，谁打谁由服务器说）。
+  const confirming = ((): { key: string; props: Omit<AttackConfirmProps, "look" | "queryPreview" | "queryMeasure" | "error"> } | null => {
+    const asked = myChoice?.kind === "attack.confirm" ? myChoice.attack : null;
+    if (asked?.target) {
+      const back = myChoice!.options?.find((o) => o.id === "back");
+      return {
+        key: myChoice!.id!,
+        props: {
+          attackerId: asked.attackerFigureId, target: asked.target, clicked: asked.cell ?? undefined,
+          weapons: [], weaponId: asked.weaponCardId ?? null, onWeapon: () => {},
+          onAttack: () => resolveChoice("attack"),
+          onBack: back && (() => void resolveChoice(back.id)), backLabel: back?.label,
+        },
+      };
+    }
+    if (!aim || targeting !== aim.attackerId || view.action?.choice) return null;
+    const list = aim.attackerId === view.action?.figureId
+      ? weapons.map((w) => ({ id: w.cardId, label: weaponLabel(w.label, view.zones, pkg.cards, w.cardId), reach: w.targetIds.includes(aim.target.id) }))
+      : handWeapons.map((w) => ({ id: w.id, label: w.name, reach: true }));
+    // 先前选的武器打不到这个目标，就换成第一件打得到的。
+    const held = list.find((w) => w.id === weapon && w.reach) ?? list.find((w) => w.reach);
+    return {
+      key: `${aim.attackerId} ${aim.target.id}`,
+      props: {
+        attackerId: aim.attackerId, target: aim.target, clicked: aim.cell,
+        weapons: list, weaponId: held?.id ?? null, onWeapon: setWeapon,
+        onAttack: (order) => strike(aim.attackerId, aim.target, order),
+        onBack: () => setAim(null),
+      },
+    };
+  })();
   const interactTargets = interacting && interacting === view.action?.figureId ? option(view, "interact") : undefined;
   // 能互动的区域（#1147）：整块标在地图上，点其中任一格都是对这块区域互动；没有区域时是空的，照旧只有门、标记物、棋子。
   const interactRegions = interactTargets?.targetRegions ?? [];
@@ -1555,6 +1617,16 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         <Log view={live} online={connection === "online"} onChat={actions.chat} />
       </aside>
       {armiesShown && <ArmyReveal view={live} pkg={pkg} units={units} onClose={closeArmies} />}
+      {confirming && (
+        <AttackConfirm
+          key={confirming.key}
+          look={{ view, pkg, units, tokenDefs, doors }}
+          queryPreview={actions.queryAttackPreview}
+          queryMeasure={actions.queryMeasure}
+          error={failed?.text ?? null}
+          {...confirming.props}
+        />
+      )}
     </div>
   );
 }
