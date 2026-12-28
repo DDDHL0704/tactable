@@ -211,7 +211,7 @@ export function tokenUse(view: TableView, ids: string[], pickup: boolean): { act
  */
 export function doorActor(view: TableView, figureId: string, doorId: string) {
   const o = option(view, "interact");
-  return { id: figureId, canOpen: Boolean(o?.enabled && o.targetIds?.includes(doorId)), reason: o?.enabled || o?.noTarget ? null : (o?.reason ?? null) };
+  return { id: figureId, canOpen: Boolean(o?.enabled && o.targetIds?.includes(doorId)), reason: o?.enabled || o?.reasonKind === "range" ? null : (o?.reason ?? null) };
 }
 export function soleInteraction(o: ActionOption | undefined): string | null {
   const ids = o?.enabled ? [...new Set([...(o.targetIds ?? []), ...(o.targetRegions ?? []).map((r) => r.id)])] : [];
