@@ -26,8 +26,8 @@ export function frameMap(w: number, h: number, tan: number, aspect: number, top:
 }
 
 /** 整张图放进来一格不到 TINY_CELL 像素时，棋子和标记已经看不清，改成一格 READ_CELL 像素、只取一块。中间留一截，免得差一点点就裁掉一行。 */
-export const TINY_CELL = 22;
-export const READ_CELL = 28;
+export const TINY_CELL = 26;
+export const READ_CELL = 30;
 
 type Box = { x: number; y: number; w: number; h: number };
 type Cell = { x: number; y: number };

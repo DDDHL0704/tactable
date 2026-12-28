@@ -1456,7 +1456,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             focus: seekFocus ? seekMarks : hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn && !hits.cells.length ? moverFocus : (beatCells ?? fightCells ?? moverFocus),
             glide,
             // 该自己动了、又没在跟着看：跟着看时挪开、放大的地图这时放回来。
-            settled: !glide && awaitingMe(live),
+            settled: !glide && awaitingMe(live) !== null,
             focusWide: seekFocus || hotTile.length || choiceCells.length || choiceMarks.length || pickMarks.length || askedFor || (fightCells && !walkOn) || !mover || !walkCells ? undefined : [...walkCells, ...(fightCells ?? [])],
             topInset: hudBottom,
             hudSpace: hudBase,
