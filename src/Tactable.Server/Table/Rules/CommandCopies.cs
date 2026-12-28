@@ -92,7 +92,9 @@ internal static partial class CommandPlay
         return $"{ContentName.Display(source.Name, source.NameZh)}（复制「{label}」）";
     }
 
-    private static void SelectCopies(RuleBatchContext rules, Batch batch)
+    private const string NoCopy = "弃牌堆中没有当前可主动打出的复制目标";
+
+    private static (int Index, ChoiceOptionView[] Options)? NextCopy(RuleBatchContext rules, Batch batch)
     {
         var hand = Zone(rules, batch.Seat, "hand");
         var package = rules.Room.Package;
@@ -111,8 +113,18 @@ internal static partial class CommandPlay
                 && CommandPlayError(rules, batch.Seat, play, d) is null)
                 .Select(d => new ChoiceOptionView(d.Id, ContentName.Display(d.Name, d.NameZh))
                     { Source = ChoiceSource.Card(package, d.Id) }).ToArray();
+            return (i, options);
+        }
+        return null;
+    }
+
+    private static void SelectCopies(RuleBatchContext rules, Batch batch)
+    {
+        if (NextCopy(rules, batch) is { } next)
+        {
+            var (i, options) = next;
             if (options.Length == 0)
-                throw new OperationError("弃牌堆中没有当前可主动打出的复制目标");
+                throw new OperationError(NoCopy);
             rules.Ask(batch.Seat, "effect", "选择要复制的指令牌", options, CopyChoice,
                 JsonSerializer.SerializeToElement(new CopyRequest(batch, i), Database.Json), resumeSeat: rules.Seat);
             return;

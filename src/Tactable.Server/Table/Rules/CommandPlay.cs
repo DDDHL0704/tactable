@@ -36,6 +36,22 @@ internal static partial class CommandPlay
 
     internal static string Start(RuleBatchContext rules, OperationInput input)
     {
+        var hand = CommandHand(rules);
+        var selected = ReadSelection(rules, hand, input.Property("plays"));
+        if (BatchError(rules, selected) is { } error)
+            throw new OperationError(error);
+        var batch = new Batch(rules.Seat, selected.Select(c => c.Play).ToArray());
+        if (selected.Any(c => c.Definition.CommandCopyTag is not null))
+            SelectCopies(rules, batch);
+        else
+            Reveal(rules, batch);
+        return $"打出 {selected.Length} 张指令牌";
+    }
+
+    private sealed record Candidate(Play Play, CardDef Definition, EffectDef[] Effects);
+
+    private static ZoneState CommandHand(RuleBatchContext rules)
+    {
         if (rules.Room.Mode != "skirmish")
             throw new OperationError("指令牌只用于遭遇战");
         var seat = rules.Seat;
@@ -44,58 +60,75 @@ internal static partial class CommandPlay
         var hand = Zone(rules, seat, "hand");
         if (hand.Disabled || Zone(rules, seat, "play").Disabled || Zone(rules, seat, "discard").Disabled)
             throw new OperationError("指令牌所需牌区已停用");
+        return hand;
+    }
 
-        // 规则参考手册第 8 页。同一时点提交的牌一起校验，后续时点可以再次打出同名牌。
-        var names = new HashSet<string>();
-        var plays = new List<Play>();
-        var copying = false;
-        foreach (var item in OperationInput.Elements(input.Property("plays"), "plays"))
+    private static Candidate[] ReadSelection(RuleBatchContext rules, ZoneState hand, JsonElement plays)
+    {
+        var selected = new List<Candidate>();
+        foreach (var item in OperationInput.Elements(plays, "plays"))
         {
             var fields = new OperationInput(item);
             var play = new Play(fields.Text("cardId"), fields.OptionalText("figureId"));
-            var card = HandCard(rules, hand, play.CardId);
-            if (card is null || rules.Room.Package.Cards.SingleOrDefault(c => c.Id == card.DefId)
-                is not { Deck: "command" } definition)
-                throw new OperationError("只能打出本方手中的指令牌");
-            if (definition.CommandWindow is not null)
-                throw new OperationError("这张指令牌只能在指定阶段响应");
-            if (definition.CommandCancel is not null)
-                throw new OperationError("这张指令牌只能响应已公开的指令牌");
-            if (rules.Room.Package.Effects is { } effects
-                && effects.Any(e => e.Source.CommandResponse is not null && e.Source.Ref == definition.Id)
-                && !effects.Any(e => e.Source.CommandAction && e.Source.Ref == definition.Id))
-                throw new OperationError(definition.CommandUser is null
-                    ? "这张指令牌只能在本方非唯一部署组全灭时响应"
-                    : "这张指令牌须在攻击流程、击败前或其他指定窗口中响应");
-            if (!names.Add(definition.Name))
-                throw new OperationError("同一时点不能打出多张同名指令牌");
-            if (!Eligible(rules, seat, play.FigureId, definition.CommandUser))
-                throw new OperationError("请指定一枚同时符合所有使用条件的本方在场棋子");
-            if (definition.CommandUser?.DeclareAttack is not null)
-                play = play with { AttackCondition = AttackCondition(rules, definition) };
-            if (CommandPlayError(rules, seat, play, definition) is { } error)
+            var candidate = PrepareCard(rules, hand, play, selected);
+            if (UserError(rules, candidate, out _) is { } error)
                 throw new OperationError(error);
-            copying |= definition.CommandCopyTag is not null;
-            plays.Add(play);
+            selected.Add(candidate);
         }
-        if (plays.Count == 0)
-            throw new OperationError("请至少选择一张指令牌");
-        if (plays.Any(p => p.AttackCondition is not null))
+        return [.. selected];
+    }
+
+    private static Candidate PrepareCard(RuleBatchContext rules, ZoneState hand, Play play, IReadOnlyList<Candidate> selected)
+    {
+        var card = HandCard(rules, hand, play.CardId);
+        if (card is null || rules.Room.Package.Cards.SingleOrDefault(c => c.Id == card.DefId)
+            is not { Deck: "command" } definition)
+            throw new OperationError("只能打出本方手中的指令牌");
+        if (definition.CommandWindow is not null)
+            throw new OperationError("这张指令牌只能在指定阶段响应");
+        if (definition.CommandCancel is not null)
+            throw new OperationError("这张指令牌只能响应已公开的指令牌");
+        if (rules.Room.Package.Effects is { } effects
+            && effects.Any(e => e.Source.CommandResponse is not null && e.Source.Ref == definition.Id)
+            && !effects.Any(e => e.Source.CommandAction && e.Source.Ref == definition.Id))
+            throw new OperationError(definition.CommandUser is null
+                ? "这张指令牌只能在本方非唯一部署组全灭时响应"
+                : "这张指令牌须在攻击流程、击败前或其他指定窗口中响应");
+        // 规则参考手册第 8 页。同一时点只检查这一批的牌名。
+        if (selected.Any(c => c.Definition.Name == definition.Name))
+            throw new OperationError("同一时点不能打出多张同名指令牌");
+        if (definition.CommandUser?.DeclareAttack is not null)
+            play = play with { AttackCondition = AttackCondition(rules, definition) };
+        // 同一张牌试不同使用者时，只找一次出牌效果。
+        return new(play, definition, PlayEffects(rules, definition));
+    }
+
+    private static string? UserError(RuleBatchContext rules, Candidate candidate, out int stage)
+    {
+        var (play, definition, effects) = candidate;
+        if (EligibilityError(rules, rules.Seat, play.FigureId, definition.CommandUser, out stage) is { } error)
+            return error;
+        stage = 3;
+        return CommandPlayError(rules, rules.Seat, play, definition, effects: effects);
+    }
+
+    private const string NoAttack = "当前不能宣告这张牌指定的攻击或能力";
+
+    private static string? BatchError(RuleBatchContext rules, Candidate[] selected)
+    {
+        if (selected.Length == 0)
+            return "请至少选择一张指令牌";
+        if (selected.Any(c => c.Play.AttackCondition is not null))
         {
-            if (plays.Any(p => p.AttackCondition is null || p.FigureId != plays[0].FigureId))
-                throw new OperationError("同一次攻击只能合用同一棋子的攻击宣告牌");
-            if (!CanAttackWith(rules, rules.Board.Figures.Single(f => f.Id == plays[0].FigureId), null, plays))
-                throw new OperationError("当前不能宣告这张牌指定的攻击或能力");
+            var id = selected[0].Play.FigureId;
+            if (selected.Any(c => c.Play.AttackCondition is null || c.Play.FigureId != id))
+                return "同一次攻击只能合用同一棋子的攻击宣告牌";
+            if (!CanAttackWith(rules, rules.Board.Figures.Single(f => f.Id == id), null, selected.Select(c => c.Play).ToArray()))
+                return NoAttack;
         }
-        else if (plays.Count > 1 && plays.Any(play => rules.Room.Package.Cards.Any(c =>
-            c.Id == HandCard(rules, hand, play.CardId)?.DefId && c.CommandUser?.DeclareAbility is not null)))
-            throw new OperationError("宣告能力的指令牌须单独打出");
-        var batch = new Batch(seat, [.. plays]);
-        if (copying)
-            SelectCopies(rules, batch);
-        else
-            Reveal(rules, batch);
-        return $"打出 {plays.Count} 张指令牌";
+        else if (selected.Length > 1 && selected.Any(c => c.Definition.CommandUser?.DeclareAbility is not null))
+            return "宣告能力的指令牌须单独打出";
+        return null;
     }
 
     // 只扩展打出入口。手牌数量、查看手牌和弃牌费用仍按实际牌区计算。
@@ -119,30 +152,47 @@ internal static partial class CommandPlay
         PlayableCards(rules, hand).FirstOrDefault(card => card.Id == id && !card.Disabled
             && (card.SecretOwner is null || card.SecretOwner == hand.Owner));
 
-    private static bool Eligible(RuleBatchContext rules, string seat, string? id, CommandUserDef? user)
+    private static bool Eligible(RuleBatchContext rules, string seat, string? id, CommandUserDef? user) =>
+        EligibilityError(rules, seat, id, user, out _) is null;
+
+    private const string NoUser = "请指定一枚同时符合所有使用条件的本方在场棋子";
+
+    private static string? EligibilityError(RuleBatchContext rules, string seat, string? id, CommandUserDef? user,
+        out int stage)
     {
+        stage = 0;
         if (id is null)
-            return user is null;
+            return user is null ? null : NoUser;
         var figure = rules.Board.Figures.Find(f => f.Id == id && f.Owner == seat && !f.IsIncapacitated && EffectRuntime.InPlay(f));
         if (figure is null)
-            return false;
+            return NoUser;
+        if (user is null)
+            return null;
         var unit = rules.Room.Package.Units.Single(u => u.Id == figure.UnitDefId);
-        var tags = EffectRuntime.FigureTags(rules.Room, rules.Board, figure, includeNotes: false);
-        return (user?.UnitName is null || user.UnitName == unit.Name)
-            && (user?.UnitDefIds is null || user.UnitDefIds.Contains(unit.Id))
-            && (user?.Faction is null || user.Faction == unit.Faction)
-            && (user?.Small != true || figure.W == 1 && figure.H == 1)
-            && (user?.Large != true || figure.W > 1 || figure.H > 1)
-            && (user?.Unique != true || unit.Unique)
-            && (user?.Massive != true || unit.Massive)
-            && (user?.DuringActivation != true || !rules.Board.ActionState.IsInsertedAction
-                && rules.Board.Activation is { } active && active.Seat == seat && active.FigureId == figure.Id)
-            && (user?.VisibleOpposingPair != true || EffectRuntime.VisibleFigures(rules, figure, seat).Any()
-                && EffectRuntime.VisibleFigures(rules, figure, EffectRuntime.Opponent(seat)).Any())
-            && (user?.AdjacentEnemy != true || SkirmishCommandCards.AdjacentEnemy(rules, figure))
-            && (user?.AdjacentTerminal != true || SkirmishCommandCards.AdjacentTerminal(rules, figure))
-            && (user?.TagsAny is null || user.TagsAny.Any(tags.Contains))
-            && (user?.Tags is null || user.Tags.All(tags.Contains));
+        var tags = user.TagsAny is null && user.Tags is null ? [] :
+            EffectRuntime.FigureTags(rules.Room, rules.Board, figure, includeNotes: false);
+        if (user.UnitName is not null && user.UnitName != unit.Name
+            || user.UnitDefIds is not null && !user.UnitDefIds.Contains(unit.Id)
+            || user.Faction is not null && user.Faction != unit.Faction
+            || user.Small == true && (figure.W != 1 || figure.H != 1)
+            || user.Large == true && figure.W <= 1 && figure.H <= 1
+            || user.Unique == true && !unit.Unique || user.Massive == true && !unit.Massive
+            || user.TagsAny is not null && !user.TagsAny.Any(tags.Contains)
+            || user.Tags is not null && !user.Tags.All(tags.Contains))
+            return NoUser;
+        stage = 1;
+        if (user.DuringActivation == true && (rules.Board.ActionState.IsInsertedAction
+            || rules.Board.Activation is not { } active || active.Seat != seat || active.FigureId != id))
+            return "请由当前激活的本方棋子使用这张指令牌";
+        stage = 2;
+        if (user.VisibleOpposingPair == true && (!EffectRuntime.VisibleFigures(rules, figure, seat).Any()
+            || !EffectRuntime.VisibleFigures(rules, figure, EffectRuntime.Opponent(seat)).Any()))
+            return "视线内需要同时有友方和敌方棋子";
+        if (user.AdjacentEnemy == true && !SkirmishCommandCards.AdjacentEnemy(rules, figure))
+            return "没有相邻的敌方棋子";
+        if (user.AdjacentTerminal == true && !SkirmishCommandCards.AdjacentTerminal(rules, figure))
+            return "没有相邻的终端";
+        return null;
     }
 
     private static ZoneState Zone(RuleBatchContext rules, string seat, string kind) =>

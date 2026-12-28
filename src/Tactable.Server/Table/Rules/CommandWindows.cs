@@ -32,14 +32,17 @@ internal static partial class CommandPlay
     internal static bool IsCommand(RoomState room, CardView card) =>
         room.Package.Cards.Any(c => c.Id == card.DefId && c.Deck == "command");
 
+    private static EffectDef[] PlayEffects(RuleBatchContext rules, CardDef definition) =>
+        rules.Room.Package.Effects?.Where(e => e.Source.Kind == "card" && e.Source.Ref == definition.Id
+            && e.Timing.Contains(RuleTiming.CommandCardPlay)).ToArray() ?? [];
+
     private static string? CommandPlayError(RuleBatchContext rules, string seat, Play play, CardDef definition,
-        bool asAction = true, InsertedAction? inserted = null)
+        bool asAction = true, InsertedAction? inserted = null, EffectDef[]? effects = null)
     {
         const string actionError = "请由当前激活棋子支付指令牌所需行动";
         if (definition.CommandAffiliation is { } affiliation && SkirmishRoster.Affiliation(rules, seat) != affiliation)
             return "军队阵营不符合这张指令牌";
-        var effects = rules.Room.Package.Effects?.Where(e => e.Source.Kind == "card" && e.Source.Ref == definition.Id
-            && e.Timing.Contains(RuleTiming.CommandCardPlay)).ToArray() ?? [];
+        effects ??= PlayEffects(rules, definition);
         if (effects.Any(e => e.Operations is [{ Type: "attachCommandToEnemyGroup" }])
             && !EffectExecution.EnemyCommandGroups(rules.Board, seat).Any())
             return "没有可附属的敌方部署组";

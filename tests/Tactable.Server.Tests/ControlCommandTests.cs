@@ -88,11 +88,15 @@ public sealed class ControlCommandTests
         var start = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
         var cardId = Assert.Single(start.Zones.Single(z => z.Id == "p1-hand").Cards).Id;
         var play = new { type = "card.playCommands", plays = new[] { new { cardId, figureId = actor.FigureIds[0] } } };
+        var option = Assert.Single((await red.Commands(token)).Cards);
         if (mode is "same" or "hidden")
         {
-            Assert.Contains("使用条件", (await red.Do(play, token)).Error);
+            Assert.False(option.Playable);
+            Assert.Equal("没有相邻的终端", option.Reason);
+            Assert.Equal(option.Reason, (await red.Do(play, token)).Error);
             return;
         }
+        Assert.Contains(actor.FigureIds[0], option.FigureIds);
         var played = await red.Apply(play, token);
         if (!claim)
         {

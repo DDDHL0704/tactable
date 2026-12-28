@@ -1,11 +1,41 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Tactable.Geometry;
 using Tactable.Server.Stories;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Table;
 
 internal sealed partial class RoomService
 {
+    public async Task<CommandPlaysView> QueryCommandPlays(string connectionId, JsonElement plays)
+    {
+        // 遭遇战操作在桌面副本上执行。锁内取同一版房间和推送序号，耗时的攻击目标检查只读这版桌面。
+        var (room, seat, order) = await Locked(() =>
+        {
+            if (!TryGetClient(connectionId, out var current, out var client))
+                throw Error("请先加入房间");
+            var owner = current.SeatOf(client.PlayerId) ?? throw Error("请先入座");
+            return (current, owner, client.Push.ViewOrder);
+        });
+        if (room.Mode != "skirmish")
+            return new CommandPlaysView(order, false, "指令牌只用于遭遇战", []);
+        if (room.PendingBatch is not null)
+            return new CommandPlaysView(order, false, "还有待选，请先完成选择或撤销", []);
+        if (room.Board.SkirmishResult is not null)
+            return new CommandPlaysView(order, false, "遭遇战已结束，可撤销", []);
+        try
+        {
+            SkirmishOpening.RequireRosterAction(room.Board, seat, "card.playCommands", default);
+            var rules = CreateRules(room, room.Board, seat, room.Seq + 1, new("query"), preview: true);
+            return CommandPlay.Query(rules, plays, order);
+        }
+        catch (OperationError exception)
+        {
+            return new CommandPlaysView(order, false, exception.Message, []);
+        }
+    }
+
     public Task<ReachView> QueryReach(string connectionId, string figureId, int mp) => Locked(() =>
     {
         if (!TryGetClient(connectionId, out var room, out var client))
@@ -43,3 +73,7 @@ internal sealed partial class RoomService
 }
 
 internal sealed record ReachView(IReadOnlyList<ReachCell> Cells);
+
+internal sealed record CommandPlaysView(long ViewOrder, bool CanSubmit, string? Reason, CommandCardOption[] Cards);
+internal sealed record CommandCardOption(string CardId, bool Playable, string[] FigureIds, bool WithoutFigure,
+    string? Reason, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? QueueOnlyFigureIds = null);

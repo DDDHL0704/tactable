@@ -36,6 +36,9 @@ internal sealed class TableSession : IAsyncDisposable
     public Task<T> Invoke<T>(string method, object[] args, CancellationToken token) =>
         connection.InvokeCoreAsync<T>(method, args, token);
 
+    public Task<CommandPlaysView> Commands(CancellationToken token, params object[] plays) =>
+        Invoke<CommandPlaysView>("QueryCommandPlays", [plays], token);
+
     public Task<TableResult> Do(object op, CancellationToken token) => Invoke<TableResult>("Do", [op], token);
 
     public async Task<TableView> Apply(object op, CancellationToken token)
