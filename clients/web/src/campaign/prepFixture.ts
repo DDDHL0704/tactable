@@ -99,7 +99,7 @@ export function prepRound(step: PrepStep, you: Seat): Parameters<typeof PrepRoun
   };
   return {
     book, prep, cards, owned, heroes, you, side: sides[you], units: [], busy: false,
-    agenda: heroTurn || you === "p2" ? null : { id: "x", options: plots.map((c) => ({ id: `agenda:${c.id}`, label: c.name })) },
+    agenda: heroTurn ? null : { id: "x", options: plots.map((c) => ({ id: `agenda:${c.id}`, label: c.name })) },
     effect: null, discounted: [], sellBlock: null,
     onEffect: noop, onBuy: noop, onSell: noop, onAgenda: noop, onUndo: noop, onFinishClass: noop, onFinish: noop,
   };
