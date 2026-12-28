@@ -113,8 +113,20 @@ function isLight(color: string | undefined) {
   return 0.299 * r + 0.587 * g + 0.114 * b > 0.62;
 }
 
-/** 这次要播的动画：哪一次掷骰，里面哪几颗骰子（下标）在第几毫秒落定。token 每次不同，连着重掷同一颗也会重播。 */
-type RollAnim = { rollId: string; token: number; land: Map<number, number> };
+/**
+ * 这次要播的动画：哪一次掷骰，里面哪几颗骰子（下标）在第几毫秒落定。token 每次不同，连着重掷同一颗也会重播。
+ * addedTo 只有往已有的掷骰里加骰时才有，是加到了哪一排。
+ */
+type RollAnim = { rollId: string; token: number; land: Map<number, number>; addedTo?: RollDie["pool"] };
+
+/** 自己点＋往哪张卡的哪一排加过骰。 */
+type Picked = { id: string; pool: RollDie["pool"] };
+
+/** 正在播的是自己点＋加的骰子就给这次动画的 token，不是给 0。对方加到别的排、重掷、新掷骰、已经结算的都不算。 */
+export function ownAdd(anim: RollAnim | null, roll: Roll | undefined, picked: Picked | null): number {
+  if (!anim || !roll || roll.applied || anim.rollId !== roll.id) return 0;
+  return picked?.id === roll.id && picked.pool === anim.addedTo ? anim.token : 0;
+}
 
 const dieSig = (d: RollDie) => `${d.dieId}:${d.face}:${d.rerolled ? 1 : 0}`;
 
@@ -135,17 +147,19 @@ function useRollAnimation(rolls: Roll[], seq: number) {
       const before = prev.dice.get(r.id);
       const now = r.dice.map(dieSig);
       let fresh: number[] = [];
+      let addedTo: RollDie["pool"] | undefined;
       if (!before) {
         if (r.seq === seq) fresh = now.map((_, i) => i);
       } else if (now.length > before.length && before.every((s, i) => s === now[i])) {
         fresh = now.slice(before.length).map((_, i) => before.length + i);
+        addedTo = r.dice.at(-1)!.pool;
       } else if (now.length === before.length) {
         // 重掷会把 rerolled 置真；撤销第一次重掷时它变回假，不算新掷。
         fresh = now.flatMap((s, i) => (s !== before[i] && r.dice[i].rerolled ? [i] : []));
       }
       if (!fresh.length) continue;
       const land = landTimes(fresh.length);
-      setAnim({ rollId: r.id, token: seq, land: new Map(fresh.map((d, i) => [d, land[i]])) });
+      setAnim({ rollId: r.id, token: seq, land: new Map(fresh.map((d, i) => [d, land[i]])), addedTo });
       console.debug(`[tactable] 第 ${seq} 步掷出 ${fresh.length} 颗骰子，播动画`);
       return;
     }
@@ -342,12 +356,25 @@ export function DicePanel({ view, pkg, units, run, compact, onExpand, fold, slot
   // 骰子落定、结算完、点开历史：结论露在外面，不用自己上下滑着找。
   const panelRef = useRef<HTMLElement>(null);
   const rolling = shown !== undefined && anim?.rollId === shown.id;
+  // 自己点＋加的骰子，从落下到落定都留在那一排，好接着加，不回顶上也不去结论。连着加时 token 会变，每颗都重看一眼。
+  const picked = useRef<Picked | null>(null);
+  const adding = ownAdd(anim, shown, picked.current);
+  const stayed = useRef(false);
   useEffect(() => {
+    // 落定时动画已经清掉，靠上一次记的认出这是自己加的那颗。
+    const stay = rolling ? adding > 0 : stayed.current && !shown?.applied;
+    stayed.current = adding > 0;
     if (small) return;
+    if (stay) {
+      // 骰子多了会把＋挤到下一行，露全就行；落定时不再动，免得和玩家自己的滚动抢。
+      const plus = panelRef.current?.querySelector<HTMLElement>(`.roll-pool.${picked.current?.pool} .die-plus`);
+      if (rolling && plus) reveal(panelRef.current!, plus);
+      return;
+    }
     // 等到下一帧：新掷骰刚出来时动画还没挂上，紧接着会改成 rolling，那时先看骰子。
     const t = requestAnimationFrame(() => showResult(panelRef.current, rolling));
     return () => cancelAnimationFrame(t);
-  }, [small, rolling, shown?.id, shown?.applied]);
+  }, [small, rolling, adding, shown?.id, shown?.applied]);
   if (small) {
     const toggle = (
       <div className="dice-dock">
@@ -389,6 +416,7 @@ export function DicePanel({ view, pkg, units, run, compact, onExpand, fold, slot
           tokenDefs={tokenDefs}
           run={run}
           seated={seated}
+          onAdd={(pool) => (picked.current = { id: shown.id, pool })}
         />
       )}
       {rolls.length > 1 && (
@@ -557,6 +585,8 @@ function RollCard(p: {
   tokenDefs: Map<string, TokenDef>;
   run: Props["run"];
   seated: boolean;
+  /** 点＋选了颜色，往哪一排加。 */
+  onAdd: (pool: RollDie["pool"]) => void;
 }) {
   const { roll: r, dice, units, anim } = p;
   const [adjusting, setAdjusting] = useState(false);
@@ -644,6 +674,7 @@ function RollCard(p: {
                 dice={addable}
                 onPick={(id) => {
                   setAdding(null);
+                  p.onAdd(pool);
                   op({ type: "roll.addDice", dice: [id], pool });
                 }}
               />

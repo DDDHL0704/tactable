@@ -17,7 +17,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { AddMenu, DicePanel } = await vite.ssrLoadModule("/src/table/DicePanel.tsx");
+const { AddMenu, DicePanel, ownAdd } = await vite.ssrLoadModule("/src/table/DicePanel.tsx");
 
 /** 一次结算完的自动攻击：结算 net，实际扣 real；real 不给就是没有这项的旧记录。 */
 const attack = (seq, net, real) => ({
@@ -78,4 +78,19 @@ test("手动掷骰的加骰：平时收着，攻防两排各有一个＋，检�
   assert.doesNotMatch(panel({ ...check, dice: [{ dieId: "d1", pool: "test", face: 0 }], test: { required: 1, rolled: 0, total: 0, retained: 0, passed: false } }), /die-plus/);
   const menu = renderToStaticMarkup(createElement(AddMenu, { dice, onPick() {} }));
   assert.deepEqual([...menu.matchAll(/<button[^>]*>([^<]*)</g)].map((m) => m[1]), ["红骰", "蓝骰", "黑骰"]);
+});
+
+test("骰卡留在原处只认自己点＋加的那一排；重掷、别的排、别的卡、已结算的照旧滚", () => {
+  const roll = attack(1, 3, 3);
+  const open = { ...roll, applied: false };
+  const picked = { id: "r1", pool: "attack" };
+  const anim = { rollId: "r1", token: 7, land: new Map(), addedTo: "attack" };
+  assert.equal(ownAdd(anim, open, picked), 7);
+  assert.equal(ownAdd(anim, open, null), 0);
+  assert.equal(ownAdd({ ...anim, addedTo: "defense" }, open, picked), 0);
+  assert.equal(ownAdd({ ...anim, addedTo: undefined }, open, picked), 0);
+  assert.equal(ownAdd({ ...anim, rollId: "r2" }, open, picked), 0);
+  assert.equal(ownAdd(anim, { ...open, id: "r2" }, picked), 0);
+  assert.equal(ownAdd(anim, roll, picked), 0);
+  assert.equal(ownAdd(null, open, picked), 0);
 });
