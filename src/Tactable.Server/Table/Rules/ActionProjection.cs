@@ -84,6 +84,22 @@ internal static class ActionProjection
         }
 
         var choiceView = choice?.View(seat);
+        if (choiceView is not null && board.Attack is { } attack &&
+            choice!.Kind is "attack.confirm" or "attack.weapon" or "attack.target" or "attack.cell"
+                or "attack.dice" or "attack.powerMarker" or "attack.redirect")
+        {
+            var target = attack.Position?.Target ?? (attack.Candidates is [var only] ? only.Target : null);
+            if (attack.WeaponChoices is [{ Candidates: [var first] }, ..] weapons
+                && weapons.All(w => w.Candidates is [var candidate] && candidate.Target == first.Target))
+                target = first.Target;
+            if (StoryVisibility.CanSeeFigure(board, attack.AttackerId, seat)
+                && (target?.Kind != "figure" || StoryVisibility.CanSeeFigure(board, target.Id, seat))
+                && (target?.Kind != "token" || board.Story is null || StoryVisibility.CanSeeToken(board.Story, target.Id, seat)))
+                choiceView = choiceView with
+                {
+                    Attack = new(attack.AttackerId, target, attack.Weapon?.CardId, attack.Position?.Cell)
+                };
+        }
         var choiceRollId = choice?.RollId ?? board.Attack?.Id;
         if (choiceView is not null && choiceRollId is not null
             && board.Rolls.Find(roll => roll.Id == choiceRollId) is { } roll && StoryVisibility.CanSeeRoll(board, roll, seat))

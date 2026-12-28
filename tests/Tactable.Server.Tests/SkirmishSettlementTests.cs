@@ -127,12 +127,12 @@ public sealed class SkirmishSettlementTests
         if (!finalTarget) await Place(game, "p1", 4, 6);
         await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
         await game.Red.Apply(new { type = "tracker.adjust", trackerId = "vp-p2", delta = start }, game.Token);
-        var result = await game.Red.Apply(new { type = "round.end" }, game.Token);
-        if (result.Action.Choice is not null)
-        {
-            var choice = await game.Pending(game.Blue, result);
-            result = await game.Choose(game.Blue, choice, choice.Action.Choice!.Options!.First(o => o.Id != "@skip").Id);
-        }
+        game.Blue.ConfirmAttacks = false;
+        var ending = await game.Red.Apply(new { type = "round.end" }, game.Token);
+        var choice = await game.Pending(game.Blue, ending);
+        Assert.Equal("attack.confirm", choice.Action.Choice!.Kind);
+        Assert.DoesNotContain(choice.Rolls, roll => roll.AttackerFigureId == blue);
+        var result = await game.Choose(game.Blue, choice, "attack");
         Assert.Null(result.Action.Choice);
         Assert.Contains(result.Rolls, roll => roll.AttackerFigureId == blue);
         Assert.True(result.Figures.Single(f => f.Id == red).Defeated);

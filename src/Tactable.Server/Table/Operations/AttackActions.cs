@@ -18,6 +18,10 @@ internal sealed record AttackWeaponChoice(AttackWeapon Weapon, AttackCandidate[]
 
 internal sealed record AttackState(string Id, long Seq, string Seat, string AttackerId)
 {
+    public bool NeedsConfirmation { get; init; }
+    public Cell? RequestedCell { get; init; }
+    public AttackWeaponChoice[]? PreviousWeapons { get; init; }
+    public AttackCandidate[]? PreviousTargets { get; init; }
     public AttackSight Sight { get; init; }
     public AttackActionCharge? ActionCharge { get; init; }
     public AttackPosition? Position { get; init; }
@@ -146,6 +150,7 @@ internal sealed partial class BoardActions
             (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterAttackResolve(rules));
         hooks.Register(RuleTiming.AttackDamage, RuleHookScope.AfterSides, 0, "attack.pipeline.applyDamage",
             (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterAttackDamage(rules));
+        hooks.RegisterChoice("attack.confirm", (rules, option, _) => ResumeAttack(rules).ConfirmAttack(rules, option));
         hooks.RegisterChoice(WeaponChoice, (rules, option, _) =>
         {
             var actions = ResumeAttack(rules);
@@ -214,7 +219,7 @@ internal sealed partial class BoardActions
         new BoardActions(rules.Room, rules.Board, controllerSeat ?? figure.Owner, default, attackSourceEffectId: sourceEffectId)
             .DeclareAttack(rules, figure, target, attack, surges, weaponSelector: weapon,
                 initialModifiers: modifiers, weaponAttackType: weaponAttackType, excludedTargetIds: excludedTargetIds,
-                excludedWeaponCardId: excludedWeaponCardId, actionCharge: actionCharge, borrowedWeapons: borrowedWeapons);
+                excludedWeaponCardId: excludedWeaponCardId, actionCharge: actionCharge, borrowedWeapons: borrowedWeapons, confirm: true);
 
     private string DeclareAttack(RuleBatchContext rules)
     {
@@ -222,14 +227,14 @@ internal sealed partial class BoardActions
             throw new OperationError("只能在激活阶段攻击");
         var attacker = RequireAttacker(input.Text("attackerFigureId"));
         var target = input.Property("target").ValueKind == JsonValueKind.Undefined ? null : AttackTarget.Read(input);
-        return DeclareAttack(rules, attacker, target, weaponCardId: input.OptionalText("weaponCardId"));
+        return DeclareAttack(rules, attacker, target, weaponCardId: input.OptionalText("weaponCardId"), requestedCell: RequestedCell());
     }
 
     private string DeclareAttack(RuleBatchContext rules, FigureView attacker, AttackTarget? target,
         AttackDef? effectAttack = null, SurgeDef[]? effectSurges = null, string? weaponCardId = null,
         string? weaponSelector = null, InsertedAttackModifiers? initialModifiers = null, string? weaponAttackType = null,
         IReadOnlySet<string>? excludedTargetIds = null, string? excludedWeaponCardId = null, AttackActionCharge? actionCharge = null,
-        AttackWeapon[]? borrowedWeapons = null)
+        AttackWeapon[]? borrowedWeapons = null, bool confirm = false, Cell? requestedCell = null)
     {
         CheckDeclaration(attacker, target);
         var profile = borrowedWeapons is null ? ScenarioAttack(attacker) : null;
@@ -246,6 +251,8 @@ internal sealed partial class BoardActions
         var unarmed = profile?.Unarmed == true;
         board.Attack = new(RoomState.NewId(), rules.Sequence, seat, attacker.Id)
         {
+            NeedsConfirmation = confirm,
+            RequestedCell = requestedCell,
             Sight = new(IgnoreFigures: initialModifiers?.IgnoreFigureBlockers == true,
                 FigureSightRegionId: initialModifiers?.FigureSightRegionId),
             FixedAccuracy = initialModifiers?.FixedAccuracy,
@@ -290,10 +297,7 @@ internal sealed partial class BoardActions
             }
             else
             {
-                board.Attack = CurrentAttack with { WeaponChoices = choices };
-                rules.Ask(seat, WeaponChoice, "请选择本次攻击使用的武器",
-                    choices.Select(choice => new ChoiceOptionView(choice.Weapon.CardId, choice.Weapon.Label)).ToArray(),
-                    WeaponChoice);
+                OfferWeapons(rules, choices);
             }
         }
         return "宣告自动攻击";
@@ -324,6 +328,14 @@ internal sealed partial class BoardActions
             : weapon.Profile.Attack with { Type = weaponAttackType };
     }
 
+    private void OfferWeapons(RuleBatchContext rules, AttackWeaponChoice[] choices)
+    {
+        board.Attack = CurrentAttack with { WeaponChoices = choices, Weapon = null,
+            PreviousWeapons = CurrentAttack.NeedsConfirmation ? choices : null };
+        rules.Ask(seat, WeaponChoice, "请选择本次攻击使用的武器",
+            choices.Select(choice => new ChoiceOptionView(choice.Weapon.CardId, choice.Weapon.Label)).ToArray(), WeaponChoice);
+    }
+
     private void OfferAttackTargets(RuleBatchContext rules, AttackCandidate[] candidates)
     {
         if (candidates.Length == 0)
@@ -335,7 +347,8 @@ internal sealed partial class BoardActions
             return;
         }
 
-        board.Attack = CurrentAttack with { Candidates = candidates };
+        board.Attack = CurrentAttack with { Candidates = candidates,
+            PreviousTargets = CurrentAttack.NeedsConfirmation ? candidates : null };
         if (!StoryVisibility.CanSeeFigure(board, CurrentAttack.AttackerId, null))
             CardAudience = "p1";
         rules.Ask(seat, AttackTargetChoice, "请选择攻击目标",
@@ -346,6 +359,14 @@ internal sealed partial class BoardActions
     {
         if (candidate.Positions.Length == 0)
             throw new OperationError(candidate.Reason!);
+        if (CurrentAttack.RequestedCell is { } requested)
+        {
+            var matches = candidate.Positions.Where(p => p.Cell == requested).ToArray();
+            if (matches.Length == 0)
+                throw new OperationError("请选择目标的合法占格");
+            // 同格仍可能有多种借位方式，不能代选。
+            candidate = candidate with { Positions = matches };
+        }
         if (candidate.Positions.Length == 1)
         {
             SelectPosition(rules, candidate.Positions[0]);
@@ -371,7 +392,18 @@ internal sealed partial class BoardActions
 
     private void SelectPosition(RuleBatchContext rules, AttackPosition position)
     {
-        board.Attack = CurrentAttack with { Position = position, Candidates = [] };
+        if (CurrentAttack.NeedsConfirmation)
+        {
+            var state = CurrentAttack;
+            board.Attack = state with { Position = position };
+            var options = new List<ChoiceOptionView> { new("attack", "攻击") };
+            if (state.PreviousWeapons is not null || state.PreviousTargets is not null
+                || state.Candidates is [{ Positions.Length: > 1 }])
+                options.Add(new("back", "重新选择"));
+            rules.Ask(seat, "attack.confirm", "确认这次攻击", options.ToArray(), "attack.confirm");
+            return;
+        }
+        board.Attack = CurrentAttack with { Position = position, Candidates = [], RequestedCell = null };
         if (EffectRuntime.HasAttackTargeting(room))
             EnqueueAttackWindow(rules, RuleTiming.AttackTargeting);
         else
@@ -382,6 +414,23 @@ internal sealed partial class BoardActions
             if (!OfferAttackRedirect(rules))
                 BeginAttackDeclaration(rules);
         }
+    }
+
+    private void ConfirmAttack(RuleBatchContext rules, string option)
+    {
+        var state = CurrentAttack;
+        board.Attack = state with { Position = null, Candidates = [], PreviousWeapons = null, PreviousTargets = null };
+        if (option == "attack")
+        {
+            board.Attack = CurrentAttack with { NeedsConfirmation = false };
+            SelectPosition(rules, state.Position!);
+        }
+        else if (state.PreviousWeapons is { } weapons)
+            OfferWeapons(rules, weapons);
+        else if (state.PreviousTargets is { } targets)
+            OfferAttackTargets(rules, targets);
+        else
+            AskPosition(rules, state.Candidates.Single());
     }
 
     private void BeginAttackDeclaration(RuleBatchContext rules)
