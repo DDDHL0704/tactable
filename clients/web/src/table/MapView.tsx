@@ -517,7 +517,7 @@ export function MapView(props: MapViewProps) {
       const mh = b.h * CELL + 12;
       const right = now.tx + (b.x + b.w) * CELL * now.k;
       const bottom = now.ty + (b.y + b.h) * CELL * now.k;
-      const cut = Math.max(-now.tx - b.x * CELL * now.k, right - width, bottom - height) > (CELL * now.k) / 3;
+      const cut = Math.max(-now.tx - b.x * CELL * now.k, top - now.ty - b.y * CELL * now.k, right - width, bottom - height) > (CELL * now.k) / 3;
       if (!close && how === "grow" && !cut && k < now.k * 1.1) return false;
       // 只取一块时换个地方看是滑过去的，不然棋子走出画面那一下找不着北。
       const pan = close && framed.current.close && how === "grow" && !reducedMotion();

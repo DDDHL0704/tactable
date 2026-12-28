@@ -48,7 +48,7 @@ export function around(cells: Cell[], ring: number, map: Box, w: number, h: numb
 }
 
 /**
- * 大地图上取 w 格宽、h 格高的一块，不超出地图。先对准这些棋子的正中，装不全就挑装下最多枚的位置。
+ * 大地图上取 w 格宽、h 格高的一块，不超出地图。挑装下最多枚棋子的位置，装下的那些摆在正中。
  */
 export function closeUp(map: Box, w: number, h: number, pieces: Cell[]): Box {
   const [bw, bh] = [Math.min(w, map.w), Math.min(h, map.h)];
@@ -59,9 +59,13 @@ export function closeUp(map: Box, w: number, h: number, pieces: Cell[]): Box {
     h: bh,
   });
   if (!pieces.length) return at({ x: map.x + map.w / 2 - 0.5, y: map.y + map.h / 2 - 0.5 });
-  const middle = { x: pieces.reduce((n, c) => n + c.x, 0) / pieces.length, y: pieces.reduce((n, c) => n + c.y, 0) / pieces.length };
-  const inside = (b: Box) => pieces.filter((c) => within(b, c)).length;
-  return [middle, ...pieces].map(at).reduce((best, b) => (inside(b) > inside(best) ? b : best));
+  const middle = (cells: Cell[]) => {
+    const [xs, ys] = [cells.map((c) => c.x), cells.map((c) => c.y)];
+    return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+  };
+  const inside = (b: Box) => pieces.filter((c) => within(b, c));
+  const best = [middle(pieces), ...pieces].map(at).reduce((a, b) => (inside(b).length > inside(a).length ? b : a));
+  return inside(best).length ? at(middle(inside(best))) : best;
 }
 
 /** 这批格子横着或竖着占得比一块还大。 */
