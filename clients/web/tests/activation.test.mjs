@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { canActivate, inStatusPhase, phaseName } = await vite.ssrLoadModule("/src/table/activation.ts");
+const { canActivate, inStatusPhase } = await vite.ssrLoadModule("/src/table/activation.ts");
 
 const group = (extra) => ({ id: "g1", owner: "p1", unitDefId: "u-raider", label: "游击手", activated: false, activationTokens: 1, activationsUsed: 0, figureIds: ["f1"], ...extra });
 const view = { figures: [{ id: "f1", groupId: "g1", x: 0, y: 0, defeated: false }] };
@@ -28,10 +28,7 @@ test("同伴没有自己的激活，标记没用掉也不算能激活", () => {
   assert.equal(canActivate(view, group({ sharedActivationWith: ["u-assault"] })), false);
 });
 
-test("正在进状态阶段时阶段名先写对，部署和增援还不放开", () => {
-  const starting = { mode: "campaign", phase: "activation", statusStarting: true };
-  assert.equal(phaseName(starting), "状态阶段");
-  assert.equal(inStatusPhase(starting), false);
-  assert.equal(phaseName({ mode: "campaign", phase: "activation" }), "激活阶段");
-  assert.equal(phaseName({ mode: "campaign", phase: "status" }), "状态阶段");
+test("正在进状态阶段、开头的待选还没选完时，部署和增援还不放开", () => {
+  assert.equal(inStatusPhase({ mode: "campaign", phase: "activation", statusStarting: true }), false);
+  assert.equal(inStatusPhase({ mode: "campaign", phase: "status" }), true);
 });

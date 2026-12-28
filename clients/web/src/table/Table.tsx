@@ -48,7 +48,7 @@ import { useArm, useSeatPalette } from "../campaign/StoryParts";
 import { finger } from "../ui/finger";
 import { announceCampaignVersion } from "../campaign/versionPing";
 import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, type StoryText, type Storybook } from "../campaign/story";
-import { canActivate, doorActor, faceOf, figureFace, firstFigures, hasActivations, inStatusPhase, maxHealth, nextFigures, noOwnActivation, perFigure, phaseName, tokensOf, tokenUse, turnKnown, usedOf, soleInteraction, startable, option, storyDeployWindow, storyDeploySeat, whoseTurn } from "./activation";
+import { canActivate, doorActor, faceOf, figureFace, firstFigures, hasActivations, inStatusPhase, maxHealth, nextFigures, noOwnActivation, perFigure, tokensOf, tokenUse, turnKnown, usedOf, soleInteraction, startable, option, storyDeployWindow, storyDeploySeat, whoseTurn } from "./activation";
 import { awaitingMe, leadOf } from "./awaiting";
 import { SkirmishEnd } from "./SkirmishEnd";
 import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
@@ -2440,10 +2440,8 @@ function StatusHud({
         </span>
       )}
       {lead && <span className={`hud-lead ${lead.who} ${lead.mine ? "mine" : "foe"}`}>{lead.text}</span>}
-      {/* 有棋子在行动时名字就在旁边，激活阶段不再写：1440 宽时省下的位置正好让状态条留在一行。 */}
-      {phased && !status && !deployWindow && (view.statusStarting || !view.action?.figureId) && (
-        <span className={view.statusStarting ? "hud-phase status p1" : "hud-phase"}>{phaseName(view)}</span>
-      )}
+      {/* 激活阶段不写：打头那句已经说了轮到谁激活。正在进状态阶段、开头的待选还没选完时先写上，能做什么仍看 inStatusPhase。 */}
+      {view.statusStarting && !status && !deployWindow && <span className="hud-phase status p1">状态阶段</span>}
       {deployWindow && !ended && deployDone && (
         <span className={`hud-phase status ${deploySeat}`}>
           剧本部署

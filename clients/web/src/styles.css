@@ -5804,10 +5804,12 @@ a.button.primary {
   letter-spacing: 0;
   color: var(--text-2);
 }
-.hud-turn.done::before {
+/* 打头那句已经带了阵营色，后面不再点一个圆点（手机上它会单独占一行）。 */
+.hud-turn.done::before,
+.hud-lead ~ .hud-turn::before {
   display: none;
 }
-/* 战役的阶段：激活阶段只是一行字；状态阶段用指挥官方的颜色，确认按钮跟在后面。 */
+/* 战役的状态阶段：用指挥官方的颜色，确认按钮跟在后面。 */
 .hud-phase {
   font-weight: 600;
   color: var(--text);
@@ -6765,9 +6767,9 @@ button:disabled .deploy-cost {
   box-shadow: inset 4px 0 0 var(--seat, var(--line-2));
 }
 /* 地图区很矮时（1280×720，和 Table 的 SHORT_BOARD 一致）待选和状态条并成一行，放不下才折行，少盖地图。
-   提示本身就说明轮到自己选，“轮到你选”和阶段名先收起。 */
+   提示本身就说明轮到自己选，“轮到你选”先收起。 */
 @container (min-width: 601px) and (max-height: 480px) {
-  .status-hud:has(> .choice-panel.mine) > :is(.hud-lead, .hud-phase:not(.status)) {
+  .status-hud:has(> .choice-panel.mine) > .hud-lead {
     display: none;
   }
   .choice-panel.mine {
