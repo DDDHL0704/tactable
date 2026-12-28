@@ -354,7 +354,7 @@ export function clearShift(
 
 /** 跟着对方看时镜头滑过去的时长，和平面图上一格至少多少像素。 */
 const GLIDE_MS = 420;
-const FOLLOW_CELL = 34;
+export const FOLLOW_CELL = 34;
 /** 这一批格子（按原大小算的框）最多能放多大还装得下，四周留一格半。 */
 const fitCells = ([x0, x1, y0, y1]: readonly [number, number, number, number], width: number, height: number) =>
   Math.min(width / (x1 - x0 + 3 * CELL), height / (y1 - y0 + 3 * CELL));

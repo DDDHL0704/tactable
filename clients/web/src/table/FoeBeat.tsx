@@ -1,17 +1,17 @@
-import type { Figure, TableView } from "../api/types";
+import type { Figure } from "../api/types";
 import { combatant, type Lookup } from "./attackPlan";
 import type { Follower } from "./follow";
 import { figureName } from "./labels";
 import type { LogBatch } from "./logBatches";
 import { Portrait } from "./stageParts";
 
-/** 这一步是哪枚棋子做的：走路的、掷骰的，再不然是正在行动的；部署、出指挥牌这类没有棋子的就没有。 */
-export function actorOf(step: LogBatch, view: TableView): Figure | undefined {
+/** 这一步是哪枚棋子做的：走路的、掷骰的，再不然是战报开头写着名字的；部署、出指挥牌这类没有棋子的就没有。 */
+export function actorOf(step: LogBatch, { view, units }: Pick<Lookup, "view" | "units">): Figure | undefined {
   const [first, last] = [step.lines[0].seq, step.lines.at(-1)!.seq];
   const walked = step.lines.find((l) => l.movement?.mode === "move")?.movement!.figureId;
   const rolled = view.rolls.find((r) => r.seq >= first && r.seq <= last && r.seat === step.seat)?.attackerFigureId;
-  const acting = view.action?.activeSeat === step.seat ? view.action.figureId : null;
-  return view.figures.find((f) => f.id === (walked ?? rolled ?? acting));
+  const id = walked ?? rolled;
+  return view.figures.find((f) => (id ? f.id === id : f.owner === step.seat && step.summary[0].startsWith(`${figureName(f, units)} `)));
 }
 
 /** 走路写走了几格，路线地图上画着，不写坐标；别的照战报。 */
@@ -30,7 +30,7 @@ const MOST = 3;
 
 /** 对方刚做的一步：谁，做了什么，带来什么。后面还排着的写在右边，不想看就跳过。自己一动手就收起。 */
 export function FoeBeat({ step, look, follow }: { step: LogBatch; look: Lookup; follow: Follower | null }) {
-  const actor = actorOf(step, look.view);
+  const actor = actorOf(step, look);
   const who = actor && combatant({ kind: "figure", id: actor.id }, look, true);
   const lines = beatLines(step, look);
   const left = follow?.left ?? 0;
