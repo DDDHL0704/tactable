@@ -768,6 +768,7 @@ class Board3D {
     box.addEventListener("pointermove", this.onMove);
     box.addEventListener("pointerup", this.onUp);
     box.addEventListener("pointerleave", this.onLeave);
+    box.addEventListener("wheel", this.onZoom, { passive: true });
     box.addEventListener("lostpointercapture", this.onLost);
     box.addEventListener("contextmenu", this.onContext);
 
@@ -785,6 +786,7 @@ class Board3D {
     this.box.removeEventListener("pointermove", this.onMove);
     this.box.removeEventListener("pointerup", this.onUp);
     this.box.removeEventListener("pointerleave", this.onLeave);
+    this.box.removeEventListener("wheel", this.onZoom);
     this.box.removeEventListener("lostpointercapture", this.onLost);
     this.box.removeEventListener("contextmenu", this.onContext);
     for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.fallenLayer, this.foeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer])
@@ -2065,6 +2067,9 @@ class Board3D {
     this.showLanding(null);
     this.point(null);
   };
+
+  /** 滚轮一缩放，指着的东西就挪了位置：名字先收起，鼠标再动按新位置写。 */
+  private onZoom = () => this.point(null);
 
   private pointed = "";
   /** 鼠标指着的棋子、标记或门换了就说一声，旁边写出名字。 */
