@@ -3,7 +3,7 @@ import type { ChoiceView, Roll, Seat, TableView } from "../api/types";
 import { IconMelee, IconRanged } from "../ui/icons";
 import { playCue } from "../ui/sound";
 import { Side } from "./AttackConfirm";
-import { combatant, type Combatant, type Lookup } from "./attackPlan";
+import { combatant, unquoted, type Combatant, type Lookup } from "./attackPlan";
 import { conclusion, currentBattle, damageTerms, dieOptions, fallOf, hitLine, isBattle, isCounted, LAST_STEP, lifeChange, surgeLine, trackSeen, type ChoiceOption } from "./battle";
 import { optionLabel, optionParts } from "./choiceText";
 import { Die, faceText, useRollAnimation, weaponName, type RollAnim } from "./DicePanel";
@@ -252,7 +252,7 @@ function Stage({ look, battle, choice, panel, sending, onResolve, name, still, r
                   {surge.spent.map((s, i) => (
                     <li key={i}>
                       <Cost n={s.cost} />
-                      {s.label}
+                      {unquoted(s.label)}
                     </li>
                   ))}
                 </ul>
@@ -357,7 +357,7 @@ function SurgeButtons({ choice, sending, onResolve }: { choice: ChoiceView; send
           <button key={o.id} type="button" className={cost ? undefined : "pass"} disabled={sending} onClick={() => onResolve(o.id)}>
             <span>
               {cost > 0 && <Cost n={cost} />}
-              {cost > 0 ? optionParts(o.label, false)[1].replace(/【|】/g, "") : optionLabel(o.label, choice.prompt)}
+              {cost > 0 ? unquoted(optionParts(o.label, false)[1]) : optionLabel(o.label, choice.prompt)}
             </span>
             {o.preview && <small>{o.preview}</small>}
           </button>

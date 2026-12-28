@@ -1,10 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AttackPreview, AttackPreviewRequest, AttackTarget, Measure, MeasureTarget } from "../api/types";
 import { IconMelee, IconRanged } from "../ui/icons";
-import {
-  aimCells, canPickDie, cellKey, combatant, damageBars, extras, hitOdds, hitText, leftAfter, mean, nearestCell, percent, printedDice,
-  type Combatant, type Lookup,
-} from "./attackPlan";
+import { aimCells, canPickDie, cellKey, type Combatant, combatant, damageBars, extras, hitOdds, hitText, leftAfter, type Lookup, mean, nearestCell, percent, printedDice, uncounted, unquoted } from "./attackPlan";
 import { zhName } from "./labels";
 import { covered, Extras, LifeBar, PickDie, PoolDie, Portrait, StageRow, useDuelKeys } from "./stageParts";
 import { SurgeIcon } from "./UnitStats";
@@ -184,7 +181,7 @@ export function AttackConfirm(p: AttackConfirmProps) {
                             <SurgeIcon key={n} />
                           ))}
                         </i>
-                        {s.label}
+                        {unquoted(s.label)}
                       </li>
                     ))}
                   </ul>
@@ -218,7 +215,7 @@ export function AttackConfirm(p: AttackConfirmProps) {
               <LifeBar left={health.left} max={health.max} after={odds ? leftAfter(odds.damage, health.left) : undefined} />
             </StageRow>
           </div>
-          {ready && preview && preview.notes.length > 0 && <p className="duel-notes">没算进去：{preview.notes.join("；")}</p>}
+          {ready && preview && preview.notes.length > 0 && <p className="duel-notes">没算进去：{uncounted(preview.notes)}</p>}
         </div>
 
         <footer className="duel-foot">
