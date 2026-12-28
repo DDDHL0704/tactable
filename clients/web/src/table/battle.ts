@@ -44,10 +44,10 @@ export function hitLine(r: Roll, dodged = false): { text: string; hit: boolean |
   const added = a ? [...gains(r, "accuracy", a.modifiers), ...(a.surge ? [`涌动 +${a.surge}`] : [])] : [];
   const rolled = need === null ? "近战，不用比距离" : `掷出距离 ${[a?.dice ?? total, ...added].join("，")}${added.length ? `，共 ${total}` : ""}，要 ${need}`;
   const why =
-    hit === null ? (dodged ? "对方掷出闪避，现在打不中" : need !== null && need > total ? `距离还差 ${need - total}，现在打不中` : undefined)
+    hit === null ? (dodged ? "对方闪避成功，现在打不中" : need !== null && need > total ? `距离还差 ${need - total}，现在打不中` : undefined)
     : hit ? undefined
     : r.missReason === "effect" ? "效果让这一下打空了"
-    : (r.tally?.dodge ?? 0) > 0 ? "对方掷出闪避，完全避开"
+    : (r.tally?.dodge ?? 0) > 0 ? "对方闪避成功，完全避开"
     : need !== null && need > total ? `距离差 ${need - total}，够不到`
     : undefined;
   return { text: rolled, hit, why };
