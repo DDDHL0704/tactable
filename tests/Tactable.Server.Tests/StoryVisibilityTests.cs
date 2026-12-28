@@ -40,6 +40,41 @@ public sealed class StoryVisibilityTests
     }
 
     [Fact]
+    public async Task BothSeatsSeeEachObjectiveTrackerThresholdOnceInFirstSeenOrder()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["trackers"] = JsonNode.Parse("""
+            [{"id":"north","name":"据点","value":1},{"id":"south","name":"据点","value":1}]
+            """);
+        script["objectives"] = JsonNode.Parse("""
+            [{"id":"goal","seat":"p1","audience":"all","text":"占领据点","progressKinds":["tracker"]}]
+            """);
+        script["results"] = JsonNode.Parse("""
+            [{"id":"early","winner":"p1","story":{"text":"提前占领"},"when":{"type":"all","conditions":[
+              {"type":"round","timing":"end","rounds":[2]},
+              {"type":"tracker","id":"north","op":"gte","value":4}]}},
+             {"id":"late","winner":"p1","story":{"text":"占领完成"},"when":{"type":"any","conditions":[
+              {"type":"tracker","id":"north","op":"gte","value":6},
+              {"type":"tracker","id":"north","op":"gte","value":4},
+              {"type":"tracker","id":"south","op":"gte","value":4}]}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var first = await hero.Connect(room, "运输队", token);
+        var second = await officer.Join(room, "守卫", "p1", token);
+        Assert.Equal(new[] { 4, 6, 4 }, first.Story!.Progress!.Select(p => p.Total));
+        Assert.Equal(first.Story.Progress, second.Story!.Progress);
+    }
+
+    [Fact]
     public async Task GoalsFollowDisclosureAndSurviveReload()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
