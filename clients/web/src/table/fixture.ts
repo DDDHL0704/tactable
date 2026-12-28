@@ -56,7 +56,7 @@ export const fixturePackage: ContentPackage = {
     { id: "c-scope", name: "瞄准镜", deck: "item", cost: 0, text: "攻击时可以重掷 1 颗骰子。" },
   ],
   tokens: [
-    { id: "t-crate", name: "补给箱", color: "#e8b14a" },
+    { id: "t-crate", name: "物资箱", color: "#e8b14a" },
     { id: "t-terminal", name: "终端", color: "#4fc1c9", attackable: { health: 4 } },
   ],
   maps: [],
@@ -142,7 +142,7 @@ export const fixtureView: TableView = {
     fig("f8", "g4", "p2", "u-scout", "2", 14, 4),
   ],
   tokens: [
-    { id: "k1", defId: "t-crate", label: "补给箱", color: "#e8b14a", x: 7, y: 5, faceUp: true, owner: null, kind: "crate" },
+    { id: "k1", defId: "t-crate", label: "物资箱", color: "#e8b14a", x: 7, y: 5, faceUp: true, owner: null, kind: "crate" },
     // 终端和游击手 1 同格，两个都要能点到。
     { id: "k2", defId: "t-terminal", label: "终端", color: "#4fc1c9", x: 13, y: 8, faceUp: true, owner: null, health: 4, damage: 1 },
   ],
@@ -462,14 +462,14 @@ function applyOp(view: TableView, op: Op): { view: TableView; result: Result } {
       const f = figure(op.figureId as string);
       const heroId = v.groups.find((g) => g.id === f?.groupId)?.heroId;
       const deck = v.zones.find((z) => z.id === "supply-deck");
-      if (!t || !heroId || !deck || deck.count === 0) return { view, result: { ok: false, error: "领不了这个补给箱" } };
+      if (!t || !heroId || !deck || deck.count === 0) return { view, result: { ok: false, error: "领不了这个物资箱" } };
       v.tokens = v.tokens.filter((x) => x !== t);
       deck.count -= 1;
       let zone = v.zones.find((z) => z.id === `p2-hero-${heroId}`);
       if (!zone) v.zones.push((zone = { id: `p2-hero-${heroId}`, owner: "p2", kind: "play", name: f!.label, visibility: "all", count: 0, cards: [] }));
       zone.cards.push({ id: `s${v.seq}`, defId: deck.count % 2 ? "c-flare" : "c-medkit", faceUp: true, exhausted: false, supply: true });
       zone.count = zone.cards.length;
-      log(`${f!.label} 领取补给箱`);
+      log(`${f!.label} 领取物资箱`);
       return { view: v, result: { ok: true, seq: v.seq } };
     }
     case "token.remove": {

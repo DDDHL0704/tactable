@@ -155,7 +155,7 @@ const previewSides: CampaignSides = {
 
 /**
  * 启用整备的存档的结算预填：余额行由服务器记账（带 resource），英雄方领了 2 个补给箱，每箱 50，
- * 这 100 已经算进英雄方的信用点里；“补给箱”这一项金额可改。
+ * 这 100 已经算进英雄方的信用点里；“物资箱”这一项金额可改。
  */
 export const sampleSettlePreview: RewardPreview = {
   sides: {
@@ -163,7 +163,7 @@ export const sampleSettlePreview: RewardPreview = {
     p2: { values: [{ name: "经验", value: 3, group: null }, { name: "信用点", value: 400, group: null, resource: "credits" }], items: [{ name: "医疗包", count: 1, group: null }] },
   },
   notes: ["游击队选一名英雄拿走船期表（任务物品）。"],
-  resourceGrants: [{ id: "supply-crates", resource: "credits", amount: 100, seat: "p2", heroId: null, chooseHero: null, label: "补给箱", editable: true, crateCount: 2 }],
+  resourceGrants: [{ id: "supply-crates", resource: "credits", amount: 100, seat: "p2", heroId: null, chooseHero: null, label: "物资箱", editable: true, crateCount: 2 }],
 };
 
 export const sampleStory: StoryState = {
@@ -249,7 +249,7 @@ export const storyView: TableView = {
   }),
   tokens: [
     { id: "k1", defId: "t-terminal", label: "终端", color: "#4fc1c9", x: 11, y: 2, faceUp: true, owner: null },
-    { id: "k2", defId: "t-crate", label: "补给箱", color: "#e8b14a", x: 4, y: 7, faceUp: true, owner: null },
+    { id: "k2", defId: "t-crate", label: "物资箱", color: "#e8b14a", x: 4, y: 7, faceUp: true, owner: null },
   ],
   log: [],
   campaignId: "fixture",

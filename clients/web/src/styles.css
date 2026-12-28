@@ -842,6 +842,7 @@ select {
 .seat-area {
   position: relative;
   min-width: 0;
+  --own: var(--seat);
 }
 .seat-area.far {
   grid-area: far;
@@ -1408,10 +1409,6 @@ select {
   filter: grayscale(0.85);
   opacity: 0.55;
 }
-/* 现在打不了的手牌：照样能点开看。 */
-.mini-card.unplayable {
-  filter: grayscale(0.85) brightness(0.55);
-}
 /* 激活标记：右上角一排小圆点，实心是还没用的，空心是这一回合用过的。 */
 .act-dots {
   flex: none;
@@ -1663,6 +1660,11 @@ select {
 /* 有牌面的牌能点开大图。 */
 .mini-card[tabindex] {
   cursor: pointer;
+}
+/* 现在能打的手牌：描一圈亮边。加的一圈画在牌外面，牌不变大也不挪；借来的牌是对手的颜色，亮边照样用本席的。 */
+.mini-card.playable {
+  border-color: var(--own);
+  box-shadow: 0 0 0 1px var(--own), 0 0 8px var(--own);
 }
 .mini-card.open {
   border-color: var(--accent);
@@ -3599,18 +3601,27 @@ button.initiative:hover {
   flex: none;
 }
 .roll-card {
-  display: grid;
+  /* 用竖排不用网格：网格里贴顶的标题只能待在自己那一行，滚不过去。 */
+  display: flex;
+  flex-direction: column;
   gap: 8px;
   position: relative;
   /* 跟着骰子面板的宽度走，标题太长时在标题里截，不把卡片撑出面板。 */
   min-width: 0;
 }
+/* 谁打谁贴在骰卡顶上，内容从它下面滚过去。底色盖到骰卡的内边距和骰池往左多出的那一截，左边的阵营色条露着。 */
 .roll-card header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 2px 7px;
   min-width: 0;
+  position: sticky;
+  top: -10px;
+  z-index: 3;
+  margin: -10px 0 -4px -9px;
+  padding: 10px 0 4px 9px;
+  background: var(--panel-2);
 }
 .roll-card header strong {
   font-size: 13.5px;
@@ -3773,7 +3784,8 @@ button.initiative:hover {
   position: absolute;
   bottom: 36px;
   left: 0;
-  z-index: 2;
+  /* 往上弹，会叠到贴顶的标题上。 */
+  z-index: 5;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -3897,7 +3909,7 @@ button.initiative:hover {
   gap: 6px;
 }
 .applied {
-  justify-self: end;
+  align-self: end;
   font-size: 12px;
   padding: 1px 10px;
   border-radius: var(--radius);
@@ -6603,7 +6615,7 @@ button:disabled .deploy-cost {
     place-self: start end;
     position: sticky;
     top: 0;
-    z-index: 1;
+    z-index: 4;
     padding: 2px 10px;
     font-size: 12px;
     background: var(--panel-3);
