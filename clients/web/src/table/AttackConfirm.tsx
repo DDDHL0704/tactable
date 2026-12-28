@@ -198,7 +198,7 @@ export function AttackConfirm(p: AttackConfirmProps) {
             {odds && (
               <StageRow name="伤害" value={<About n={mean(odds.damageMean)} unit="点" />}>
                 掷出约 {mean(odds.damageRolledMean)}，对方挡掉约 {mean(odds.blockMean)}
-                <ol className="duel-bars" aria-label="每个伤害值的概率">
+                <ol className={bars.length > 10 ? "duel-bars many" : "duel-bars"} aria-label="每个伤害值的概率">
                   {bars.map((b) => (
                     <li key={b.from} className={b.kills ? "kills" : b.from === 0 ? "none" : undefined}>
                       <span>{b.p > 0 ? percent(b.p).replace("不到 ", "<") : ""}</span>

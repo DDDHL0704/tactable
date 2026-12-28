@@ -560,6 +560,9 @@ export type Roll = {
 export type AttackSteps = {
   /** 额外骰子的来源。 */
   attackSources: { dieIndex: number; source: string }[];
+  /** 规则或玩家拿掉、没掷的骰子，和预览里的一样。 */
+  removedAttackDice?: SourcedDie[];
+  removedDefenseDice?: SourcedDie[];
   modifiers: { field: string; amount: number; source?: string | null }[];
   accuracy: { dice: number; modifiers: number; surge: number; total: number; need: number | null };
   surge: { dice: number; modifiers: number; evaded: number; spent: number; left: number };
@@ -750,6 +753,9 @@ export type AttackPreview = {
   requiredAccuracy: number | null;
   attackDice: SourcedDie[];
   defenseDice: SourcedDie[];
+  /** 规则拿掉、这次不掷的骰子，不在上面两个里。没有就不给，对方看不到来源时不带 source。 */
+  removedAttackDice?: SourcedDie[];
+  removedDefenseDice?: SourcedDie[];
   modifiers: SourcedModifier[];
   surges: { cost: number; label: string }[];
   targetHealth: { left: number; max: number } | null;
