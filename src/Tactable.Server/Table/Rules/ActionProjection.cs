@@ -117,6 +117,10 @@ internal static class ActionProjection
             {
                 WaitText = choice.Kind switch
                 {
+                    OpeningHeroPlacement.ChooseHero => "摆放英雄",
+                    StoryEngine.PlacementChoiceKind when choice.HandlerId == OpeningHeroPlacement.PlaceHero => "摆放英雄",
+                    StoryEngine.ChoiceKind when StoryEngine.PublicChoice(room, choice) => "决定剧情",
+                    Campaigns.CampaignRewards.RewardChoice => "选奖励",
                     "interact.checkThreat" when choiceView.RollId is not null && SeesChoiceRoll(choice.Seat) => "决定是否花费威胁",
                     "interact.checkStrainReroll" when choiceView.RollId is not null && SeesChoiceRoll(choice.Seat) => "决定要不要重掷",
                     "attack.target" when choiceView.Attack is not null => "选攻击目标",
