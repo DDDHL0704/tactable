@@ -21,6 +21,14 @@ export const IconStrain = ({ size }: P) => (
   </svg>
 );
 
+/** 威胁：指挥官方部署和增援花的就是它。 */
+export const IconThreat = ({ size }: P) => (
+  <svg {...box(size)}>
+    <path d="M8 1.6 13.6 4.8v6.4L8 14.4 2.4 11.2V4.8Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+    <path d="M8 4.8 11 10H5Z" fill="currentColor" />
+  </svg>
+);
+
 export const IconLock = ({ size }: P) => (
   <svg {...box(size)}>
     <path d="M5.2 7.2V5.4a2.8 2.8 0 0 1 5.6 0v1.8" fill="none" stroke="currentColor" strokeWidth="1.6" />

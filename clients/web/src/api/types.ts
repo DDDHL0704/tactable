@@ -595,6 +595,8 @@ export type TableView = {
    * 看得到的一步带发起座位、批次号和序号，用它们在本席日志里找那一步；对方的私有操作和旧操作只有确认用的 id。
    */
   undoTarget?: { id: string; seat?: Seat; batchId?: string; seq?: number };
+  /** 战役每个状态阶段威胁会涨多少，已算上改变它的效果。服务器没给时界面只写现有威胁。 */
+  threatPerRound?: number | null;
   /**
    * 两次整组激活之间轮到哪方开始激活（#104）。双方都没有可激活的组、战役状态阶段或任务结束时为 null。
    * 旧服务器不发（undefined），前端按先手和已用标记推算。

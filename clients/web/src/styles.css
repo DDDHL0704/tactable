@@ -1295,6 +1295,19 @@ select {
   font: 600 12px/16px var(--font-num);
   color: var(--text-2);
 }
+.unit-basics {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 10px;
+  font: 600 12px/16px var(--font-num);
+  color: var(--text-2);
+}
+.unit-basics small {
+  margin-right: 4px;
+  font: 500 11.5px/1 var(--font-ui);
+  color: var(--muted);
+}
 .hero-weapons li {
   display: contents;
 }
@@ -1640,6 +1653,11 @@ select {
 }
 .face-tag.owner {
   color: var(--seat);
+}
+.state-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-2);
 }
 /* 退出任务的英雄：卡变暗，个人牌照常显示但停用。 */
 .unit-card.withdrawn > :not(.remove-group) {
@@ -5992,6 +6010,18 @@ a.button.primary {
   font: 600 13px var(--font-ui);
   color: var(--text);
 }
+/* “结束激活”和前面的动作隔开一截，免得想点“休息”点成结束。 */
+.hud-btns > * + .hud-stop {
+  margin-left: 22px;
+}
+/* 还剩行动就结束了：原处一句话加“撤销”，又走了一步就收起。 */
+.hud-spare {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--accent);
+}
 /* 行动用完后的“结束激活”“换下一个”：状态条里最显眼的一个，比旁边的动作按钮大一号。 */
 .hud-end.hud-next {
   padding: 6px 18px;
@@ -6021,10 +6051,23 @@ a.button.primary {
   color: var(--text-2);
   font-weight: 600;
 }
+.deploy-list > b > small {
+  margin-left: 5px;
+  font: 500 12px var(--font-ui);
+  color: var(--muted);
+}
 .deploy-list button,
 .deploy-where button {
   padding: 2px 8px;
   font-size: 12px;
+}
+.hud-threat svg,
+.deploy-cost svg {
+  margin-right: 2px;
+  vertical-align: -1.5px;
+}
+.hud-threat svg {
+  color: var(--accent);
 }
 .deploy-cost {
   margin-left: 6px;
@@ -7223,6 +7266,10 @@ button:disabled .deploy-cost {
   }
   .hud-btns:empty {
     display: none;
+  }
+  /* 手机上靠到最右边：前面的动作从左边排起，手指点“休息”碰不到它。 */
+  .hud-btns > * + .hud-stop {
+    margin-left: auto;
   }
   .board-dock {
     left: 8px;

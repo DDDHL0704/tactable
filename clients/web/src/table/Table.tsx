@@ -69,11 +69,13 @@ import { useDismiss } from "../ui/dismiss";
 import { useReveal } from "../ui/reveal";
 import { canAttackDoor, doorObjects, doorOpening, objectHost, objectParts, withObjectHealth, type DoorActor, type DoorObject } from "./objects";
 import { DetailSheet } from "./DetailSheet";
-import { HeroVitals, HeroWeapons } from "./HeroVitals";
+import { HeroVitals, HeroWeapons, UnitBasics } from "./HeroVitals";
 import { Kit } from "./Kit";
 import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
 import { PosePicker, type LandingControl } from "./PosePicker";
 import { GoalBoard } from "./GoalBoard";
+import { leftBehind, SpareNote, useSpare, type Spare } from "./Spare";
+import { ThreatCost, ThreatValue } from "./Threat";
 import { WhyButton } from "./WhyButton";
 import { cratesOwed, type Purse } from "./purse";
 import { terrainNow } from "./terrain";
@@ -389,8 +391,12 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
     else setAsk(null);
   };
 
+  // 还剩行动就点了结束激活：状态条上留一句，能马上撤回来。
+  const [spare, setSpare] = useSpare(view);
   const run: Run = async (raw) => {
     const op = pin(raw);
+    const ending = op.type === "activation.end";
+    if (ending) setSpare(leftBehind(view));
     // 新操作先清掉上一次的失败原因：互动这类常被拒的操作，旧原因留着会被当成这一次的结果。
     setError(null);
     // 上一次操作指着的格子也作废，要接着用的由 runAimed 在提交后再记（ZS-135）。
@@ -398,6 +404,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
     try {
       const r = await actions.do(op);
       if (!r.ok) setError(r.error ?? "操作没有成功", r.code);
+      if (!r.ok && ending) setSpare(null);
       return r.ok;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -1503,6 +1510,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
         )}
         <StatusHud
           view={view}
+          spare={spare}
           book={storyBook}
           pkg={pkg}
           units={units}
@@ -2107,6 +2115,8 @@ function StatusHud({
   onAddGroup,
 }: {
   view: TableView;
+  /** 刚结束的那次激活还剩行动没用。 */
+  spare: Spare | null;
   book: Storybook | null;
   pkg: ContentPackage;
   units: Map<string, UnitDef>;
@@ -2217,7 +2227,9 @@ function StatusHud({
   const fixes = fixableTrackers(view, pkg.scenarios.find((s) => s.id === view.scenarioId));
   // 有待选时服务器只收选择和撤销（choicePending），手动修正先收起，选完再开。
   const fixing = manual && view.you !== null && !roster && !view.action?.choice;
-  const shownTrackers = fixing ? trackers.filter((t) => !fixes.includes(t)) : trackers;
+  // 威胁等级不单独摆一个数：看不出是干什么的，玩家要知道的是每轮涨多少。
+  const threatLevel = trackers.find((t) => t.id === "threat-level");
+  const shownTrackers = trackers.filter((t) => t !== threatLevel && !(fixing && fixes.includes(t)));
   // 自己这一枚正在行动时，“手动修正”里能改剩余行动；自由桌面直接点小圆点。
   const act = view.activation;
   const actions = act?.figureId && act.seat === view.you && !view.freeSetup ? (view.action?.actionsLeft ?? act.actionsLeft) : null;
@@ -2391,17 +2403,22 @@ function StatusHud({
           </span>
         ))
       )}
+      {spare && !ended && <SpareNote spare={spare} onUndo={() => void run({ type: "undo", undoTargetId: spare.step, seq: view.seq })} />}
       {!choosing && <EffectButtons view={view} run={run} />}
       {!choosing && acting && actingFace && (
         <Kit face={actingFace} view={view} pkg={pkg} stats={!campaignHero(view, acting, actingFace)} speed={acting.speed} onOpen={() => onKit(acting.id)} />
       )}
       {shownTrackers.length > 0 && (
         <span className="hud-values">
-          {shownTrackers.map((t) => (
-            <span key={t.id} title={t.name}>
-              {t.id === "threat-level" ? "等级" : t.id === "threat" ? "威胁" : t.name} <b>{t.value}</b>
-            </span>
-          ))}
+          {shownTrackers.map((t) =>
+            t.id === "threat" ? (
+              <ThreatValue key={t.id} value={t.value} level={threatLevel} gain={view.threatPerRound} />
+            ) : (
+              <span key={t.id} title={t.name}>
+                {t.name} <b>{t.value}</b>
+              </span>
+            ),
+          )}
         </span>
       )}
       {view.you !== null && !roster && (
@@ -2549,7 +2566,10 @@ function StatusDeploy({
     <div className="hud-deploy">
       {lists.map((l) => (
         <span key={l.kind} className="deploy-list">
-          <b>{l.title}</b>
+          <b>
+            {l.title}
+            <small>{l.kind === "deploy" ? "整组" : "补 1 枚"}</small>
+          </b>
           {l.ids.map((id) => {
             const g = view.groups.find((x) => x.id === id);
             if (!g) return null;
@@ -2566,7 +2586,7 @@ function StatusDeploy({
                 onClick={() => setPick(on ? null : { kind: l.kind, groupId: id })}
               >
                 {groupName(g, unit)}
-                <i className="deploy-cost">{cost ?? "—"}</i>
+                <ThreatCost cost={cost} />
               </button>
             );
           })}
@@ -3330,7 +3350,7 @@ function ActivationStatus({
         )}
         {showButtons && ending && (
           // 行动用完后它就是下一步（#1166 起英雄常要自己点），换成主按钮并放大；组里还有下一枚时“换下一个”是主按钮。
-          <button className={nexts.length || actionsLeft > 0 ? "hud-end" : "primary hud-end hud-next"} disabled={!ending.enabled} title={(view.action?.movementPoints ?? 0) > 0 && actionsLeft === 0 ? "还剩移动点也可以就此结束；走完移动点会自动结束" : ending.title} onClick={handlers.endActivation}>
+          <button className={`hud-stop ${nexts.length || actionsLeft > 0 ? "hud-end" : "primary hud-end hud-next"}`} disabled={!ending.enabled} title={(view.action?.movementPoints ?? 0) > 0 && actionsLeft === 0 ? "还剩移动点也可以就此结束；走完移动点会自动结束" : ending.title} onClick={handlers.endActivation}>
             {ending.label}
           </button>
         )}
@@ -3405,6 +3425,9 @@ type PeekBind = ReturnType<typeof useUnitPeek>["bind"];
  * 一条横排：座位名和费用，部署组卡，场上和英雄的公开牌，手牌（对手的只见牌背和张数），牌库和弃牌堆。
  * 放不下时横着滚，鼠标滚轮也能横滚。加部署组的单位列表浮在这一条上方。
  */
+/** 光写“负伤”看不出还能撑几次。组卡上指着看，点开详情写在名字下面。 */
+const WOUNDED = "换成负伤面，再被击败就退出任务";
+
 /**
  * 棋子身上要写出来的状态，按轻重排：退出任务、撤离（#217）就只写这一个；失去行动能力（#192）和负伤可以同时有。
  * 组卡上地方窄，失去行动能力写成“失能”，悬停看全称。
@@ -3417,7 +3440,7 @@ function stateTags(f: Figure | undefined, narrow = false): { text: string; title
   if (f.evacuated) return [{ text: f.evacuatedRound ? `第 ${f.evacuatedRound} 轮撤离` : "已撤离" }];
   return [
     f.flags.incapacitated && (narrow ? { text: "失能", title: "失去行动能力" } : { text: "失去行动能力" }),
-    f.flags.wounded && { text: "负伤" },
+    f.flags.wounded && { text: "负伤", title: WOUNDED },
   ].filter((t): t is { text: string; title?: string } => Boolean(t));
 }
 
@@ -3854,6 +3877,7 @@ function UnitCard(p: {
         </div>}
       </div>
       {hero && face && <HeroWeapons face={face} pkg={p.pkg} />}
+      {!hero && face && view.mode === "campaign" && g.owner === "p1" && <UnitBasics face={face} pkg={p.pkg} />}
       {p.mine && !paused && (over || roster) && (
         <button className="remove-group" title="删掉这个部署组（棋子一起拿走）" onClick={() => void p.run({ type: "group.remove", groupId: g.id })}>
           ×
@@ -4400,7 +4424,7 @@ function Inspector(p: {
             )}{" "}
             <span className="muted">{figureNo(figure, unit)}{groupSuffix(figure)}</span>
             {stateTags(figure).map((t) => (
-              <span key={t.text} className="face-tag">
+              <span key={t.text} className="face-tag" title={t.title}>
                 {t.text}
               </span>
             ))}
@@ -4409,6 +4433,7 @@ function Inspector(p: {
             ×
           </button>
         </header>
+        {stateTags(figure).some((t) => t.title === WOUNDED) && <p className="state-note">{WOUNDED}</p>}
         {unit && (
           <div className="hp-control">
             {manual && <button onClick={() => adjust({ damage: 1 })} title="受到 1 点伤害">

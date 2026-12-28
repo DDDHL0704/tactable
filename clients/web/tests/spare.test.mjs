@@ -1,0 +1,71 @@
+// 还剩行动就结束激活的提示；威胁写每轮涨多少；部署卡和部署按钮上的数看得懂。
+// 跑法：cd clients/web && npm test
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createServer } from "vite";
+
+const vite = await createServer({
+  configFile: false,
+  root: fileURLToPath(new URL("..", import.meta.url)),
+  logLevel: "error",
+  appType: "custom",
+  server: { middlewareMode: true, ws: false },
+  // 只转用到的文件，不用扫依赖做预打包（扫到一半关服务会报错）。
+  optimizeDeps: { noDiscovery: true, include: [] },
+});
+after(() => vite.close());
+const load = (path) => vite.ssrLoadModule(path);
+const { missionPackage: pkg, missionView } = await load("/src/table/missionFixture.ts");
+const { leftBehind, onStep } = await load("/src/table/Spare.tsx");
+const { ThreatCost, ThreatValue } = await load("/src/table/Threat.tsx");
+const { UnitBasics } = await load("/src/table/HeroVitals.tsx");
+
+const text = (component, props) =>
+  renderToStaticMarkup(createElement(component, props))
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+test("还剩行动就结束，记下剩几个；行动用完了不提", () => {
+  const v = { ...missionView("p2"), undoTarget: { id: "attack" } };
+  assert.deepEqual(leftBehind(v), { left: 2, before: "attack" });
+  assert.equal(leftBehind({ ...v, action: { ...v.action, actionsLeft: 0 } }), null);
+  assert.equal(leftBehind({ ...v, activation: { ...v.activation, figureId: null } }), null);
+  assert.equal(leftBehind({ ...v, activation: null }), null);
+});
+
+test("提示认准结束激活那一步，再走一步就收起", () => {
+  const start = { left: 2, before: "attack" };
+  // 桌面还没更新时先等着。
+  assert.equal(onStep(start, "attack"), start);
+  const ended = onStep(start, "end");
+  assert.equal(ended.step, "end");
+  assert.equal(onStep(ended, "end"), ended);
+  assert.equal(onStep(ended, "next"), null);
+  // 撤回了结束激活，最新一步回到之前那一步，也收起。
+  assert.equal(onStep(ended, "attack"), null);
+  assert.equal(onStep(null, "end"), null);
+  // 开局第一步就是结束激活：之前没有能撤的。
+  assert.equal(onStep({ left: 2, before: undefined }, "end").step, "end");
+});
+
+test("威胁写每轮涨多少，服务器没给就只写现有的", () => {
+  const level = { id: "threat-level", name: "威胁等级", owner: "p1", value: 2 };
+  assert.equal(text(ThreatValue, { value: 0, level, gain: 2 }), "威胁 0 ，每轮 +2");
+  assert.equal(text(ThreatValue, { value: 3, level }), "威胁 3");
+  assert.match(renderToStaticMarkup(createElement(ThreatValue, { value: 3, level })), /title="用来部署和增援（威胁等级 2）"/);
+  assert.match(renderToStaticMarkup(createElement(ThreatCost, { cost: 2 })), /<svg.*<\/svg>2<\/i>$/);
+  assert.equal(text(ThreatCost, { cost: null }), "—");
+  // 0 是免费，不能写成没有。
+  assert.equal(text(ThreatCost, { cost: 0 }), "0");
+});
+
+test("部署卡上有速度和攻击骰", () => {
+  const unit = pkg.units.find((u) => u.id === "u-heavy");
+  const line = text(UnitBasics, { face: unit, pkg });
+  assert.match(line, new RegExp(`^速度 ${unit.speed} `));
+  assert.equal(line.split(" ").length, 2 + unit.attack.dice.length);
+});
