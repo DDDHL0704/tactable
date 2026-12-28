@@ -143,9 +143,15 @@ export function StoryGallery() {
               : q.get("choice")
                 ? sampleChoiceStory
                 : sampleCampaignStory;
+  // 选关时服务器给轮到的一席一句提示，另一席只知道在等谁。
+  const asked = choiceBase.choicesBy
+    ? seat === choiceBase.choicesBy
+      ? { choice: { id: "campaign:2:pick", prompt: q.get("choice") === "main" ? "请选择下一关" : "请选择支线任务", optionCount: choiceBase.next.length } }
+      : { choice: { optionCount: choiceBase.next.length }, waitingFor: choiceBase.choicesBy }
+    : null;
   const progress: CampaignStory = registered
-    ? { ...choiceBase, next: choiceBase.next.filter((id) => registered.includes(id)), sideChoices: registered }
-    : choiceBase;
+    ? { ...choiceBase, ...asked, next: choiceBase.next.filter((id) => registered.includes(id)), sideChoices: registered }
+    : { ...choiceBase, ...asked };
 
   // “结束”页点结算：打开结算弹窗，用启用整备的预填（含可改金额的补给箱信用点）。提交只关弹窗。
   const [settling, setSettling] = useState(false);
