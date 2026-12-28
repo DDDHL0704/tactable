@@ -15,6 +15,7 @@ internal sealed record InsertedAttackModifiers(int Accuracy = 0, int Damage = 0,
     int? FixedAccuracy = null, string? FigureSightRegionId = null)
 {
     public string? SourceLabel { get; init; }
+    public ChoiceSource? Origin { get; init; }
 }
 
 internal sealed record InsertedActionFrame(SuspendedActivation PreviousActivation, InsertedActionFrame? Parent,

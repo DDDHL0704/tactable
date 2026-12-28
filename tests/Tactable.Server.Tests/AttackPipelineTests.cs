@@ -2890,9 +2890,14 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
-    [InlineData("all")]
-    [InlineData("p2")]
-    public async Task RemovedDiceUseOnlyPublicSourcesInPreviewAndBothRollViews(string visibility)
+    [InlineData("all", null)]
+    [InlineData("p2", null)]
+    [InlineData("all", "p1-unit-1")]
+    [InlineData("all", "p2-unit-1")]
+    [InlineData("all", "p1-unit-2")]
+    [InlineData("owner", "p1-unit-1")]
+    [InlineData("all", "p1-unit-1", false)]
+    public async Task RemovedDiceUseOnlyPublicSourcesInPreviewAndBothRollViews(string visibility, string? unit, bool named = true)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -2909,6 +2914,13 @@ public sealed class AttackPipelineTests
                     {"type":"removeDie","pool":"defense","count":2},
                     {"type":"replaceDie","pool":"attack","from":"strike","to":"green"}]}]
                 """);
+            if (unit is not null)
+            {
+                var effect = package["effects"]![0]!;
+                if (named)
+                    effect["nameZh"] = "协同瞄准";
+                effect["source"] = new JsonObject { ["kind"] = "unit", ["ref"] = unit };
+            }
         });
         await using var player = new TableSession(app);
         await using var opponent = new TableSession(app);
@@ -2916,11 +2928,14 @@ public sealed class AttackPipelineTests
         await opponent.Join(room, "蓝方", "p2", token);
         var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
         var target = await Deploy(opponent, "p2-unit-1", "p2", 2, 1, token);
+        var support = unit == "p1-unit-2" ? await Deploy(player, unit, "p1", 1, 2, token) : null;
         await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
         var request = Attack(attacker.Id, target.Id);
         var preview = await player.Invoke<AttackPreview>("QueryAttackPreview", [request], token);
         Assert.True(preview.CanSubmit, preview.Reason);
-        var expected = new PreviewDie("guard", visibility == "all" ? "演练任务" : null);
+        var label = unit is null ? "演练任务" : !named ? attacker.Label
+            : support is null ? "协同瞄准" : $"{support.Label}「协同瞄准」";
+        var expected = new PreviewDie("guard", visibility == "all" ? label : null);
         Assert.Equal(expected, Assert.Single(preview.RemovedDefenseDice!));
         Assert.Null(preview.RemovedAttackDice);
         Assert.Empty(preview.DefenseDice);
@@ -3542,10 +3557,11 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task AdjacentTaggedAllyOffersOptionalAttackReroll(bool tagged, bool reroll)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public async Task AdjacentTaggedAllyOffersOptionalAttackReroll(bool tagged, bool reroll, bool isPrivate)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -3557,7 +3573,7 @@ public sealed class AttackPipelineTests
             if (tagged)
                 units.Single(unit => (string?)unit!["id"] == "p1-unit-2")!["tags"] = new JsonArray("Support");
             package["effects"] = JsonNode.Parse("""
-                [{"id":"training-reroll","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1",
+                [{"id":"training-reroll","textZh":"稳住准星：可以重掷一颗骰子。","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1",
                     "attackScope":{"kind":"attacker","relation":"self"}},
                   "mode":"triggered","timing":["attack.roll"],
                   "conditions":{"type":"all","all":[
@@ -3566,6 +3582,8 @@ public sealed class AttackPipelineTests
                     {"type":"compare","ref":"attack.rerollable.attack","operator":"gt","value":0}]},
                   "operations":[{"type":"rerollDie","pool":"attack","count":1,"choose":"optional"}]}]
                 """);
+            if (isPrivate)
+                package["effects"]![0]!["visibility"] = "owner";
         });
         await using var attacker = new TableSession(app);
         await using var defender = new TableSession(app);
@@ -3581,8 +3599,23 @@ public sealed class AttackPipelineTests
         if (tagged)
         {
             Assert.Equal(new[] { "0", "finish" }, view.Action.Choice!.Options!.Select(option => option.Id));
-            Assert.Equal(Assert.Single(view.Rolls).Id, view.Action.Choice.RollId);
+            var rollId = Assert.Single(view.Rolls).Id;
+            Assert.Equal(rollId, view.Action.Choice.RollId);
+            Assert.Equal("稳住准星", view.Action.Choice.Source?.Ability);
+            Assert.Equal(patrol.Label, view.Action.Choice.Source?.Label);
+            // 选占格、选重掷和花涌动沿用同一个操作序号。先等防守方看到本次掷骰。
+            var waiting = await defender.View(v => v.Rolls.Any(r => r.Id == rollId), token);
+            Assert.Equal(isPrivate ? null : view.Action.Choice.Source, waiting.Action.Choice!.Source);
             view = await attacker.Apply(Choose(view, reroll ? "0" : "finish"), token);
+            var other = await defender.View(v => v.ViewOrder > waiting.ViewOrder, token);
+            foreach (var result in new[] { view, other })
+            {
+                var steps = Assert.Single(result.Rolls).Steps!;
+                if (reroll)
+                    Assert.Equal(isPrivate ? "效果重掷" : "稳住准星", Assert.Single(steps.Rerolls).Source);
+                else
+                    Assert.Empty(steps.Rerolls);
+            }
         }
         Assert.Equal("surge", view.Action.Choice?.Kind);
         Assert.Equal(reroll ? 1 : 0,

@@ -859,7 +859,7 @@ internal sealed partial class EffectExecution
         Board.Attack = attack with
         {
             StepModifiers = [.. attack.StepModifiers, .. BoardActions.Bonuses(new(Damage: modifier.Damage,
-                Pierce: modifier.Pierce), ChoiceSource.For(null)?.Label ?? "攻击修正")],
+                Pierce: modifier.Pierce), ChoiceSource.AttackLabel(attack) ?? "攻击修正")],
             ModifiedReach = modifier.Reach is { } reach ? Math.Max(currentReach, reach) : attack.ModifiedReach,
             RecoverStrain = checked(attack.RecoverStrain + modifier.RecoverStrain),
             Cleave = checked(attack.Cleave + modifier.Cleave),
@@ -1327,7 +1327,7 @@ internal sealed partial class EffectExecution
 
     private InsertedAttackModifiers? AttackModifiersWithSource() =>
         Read<InsertedAttackModifiers>("attackModifiers") is { } modifiers
-            ? modifiers with { SourceLabel = ChoiceSource.For(null)?.Label } : null;
+            ? modifiers with { SourceLabel = null, Origin = ChoiceSource } : null;
 
     private InsertedAction ExtraOrder(FigureView attacker, AttackTarget? target, AttackDef? attack, string? weapon,
         string? weaponAttackType, string? excludedWeaponCardId, InsertedAttackModifiers? modifiers) =>
