@@ -889,7 +889,8 @@ public sealed class StoryMapStageTests
         Assert.Equal(before.Map.Id, after.Map.Id);
         Assert.Equal(Position(before, figureId), Position(after, figureId));
         Assert.Equal(before.Tokens, after.Tokens);
-        Assert.Equal(before.Log, after.Log);
+        // 重连会重新创建路径数组，按实际下发的字段比较。
+        Assert.Equal(JsonSerializer.Serialize(before.Log, Database.Json), JsonSerializer.Serialize(after.Log, Database.Json));
     }
 
     [Theory]
