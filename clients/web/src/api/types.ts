@@ -748,8 +748,8 @@ export type ActionOption = {
   label: string;
   enabled: boolean;
   reason?: string | null;
-  /** 攻击、互动项：这种行动本身能做，只是眼下没有够得着的目标（reason 会说最近的差多少）。行动用完、状态或任务不许时不带。 */
-  noTarget?: boolean;
+  /** 互动项灰着时才有：range 是附近没有合适目标，blocked 是费用、条件或行动受限。判断看它，不比对 reason 的原文。 */
+  reasonKind?: "range" | "blocked";
   targetIds?: string[] | null;
   /** 开始激活项按组编号给的按钮名（#249），同一单位的几组带“第 N 组”；互动项按目标编号给的互动名和费用（#1202）。 */
   targetLabels?: Record<string, string> | null;
