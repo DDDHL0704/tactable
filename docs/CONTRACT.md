@@ -1342,7 +1342,7 @@ type Roll = {
 
 自动攻击完成时，`Roll.damageSuffered` 记录主目标实际承受的伤害，包括 0。`tally.netDamage` 记录伤害替代和生命上限生效前的净伤害。旧记录可能缺少 `damageSuffered`。因效果失手的攻击在 `missReason` 返回 `"effect"`，骰卡可显示「未命中：效果使攻击失手」。
 
-效果固定或提高本次命中精度门槛时，`Roll.requiredAccuracy` 返回结算使用的门槛。骰卡可用该值减 `tally.accuracy` 计算差额，实际距离仍读 `measure.distance`。
+效果固定或提高本次命中精度门槛时，`Roll.requiredAccuracy` 返回结算使用的门槛。骰卡可用该值减 `tally.accuracy` 计算差额，实际距离仍读 `measure.distance`。界面上 `accuracy` 写作“距离”，目标有多远写“相距几格”。
 
 `Roll.automatic` 标出自动攻击。`targetCell` 是本次使用的格坐标。自动攻击完成后返回十六进制 `seed`。旧的骰子记录会从 `rerolled` 得出 `rerollCount`。
 

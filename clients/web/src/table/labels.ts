@@ -11,7 +11,7 @@ export function surgeText(s: SurgeOption, conditions: ConditionDef[] = []): stri
   return [
     s.damage ? `+${s.damage} 伤害` : "",
     s.pierce ? `穿透 ${s.pierce}` : "",
-    s.accuracy ? `+${s.accuracy} 精度` : "",
+    s.accuracy ? `+${s.accuracy} 距离` : "",
     s.blast ? `爆炸 ${s.blast}` : "",
     s.cleave ? `顺劈 ${s.cleave}` : "",
     s.recoverDamage ? `恢复 ${s.recoverDamage} 点伤害` : "",
