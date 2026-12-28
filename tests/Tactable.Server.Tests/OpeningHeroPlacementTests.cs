@@ -47,6 +47,9 @@ public sealed class OpeningHeroPlacementTests
         var view = await hero.Connect(room, "运输队", game.Token);
         Assert.DoesNotContain(view.Tokens, t => t.DefId == "opening-beacon");
         Assert.Equal("story.chooseOpeningHero", view.Action.Choice?.Kind);
+        Assert.Equal("先摆哪名英雄（放进部署区）", view.Action.Choice?.Prompt);
+        Assert.Null(view.Action.Choice?.WaitText);
+        Assert.Equal("摆放英雄", selected.Action.Choice?.WaitText);
         view = await Pick(hero, view, view.Action.Choice!.Options![0].Id, game.Token);
         view = await PlaceRemaining(hero, view, game.Token);
         Assert.Null(view.Action.Choice);

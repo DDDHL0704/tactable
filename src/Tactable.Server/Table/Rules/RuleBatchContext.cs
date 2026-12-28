@@ -133,6 +133,7 @@ internal sealed partial class RuleBatchContext
             or EffectExecution.TestRollContinuationId or EffectExecution.TestResolveContinuationId);
 
     public long Sequence { get; }
+    internal CheckPreviewRun? PreviewCheck { get; set; }
     internal PreviewRun? PreviewAttack { get; set; }
     internal bool IsPreview { get; }
     public bool IsPaused => batch.Choice is not null;
@@ -349,7 +350,7 @@ internal sealed partial class RuleBatchContext
         hooks.ChoiceHandler(handlerId);
         if (placement is not null)
             prompt = $"{prompt}（{placement.FigureLabel}，第 {placement.Index}/{placement.Total} 枚）";
-        batch.Choice = new(RoomState.NewId(), seat, kind, prompt, [.. options], handlerId, data?.Clone())
+        batch.Choice = new(IsPreview ? "preview" : RoomState.NewId(), seat, kind, prompt, [.. options], handlerId, data?.Clone())
             {
             HideOptionCount = hideOptionCount,
             Placement = placement,
@@ -490,7 +491,7 @@ internal sealed partial class RuleBatchContext
                     batch.Queue.RemoveAt(0);
                     var previous = Story?.CaptureHookState();
                     hooks.Run(this, hook);
-                    if (PreviewAttack?.Result is not null)
+                    if (PreviewAttack?.Result is not null || PreviewCheck?.Finished == true)
                         return;
                     BoardActions.ReleaseActivationWaits(Board);
                     SyncCarriedTokens();
