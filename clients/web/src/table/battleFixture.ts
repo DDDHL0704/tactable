@@ -104,7 +104,8 @@ function asking(r: Roll, st: State): { seat: Seat; choice: ChoiceView } | null {
       return { seat: ask.seat, choice: { ...base, kind: "effect", prompt: ask.prompt, source: { kind: "unit", id: "u-heavy", label: ask.source }, optionCount: 2, options: [{ id: "yes", label: ask.yes }, { id: "pass", label: "不用" }] } };
     const options = (st.script.surges ?? []).filter((s) => s.cost <= st.left).map((s) => {
       const next = counted(r, { ...st, spent: [...st.spent, s] }).tally!;
-      return { id: s.label, label: `花 ${s.cost} 点：${s.label}`, preview: `命中，造成 ${next.netDamage} 点伤害` };
+      const cost = st.spent.reduce((n, x) => n + x.cost, s.cost);
+      return { id: s.label, label: `花 ${s.cost} 点：${s.label}`, preview: `命中，造成 ${next.netDamage} 点伤害。涌动 ${next.surge}，抵消 ${next.surge - next.netSurge - cost}，使用 ${cost}，剩余 ${next.netSurge}。` };
     });
     if (r.tally?.hit && options.length)
       return { seat: r.seat, choice: { ...base, kind: "surge", prompt: `剩余 ${st.left} 点涌动，请选择花法`, optionCount: options.length + 1, options: [...options, { id: "pass", label: "结束花费" }] } };
@@ -118,6 +119,8 @@ function settle(v: TableView, roll: Roll, st: State, log: string): TableView {
   const ask = asking(r, st);
   const seq = v.seq + 1;
   if (!ask) r = counted({ ...r, applied: true, damageSuffered: Math.min(st.health.left, r.tally!.netDamage) }, st);
+  // 和服务器一样：花涌动之前还不定命中，没有合计，净伤害是 0。
+  else if (ask.choice.kind !== "surge") r = { ...r, tally: null, steps: { ...r.steps!, damage: { ...r.steps!.damage, net: 0 } } };
   const rolls = v.rolls.some((x) => x.id === r.id) ? v.rolls.map((x) => (x.id === r.id ? r : x)) : [...v.rolls, r];
   const hurt = r.damageSuffered ?? 0;
   const gone = r.steps!.target?.defeated;

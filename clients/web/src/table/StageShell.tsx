@@ -101,6 +101,8 @@ export type Asking = {
   /** 重掷待选里不是点骰子的那几项（“不重掷”）。 */
   others: ChoiceOption[];
   source: string | null;
+  /** 是谁或哪张牌让人选的，是面板上那两位自己的能力也写。 */
+  by: string | null;
   /** 等对方选时写的那句，服务器说了在等什么就照着写。 */
   waiting: string | null;
 };
@@ -112,7 +114,7 @@ export function asking(choice: ChoiceView | null, r: Roll, names: string[], view
   const source = choice?.source && !names.includes(choice.source.label) ? choice.source.label : null;
   const seat = choice && !mine ? view.action?.waitingFor : null;
   return {
-    mine, reroll, source,
+    mine, reroll, source, by: choice?.source?.label ?? null,
     others: mine && reroll.size ? (mine.options ?? []).filter((o) => !reroll.has(Number(o.id)) || !/第 \d+ 颗/.test(o.label)) : [],
     waiting: seat ? `等${name(seat)}${choice!.waitText ?? "选择"}${source ? `：${source}` : ""}` : null,
   };
@@ -123,7 +125,7 @@ export function RerollRow({ ask, options, sending, onResolve }: { ask: Asking; o
   return (
     <StageRow name="重掷">
       <p>
-        {ask.source && !ask.mine!.prompt?.includes(ask.source) && `${ask.source}：`}
+        {ask.by && !ask.mine!.prompt?.includes(ask.by) && `${ask.by}：`}
         {ask.mine!.prompt}
       </p>
       <span className="duel-options">

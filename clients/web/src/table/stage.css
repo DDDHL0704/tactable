@@ -436,6 +436,10 @@ button.duel-die.empty {
   font: 700 16px/1 var(--font-num);
   color: var(--text-2);
 }
+.duel-aim small {
+  margin-left: 2px;
+  font: 500 11px/1 var(--font-ui);
+}
 .duel-aim button.on {
   color: var(--text);
   border-color: var(--text);
