@@ -11,6 +11,20 @@ export type Burst = Omit<Mark, "conditionId"> & { key: string; text: string; col
 /** 一件冒多久（毫秒），倒下的红叉留得久一点；同一枚的下一件隔多久跟上。 */
 export const lifeOf = (b: Pick<Burst, "kind">) => (b.kind === "down" ? 2700 : 1500);
 const NEXT = 380;
+/** 摞着的两行隔多少像素（平面图上是没缩放时的）。 */
+export const LINE = 32;
+/** 往脚下摞时第一行离棋子下沿多远：让开被击败的写在那里的名字。 */
+export const BELOW = 36;
+
+/** 头上还放得下几行：y 是棋子上沿、top 是状态条下沿，line 是一行多高，都是屏幕像素。 */
+export const linesAbove = (y: number, top: number, line: number) => Math.max(0, Math.floor((y - top) / line));
+
+/** 第 row 行画在哪里：头上放得下 room 行，0、1、2 是头上从下往上数；放不下的接着往脚下摞，-1、-2 从上往下数。 */
+export const rowAt = (row: number, room: number) => (row < room ? row : room - 1 - row);
+
+/** 这一格的棋子头上要摞几行字。 */
+export const linesOver = (bursts: Pick<Burst, "x" | "y" | "w" | "h" | "row">[], c: { x: number; y: number }) =>
+  Math.max(0, ...bursts.filter((b) => c.x >= Math.floor(b.x) && c.x < b.x + b.w && c.y >= Math.floor(b.y) && c.y < b.y + b.h).map((b) => b.row + 1));
 
 /** 一步里的变化排成先后。认不出的状态、内容包拿来记账的状态（分了好坏的包里没写好坏的那些）不冒。 */
 export function layBursts(marks: Mark[], conditions: Map<string, ConditionDef>, seq: number, start: number, after: number): Burst[] {
@@ -40,11 +54,11 @@ export function stack(shown: Burst[], fresh: Burst[]): Burst[] {
 
 /**
  * 地图上现在该冒的字。covered 是过程面板、剧情正盖着地图：先攒着，收起来再冒，不然什么都没看到。
- * cells 是盖着时上场的、打开的在哪几格：镜头要带过去看一眼，下一步就不管了。
+ * cells 是盖着时上场的、打开的在哪几格：镜头要带过去看一眼，下一步就不管了。at 是最近一批从哪一刻开始冒。
  * 撤销、断线补上来的都不冒，攒着的也不要了。
  */
-export function useBursts(view: TableView, moments: Moments | null, covered: boolean, conditions: Map<string, ConditionDef>): { list: Burst[]; cells: { x: number; y: number }[] } {
-  const ref = useRef({ view, from: moments, list: [] as Burst[], held: [] as Burst[], cells: [] as { x: number; y: number }[] });
+export function useBursts(view: TableView, moments: Moments | null, covered: boolean, conditions: Map<string, ConditionDef>): { list: Burst[]; cells: { x: number; y: number }[]; at: number } {
+  const ref = useRef({ view, from: moments, list: [] as Burst[], held: [] as Burst[], cells: [] as { x: number; y: number }[], at: 0 });
   const r = ref.current;
   const now = performance.now();
   const alive = (list: Burst[]) => list.filter((b) => now <= b.start + b.delay + lifeOf(b));
@@ -57,13 +71,14 @@ export function useBursts(view: TableView, moments: Moments | null, covered: boo
     r.from = moments;
     const fresh = layBursts(moments.marks, conditions, view.seq, moments.at, moments.after);
     if (fresh.length && covered) r.held = [...r.held, ...fresh];
-    else if (fresh.some((b) => b.kind !== "come")) r.list = stack(alive(r.list), fresh.filter((b) => b.kind !== "come"));
+    else if (fresh.some((b) => b.kind !== "come")) Object.assign(r, { list: stack(alive(r.list), fresh.filter((b) => b.kind !== "come")), at: moments.at });
   }
   if (!covered && r.held.length) {
     const first = Math.min(...r.held.map((b) => b.delay));
     r.list = stack(alive(r.list), r.held.map((b) => ({ ...b, start: now, delay: b.delay - first })));
     r.cells = r.held.filter((b) => b.kind === "come").map((b) => ({ x: Math.max(0, Math.floor(b.x)), y: Math.max(0, Math.floor(b.y)) }));
     r.held = [];
+    r.at = now;
   }
   if (alive(r.list).length < r.list.length) r.list = alive(r.list);
   return r;

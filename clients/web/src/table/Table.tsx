@@ -74,7 +74,7 @@ import { coveredBy, inPose, landingAt, landings, optionCell, posesOf, TEST_TARGE
 import { actionsFix, fixableTrackers, fixKey, freelyCounted, freeObjects, MAX_ACTIONS, PRESET_TRACKERS, settledByRules, trackerFix, withReason, type Fix } from "./manual";
 import { pinned, seenSeq, watch, type Seen } from "./seen";
 import { carryOver, centerOf, diffMoments, jumped, lastFoeStep, reducedMotion, walkedTo, type FoeTrail, type Moments } from "./moments";
-import { MapView, regionLabelAt, routeOpen, type MapCell, type MapViewProps, type Ping } from "./MapView";
+import { MapView, regionLabelAt, routeOpen, type Cover, type MapCell, type MapViewProps, type Ping } from "./MapView";
 import { costText } from "./moveCost";
 import { logBatches, sentences, type LogBatch } from "./logBatches";
 import { useEdgeFade } from "../ui/EdgeFade";
@@ -987,6 +987,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const pendingChoice = live.action?.choice;
   const mapChoice = Boolean(myChoice && (choiceCells.length || choiceMarks.length || choiceDoorIds.size)) || Boolean(pendingChoice?.attack);
   const stageOn = battle.roll !== null && (battle.review || battle.roll.applied || !mapChoice);
+  // 左下角说着对方刚做了什么。
+  const beatOn = Boolean(foeStep) && !stageOn && !battle.folded;
   // 念剧情也盖着地图。攻击、检定引出来的剧情，等看完结果收起面板再念。
   const news = useStoryNews(live);
   const storyOn = news.told && !stageOn;
@@ -1286,6 +1288,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
       <SeatPanel side="far" purse={purse} crates={crates} view={view} pkg={pkg} units={units} seat={foe} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
       <main className="board">
         {(() => {
+          const glide = beatCells !== undefined && !(hotTile.length || choiceCells.length || choiceMarks.length || pickMarks.length || askedFor);
           const mapProps: MapViewProps = {
             map: drawnMap,
             movementLinks: view.movementLinks,
@@ -1309,11 +1312,12 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             // 待选要点的格子（落点、准星）、挑先动棋子时的候选，都没有时是正在交战的双方：被状态条、骰卡或详情盖住时地图让开，免得要先拖地图才看得见。
             // 选板块时指着的那块排在最前：板块按钮多，待选区会盖住半张图。
             focus: hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn && !hits.cells.length ? moverFocus : (beatCells ?? fightCells ?? moverFocus),
-            glide: beatCells !== undefined && !(hotTile.length || choiceCells.length || choiceMarks.length || pickMarks.length || askedFor),
+            glide,
             focusWide: hotTile.length || choiceCells.length || choiceMarks.length || pickMarks.length || askedFor || (fightCells && !walkOn) || !mover || !walkCells ? undefined : [...walkCells, ...(fightCells ?? [])],
             topInset: hudBottom,
             hudSpace: hudBase,
-            dock: { key: dock.key, measure: dock.measure },
+            // 跟着对方看时，播报换了一句、冒了新的字也再让一次。
+            dock: { key: glide ? [dock.key, beatOn && foeStep?.key, Boolean(follow?.left), hits.at].join(" ") : dock.key, measure: dock.measure },
             refitKey: `${view.round}:${view.phase ?? ""}`,
             turnKey: view.action?.figureId ?? "",
             resetView,
@@ -1612,7 +1616,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
         )}
         <Notices view={view} />
         <BattleStrip battle={battle} look={{ view: live, pkg, units, tokenDefs, doors }} />
-        {foeStep && !stageOn && !battle.folded && <FoeBeat step={foeStep} look={{ view: live, pkg, units, tokenDefs, doors }} follow={follow} />}
+        {foeStep && beatOn && <FoeBeat step={foeStep} look={{ view: live, pkg, units, tokenDefs, doors }} follow={follow} />}
         {/* 掷骰结果和棋子、标记物、门的详情叠在地图右侧：都在地图上，视线不用跳到侧栏。 */}
         <div className="board-dock" ref={dock.ref}>
           <div className="dice-slot">
@@ -2110,6 +2114,18 @@ function dockRect(el: HTMLElement | null) {
   return { left: Math.round(Math.min(...kids.map((k) => k.left)) - b.left), top: Math.round(Math.min(...kids.map((k) => k.top)) - b.top) };
 }
 
+/** 地图下沿被盖住的几块（见 MapViewProps.dock）：右下角的骰卡和详情，左下角对方那一步的播报。 */
+function coversOf(el: HTMLElement | null): Cover[] {
+  const board = el?.parentElement;
+  const dock = dockRect(el);
+  const [b, beat] = [board?.getBoundingClientRect(), board?.querySelector(".foe-beat")?.getBoundingClientRect()];
+  return [
+    ...(dock ? [{ ...dock, right: Infinity }] : []),
+    // 手机上骰卡摊开时播报收着，量出来没有宽度。
+    ...(b && beat?.width ? [{ left: 0, right: Math.round(beat.right - b.left), top: Math.round(beat.top - b.top) }] : []),
+  ];
+}
+
 /** 地图窄到这个宽度（手机，或桌面窗口小、地图只剩一半宽）就按窄屏摆，和样式表里 @container (max-width: 600px) 一致。 */
 const NARROW_BOARD = 600;
 /** 地图矮到这个高度（1280×720 下上下两条座位条占掉大半）时，骰卡和详情也一次只展开一个。 */
@@ -2125,7 +2141,7 @@ function useDock() {
   const [short, setShort] = useState(false);
   const elRef = useRef<HTMLDivElement | null>(null);
   const stop = useRef<(() => void) | null>(null);
-  const measure = useCallback(() => dockRect(elRef.current), []);
+  const measure = useCallback(() => coversOf(elRef.current), []);
   const ref = useCallback((el: HTMLDivElement | null) => {
     stop.current?.();
     stop.current = null;
