@@ -779,7 +779,8 @@ export type AttackPreview = {
     damage: { value: number; p: number }[];
     defeat: number | null;
   } | null;
-  needsDiceChoice?: { count: number; options: string[] } | null;
+  /** 这次要自己挑骰子才有：挑几颗、下一颗能挑哪几种、整组里每种最多几颗、同一颜色最多几颗。效果临时换了规则时说的是换过的。 */
+  needsDiceChoice?: { count: number; options: string[]; limits: Record<string, number>; maxPerColor?: number } | null;
   notes: string[];
 };
 /** 互动预览的提问（QueryInteractionPreview）：谁对什么互动。 */

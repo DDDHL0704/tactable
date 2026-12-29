@@ -137,13 +137,31 @@ export function printedDice(attacker: Figure, target: AttackTarget, weaponId: st
 export const defenseIds = (preview: AttackPreview | null, printed: Pick<UnitDef, "defense"> | null): string[] =>
   preview && !preview.needsDiceChoice ? preview.defenseDice.map((d) => d.dieId) : (printed?.defense ?? []);
 
+/** 不用自己挑时掷哪几颗攻击骰。手上还是等着挑的那份预览时也是空的，同样先照印的摆。 */
+export const attackIds = (preview: AttackPreview | null, printed: { attack: string[] } | null): string[] =>
+  preview && !preview.needsDiceChoice ? preview.attackDice.map((d) => d.dieId) : (printed?.attack ?? []);
+
 /** 打不了的时候服务器只说原因，别的都是空的，武器还固定写“近战”：不能照着摆，当作没有预览，只用那句原因。 */
 export const spelled = (p: AttackPreview | null): AttackPreview | null => (p && (p.canSubmit || p.needsDiceChoice || p.attackDice.length > 0) ? p : null);
 
-/** 挑骰子时这一种还能不能再加一颗：总数、每种骰的上限、同一颜色的上限都算上。 */
-export function canPickDie(id: string, picked: string[], rule: NonNullable<UnitDef["attack"]["diceChoice"]>, pkg: Pick<ContentPackage, "dice">): boolean {
+/** 自己挑骰子的规则：挑几颗、每种最多几颗、同一颜色最多几颗。 */
+export type DiceRule = NonNullable<UnitDef["attack"]["diceChoice"]>;
+
+/**
+ * 这一下按什么规则挑骰子，不用挑就是 null。first 是没带骰子时问来的预览，听它的：效果会临时换规则，也会换成固定的骰子。
+ * 还没问到、问不到，或者这样打不了时，先按单位和武器上印的摆。
+ */
+export const diceRule = (first: AttackPreview | null, printed: DiceRule | null): DiceRule | null =>
+  first?.needsDiceChoice ?? (first?.canSubmit ? null : printed);
+
+/** 挑过的里面照这份规则还留得下的。预览回来之前先按印的挑了几颗，服务器给的上限可能更紧。 */
+export const keptPicks = (picked: string[], rule: DiceRule, pkg: Pick<ContentPackage, "dice">): string[] =>
+  picked.reduce<string[]>((kept, id) => (canPickDie(id, kept, rule, pkg) ? [...kept, id] : kept), []);
+
+/** 挑骰子时这一种还能不能再加一颗：总数、每种骰的上限、同一颜色的上限都算上。规则里没有的那种不能挑。 */
+export function canPickDie(id: string, picked: string[], rule: DiceRule, pkg: Pick<ContentPackage, "dice">): boolean {
   if (picked.length >= rule.count) return false;
-  if (picked.filter((x) => x === id).length >= (rule.limits[id] ?? rule.count)) return false;
+  if (picked.filter((x) => x === id).length >= (rule.limits[id] ?? 0)) return false;
   const color = (x: string) => pkg.dice.find((d) => d.id === x)?.color.toLowerCase();
   return rule.maxPerColor == null || picked.filter((x) => color(x) === color(id)).length < rule.maxPerColor;
 }

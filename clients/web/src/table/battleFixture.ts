@@ -169,8 +169,9 @@ function healthOf(v: TableView, t: AttackTarget) {
 export function beginBattle(v: TableView, a: { attackerFigureId: string; target: AttackTarget; weaponCardId?: string }): TableView {
   const weapon = a.weaponCardId ? ` ${a.weaponCardId}` : "";
   const script = SCRIPTS[`${a.attackerFigureId} ${a.target.id}${weapon}`] ?? SCRIPTS[`${a.attackerFigureId} ${a.target.id}`] ?? { faces: [] };
-  // 自己挑骰子的那一位，服务器会再问挑哪几颗；样例直接当成两颗精准。
-  const p = attackPreview(v, a.attackerFigureId === "f11" ? { ...a, attackDice: ["atk-precise", "atk-precise"] } : a);
+  // 自己挑骰子的那一位，服务器会再问挑哪几颗；样例直接当成两颗精准，要挑三颗时再加一颗重击。
+  const picked = ["atk-precise", "atk-precise", ...(a.target.id === "f7" ? ["atk-heavy"] : [])];
+  const p = attackPreview(v, a.attackerFigureId === "f11" ? { ...a, attackDice: picked } : a);
   const pool = [...p.attackDice.map((d) => ({ dieId: d.dieId, pool: "attack" as const })), ...p.defenseDice.map((d) => ({ dieId: d.dieId, pool: "defense" as const }))];
   const mine = v.figures.find((f) => f.id === a.attackerFigureId)!;
   const label = v.tokens.find((t) => t.id === a.target.id)?.label ?? "门";

@@ -2,6 +2,7 @@
 // 预览数字是用演示骰子逐面枚举好的固定数据，不在页面里现算。
 
 import type { ActionContext, AttackPreview, AttackPreviewRequest, ContentPackage, Figure, Measure, MeasureTarget, Seat, TableView } from "../api/types";
+import type { DiceRule } from "./attackPlan";
 import { fixtureCampaignView, fixturePackage } from "./fixture";
 
 export const attackPackage: ContentPackage = {
@@ -35,6 +36,9 @@ const ODDS = {
   pickHH: {hit: 0.0, fullDodge: 0.1667, accuracyMean: 0.0, surgeMean: 0.4815, damageRolledMean: 3.6667, blockMean: 0.3333, damageMean: 0.0, damage: [{value: 0, p: 1.0}], defeat: 0.0},
   pickHP: {hit: 0.5556, fullDodge: 0.1667, accuracyMean: 3.1667, surgeMean: 0.4815, damageRolledMean: 2.3333, blockMean: 0.3333, damageMean: 1.2593, damage: [{value: 0, p: 0.4537}, {value: 1, p: 0.0972}, {value: 2, p: 0.2269}, {value: 3, p: 0.1806}, {value: 4, p: 0.0417}], defeat: 0.0},
   pickPP: {hit: 0.8333, fullDodge: 0.1667, accuracyMean: 6.3333, surgeMean: 0.4815, damageRolledMean: 1.0, blockMean: 0.3333, damageMean: 0.8241, damage: [{value: 0, p: 0.3565}, {value: 1, p: 0.463}, {value: 2, p: 0.1806}], defeat: 0.0},
+  threeHHP: {hit: 0.0, fullDodge: 0.1667, accuracyMean: 1.1667, surgeMean: 0.7654, damageRolledMean: 4.1667, blockMean: 0.3333, damageMean: 0.0, damage: [{value: 0, p: 1.0}], defeat: 0.0},
+  threeHPP: {hit: 0.5556, fullDodge: 0.1667, accuracyMean: 4.3333, surgeMean: 0.7654, damageRolledMean: 2.8333, blockMean: 0.3333, damageMean: 1.642, damage: [{value: 0, p: 0.446}, {value: 1, p: 0.0332}, {value: 2, p: 0.1397}, {value: 3, p: 0.2199}, {value: 4, p: 0.1366}, {value: 5, p: 0.0247}], defeat: 0.3812},
+  fixed: {hit: 1.0, fullDodge: 0.0, accuracyMean: 3.1667, surgeMean: 1.0, damageRolledMean: 4.1667, blockMean: 1.0, damageMean: 3.8704, damage: [{value: 1, p: 0.0046}, {value: 2, p: 0.0833}, {value: 3, p: 0.2731}, {value: 4, p: 0.3657}, {value: 5, p: 0.2222}, {value: 6, p: 0.0509}], defeat: 0.912},
 } satisfies Record<string, NonNullable<AttackPreview["odds"]>>;
 
 const at = (f: Figure, x: number, y: number): Figure => ({ ...f, x, y });
@@ -134,16 +138,39 @@ const BY_P2: Record<string, Case> = {
   "v:10,4 w1": { ...RIFLE, distance: 2, defenseDice: [], odds: ODDS.door },
   "k1 w1": { ...RIFLE, distance: 7, defenseDice: [], removedDefenseDice: [armor], modifiers: [...RIFLE.modifiers, { field: "damage", amount: 10, source: "爆破标记" }], odds: ODDS.crate },
 };
-const PICKS: Record<string, AttackPreview["odds"]> = { "atk-heavy,atk-heavy": ODDS.pickHH, "atk-heavy,atk-precise": ODDS.pickHP, "atk-precise,atk-precise": ODDS.pickPP };
+/**
+ * 自己挑骰子的多管炮手：打巡逻兵按牌面印的挑两颗；打侦察兵时效果改成挑三颗，每种、每色最多两颗；打终端时效果换成固定的三颗，不用挑。
+ * hit 是挑满以后的样子，odds 的键是挑的那几颗。
+ */
+const PICKS: Record<string, { rule: DiceRule; hit: Omit<Case, "odds">; odds: Record<string, AttackPreview["odds"]> }> = {
+  f9: {
+    rule: { count: 2, limits: { "atk-heavy": 2, "atk-precise": 2 } },
+    hit: { distance: 3, defenseDice: [agile], surges: [{ cost: 1, label: "+1 伤害" }] },
+    odds: { "atk-heavy,atk-heavy": ODDS.pickHH, "atk-heavy,atk-precise": ODDS.pickHP, "atk-precise,atk-precise": ODDS.pickPP },
+  },
+  f7: {
+    rule: { count: 3, limits: { "atk-heavy": 2, "atk-precise": 2 }, maxPerColor: 2 },
+    hit: { distance: 4, defenseDice: [agile], modifiers: [{ field: "accuracy", amount: -2, source: "隐匿" }], surges: [{ cost: 1, label: "+1 伤害" }] },
+    odds: { "atk-heavy,atk-heavy,atk-precise": ODDS.threeHHP, "atk-heavy,atk-precise,atk-precise": ODDS.threeHPP },
+  },
+};
+const FIXED: Case = { distance: 2, attackDice: [heavy, heavy, precise], modifiers: [{ field: "block", amount: 1, source: "任务规则" }], surges: [{ cost: 1, label: "+1 伤害" }], odds: ODDS.fixed };
+
+function byGunner(targetId: string, dice: string[]): Case | undefined {
+  if (targetId === "k2") return FIXED;
+  const pick = PICKS[targetId];
+  if (!pick) return undefined;
+  const { count, limits, maxPerColor } = pick.rule;
+  // 没挑够时服务器只给距离，防御骰是空的。
+  if (dice.length < count) return { distance: pick.hit.distance, odds: null, needsDiceChoice: { count, options: Object.keys(limits), limits, ...(maxPerColor ? { maxPerColor } : {}) } };
+  return { ...pick.hit, attackDice: dice.map((dieId) => ({ dieId })), odds: pick.odds[[...dice].sort().join()] ?? null };
+}
 
 export function attackPreview(v: TableView, r: AttackPreviewRequest): AttackPreview {
   const seat = v.figures.find((f) => f.id === r.attackerFigureId)?.owner;
-  const dice = r.attackDice ?? [];
   const found: Case | undefined =
     r.attackerFigureId === "f11"
-      ? dice.length
-        ? { surges: [{ cost: 1, label: "+1 伤害" }], distance: 3, defenseDice: [agile], attackDice: dice.map((dieId) => ({ dieId })), odds: PICKS[[...dice].sort().join()] ?? null }
-        : { distance: 3, odds: null, needsDiceChoice: { count: 2, options: ["atk-heavy", "atk-precise"] } } // 没挑够时服务器只给距离，防御骰是空的
+      ? byGunner(r.target.id, r.attackDice ?? [])
       : seat === "p1"
         ? BY_P1[r.target.id]
         : BY_P2[r.target.id === "f12" ? `f12 ${r.cell?.x === 5 ? "near" : r.cell?.y === 5 ? "hidden" : "far"}` : `${r.target.id} ${r.weaponCardId ?? "w1"}`];
