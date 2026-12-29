@@ -164,7 +164,7 @@ internal sealed partial class BoardActions
     private bool HasAttackIcons(RollDie die, int count)
     {
         var face = Face(die);
-        // 精度是独立的数值，攻击图标只计伤害和涌动。
+        // 精度是独立的数值，攻击图标只计伤害和电。
         return (long)face.Damage + face.Surge == count;
     }
 
@@ -543,7 +543,7 @@ internal sealed partial class BoardActions
             }
             if (output.Type == "reducePierce")
             {
-                // 已买的涌动仍保留。用修正抵消它提供的穿透，避免改动其他结算结果。
+                // 已买的电仍保留。用修正抵消它提供的穿透，避免改动其他结算结果。
                 purchasedPierce ??= PurchasedPierce(roll);
                 var remaining = Math.Max(0, checked(modifiers.Pierce + purchasedPierce.Value));
                 var amount = args.TryGetValue("amount", out var limit) ? Math.Min(remaining, limit.GetInt32()) : remaining;

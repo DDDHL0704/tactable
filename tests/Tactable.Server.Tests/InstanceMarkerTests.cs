@@ -1006,9 +1006,9 @@ public sealed class InstanceMarkerTests
         Assert.Equal($"{attackerLabel} 选择第 1/1 枚强化标记", grant.Action.Choice?.Prompt);
         var keep = await Resolve(red, grant, "power.surge", token);
         Assert.Equal($"{attackerLabel} 最多持有 2 枚强化标记，请选择保留的标记", keep.Action.Choice?.Prompt);
-        var selected = Assert.Single(keep.Action.Choice!.Options!, option => option.Label.Contains("涌动"));
+        var selected = Assert.Single(keep.Action.Choice!.Options!, option => option.Label == "保留伤害强化标记和电强化标记");
         var ready = await Resolve(red, keep, selected.Id, token);
-        Assert.Contains(ready.Log, entry => entry.Text.Contains($"{attackerLabel} 获得 1 枚自选强化标记，选了涌动强化标记。{attackerLabel} 持有"));
+        Assert.Contains(ready.Log, entry => entry.Text.Contains($"{attackerLabel} 获得 1 枚自选强化标记，选了电强化标记。{attackerLabel} 持有"));
         Assert.Equal(2, ready.Figures.Single(figure => figure.Id == attacker).Markers!.Sum(marker => marker.Count));
 
         var pending = await red.Apply(new
@@ -1211,7 +1211,7 @@ public sealed class InstanceMarkerTests
         var restoredChoice = await restored.Connect(room, "守卫", token);
         Assert.Equal(retainFirst.Action.Choice!.Id, restoredChoice.Action.Choice!.Id);
         var selected = Assert.Single(restoredChoice.Action.Choice.Options!,
-            option => option.Label.Contains("涌动") && option.Label.Contains("闪避"));
+            option => option.Label == "保留抗电强化标记和电强化标记");
         var retainSecond = await Resolve(restored, restoredChoice, selected.Id, token);
         Assert.NotEqual(retainFirst.Action.Choice.Prompt, retainSecond.Action.Choice!.Prompt);
         var retained = Assert.Single(retainSecond.Action.Choice.Options!, option => option.Label.Contains("格挡"));

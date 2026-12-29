@@ -127,7 +127,7 @@ internal static class ActionProjection
                     "attack.cell" when choiceView.Attack is not null => "选目标占格",
                     "attack.confirm" when choiceView.Attack is not null => "确认攻击",
                     "attack.reroll" when choiceView.RollId is not null => "重掷骰子",
-                    "surge" when choiceView.RollId is not null => "用涌动",
+                    "surge" when choiceView.RollId is not null => "用电",
                     "door.push" or "figure.massivePush" when choice.FigureId is { } id
                         && StoryVisibility.CanSeeFigure(board, id, seat) => "选推到哪格",
                     _ => null

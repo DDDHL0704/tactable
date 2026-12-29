@@ -895,7 +895,7 @@ internal sealed partial class EffectExecution
     private void AddSurgesFromCarriedWeapons()
     {
         if (state.Trigger.Timing != RuleTiming.AttackBeforeSurges)
-            throw new OperationError("此效果需要攻击涌动窗口");
+            throw new OperationError("此效果需要攻击中花电的时点");
 
         var values = state.Window.Values!;
         var attackerId = EffectRuntime.Text(values.GetValueOrDefault("attack.attacker"));
@@ -976,7 +976,7 @@ internal sealed partial class EffectExecution
             state.Details.Add($"本次攻击增加 {arguments["amount"].GetInt32()} 点穿透。");
     }
 
-    // 花涌动之前可有多个响应。先结算当前修正，之后的条件读取更新后的结果。
+    // 花电之前可有多个响应。先结算当前修正，之后的条件读取更新后的结果。
     private void ApplyBeforeSurgeModifiers()
     {
         if (state.Trigger.Timing == RuleTiming.AttackBeforeSurges)
@@ -986,15 +986,15 @@ internal sealed partial class EffectExecution
     private void AddSurgeFromFigure()
     {
         if (state.Trigger.Timing != RuleTiming.AttackPowerMarker || state.Window.AttackId is null)
-            throw new OperationError("引用友方涌动能力需要 attack.powerMarker 时点");
+            throw new OperationError("引用友方电能力需要 attack.powerMarker 时点");
 
-        var spec = Read<TargetSpec>("target") ?? throw new OperationError("引用涌动能力需要指定棋子范围");
+        var spec = Read<TargetSpec>("target") ?? throw new OperationError("引用电能力需要指定棋子范围");
         var figures = Candidates(spec with { IncludeSelf = true }, limit: false, targetable: true)
             .Where(candidate => candidate.Figure is not null && candidate.Id != state.Window.FigureId
                 && SkirmishAttachments.UnitSurges(rules.Room, Board, candidate.Figure).Length > 0)
             .ToArray();
         var figureOptions = figures.Select(TargetOption).ToArray();
-        var figureId = Pick("borrowSurgeFigure", figureOptions, "请选择提供涌动能力的友方棋子", always: true);
+        var figureId = Pick("borrowSurgeFigure", figureOptions, "请选择提供电能力的友方棋子", always: true);
         if (rules.IsPaused || figureId is null)
             return;
 
@@ -1002,8 +1002,8 @@ internal sealed partial class EffectExecution
             ?? throw new OperationError("所选棋子已离场");
         var surges = SkirmishAttachments.UnitSurges(rules.Room, Board, figure);
         var options = surges.Select((surge, index) => new ChoiceOptionView(index.ToString(CultureInfo.InvariantCulture),
-            $"花费 {surge.Cost} 涌动：{surge.Text ?? "涌动能力"}")).ToArray();
-        var selected = Pick("borrowSurgeAbility", options, "请选择一项涌动能力", always: true);
+            $"花 {surge.Cost} 点电：{surge.Text ?? "电能力"}")).ToArray();
+        var selected = Pick("borrowSurgeAbility", options, "请选择一项电能力", always: true);
         if (rules.IsPaused || selected is null)
             return;
 
@@ -1026,7 +1026,7 @@ internal sealed partial class EffectExecution
     {
         "damage" => "伤害", "accuracy" => "距离", "block" => "格挡",
         "surge" when isTest => "成功数",
-        "surge" => "涌动", "evade" => "闪避", "dodge" => "闪避成功", "successes" => "成功数",
+        "surge" => "电", "evade" => "抗电", "dodge" => "大防御", "successes" => "成功数",
         _ => "掷骰结果"
     };
 
@@ -1514,7 +1514,7 @@ internal sealed partial class EffectExecution
 
     private void AreaDamageOutput()
     {
-        // 后置涌动执行时攻击已经收尾，按保存的结算资格和指定格直接应用。
+        // 后置电执行时攻击已经收尾，按保存的结算资格和指定格直接应用。
         var after = state.Trigger.Timing is RuleTiming.AttackSurgeAfter or RuleTiming.AttackAfter;
         if (Step.Operation.Type == "cleave" && after)
         {

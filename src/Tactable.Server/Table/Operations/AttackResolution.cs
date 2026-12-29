@@ -281,7 +281,7 @@ internal sealed partial class BoardActions
             return;
         }
 
-        rules.Ask(seat, SurgeChoice, $"剩余 {resolution.Surges.Remaining} 点涌动，请选择花法",
+        rules.Ask(seat, SurgeChoice, $"剩余 {resolution.Surges.Remaining} 点电，请选择花法",
             [.. options.Select(option =>
             {
                 var ability = option.Ability;
@@ -312,7 +312,7 @@ internal sealed partial class BoardActions
 
         // 公开明细既不能写出暗牌名称，也不能通过编号透露还有同名暗牌。
         if (!Visible(index))
-            return "涌动能力";
+            return "电能力";
 
         var definition = state.Surges[index];
         var label = SurgeName(definition, index);
@@ -369,7 +369,7 @@ internal sealed partial class BoardActions
         var attack = CurrentAttack;
         var definition = attack.Surges[ChoiceIndex(option)];
         var effectId = attack.ContentSurges?.GetValueOrDefault(option);
-        // 效果可以暂停。先保存本次花费，后续窗口沿用确认时的涌动预算。
+        // 效果可以暂停。先保存本次花费，后续窗口沿用确认时的电预算。
         board.Attack = attack with
         {
             Purchases = [.. attack.Purchases, option],
@@ -464,7 +464,7 @@ internal sealed partial class BoardActions
 
     private void CloseSurges(RuleBatchContext rules, SurgeTally surges)
     {
-        // 后续攻防窗口还能改骰面或结果，已支付的涌动仍按支付时的结果结算。
+        // 后续攻防窗口还能改骰面或结果，已支付的电仍按支付时的结果结算。
         board.Attack = CurrentAttack with { ClosedSurges = surges with { Spent = 0 } };
         EnqueueAttackWindow(rules, RuleTiming.DefenseResolve);
     }
@@ -474,7 +474,7 @@ internal sealed partial class BoardActions
         if (PauseForAttackRerolls(rules, RuleTiming.DefenseResolve))
             return;
         ApplyAttackResultModifiers(rules);
-        // 穿透和涌动已定。只给这一轮询问算净伤害，后续效果和伤害替代仍由正式结算处理。
+        // 穿透和电已定。只给这一轮询问算净伤害，后续效果和伤害替代仍由正式结算处理。
         var roll = CurrentAttackRoll;
         var outcome = ResolveAttack(roll, SurgeAbilities(roll.Target!.Kind == "figure"), CurrentAttack.Purchases).Outcome!;
         var window = AttackWindow();
@@ -494,7 +494,7 @@ internal sealed partial class BoardActions
         var abilities = SurgeAbilities(roll.Target!.Kind == "figure");
         var resolution = ResolveAttack(roll, abilities, CurrentAttack.Purchases);
         UpdateAttackTally(roll, resolution, abilities);
-        // 涌动和攻防修正已定，后续效果共享可扣减的爆炸值。
+        // 电和攻防修正已定，后续效果共享可扣减的爆炸值。
         board.Attack = CurrentAttack with { RemainingBlast = resolution.Outcome!.Blast?.DamagePerTarget ?? 0 };
         EnqueueAttackWindow(rules, RuleTiming.AttackDamage);
     }
@@ -562,7 +562,7 @@ internal sealed partial class BoardActions
                 : ability)
             .Where(ability => ability.Effects != new SurgeEffects()
                 || CurrentAttack.ContentSurges?.ContainsKey(ability.Id) == true)
-            // 关键词被取消后保留原能力和费用，已购买的涌动仍能正常结算。
+            // 关键词被取消后保留原能力和费用，已购买的电仍能正常结算。
             .Select(ability => ability with { Effects = WithoutSuppressedKeywords(ability.Effects) }).ToArray();
 
     private SurgeEffects WithoutSuppressedKeywords(SurgeEffects effects)
@@ -630,28 +630,28 @@ internal sealed partial class BoardActions
             // 保存确认花费前的骰面和修正。防御窗口之后的重掷只影响攻击的其余结果。
             board.Attack = state with
             {
-                SurgeSources = $"攻击骰涌动 {attack.Sum(face => face.Surge)}，修正{Signed(modifiers.Surge)}。"
-                    + $"防御骰闪避 {defense.Sum(face => face.Evade)}，修正{Signed(modifiers.Evade)}。"
+                SurgeSources = $"攻击骰电 {attack.Sum(face => face.Surge)}，修正{Signed(modifiers.Surge)}。"
+                    + $"防御骰抗电 {defense.Sum(face => face.Evade)}，修正{Signed(modifiers.Evade)}。"
             };
         }
-        details.Add($"{CurrentAttack.SurgeSources}涌动 {surges.Total}，闪避抵消 {surges.Evaded}，"
+        details.Add($"{CurrentAttack.SurgeSources}电 {surges.Total}，抗电抵掉 {surges.Evaded}，"
             + $"花费 {surges.Spent}，剩余 {surges.Remaining}。");
         foreach (var ability in purchased)
         {
             var label = SurgeLabel(state, ChoiceIndex(ability.Id), publicOnly: true);
-            details.Add($"花费 {ability.Cost} 点涌动，使用「{label}」。");
+            details.Add($"花 {ability.Cost} 点电，使用「{label}」。");
         }
         if (outcome.RequiredAccuracy is { } requiredAccuracy)
         {
             details.Add($"距离 {attack.Sum(face => face.Accuracy)}（骰面）{Signed(modifiers.Accuracy)}（修正）"
-                + $"{Signed(effects.Sum(effect => effect.Accuracy))}（涌动能力）= {outcome.Accuracy}，需要 {requiredAccuracy}。");
+                + $"{Signed(effects.Sum(effect => effect.Accuracy))}（电能力）= {outcome.Accuracy}，需要 {requiredAccuracy}。");
         }
         if (outcome.Hit)
         {
             details.Add($"伤害 {attack.Sum(face => face.Damage)}（骰面）{Signed(modifiers.Damage)}（修正）"
-                + $"{Signed(effects.Sum(effect => effect.Damage))}（涌动能力）。"
+                + $"{Signed(effects.Sum(effect => effect.Damage))}（电能力）。"
                 + $"格挡 {defense.Sum(face => face.Block)}（骰面）{Signed(modifiers.Block)}（修正）。"
-                + $"穿透 {EffectivePierce(modifiers)}（修正）{Signed(effects.Sum(effect => effect.Pierce))}（涌动能力）抵消格挡。"
+                + $"穿透 {EffectivePierce(modifiers)}（修正）{Signed(effects.Sum(effect => effect.Pierce))}（电能力）抵消格挡。"
                 + $"结算 {outcome.Damage} 点伤害。");
         }
         else

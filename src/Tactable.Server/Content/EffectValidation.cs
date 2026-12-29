@@ -215,7 +215,7 @@ internal sealed partial class EffectValidation
                 && cards.GetValueOrDefault(effect.Source.Ref) is { Deck: "command" }
                 && effect is { Mode: "activated", Timing: [RuleTiming.AttackSurgeResolve], Fallback: null,
                     Cost: { Type: "surge", Amount: > 0 }, Operations: [{ Type: "redrawSourceCommand" }] },
-                $"{label}的 commandDiscardFor 需要特性名、指令牌和花涌动抽回自身的效果");
+                $"{label}的 commandDiscardFor 需要特性名、指令牌和花电抽回自身的效果");
         if (effect.Source.CommandThisRound)
             Require(effect.Source == new EffectSource("card", effect.Source.Ref) { CommandThisRound = true }
                 && cards.TryGetValue(effect.Source.Ref, out var roundCard)
@@ -339,7 +339,7 @@ internal sealed partial class EffectValidation
         if ((effect.Timing ?? []).Contains(RuleTiming.AttackSurgeAfter))
             Require(!manual && OnlyAt(effect.Timing!, RuleTiming.AttackSurgeAfter)
                 && effect.Mode == "activated" && effect.Cost is { Type: "surge", Amount: > 0, Actions: null },
-                $"{label}的 attack.surgeAfter 只用于仅花费涌动的主动效果，须单独设置该时点");
+                $"{label}的 attack.surgeAfter 只用于只花电的主动效果，须单独设置该时点");
         Require(effect.Operations is not null, $"{label}缺少 operations 操作");
         Require(effect.Visibility is null || Visibility(effect.Visibility), $"{label}的 visibility 无效");
         Require(effect.Completion is null || !manual
@@ -410,7 +410,7 @@ internal sealed partial class EffectValidation
                 && cost.Resource.Target is null or "owner" or "p1" or "p2",
                 $"{label}的附加资源费用需要资源 ID、正数数量和有效付款方");
             Require(cost.Type != "surge" || cost.Strain is null && cost.Damage is null && cost.Optional != true,
-                $"{label}的涌动费用由购买窗口一次确认，不可再附加疲劳、伤害或另行确认");
+                $"{label}的用电点数由购买窗口一次确认，不可再附加疲劳、伤害或另行确认");
         }
         if (effect.Duration is { } duration)
             ValidateDuration(duration, $"{label}的 duration");
@@ -480,7 +480,7 @@ internal sealed partial class EffectValidation
             var surge = effect.Cost?.Type == "surge"
                 && OnlyAt(effectTimings, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve, RuleTiming.AttackSurgeAfter);
             Require(effect.Source.Kind == "card" && (notice || surge || effect.Cost?.ChooseMovementPoints == true),
-                $"{label}的 source.allowExhausted 只用于场上牌的无费用手动提醒、付涌动或自选移动点费用效果");
+                $"{label}的 source.allowExhausted 只用于场上牌的无费用手动提醒、付电或自选移动点费用效果");
         }
         if (effectTimings.Contains(RuleTiming.VisibilityCheck))
         {

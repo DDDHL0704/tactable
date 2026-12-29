@@ -185,9 +185,9 @@ internal sealed partial class BoardActions
             Adjust("surgeSpent", previous.SurgeSpent), note is null ? previous.Notes : [.. previous.Notes, note],
             Adjust("dodge", previous.Dodge));
         board.Rolls[index] = WithTally(roll with { Modifiers = modifiers });
-        return $"修正 {RollLabel(roll)}，伤害 {modifiers.Damage}，涌动 {modifiers.Surge}，距离 {modifiers.Accuracy}，"
-            + $"格挡 {modifiers.Block}，闪避 {modifiers.Evade}，穿透 {modifiers.Pierce}，已花涌动 {modifiers.SurgeSpent}"
-            + (modifiers.Dodge == 0 ? "" : $"，闪避成功 {modifiers.Dodge}")
+        return $"修正 {RollLabel(roll)}，伤害 {modifiers.Damage}，电 {modifiers.Surge}，距离 {modifiers.Accuracy}，"
+            + $"格挡 {modifiers.Block}，抗电 {modifiers.Evade}，穿透 {modifiers.Pierce}，已花电 {modifiers.SurgeSpent}"
+            + (modifiers.Dodge == 0 ? "" : $"，大防御 {modifiers.Dodge}")
             + (note is null ? "" : $"，{note}");
     }
 
@@ -317,8 +317,8 @@ internal sealed partial class BoardActions
             var face = def.Faces[die.Face];
             (int Count, string Name)[] values =
             [
-                (face.Damage, "伤害"), (face.Surge, "涌动"), (face.Accuracy, "距离"),
-                (face.Block, "格挡"), (face.Evade, "闪避"), (face.Dodge, "闪避成功")
+                (face.Damage, "伤害"), (face.Surge, "电"), (face.Accuracy, "距离"),
+                (face.Block, "格挡"), (face.Evade, "抗电"), (face.Dodge, "大防御")
             ];
             var results = values.Where(value => value.Count != 0).Select(value => $"{value.Name} {value.Count}").ToArray();
             return $"{label}（{(results.Length == 0 ? "空白" : string.Join("、", results))}）";

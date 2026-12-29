@@ -7,9 +7,9 @@ internal static class InstanceMarkers
     internal static readonly (string Id, string Label, string Field, string ResultLabel)[] Power =
     [
         ("power.damage", "伤害强化标记", "damage", "伤害"),
-        ("power.surge", "涌动强化标记", "surge", "涌动"),
+        ("power.surge", "电强化标记", "surge", "电"),
         ("power.block", "格挡强化标记", "block", "格挡"),
-        ("power.evade", "闪避强化标记", "evade", "闪避")
+        ("power.evade", "抗电强化标记", "evade", "抗电")
     ];
 
     internal static bool IsPower(string id) => Power.Any(marker => marker.Id == id);
