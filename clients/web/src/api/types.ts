@@ -751,7 +751,8 @@ export type Plan = {
 export type Op = { type: string } & Record<string, unknown>;
 /** code 为 campaign_version_conflict 时 campaign 是按本人权限过滤的最新存档。 */
 export type Result = { ok: boolean; error?: string; seq?: number; code?: string; campaign?: Campaign };
-export type ReachCell = { x: number; y: number; cost: number; canEnd: boolean; difficultExtra?: number; enemyExtra?: number };
+/** previous 是走到这格的上一步，起点没有；旧服务器都不给。 */
+export type ReachCell = { x: number; y: number; cost: number; canEnd: boolean; difficultExtra?: number; enemyExtra?: number; previous?: { x: number; y: number } };
 export type MeasureTarget = { figureId: string } | { x: number; y: number };
 export type Measure = {
   distance: number | null;
@@ -871,6 +872,8 @@ export type ActionOption = {
   cellOptions?: [number, number][] | null;
   /** 走到上面每个格子的花费，下标一一对应。旧服务器没有。 */
   moveCosts?: MovementCost[] | null;
+  /** 走到每一格的上一步 [x, y, 上一步x, 上一步y]，含只能路过的格子；大型棋子按底座左上格。旧服务器没有。 */
+  moveLinks?: [number, number, number, number][] | null;
   /** 花费移动点项里大型棋子能一步转向的落点（#252），坐标是转向后的左上格。 */
   rotationOptions?: [number, number][] | null;
   /** 上面每个落点要花的移动点，下标一一对应；检定减费后可能是 0。旧服务器没有。 */
