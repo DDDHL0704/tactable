@@ -25,7 +25,7 @@ internal sealed partial class RuleBatchContext
         batch.HookCountStart ??= batch.Scheduled.Count;
         if (story is not null)
         {
-            batch.StoryStartSeq ??= Sequence;
+            batch.StoryStartSeq ??= story.Sequence;
             story.BindBatch(this);
         }
     }

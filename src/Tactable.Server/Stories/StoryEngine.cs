@@ -14,6 +14,7 @@ internal sealed partial class StoryEngine
     private readonly RoomState room;
     private readonly BoardState board;
     private readonly long seq;
+    internal long Sequence => seq;
     private readonly Func<Campaign?>? loadCampaign;
     private readonly Lazy<Campaign?>? activeCampaign;
     private readonly MissionScript script;
