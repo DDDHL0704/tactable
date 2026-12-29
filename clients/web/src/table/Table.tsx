@@ -97,6 +97,7 @@ import { Kit } from "./Kit";
 import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
 import { PosePicker, type LandingControl } from "./PosePicker";
 import { GoalBoard } from "./GoalBoard";
+import { guarded } from "./goals";
 import { EndAsk, leftBehind, SpareNote, untouched, useSpare, type Spare } from "./Spare";
 import { farCells, HitOrStepAsk, StrainAsk, strainRoom, type HitOrStep, type StrainStep } from "./strainWalk";
 import { ThreatCost, ThreatValue } from "./Threat";
@@ -1243,7 +1244,9 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     if (ids.length) setSeek({ ids, hold: true, still: true });
   }, [view.tokens]);
   // 占好几格的物件，附加的几格也一起框；目标直接点名附加的那一格时也认。
-  const seekMarks = seek ? view.tokens.filter((t) => seek.ids.includes(t.attackTargetId ?? t.id) || seek.ids.includes(t.id)).map((t) => ({ x: t.x, y: t.y, key: `seek:${t.id}`, tokenId: t.id, seek: true })) : [];
+  const seekMarks: NonNullable<MapViewProps["marks"]> = seek ? view.tokens.filter((t) => seek.ids.includes(t.attackTargetId ?? t.id) || seek.ids.includes(t.id)).map((t) => ({ x: t.x, y: t.y, key: `seek:${t.id}`, tokenId: t.id, seek: true })) : [];
+  // 目标里说的是一枚棋子（要保护的那位），框它占的格子。
+  if (seek) for (const f of view.figures) if (seek.ids.includes(f.id)) seekMarks.push(...figureCells(f).map((c) => ({ ...c, key: `seek:${f.id}:${c.x},${c.y}`, seek: true })));
   const seekFocus = Boolean(seek?.hold && !seek.still && seekMarks.length);
   // 要打谁用红色准星，别的等我挑的都用“轮到你选”的黄色框；门都是框住整扇。
   const aiming = myChoice ? Boolean(myChoice.kind?.startsWith("attack.")) : targeting !== null;
@@ -1986,7 +1989,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
       </main>
       <SeatPanel side="near" planning={planning} onPlanning={setPlanning} adding={adding} onAdding={setAdding} purse={purse} crates={crates} view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} queryPlays={actions.queryCommandPlays} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
       <aside className="side-right">
-        <GoalBoard view={live} me={me} name={seatName} tokenDefs={tokenDefs} isHero={(id) => units.get(id)?.strain != null} onSeek={(ids, hold = false) => setSeek((was) => (ids ? { ids, hold } : was?.hold ? was : null))} />
+        <GoalBoard view={live} me={me} name={seatName} tokenDefs={tokenDefs} isHero={(id) => units.get(id)?.strain != null} guard={guarded(live, units)} onSeek={(ids, hold = false) => setSeek((was) => (ids ? { ids, hold } : was?.hold ? was : null))} />
         <Log view={live} online={connection === "online"} onChat={actions.chat} />
       </aside>
       {live.you && <UndoAsk talk={undoAsk} seat={otherSeat(live.you)} name={seatName(otherSeat(live.you))} send={run} />}

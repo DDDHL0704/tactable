@@ -5,10 +5,10 @@ import type { Op, Seat, TableView } from "../api/types";
 /** what 是要撤的那一步，只有请求还在时才有。 */
 export type UndoTalk = { kind: "answer" | "wait" | "declined" | "expired"; id: string; what?: string };
 
-/** 现在该说哪一句。要撤的那一步，本席日志里找得到就用日志的说法，找不到用服务器给的。 */
+/** 现在该说哪一句。要撤的那一步，本席日志里找得到就用日志的说法，找不到用服务器给的。同一句服务器多写了退回什么，就换成它那句。 */
 export function undoTalk(view: TableView, summary: string[] | null): UndoTalk | null {
   const r = view.undoRequest;
-  if (r && view.you) return { kind: r.requester === view.you ? "wait" : "answer", id: r.requestId, what: summary?.length ? summary.join("；") : r.summary };
+  if (r && view.you) return { kind: r.requester === view.you ? "wait" : "answer", id: r.requestId, what: summary?.length ? summary.map((s) => (r.summary.startsWith(s) ? r.summary : s)).join("；") : r.summary };
   const done = view.undoResult;
   // 同意了桌面自己会退回去，收回是自己点的，都不用再说。
   if (done?.status !== "declined" && done?.status !== "expired") return null;

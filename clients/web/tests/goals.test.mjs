@@ -69,6 +69,14 @@ test("服务器没给进度时，还是看得到剩几台、几位英雄负伤",
   assert.match(board({ ...v, story: { ...v.story, progress: v.story.progress.filter((p) => p.seat === "p2") } }), /摧毁终端 1\/4 .* 英雄负伤 1\/4$/);
 });
 
+test("负伤几位和胜负无关时不写，改写要保护的那位还剩几点生命，点一下能找到", () => {
+  const v = missionView("p1");
+  const view = { ...v, story: { ...v.story, hasAllHeroesWoundedEnding: false, progress: [] } };
+  const html = (guard) => renderToStaticMarkup(createElement(GoalBoard, { view, me: "p1", name, tokenDefs, isHero, guard }));
+  assert.doesNotMatch(html(null), /英雄负伤 <b/);
+  assert.match(html({ id: "f9", name: "补给官", now: 3, max: 14 }), /<button class="goal-seek"><span>补给官<\/span><span class="goal-hp">生命<b class="hurt">3\/14<\/b>/);
+});
+
 test("盖着的标记不说有几点生命，打满伤害留在原地的不算剩下的", () => {
   const v = missionView("p2");
   const tokens = v.tokens.map((t) => (t.id === "term0" ? { ...t, faceUp: false } : t.id === "term1" ? { ...t, damage: 7, incapacitated: true } : t));
