@@ -176,7 +176,7 @@ export function walkView(mp = 7): TableView {
     ...v,
     rolls: [],
     figures: v.figures.map((f) => (f.id === "f4" ? { ...f, x: 5, y: 5 } : f)),
-    action: { ...v.action!, movementPoints: mp, available: [...v.action!.available, move, ...(mp < 7 ? [{ id: "strain", type: "action.strainMove", label: "疲劳换移动点", enabled: true }] : [])] },
+    action: { ...v.action!, movementPoints: mp, strainMoveRemaining: mp < 7 ? 2 : 0, available: [...v.action!.available, move, ...(mp < 7 ? [{ id: "strain", type: "action.strainMove", label: "疲劳换移动点", enabled: true }] : [])] },
   };
 }
 
@@ -191,7 +191,7 @@ export function payStrain(v: TableView, points = 1): TableView {
     seq: v.seq + 1,
     log: [...v.log, line],
     figures: v.figures.map((f) => (f.id === v.action!.figureId ? { ...f, strain: f.strain + points } : f)),
-    action: { ...next, strainMoveUses: v.action!.strainMoveUses + points },
+    action: { ...next, strainMoveUses: v.action!.strainMoveUses + points, strainMoveRemaining: (v.action!.strainMoveRemaining ?? 0) - points },
   };
 }
 

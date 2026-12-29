@@ -557,7 +557,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `effect.activate` 在棋子激活期间提供 `activation.figure`、`activation.seat`、`activation.groupId`、`activation.hero`、`activation.damage` 和 `activation.tokens`。后两个分别读取棋子累计承受的伤害和组的激活标记总数。场景、任务和故事书的主动效果只能由当前激活棋子的所属方发动。以这些来源配置时，`target.kind: "self"` 指当前激活棋子。 棋子激活期间，单位来源的能力只列当前行动棋子自己的。
 - 场景、任务和故事书来源在单独的 `effect.activate` 时点可用 `source.activationActor: true`。当前激活且未失能的棋子成为 `source.figure`，由其所属座位发动，棋子费用和使用次数按该实例结算。效果保留任务规则的优先级。
 - `context` 目标的 `selector` 是执行上下文中的对象引用。 `marker.figure` 指花费或移除标记的棋子。 `defeat.figure` 指待击败棋子，`iteration.target` 指当前遍历对象，也可在 `compare` 中按编号与已选数组比较。`choice.<id>` 引用同一效果中已完成的 `choose`，`attack.attacker` 和 `attack.target` 引用当前攻击对象。距离和相邻筛选的 `anchor` 可以指定同类引用，省略时以来源棋子为中心。关系以来源所属方判定。执行器确认引用有效且对象类型符合操作要求。
-- 进入 `attack.resolve` 时，`attack.netDamage` 是花完电和处理完防御效果后，按当前骰面算出的主目标净伤害。失手或避开为 0。这个数只用于判断此时是否询问，之后的修正和伤害替代仍照常结算。
+- 进入 `attack.resolve` 时，`attack.netDamage` 是花完电、处理完防御效果和无需付费或选择的最低命中距离限制后，按当前骰面算出的主目标净伤害。失手或避开为 0。这个数只用于判断此时是否询问，之后的修正和伤害替代仍照常结算。
 - `attack.damage` 和 `attack.after` 时点可用 `attack.hit`、`attack.damage`、`attack.netDamage`、`attack.surge`、`attack.netSurge`、`attack.accuracy`、`attack.block`、`attack.evade` 和 `attack.dodge` 读取本次攻防结果。`attack.damage` 引用是总伤害图标数，`attack.netDamage` 是替代前的净伤害。`attack.after` 另提供 `attack.damageSuffered`，读取主目标实际承受的伤害，`attack.damagedFigures` 列出本次攻击实际造成伤害的棋子 ID，包含爆炸、顺劈和疲劳溢出，同一棋子只列一次，未造成伤害时为空数组。`attack.target.conditionsApplied` 列出本次攻击对主目标新施加的状态 ID。`attack.target.conditionApplied.<状态编号>` 可用于 `compare`，返回该状态是否在本次攻击中新施加到主目标。`attack.damagedFigures` 可用作 `forEachTarget` 的 `context` 选择器。数值可作为参数的 `{"ref":"..."}`，这些引用也可用于 `compare`。
 - 自动效果可用 `completion` 在实际生效并完成全部操作后发出 `effect.after`。该窗口可读取 `effect.id`、`effect.figure`、`effect.seat` 及原窗口上下文。设置 `completion.targetRef` 可把 `choice.<id>` 等引用传给响应作为 `effect.target`。该引用没有实际值时不发窗口。窗口沿用原效果的可见范围。
 - 攻击效果的顶层 `conditions`（含嵌套逻辑）可用 `compare.ref` 读取 `attack.targetSawAttackerAtActivationStart`。它按目标看向攻击者的方向，记录本次棋子激活开始、任何开始效果执行前的视线。插入行动沿用外层激活。目标是物件、任一棋子当时不在场或没有快照时不返回布尔值。仅当前内容有该条件时记录，卡牌来源还须已在场上正面启用。快照随激活保存和撤销。
@@ -1183,7 +1183,7 @@ type AttackSteps = {
 
 `attack.weapon`、`attack.target`、`attack.cell`、`attack.confirm`、`attack.dice`、`attack.powerMarker` 和 `attack.redirect` 待选的 `action.choice.attack?: {attackerFigureId, target?: {kind, id}, weaponCardId?, cell?: {x, y}}` 只给已经确定的信息。等待方也能看到，攻击者或目标不可见时省略。回答方的 `attack.target` 选项另带 `target: {kind, id}`。在这些待选中调用 `QueryAttackPreview` 时沿用当前攻击的武器、骰子和效果修正。逐颗选骰仍用待选回答。
 
-攻击中的能力选项可带三项提示，只发给回答席。掷骰后、花电前的 `maxDamage` 按当前骰面和可见的电能力取最大净伤害，未计入这次尚未选择的能力、后续重掷和伤害替代。攻击方选择附加爆炸或顺劈时，`blastTargets` 列出当前可能波及的可见目标，`cleaveTargets` 列出当前可选的可见目标。空数组表示当前没有目标，省略表示未给提示。最终范围按实际结算。
+攻击中的能力选项可带三项提示，只发给回答席。可跳过的直接选择也给每个实际选项附上可见的最高伤害，跳过项不带。掷骰后、花电前的 `maxDamage` 按当前骰面和可见的电能力取最大净伤害，未计入这次尚未选择的能力、后续重掷和伤害替代。攻击方选择附加爆炸或顺劈时，`blastTargets` 列出当前可能波及的可见目标，`cleaveTargets` 列出当前可选的可见目标。空数组表示当前没有目标，省略表示未给提示。最终范围按实际结算。
 
 只有回答席收到选项和 `purpose`。通用待选可用它区分重掷、改骰和防御骰处理。指向格子的选项给本席可见的 `cell`。互动选项指向在地标记时另带 `tokenId`，被携带的标记和棋子目标不带这个字段。选已掷出的骰时，`dieIndex` 从 0 起，对应关联骰卡的 dice，横置牌改面也带这个序号。挑骰种或骰面时 `dieId` 指骰种。掷前移骰、选换出或换入的骰子时，能确定单一骰种的只给 `dieId`，不给 `dieIndex`。选面时数字 id 为从 0 起的面号。付款、放弃、跳过、结束不带骰子字段。电能力给出实际 `surgeCost`，免费也给 0，结束项省略。仍按原选项 id 作答。旧待选可缺这些字段。
 
@@ -1326,7 +1326,7 @@ type TableView = {
             secretMarkers?: { id?: string; label?: string }[] }[];   // 暗放在组上的标记，一枚一项。对方和旁观者收到空对象
   figures: { id: string; groupId: string; owner: Seat; unitDefId: string; label: string; displayLabel?: string;
              x: number | null; y: number | null; w: number; h: number;
-             health?: number; speed?: number; damage: number; strain: number; conditions: string[];
+             health?: number; speed?: number; endurance?: number; damage: number; strain: number; conditions: string[];
              flags: Record<string, boolean>; defeated: boolean; evacuated?: true; evacuatedRound?: number;
              markers?: { id: string; label: string; count: number }[] }[];
   tokens: { id: string; defId: string | null; label: string; color: string | null;
@@ -1362,6 +1362,7 @@ type ActionContext = {
   actionsLeft: number;
   movementPoints: number;
   strainMoveUses: number;
+  strainMoveRemaining: number;
   available: ActionOption[];
   waitingFor: Seat | null;
   deploymentWindowSeat?: Seat | null;
@@ -1464,6 +1465,8 @@ type Roll = {
 开始激活项的 `targetLabels` 按组编号给出按钮名称。部署组和棋子的 `displayLabel` 在名称需要带组号时给出，否则用 `label`。同一方的公开同名组按桌面组顺序编号，已激活的组也在编号顺序里。未公开组在指挥官方视图排在公开组之后。激活、插入行动及棋子待选提示沿用同一编号。休息项只给战役英雄。可解除状态时，`figure.conditionDiscard` 项的 `targetIds` 列出当前棋子的状态编号。选定状态后用当前 `figureId` 和该 `conditionId` 提交。
 
 剧本部署窗口打开时，双方和旁观者都从 `action.deploymentWindowSeat` 读取部署方，目前为 `p1`。窗口关闭时该字段为 `null`，旧视图可以省略。激活途中开窗也会给出该字段，等待方可用它显示「等对方选择」。窗口可能还有别的方案，等待方不要写成部署。部署方从 `action.available` 读取 `status.deploy` 的候选组和 `status.deployDone`。允许增援的窗口还会给出 `status.reinforce` 及其候选组。两项仅对部署方提供。候选按剩余名额、独特单位限制、当前威胁与费用效果筛选，有能付清费用的选法才列出。预验不消耗费用或次数，手选落点仍由提交时校验。两项都没有候选也能完成部署。窗口另定了基础费用时，这两项各带整数 `baseCost`，对该项的所有候选组都适用，0 表示免费。没有另定时不带这个字段，按单位费用算。窗口内暂停普通行动和主动效果。部署费用提出待选时，先按 `action.choice` 处理，部署方字段仍然保留。
+
+`figures[].endurance` 是英雄当前的实际耐力，按健康或负伤面计算，含物品和属性修正。没有耐力的棋子省略。`action.strainMoveRemaining` 是本席现在能为当前英雄补的移动点数，取本次激活剩余次数和可支付疲劳的较小值。不能换点时给 0，包括等待对方、待选中和禁止移动时。
 
 `actionIndex` 和 `actionsLeft` 分别是当前棋子本次激活已用和剩余的行动数。`baseActions` 是开始激活时适用的基础行动数，包含失去行动能力或任务限制，不含激活中追加的行动。`movementPoints` 是当前棋子可花的移动点。`strainMoveUses` 是当前棋子本次激活已支付疲劳换点的次数。无激活或正在选择下一枚棋子时均为 0。旧存档的移动点和换点次数默认 0。
 
@@ -2427,7 +2430,7 @@ type StoryResultDef = {
 
 每条事件本批至多执行一次，`perRound` 同轮至多一次，`eachMatch` 可在之后的匹配再次执行。导入时检查引用和显式调用环。手动触发或连锁指向已触发的一次性事件时跳过已完成项。若由门动作替代了某个事件，先登记同批的 `event.skip`，再检查开门触发。
 
-指挥官方逐枚部署时，每次手选落点都单独增加 `seq`，沿用原 `batchId`。撤销一步回到选该枚之前，先前的落点和开门等触发动作保留。整组付费仍在整组落定时扣，撤回最后一枚时一并退还。直接交整组 `cells` 或自动落位不另记步。最多保留最近 50 步。
+指挥官方逐枚部署时（含同伴和遭遇战手选部署），只选来源点、后续还要选格的，不单独记步。每次手选最终落点都单独增加 `seq`，沿用原 `batchId`。撤销一步回到选该枚之前，先前的落点和开门等触发动作保留。整组付费仍在整组落定时扣，撤回最后一枚时一并退还。直接交整组 `cells` 或自动落位不另记步。最多保留最近 50 步。
 
 除此之外，发起操作、事件动作、结局、预填和奖励待选属于同一个桌面批次，日志共享这次 `seq`，用数组顺序展示。无待选时提交后推送一次 `View`。有待选时，每次保存待选或续跑结果后推送同一 `seq` 的新视图。一次 `undo` 撤销整个批次，包括标记、事件记录、已揭示目标、待选和未确认的奖励。重启后恢复该批次的已触发项、待选和已揭示结果。确认结算后沿用第 10 节的结算规则。
 
@@ -2903,4 +2906,6 @@ type StorySideDeck = {
 - `choice.openGroups: {count: number, candidates: {unitDefId: string, cost: number, remaining: number, shared: boolean}[]}`。按单位编号取牌名和图。费用是部署费用，选牌时不付。每种可选 0 到 remaining 份。所有 shared 的份数合起来只占一个名额，其他每份占一个。count 是本次应占的名额，候选不足时已下调。没有可选组直接继续。
 - `choice.options` 只有 `{id:"confirm",label:"确认开放组"}`。照常带上 requestId、seq、choiceId，提交 `choice.resolve`，另带 `optionId:"confirm", unitDefIds:["u1","u1","u2"]`。同一种选几份就写几次。无效名单整份拒绝，仍可重选。
 - 等待席和旁观只有 `optionCount:0, waitText:"选开放组"`。不显示候选、已选内容或数量。掉线重连以当前待选为准。已有专门选组效果的任务仍按原效果回答。已开局房间不补问。
+- 单位可填 `openGroupEligible?: boolean`。填 false 时，通用开放组和剧本指定的自选开放组都不列它，不影响剧本指定部署、预留、回手或增援。同一 `cardId` 只列一次，初始组和预备组的变体共用份数。没有牌号时按单位编号计。
+- 专门选组、秘密预留和分批预留只给选择方候选，其他人收到的 `optionCount` 为 0。暗组落位前，公开费用记录和撤销摘要不写组名。
 - 单位可填 `deploymentCopies?: number`，正整数，缺省 1。页面只用本次候选里的 remaining，不自行扣初始组和预备组。

@@ -142,6 +142,10 @@ internal static class ActionProjection
             available, seat == activeSeat ? null : activeSeat, choiceView)
         {
             BaseActions = baseActions,
+            // 换点入口已经检查席位、行动限制和移动点来源。当前没有移动点也能补点。
+            StrainMoveRemaining = available.Any(option => option.Type == "action.strainMove" && option.Enabled)
+                && ActionEngine.CurrentFigure(board) is { } hero && ActionEngine.Endurance(room, board, hero) is { } endurance
+                ? Math.Min(2 - board.ActionState.StrainMoveUses, endurance - hero.Strain) : 0,
             DeploymentWindowSeat = deploymentWindowSeat
         };
     }

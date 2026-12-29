@@ -390,6 +390,8 @@ export type Figure = {
   health?: number;
   /** 在场棋子的当前速度（#780）：已算上地图区域、部署组和标记物加成及效果修正，和移动行动发点一致。不在场时没有，用牌面值。 */
   speed?: number;
+  /** 英雄现在的实际耐力：按健康或负伤面算，含物品和属性修正。没有耐力的棋子没有。 */
+  endurance?: number;
   damage: number;
   strain: number;
   conditions: string[];
@@ -953,6 +955,8 @@ export type ActionContext = {
   actionsLeft: number;
   movementPoints: number;
   strainMoveUses: number;
+  /** 现在还能用疲劳补几点移动（次数、耐力、禁止移动都算过）；不能补是 0。 */
+  strainMoveRemaining?: number;
   available: ActionOption[];
   waitingFor: Seat | null;
   /** 剧本部署窗口开着时由哪一方部署（#373，目前总是 p1），关窗时为 null；激活途中开的窗口也有。旧服务器没有。 */

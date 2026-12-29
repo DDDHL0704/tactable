@@ -49,7 +49,7 @@ import { useArm, useSeatPalette } from "../campaign/StoryParts";
 import { finger } from "../ui/finger";
 import { announceCampaignVersion } from "../campaign/versionPing";
 import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, type StoryText, type Storybook } from "../campaign/story";
-import { canActivate, doorActor, faceOf, figureFace, firstFigures, hasActivations, inStatusPhase, maxHealth, nextFigures, noOwnActivation, perFigure, tokensOf, tokenUse, turnKnown, usedOf, soleInteraction, startable, option, storyDeployWindow, storyDeploySeat, whoseTurn } from "./activation";
+import { canActivate, doorActor, faceOf, figureFace, firstFigures, hasActivations, inStatusPhase, maxHealth, maxStrain, nextFigures, noOwnActivation, perFigure, tokensOf, tokenUse, turnKnown, usedOf, soleInteraction, startable, option, storyDeployWindow, storyDeploySeat, whoseTurn } from "./activation";
 import { awaitingMe, leadOf } from "./awaiting";
 import { SkirmishEnd } from "./SkirmishEnd";
 import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
@@ -1181,9 +1181,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const nearCells: MapCell[] = moveOption?.enabled ? (moveOption.cellOptions ?? []).map(([x, y], i) => ({ x, y, cost: -1, canEnd: true, pick: true, ...moveOption.moveCosts?.[i] })) : [];
   // 再远一两格，补上疲劳就走得到的：另查一次，换个颜色接在外圈，点了先确认要受几点疲劳。
   const walker = view.figures.find((f) => f.id === view.action?.figureId && f.owner === view.you && f.x !== null);
-  const walkerFace = walker && faceOf(units.get(walker.unitDefId), walker);
   const handPoints = view.action?.movementPoints ?? 0;
-  const spareStrain = walker && campaignHero(view, walker, walkerFace) ? strainRoom(view, walker, walkerFace?.strain) : 0;
+  const spareStrain = walker ? strainRoom(view) : 0;
   const [far, setFar] = useState<{ seq: number; cells: ReachCell[] } | null>(null);
   useEffect(() => {
     if (!walker || !spareStrain) return setFar(null);
@@ -4808,7 +4807,7 @@ function Inspector(p: {
     group && p.askReason(`${groupName(group, unit)}${activated ? "用掉" : "恢复"}一个激活标记`, { type: "group.setActivated", groupId: group.id, activated });
   const { armed, press } = useArm(view.seq, 4000);
   // 有耐力的是英雄：疲劳从 0 累积到耐力（术语照 ia 术语表），另能登记负伤、退出任务（剧本条件读这两个标记）。
-  const endurance = unit?.strain ?? null;
+  const endurance = maxStrain(figure, unit);
   const hero = campaignHero(view, figure, unit);
   const [strainN, setStrainN] = useState(1);
   const strain = (mode: "pay" | "suffer" | "recover") => void p.run({ type: "figure.strain", figureId: figure.id, amount: strainN, mode });

@@ -13070,6 +13070,7 @@ public sealed class EffectRuntimeTests
         Assert.Equal(0, ready.Action.MovementPoints);
         var reason = ready.Action.Available.Single(option => option.Type == "action.strainMove").Reason;
         Assert.Equal("任务限制了移动点来源，不能用疲劳换移动点", reason);
+        Assert.Equal(0, ready.Action.StrainMoveRemaining);
         Assert.Equal(reason, (await red.Do(new { type = "action.strainMove" }, token)).Error);
         var moved = await red.Apply(new { type = "action.move" }, token);
         Assert.True(moved.Action.MovementPoints > 0);

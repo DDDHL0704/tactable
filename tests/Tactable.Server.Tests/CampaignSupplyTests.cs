@@ -1102,6 +1102,7 @@ public sealed class CampaignSupplyTests
         var wounded = await game.Hero.Apply(new { type = "figure.defeatConfirm", figureId }, token);
         Assert.True(Hero(wounded, "scout").IsWounded);
         Assert.Equal(expected, Hero(wounded, "scout").Strain);
+        Assert.Equal(expected, Hero(wounded, "scout").Endurance);
         Assert.False((await game.Hero.Do(new { type = "figure.strain", figureId, amount = 1, mode = "pay" }, token)).Ok);
         var undone = await game.Hero.Apply(new { type = "undo" }, token);
         Assert.False(Hero(undone, "scout").IsWounded);

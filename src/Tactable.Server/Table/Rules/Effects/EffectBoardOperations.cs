@@ -926,7 +926,7 @@ internal sealed partial class EffectExecution
         foreach (var (id, copies) in remainingCopies)
             sharedSlot[id] = copies;
 
-        var available = story.AvailableOpeningDeploymentUnits(Read<string[]>("unitDefIds")!, remainingCopies);
+        var available = story.AvailableOpeningDeploymentUnits(Read<string[]>("unitDefIds")!, remainingCopies, openGroups: true);
         var count = Number("count", minimum: 1);
         var distinct = available.Count(unit => !unit.Unique && !sharedSlot.ContainsKey(unit.Id))
             + available.Where(unit => unit.Unique).Select(unit => unit.Name).Distinct().Count();
@@ -955,7 +955,7 @@ internal sealed partial class EffectExecution
                     $"{ContentName.Display(unit.Name, unit.NameZh)}（{unit.Cost}）")).ToArray();
             // 保留预留待选的键，旧房间可以恢复尚未完成的选择。
             var choice = Pick($"reserve:{selected.Count}", options, ArgText("prompt")!,
-                always: true, optional: count == 0 || count is null && selected.Count > 0,
+                always: true, optional: count == 0 || count is null && selected.Count > 0, hideOptionCount: true,
                 choosingSeat: "p1");
             if (choice is null)
                 break;
@@ -1183,7 +1183,7 @@ internal sealed partial class EffectExecution
                 .Where(item => item.Figure is { } hero && EffectRuntime.InPlay(hero)
                     && StoryVisibility.CanSeeGroup(Board, hero.GroupId, owner.Owner))
                 .SelectMany(item => MovementFootprint.Of(item.Figure!).Cells()).Distinct().ToArray();
-            if (PickCell("companionCell", cells, $"选择 {label} 要部署到的英雄占格", choosingSeat: owner.Owner)
+            if (PickCell("companionCell", cells, $"选择 {label} 要部署到的英雄占格", choosingSeat: owner.Owner, deploymentCell: true)
                 is not { } selected)
                 return;
             cell = selected;

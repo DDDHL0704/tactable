@@ -9,6 +9,69 @@ namespace Tactable.Server.Tests;
 public sealed class StoryDeploymentTests
 {
     [Fact]
+    public async Task HiddenGroupStaysPrivateThroughCostAndUndoUntilPlaced()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["actions"] = JsonNode.Parse("""[{"type":"tracker.set","id":"threat","value":3}]""");
+        script["events"] = JsonNode.Parse("""
+            [{"id":"reserve-patrol","name":"补充巡逻队","when":{"type":"round","timing":"end","rounds":[1]},
+              "actions":[{"type":"deploy.openWindow","maxGroups":1}]},
+             {"id":"dispatch-check","name":"确认巡逻","when":{"type":"timing","timing":"deploy.windowClosed"},
+              "choice":{"seat":"p1","options":["dispatch-ready"]}},
+             {"id":"dispatch-ready","name":"确认","mode":"manual","when":{"type":"manual"},
+              "hint":{"text":"确认部署完成"}}]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"dispatch","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"triggered","timing":["deploy.cost"],
+              "operations":[{"type":"modifyCost","costKind":"deploy","delta":-3,"limit":3,
+                "target":{"kind":"playerChoice","selector":"deploy.figure"}}]}]
+            """);
+        script["setup"]!["openGroupCount"] = 1;
+        script["setup"]!["groups"] = new JsonArray();
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        await using var spectator = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "英雄方", token);
+        await spectator.Connect(room, "旁观", token);
+        var initial = await officer.Join(room, "指挥官方", "p1", token);
+        var staging = await officer.Apply(new { type = "choice.resolve", choiceId = initial.Action.Choice!.Id,
+            seq = initial.Seq, requestId = Guid.NewGuid(), optionId = "confirm", unitDefIds = new[] { "p1-unit-1" } }, token);
+        var group = Assert.Single(staging.Groups, g => g.Owner == "p1");
+        await officer.Apply(new { type = "round.end" }, token);
+        await officer.Apply(new { type = "round.statusDone" }, token);
+        var waiting = await officer.Apply(new { type = "status.deploy", groupId = group.Id }, token);
+        const string summary = "正在选择部署费用";
+        foreach (var view in new[] { waiting, await hero.View(v => v.Seq == waiting.Seq, token),
+                     await spectator.View(v => v.Seq == waiting.Seq, token) })
+            Assert.Contains(view.Log, l => l.Text.Contains(summary));
+
+        Assert.Equal("requested", (await officer.Do(new { type = "undo" }, token)).UndoStatus);
+        var request = (await officer.View(v => v.UndoRequest != null, token)).UndoRequest!;
+        Assert.Contains(summary, request.Summary);
+        Assert.Equal(request, (await hero.View(v => v.UndoRequest != null, token)).UndoRequest);
+        await using var observer = new TableSession(app);
+        Assert.Null((await observer.Connect(room, "看客", token)).UndoRequest);
+        Assert.True((await officer.Do(new { type = "undo.cancel", undoRequestId = request.RequestId }, token)).Ok);
+        Assert.True((await officer.Do(new { type = "choice.resolve", choiceId = waiting.Action.Choice!.Id,
+            optionId = group.FigureIds[0], seq = waiting.Seq, requestId = Guid.NewGuid() }, token)).Ok);
+        foreach (var session in new[] { officer, hero, spectator })
+        {
+            var placed = await session.View(v => v.Figures.Any(f => f.GroupId == group.Id && f.X != null), token);
+            Assert.Contains(placed.Groups, g => g.Id == group.Id);
+            Assert.Contains(placed.Log, l => l.Text.Contains(group.Label));
+        }
+    }
+
+    [Fact]
     public async Task DirectPlacementChecksSingleCellAndAllowsReasonedCorrection()
     {
         await using var game = new SkirmishOpeningTests.Game();
@@ -107,6 +170,11 @@ public sealed class StoryDeploymentTests
             Assert.All(choice.Options!, item => Assert.NotNull(item.Cell));
             closed = await officer.Apply(new { type = "choice.resolve", choiceId = choice.Id, optionId = "cell:10:0",
                 seq = closed.Seq, requestId = Guid.NewGuid().ToString() }, token);
+            var undo = await officer.Apply(new { type = "undo" }, token);
+            Assert.Equal(choice.Id, undo.Action.Choice?.Id);
+            Assert.DoesNotContain(undo.Groups, g => g.SeatCompanion);
+            closed = await officer.Apply(new { type = "choice.resolve", choiceId = choice.Id, optionId = "cell:10:0",
+                seq = undo.Seq, requestId = Guid.NewGuid().ToString() }, token);
         }
         Assert.Null(closed.Action.Choice);
         var placed = Assert.Single(closed.Figures, f => f.UnitDefId == "p1-unit-2");
@@ -248,7 +316,10 @@ public sealed class StoryDeploymentTests
         await using var hero = new TableSession(app);
         await using var officer = new TableSession(app);
         var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
-        await hero.Connect(room, "运输队", token);
+        var heroView = await hero.Connect(room, "运输队", token);
+        await using var spectator = new TableSession(app);
+        Assert.Equal(0, (await spectator.Connect(room, "旁观", token)).Action.Choice!.OptionCount);
+        Assert.Equal(0, heroView.Action.Choice!.OptionCount);
         var waiting = await officer.Join(room, "守卫", "p1", token);
 
         Assert.Equal(new[] { "unit:p1-unit-2", "unit:p1-unit-3" },
@@ -826,6 +897,9 @@ public sealed class StoryDeploymentTests
         await using var officer = new TableSession(app);
         var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
         var heroView = await hero.Connect(room, "运输队", token);
+        await using var spectator = new TableSession(app);
+        Assert.Equal(0, (await spectator.Connect(room, "旁观", token)).Action.Choice!.OptionCount);
+        Assert.Equal(0, heroView.Action.Choice!.OptionCount);
         Assert.Null(heroView.Action.Choice?.Options);
         var initial = await officer.Join(room, "守卫", "p1", token);
         Assert.Equal(new[] { "unit:p1-unit-2", "unit:p1-unit-3", "unit:p1-unit-4" },
@@ -897,6 +971,9 @@ public sealed class StoryDeploymentTests
         await using var officer = new TableSession(app);
         var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
         var heroView = await hero.Connect(room, "运输队", token);
+        await using var spectator = new TableSession(app);
+        Assert.Equal(0, (await spectator.Connect(room, "旁观", token)).Action.Choice!.OptionCount);
+        Assert.Equal(0, heroView.Action.Choice!.OptionCount);
         Assert.Null(heroView.Action.Choice?.Options);
         var initial = await officer.Join(room, "守卫", "p1", token);
         var first = Assert.IsType<ChoiceView>(initial.Action.Choice);

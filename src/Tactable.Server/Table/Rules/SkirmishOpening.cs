@@ -385,7 +385,7 @@ internal static class SkirmishOpening
             FormattableString.Invariant($"{cell.X},{cell.Y}"), CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
         rules.Ask(seat, StoryEngine.PlacementChoiceKind, "选择部署格", options, Place,
             JsonSerializer.SerializeToElement(placement, Database.Json),
-            new(figure.Id, GroupDisplay.Figure(rules.Board, figure), index, total, []));
+            new(figure.Id, GroupDisplay.Figure(rules.Board, figure), index, total, []), deploymentCell: true);
     }
 
     private static void PlaceFigure(RuleBatchContext rules, Placement next, int x, int y)

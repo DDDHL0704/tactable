@@ -1,7 +1,7 @@
 // 英雄卡上常驻的状态：生命、疲劳、速度、经验、身上的状态和手上的武器，不用点开详情。
 
 import type { ContentPackage, Figure } from "../api/types";
-import { maxHealth } from "./activation";
+import { maxHealth, maxStrain } from "./activation";
 import { isLight } from "./DicePanel";
 import { conditionTip, markerText, zhName } from "./labels";
 import { DiceRow } from "./UnitStats";
@@ -23,11 +23,12 @@ function Gauge({ kind, label, now, max, alert, title }: { kind: "hp" | "strain";
 export function HeroVitals({ figure: f, face, pkg, xp }: { figure: Figure; face: Face; pkg: ContentPackage; xp?: number }) {
   const max = maxHealth(f, face);
   const hp = Math.max(0, max - f.damage);
+  const endurance = maxStrain(f, face);
   const speed = f.speed ?? face.speed;
   return (
     <div className="hero-vitals">
       <Gauge kind="hp" label="生命" now={hp} max={max} alert={hp * 3 <= max} />
-      {face.strain != null && <Gauge kind="strain" label="疲劳" now={f.strain} max={face.strain} alert={f.strain >= face.strain} title={`已受 ${f.strain} 点疲劳，耐力 ${face.strain}`} />}
+      {endurance !== null && <Gauge kind="strain" label="疲劳" now={f.strain} max={endurance} alert={f.strain >= endurance} title={`已受 ${f.strain} 点疲劳，耐力 ${endurance}`} />}
       <span title={speed === face.speed ? undefined : `牌面 ${face.speed}，已算上当前加成`}>
         <small>速度</small>
         <b>{speed}</b>
