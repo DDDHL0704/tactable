@@ -105,6 +105,7 @@
 | `QueryInteractionPreview(request)` | `InteractionPreview` | 本席互动前只读查询，无推送 |
 | `QueryAttackPreview(request)` | `AttackPreview` | 仅向攻击方返回攻击预览，无推送 |
 | `QueryCommandPlays(plays)` | `{viewOrder, canSubmit, reason, cards}` | 遭遇战主动出牌预览，只返回给调用的本席，不改状态、不推送 |
+| `Activity(kind)` | 无 | 可选。仅接受当前行动席在公开行动阶段且没有待选、撤销请求或剧情部署时发送的 `move`、`attack`、`none`，其余静默丢弃。 |
 | `Ping(x, y)` | 无 | 广播一次标点，不记日志 |
 | `Chat(text)` | 无 | 聊天，进 `view.chat` |
 
@@ -198,6 +199,7 @@ type AttackPreview = {
 | 事件 | 内容 |
 |---|---|
 | `View` | `TableView`，每次状态变化后推给每个连接（按座位过滤） |
+| `ActivityChanged` | `{seat, seq, kind}`，同房间除发送连接外都收，含旁观。只表示挑路线、挑攻击或清除，不含目标。同连接每秒最多一次，相同步号同席连续同值不重发。不保存、不记战报、不推进步号。页面只接受当前步当前席，换步、换人、掉线、收到 `none` 或 10 秒未更新即清除。 |
 | `Pinged` | `{seat, x, y}` |
 | `RoomArchived` | `{roomId}`，归档成功后通知该房间的所有在线连接。排在该连接此前已入队的推送之后 |
 
