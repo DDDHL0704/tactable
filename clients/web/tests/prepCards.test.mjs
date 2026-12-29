@@ -34,6 +34,10 @@ test("买完剩多少，写清剩的是什么", () => {
   assert.match(page("trade", "p1"), /买后剩 0 <span>影响力<\/span>/);
 });
 
+test("还没选给谁时，那一行说清先做什么", () => {
+  assert.match(page("trade", "p2"), /class="prep-to ask">先选给谁，再买<button class="prep-hero"/);
+});
+
 test("整备的每张牌都能点开看，买不起的、已有的也能", () => {
   const html = page("upgrade", "p2");
   const art = html.match(/class="prep-zoom"[^>]*data-pin=""/g) ?? [];
