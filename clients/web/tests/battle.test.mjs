@@ -78,14 +78,21 @@ test("生命：有明细按明细，没有就从开打前往下减", () => {
   assert.deepEqual(b.lifeChange(roll({ damageSuffered: 3 }), { left: 5, max: 8 }), { before: 5, after: 2, max: 8 });
   assert.deepEqual(b.lifeChange(roll({ applied: false }), { left: 5, max: 8 }), { before: 5, after: 5, max: 8 });
   assert.equal(b.lifeChange(roll(), null), null);
+  // 旧记录没写实际扣了多少，不拿算出来的 2 点去减。
+  assert.equal(b.lifeChange(roll(), { left: 5, max: 8 }), null);
 });
 
 test("结论一句话", () => {
   assert.equal(b.conclusion(roll({ applied: false }), "哨兵 1", null), null);
   assert.equal(b.conclusion(roll({ damageSuffered: 2 }), "哨兵 1", "击败"), "哨兵 1 受到 2 点伤害，被击败");
   assert.equal(b.conclusion(roll({ damageSuffered: 1 }), "哨兵 1", null), "哨兵 1 受到 1 点伤害（算出来 2）");
-  assert.equal(b.conclusion(roll({ damageSuffered: 1 }), "哨兵 1", "击败"), "哨兵 1 被击败");
-  assert.equal(b.conclusion(roll({ damageSuffered: 0 }), "哨兵 1", null), "命中，但伤害被抵消了");
+  // 生命不够扣：把剩多少和挨了多少都说出来，和上面伤害那行对得上。
+  const last = steps({ target: { before: 1, after: 0, max: 8, defeated: true } });
+  assert.equal(b.conclusion(roll({ damageSuffered: 1, steps: last }), "哨兵 1", "击败"), "哨兵 1 只剩 1 点生命，挨了 2 点，被击败");
+  assert.equal(b.conclusion(roll({ damageSuffered: 1, steps: last }), "巡逻兵", "负伤"), "巡逻兵只剩 1 点生命，挨了 2 点，负伤");
+  assert.equal(b.conclusion(roll({ damageSuffered: 1 }), "哨兵 1", "击败"), "哨兵 1 受到 1 点伤害（算出来 2），被击败");
+  assert.equal(b.conclusion(roll({ damageSuffered: 0 }), "哨兵 1", null), "命中，目标没掉生命");
+  assert.equal(b.conclusion(roll(), "哨兵 1", null), "命中，算出 2 点伤害");
   assert.equal(b.conclusion(roll({ tally: { ...TALLY, netDamage: 0 } }), "哨兵 1", null), "命中，但没打出伤害");
   assert.equal(b.conclusion(roll({ tally: { ...TALLY, accuracy: 3, hit: false } }), "哨兵 1", null), "未命中，距离差 1，够不到");
 });

@@ -86,10 +86,10 @@ export function damageTerms(r: Roll, off = false): { terms: Term[]; net: number 
   return { terms, net };
 }
 
-/** 目标真正掉了多少生命。结算完才有。效果把伤害挡掉或换成别的时，和算出来的不同。 */
+/** 目标真正掉了多少生命。结算完才有。效果把伤害挡掉或换成别的时，和算出来的不同。旧记录没写实扣就是 null，不拿算出来的顶替。 */
 export function suffered(r: Roll): number | null {
   if (!r.applied) return null;
-  return r.damageSuffered ?? (r.tally?.hit === false ? 0 : (r.tally?.netDamage ?? null));
+  return r.damageSuffered ?? (r.tally?.hit === false || r.tally?.netDamage === 0 ? 0 : null);
 }
 
 const OUTCOME = { wounded: "负伤", withdrawn: "退出", defeated: "击败" } as const;
@@ -117,13 +117,14 @@ export function fallOf(r: Roll, view: TableView): "负伤" | "退出" | "击败"
 
 /**
  * 目标生命从几到几。有逐步明细就按明细；没有时用开打前的生命（was）减掉这次实际扣的。
- * 翻开旧记录又没有明细，was 是 null，就不画生命条。
+ * 翻开旧记录又没有明细，was 是 null，就不画生命条；没写实际扣了多少也不画。
  */
 export function lifeChange(r: Roll, was: Pick<Combatant, "left" | "max"> | null): { before: number; after: number; max: number } | null {
   const t = r.steps?.target;
   if (t) return { before: t.before, after: t.after, max: t.max };
   if (!was || was.max <= 0) return null;
-  return { before: was.left, after: Math.max(0, was.left - (suffered(r) ?? 0)), max: was.max };
+  const lost = r.applied ? suffered(r) : 0;
+  return lost === null ? null : { before: was.left, after: Math.max(0, was.left - lost), max: was.max };
 }
 
 /** 结论，一句话。没结算完是 null。 */
@@ -131,15 +132,17 @@ export function conclusion(r: Roll, foe: string, end: string | null): string | n
   if (!r.applied) return null;
   const h = hitLine(r);
   if (h.hit === false) return `未命中${h.why ? `，${h.why}` : ""}`;
-  const n = suffered(r) ?? 0;
+  const n = suffered(r);
   // 名字常以编号结尾，后面空一格，免得和“受到”挤在一起。
   const name = /\d$/.test(foe) ? `${foe} ` : foe;
   const fate = end && (end === "击败" || end === "摧毁" ? `被${end}` : end);
-  if (n === 0) return fate ? `${name}${fate}` : `命中，${(r.tally?.netDamage ?? 0) > 0 ? "但伤害被抵消了" : "但没打出伤害"}`;
-  const net = r.tally?.netDamage ?? n;
-  // 打倒时扣到 0 为止，比算出来的少：上面刚写着 4 点，这里不能又写受到 1 点，只说打倒了。没打倒还对不上，就把算出来的也写上。
-  if (fate && n < net) return `${name}${fate}`;
-  return `${name}受到 ${n} 点伤害${fate ? `，${fate}` : n === net ? "" : `（算出来 ${net}）`}`;
+  const net = r.tally?.netDamage ?? n ?? 0;
+  if (n === null) return `命中，算出 ${net} 点伤害${fate ? `，${name}${fate}` : ""}`;
+  // 为什么一点没掉，骰卡上没写，不替它猜。
+  if (n === 0) return fate ? `${name}${fate}` : net > 0 ? "命中，目标没掉生命" : "命中，但没打出伤害";
+  // 打倒时扣到 0 为止，比算出来的少。上面刚写着 5 点，这里把两个数的关系说清楚。
+  if (fate && n < net && r.steps?.target?.before === n) return `${name}只剩 ${n} 点生命，挨了 ${net} 点，${fate}`;
+  return `${name}受到 ${n} 点伤害${n === net ? "" : `（算出来 ${net}）`}${fate ? `，${fate}` : ""}`;
 }
 
 /** 负伤的后果跟在结论下面写一句：只看“负伤”两个字不知道还能撑几次。 */
@@ -150,8 +153,8 @@ export function shortResult(r: Roll): string | null {
   if (!r.applied) return null;
   if (r.tally?.hit === false) return "未命中";
   const net = r.tally?.netDamage ?? 0;
-  const real = suffered(r) ?? 0;
-  return real === net ? `${net} 伤害` : `实际扣 ${real}`;
+  const real = suffered(r);
+  return real === null || real === net ? `${net} 伤害` : `实际扣 ${real}`;
 }
 
 /** 攻击停在第几步：骰子、命中、电、伤害、目标。 */
