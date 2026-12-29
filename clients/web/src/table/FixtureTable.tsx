@@ -7,7 +7,7 @@ import { answerBattle, beginBattle } from "./battleFixture";
 import { answerCheck, beginCheck, checkPreview, checkView, forcedChecks } from "./checkFixture";
 import { foePackage, foeTurn, foeView } from "./foeFixture";
 import { applyFixtureOp, fixtureCampaignView, fixtureInsertedView, fixturePackage, fixtureView } from "./fixture";
-import { landView, openGroupsView, missionPackage, missionPurse, missionView, walkReach, walkView, withRoute } from "./missionFixture";
+import { landView, missionPackage, missionPurse, missionView, openGroupsView, strainOnce, walkReach, walkView, withRoute } from "./missionFixture";
 import { caughtUp, useFollow } from "./useFollow";
 
 /** 以前的服务器：不给逐步明细，等人重掷时合计也还没算出来，待选里只有文字，没写是哪颗骰、花几点；战报也只有文字，没写是哪张骰卡。 */
@@ -41,6 +41,7 @@ function asSeen(v: TableView): TableView {
  * #/fixture/mission 是有剧本的任务：四名英雄带牌，看常驻状态和指挥官方的剧本。
  * #/fixture/mission/walk 是其中一名英雄正要移动，看每格的花费和沿路走的动画。
  * #/fixture/mission/groups 是开局前指挥官方选开放组。
+ * #/fixture/mission/strain 是移动点不够、补疲劳才走得远。
  * #/fixture/mission/land 是指挥官方正要放一架占两格的机枪，看整个底座的预览和换朝向；加 /p2 看另一方写着在等什么。
  */
 export function FixtureTable() {
@@ -53,6 +54,7 @@ export function FixtureTable() {
     if (foe) return foeView(hash.endsWith("/p2") ? "p2" : "p1", foe[1]);
     if (hash.endsWith("/walk")) return walkView();
     if (hash.endsWith("/groups")) return openGroupsView();
+    if (hash.endsWith("/strain")) return walkView(5);
     if (hash.includes("/land")) return { ...landView(), you: hash.endsWith("/p2") ? ("p2" as const) : ("p1" as const) };
     if (check) return checkView(check[1], hash.endsWith("/p2") ? "p2" : "p1");
     if (scene) return attackView((scene[1] ?? "attack") as AttackScene, hash.endsWith("/p2") ? "p2" : "p1");
@@ -121,6 +123,7 @@ export function FixtureTable() {
         put({ ...back, seq: latest.current.seq + 1 });
         return { ok: true, seq: latest.current.seq };
       }
+      if (mission && raw.type === "action.strainMove") return show(strainOnce(latest.current));
       const r = applyFixtureOp(latest.current, raw);
       put(mission && r.result.ok ? withRoute(latest.current, r.view, raw) : r.view);
       return r.result;

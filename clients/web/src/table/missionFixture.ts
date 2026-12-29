@@ -167,14 +167,27 @@ export const walkReach = (mp: number): ReachCell[] =>
   });
 
 /** 斥候手里有 7 点移动，一名重装兵堵在半路：看可走格上的花费、困难地形的描边，点一格看它沿路走过去。 */
-export function walkView(): TableView {
+export function walkView(mp = 7): TableView {
   const v = missionView("p2");
-  const move: ActionOption = { id: "walk", type: "figure.move", label: "花费移动点", enabled: true, cellOptions: walks.map((w) => w.path.at(-1)!), moveCosts: walks.map((w) => w.spent), moveLinks: walkLinks };
+  const near = walks.filter((w) => w.spent.cost <= mp);
+  const move: ActionOption = { id: "walk", type: "figure.move", label: "花费移动点", enabled: true, cellOptions: near.map((w) => w.path.at(-1)!), moveCosts: near.map((w) => w.spent), moveLinks: walkLinks };
   return {
     ...v,
     rolls: [],
     figures: v.figures.map((f) => (f.id === "f4" ? { ...f, x: 5, y: 5 } : f)),
-    action: { ...v.action!, movementPoints: 7, available: [...v.action!.available, move] },
+    action: { ...v.action!, movementPoints: mp, available: [...v.action!.available, move, ...(mp < 7 ? [{ id: "strain", type: "action.strainMove", label: "疲劳换移动点", enabled: true }] : [])] },
+  };
+}
+
+/** 受 1 点疲劳换 1 点移动，远一格的跟着能走。 */
+export function strainOnce(v: TableView): TableView {
+  const mp = v.action!.movementPoints + 1;
+  const next = walkView(mp).action!;
+  return {
+    ...v,
+    seq: v.seq + 1,
+    figures: v.figures.map((f) => (f.id === v.action!.figureId ? { ...f, strain: f.strain + 1 } : f)),
+    action: { ...next, strainMoveUses: v.action!.strainMoveUses + 1 },
   };
 }
 

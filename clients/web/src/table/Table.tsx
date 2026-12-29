@@ -98,6 +98,7 @@ import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
 import { PosePicker, type LandingControl } from "./PosePicker";
 import { GoalBoard } from "./GoalBoard";
 import { EndAsk, leftBehind, SpareNote, untouched, useSpare, type Spare } from "./Spare";
+import { farCells, StrainAsk, strainRoom, type StrainStep } from "./strainWalk";
 import { ThreatCost, ThreatValue } from "./Threat";
 import { WhyButton } from "./WhyButton";
 import { cratesOwed, type Purse } from "./purse";
@@ -1167,7 +1168,34 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
       : [];
   // 自己正在行动、还有移动点：服务器给的可落格一直标在地图上，点格子或拖棋子就走过去。
   const moveOption = view.you !== null && view.activation?.seat === view.you ? option(view, "figure.move") : undefined;
-  const moveCells: MapCell[] | null = moveOption?.enabled && moveOption.cellOptions?.length ? moveOption.cellOptions.map(([x, y], i) => ({ x, y, cost: -1, canEnd: true, pick: true, ...moveOption.moveCosts?.[i] })) : null;
+  const nearCells: MapCell[] = moveOption?.enabled ? (moveOption.cellOptions ?? []).map(([x, y], i) => ({ x, y, cost: -1, canEnd: true, pick: true, ...moveOption.moveCosts?.[i] })) : [];
+  // 再远一两格，补上疲劳就走得到的：另查一次，换个颜色接在外圈，点了先确认要受几点疲劳。
+  const walker = view.figures.find((f) => f.id === view.action?.figureId && f.owner === view.you && f.x !== null);
+  const walkerFace = walker && faceOf(units.get(walker.unitDefId), walker);
+  const handPoints = view.action?.movementPoints ?? 0;
+  const spareStrain = walker && campaignHero(view, walker, walkerFace) ? strainRoom(view, walker, walkerFace?.strain) : 0;
+  const [far, setFar] = useState<{ seq: number; cells: ReachCell[] } | null>(null);
+  useEffect(() => {
+    if (!walker || !spareStrain) return setFar(null);
+    let on = true;
+    // 查不到就不画外圈，手里的点数照样能走。
+    actions.queryReach(walker.id, handPoints + spareStrain).then((r) => on && setFar({ seq: view.seq, cells: r.cells }), () => {});
+    return () => void (on = false);
+  }, [view.seq, walker?.id, handPoints, spareStrain]);
+  const farReach = spareStrain && far?.seq === view.seq ? far.cells : [];
+  const allCells = [...nearCells, ...farCells(farReach, handPoints, nearCells)];
+  const moveCells = allCells.length ? allCells : null;
+  const [strainStep, setStrainStep] = useState<StrainStep | null>(null);
+  const strainAsk = strainStep?.seq === view.seq ? strainStep : null;
+  /** 走到标出来的一格。要补疲劳的先问一句，再点同一格也算答应。 */
+  const walkTo = async (figureId: string, x: number, y: number) => {
+    const strain = moveCells?.find((c) => c.x === x && c.y === y)?.strain;
+    if (strain && !(strainAsk?.x === x && strainAsk.y === y)) return setStrainStep({ x, y, strain, seq: view.seq });
+    setStrainStep(null);
+    // 一点一点换，中途哪次没成（或者停下来等选择）就不接着走。
+    for (let i = 0; i < (strain ?? 0); i++) if (!(await run({ type: "action.strainMove" }))) return;
+    await run({ type: "figure.move", figureId, x, y });
+  };
   const movingId = moveCells ? (view.action?.figureId ?? null) : null;
   // 正在看别的棋子的移动范围（详情里点了“看移动范围”）：地图只画它的范围，点格子也不走正在行动的棋子，
   // 收起预览或换选中就恢复（审计 TAU-081）。
@@ -1176,14 +1204,17 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const mapReach = ahead ?? (walkCells ? null : reach);
   const routeSize = view.figures.find((f) => f.id === (mapReach && !ahead ? selectedId : view.action?.figureId));
   const routeTo = useMemo(() => {
-    const links: MoveLink[] = mapReach ? mapReach.flatMap((c) => (c.previous ? [[c.x, c.y, c.previous.x, c.previous.y] as MoveLink] : [])) : (moveOption?.moveLinks ?? []);
+    const linksOf = (cells: ReachCell[]) => cells.flatMap((c) => (c.previous ? [[c.x, c.y, c.previous.x, c.previous.y] as MoveLink] : []));
+    const links: MoveLink[] = mapReach ? linksOf(mapReach) : (moveOption?.moveLinks ?? []);
+    const farLinks = mapReach ? [] : linksOf(farReach);
+    const near = new Set(nearCells.map((c) => `${c.x},${c.y}`));
     const ends = new Set((mapReach ? mapReach.filter((c) => c.canEnd) : (moveCells ?? [])).map((c) => `${c.x},${c.y}`));
-    if (!links.length || !ends.size) return undefined;
+    if ((!links.length && !farLinks.length) || !ends.size) return undefined;
     // 占好几格的棋子按底座左上格记路，线从底座中间画。
     const [dx, dy] = routeSize ? [(routeSize.w - 1) / 2, (routeSize.h - 1) / 2] : [0, 0];
-    return (x: number, y: number) => (ends.has(`${x},${y}`) ? walkRoute(links, x, y)?.map(([a, b]): [number, number] => [a + dx, b + dy]) : undefined);
+    return (x: number, y: number) => (ends.has(`${x},${y}`) ? walkRoute(mapReach || near.has(`${x},${y}`) ? links : farLinks, x, y)?.map(([a, b]): [number, number] => [a + dx, b + dy]) : undefined);
     // 桌面每动一次 view 都换新的，范围和落点跟着它变。
-  }, [view, mapReach, walkCells === null]);
+  }, [view, mapReach, walkCells === null, far]);
   // 大棋子挪一格，新位置和自己的底座重叠，那格的高亮压在棋子底下；能停进去的别的棋子的格子也一样。都在棋子上面框一下。
   const occupiedWalk = myChoice || targeting || interacting || doorMode ? [] : (walkCells ?? []).filter(occupied);
   // 右栏目标里指着（或点了）“终端还剩 4 个”：地图上把这几个框出来。点的没有“离开”，过几秒自己收。
@@ -1625,7 +1656,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
               else if (targeting) {
                 if (id && id !== targeting) attack(targeting, { kind: "figure", id }, cell ?? undefined);
                 else setTargeting(null);
-              } else if (stepOnto) void run({ type: "figure.move", figureId: movingId!, x: stepOnto.x, y: stepOnto.y });
+              } else if (stepOnto) void walkTo(movingId!, stepOnto.x, stepOnto.y);
               else select(id);
             },
             onCellClick: (x, y, e) => {
@@ -1647,12 +1678,14 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
                 setInteracting(null);
                 setDoorPick(null);
                 setFigurePick(null);
-              } else if (movingId && walkCells?.some((c) => c.x === x && c.y === y)) void run({ type: "figure.move", figureId: movingId, x, y });
+              } else if (movingId && walkCells?.some((c) => c.x === x && c.y === y)) void walkTo(movingId, x, y);
               else select(null);
             },
             onFigureDrop: (figureId, x, y, route) => {
               if (!view.you) return;
               const f = view.figures.find((g) => g.id === figureId);
+              // 拖到要补疲劳的格子上：和点那一格一样先问，路线由服务器挑省点的。
+              if (figureId === movingId && moveCells?.some((c) => c.strain && c.x === x && c.y === y)) return void walkTo(figureId, x, y);
               // 拖着正在行动的棋子走（#184）：按拖过的格子交路线，经过哪些剧本区域就按这条路算；
               // 只走一步的和点格子一样，由服务器挑省点的路线。页面看得出走不通的路线（穿墙之类）也不交，让服务器找路。
               const path =
@@ -1693,7 +1726,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
               if (interacting && t) return interactWith(interacting, { kind: "token", id });
               // 走路时点到压在可落格上的标记（补给箱、部署点这类）：当作点那一格走过去，
               // 不打开标记详情，也不丢掉正在走的棋子。要看标记详情就等走完再点。
-              if (t && movingId && walkCells?.some((c) => c.x === t.x && c.y === t.y)) return void run({ type: "figure.move", figureId: movingId, x: t.x, y: t.y });
+              if (t && movingId && walkCells?.some((c) => c.x === t.x && c.y === t.y)) return void walkTo(movingId, t.x, t.y);
               setSelectedId(null);
               setDoorId(null);
               setReach(null);
@@ -1772,6 +1805,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
           view={view}
           spare={spare}
           endAsk={endAsk !== null && endAsk === untouched(view)}
+          strainAsk={strainAsk}
+          onStrainAnswer={(go) => (go && strainAsk && walker ? void walkTo(walker.id, strainAsk.x, strainAsk.y) : setStrainStep(null))}
           onEndAnswer={(end) => {
             setEndAsk(null);
             endSure.current = end;
@@ -2377,6 +2412,8 @@ function StatusHud({
   spare,
   endAsk,
   onEndAnswer,
+  strainAsk,
+  onStrainAnswer,
   book,
   pkg,
   units,
@@ -2418,6 +2455,9 @@ function StatusHud({
   /** 什么都没做就点了结束激活，正等着确认。 */
   endAsk: boolean;
   onEndAnswer: (end: boolean) => void;
+  /** 点了要补疲劳才走得到的格子，正等着确认。 */
+  strainAsk: StrainStep | null;
+  onStrainAnswer: (go: boolean) => void;
   book: Storybook | null;
   pkg: ContentPackage;
   units: Map<string, UnitDef>;
@@ -2706,6 +2746,7 @@ function StatusHud({
           </span>
         ))
       )}
+      {strainAsk && <StrainAsk step={strainAsk} onGo={() => onStrainAnswer(true)} onStay={() => onStrainAnswer(false)} />}
       {endAsk && <EndAsk onEnd={() => onEndAnswer(true)} onStay={() => onEndAnswer(false)} />}
       {spare && !ended && <SpareNote spare={spare} onUndo={() => void run({ type: "undo", undoTargetId: spare.step, seq: view.seq })} />}
       {!choosing && <EffectButtons view={view} run={run} />}

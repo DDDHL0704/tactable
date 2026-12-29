@@ -26,7 +26,7 @@ function parse(hash: string): Route {
   if (content) return { page: "content", packageId: decodeURIComponent(content[1]) };
   const campaign = /^#\/campaign\/([^/?]+)(\/join)?(?:\?.*)?$/.exec(hash);
   if (campaign) return { page: "campaign", campaignId: decodeURIComponent(campaign[1]), invite: Boolean(campaign[2]) };
-  if (/^#\/fixture(\/campaign|\/inserted|\/foe(\/hits|\/story|\/round|\/score)?|\/mission|\/attack(\/dice|\/confirm|\/old|\/watch|\/wound)?|\/check(\/old|\/watch)?)?(\/walk|\/land|\/groups)?(\/p2)?$/.test(hash)) return { page: "fixture" };
+  if (/^#\/fixture(\/campaign|\/inserted|\/foe(\/hits|\/story|\/round|\/score)?|\/mission|\/attack(\/dice|\/confirm|\/old|\/watch|\/wound)?|\/check(\/old|\/watch)?)?(\/walk|\/land|\/groups|\/strain)?(\/p2)?$/.test(hash)) return { page: "fixture" };
   if (hash.startsWith("#/fixture/story")) return { page: "story-fixture" };
   return { page: "lobby" };
 }
