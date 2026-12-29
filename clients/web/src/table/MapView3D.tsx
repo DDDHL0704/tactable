@@ -1695,7 +1695,7 @@ class Board3D {
 
   /**
    * 待选里带坐标的格子和攻击目标（Table 给的 marks）：和 2D 一样，候选画黄色粗实线，攻击目标画红色准星、四角加粗，外面都压一道深色边，指着的那项更粗更亮。
-   * 候选的框比底座顶面略高，露在底座外圈，模型照常挡在前面；准星和门的框画在最上面。
+   * 框比底座顶面略高，露在底座外圈，模型照常挡在前面；只有门的框画在最上面。
    */
   setChoiceMarks(marks: MapViewProps["marks"]) {
     clearGroup(this.choiceLayer);
@@ -1705,8 +1705,8 @@ class Board3D {
         const door = m.edges && doorFrame(m.edges);
         const box = door || { x: m.x + 0.06, y: m.y + 0.06, w: 0.88, h: 0.88 };
         const color = m.target ? (m.hot ? TARGET_HOT : TARGET) : m.hot ? PICK_HOT : PICK;
-        // 准星和门框画在最上面：棋子的底座、立着的门板都不挡它，整圈看得见；血条、编号照旧在它上面。
-        const onTop = Boolean(door || m.target);
+        // 门框画在最上面，立着的门板不挡它。准星不能这样画：挨着的几格都是目标时，前一格的粗角会盖住后一格的整个模型，看不出打的是谁。
+        const onTop = Boolean(door);
         // 几层叠在同一个高度，按先后画：淡底、浅边、深色边、亮线。
         const put = (order: number, tint: THREE.ColorRepresentation, opacity: number, px: number, py: number, pw: number, ph: number) => {
           const q = flatSquare(px, py, pw, ph, tint, opacity, lift);
@@ -1722,7 +1722,7 @@ class Board3D {
           ...[x - out, x + w + out].map((at) => ({ x: at - t / 2, y: y - out - t / 2, w: t, h: h + 2 * out + t })),
         ];
         const bars = [...ring(0, t), ...(m.target ? cornerBars(box, t) : [])];
-        // 准星的底压在棋子上面，淡一点，免得看不清是谁。
+        // 准星的底压在棋子的底座上，淡一点，免得看不清是谁。
         put(0, color, m.target ? (m.hot ? 0.28 : 0.12) : m.hot ? 0.45 : 0.2, x, y, w, h);
         // 目标站在红色部署区、红边房间里时，靠最外面这道浅边和底色分开。
         if (m.target) for (const b of ring(t / 2 + 0.045, 0.03)) put(1, 0xffe3df, 1, b.x, b.y, b.w, b.h);
