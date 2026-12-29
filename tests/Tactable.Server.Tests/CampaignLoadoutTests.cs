@@ -376,14 +376,18 @@ public sealed class CampaignLoadoutTests
     [InlineData(true, false, false)]
     [InlineData(false, false, false)]
     [InlineData(true, true, false)]
-    [InlineData(false, true, true)]
-    public async Task SelectedWeaponControlsDiceSurgesAndCardEffects(bool chooseRifle, bool insertedAttack, bool retypeWeapon)
+    [InlineData(false, true, true, false)]
+    [InlineData(true, false, false, true)]
+    public async Task SelectedWeaponControlsDiceSurgesAndCardEffects(bool chooseRifle, bool insertedAttack, bool retypeWeapon,
+        bool sameDie = false)
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
         await game.Setup(configure: package =>
         {
             ConfigureWeapons(package, insertedAttack, insertedAttackType: retypeWeapon ? "ranged" : null);
+            if (sameDie)
+                Card(package, "guide-start")["weapon"]!["attack"]!["dice"]![0] = "aim";
             if (retypeWeapon)
             {
                 var effect = package["effects"]!.AsArray().Single(row => (string?)row!["id"] == "guide-start-attack")!;
@@ -499,6 +503,18 @@ public sealed class CampaignLoadoutTests
         Assert.Equal(chooseRifle ? rifleCard.Id : staffCard.Id, roll.WeaponCardId);
         Assert.Equal(chooseRifle ? "aim" : "strike", Assert.Single(roll.Dice, die => die.Pool == "attack").DieId);
         Assert.Equal(chooseRifle ? 3 : 4, roll.Modifiers.Damage);
+        if (sameDie)
+        {
+            await hero.Apply(new { type = "undo" }, game.Token);
+            var switched = await hero.Apply(new
+            {
+                type = "attack.declare", attackerFigureId = scout.Id, target, weaponCardId = staffCard.Id
+            }, game.Token);
+            var other = Assert.Single(switched.Rolls);
+            Assert.Equal(staffCard.Id, other.WeaponCardId);
+            Assert.Equal(roll.Dice, other.Dice);
+            return;
+        }
         table = await Resolve(table, "finish");
         Assert.True(Assert.Single(table.Rolls).Applied);
         Assert.Equal(1, table.Action.ActionsLeft);

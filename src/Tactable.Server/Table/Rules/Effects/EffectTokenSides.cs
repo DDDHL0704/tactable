@@ -37,7 +37,7 @@ internal sealed partial class EffectExecution
             return;
         }
 
-        var chosen = dark[ReplayRandom.GetInt32(dark.Length)];
+        var chosen = dark[rules.Room.Next(Board, "token-side", dark.Length)];
         var drawn = pool[chosen] with { FaceUp = true };
         // 先抽再处理原来亮着的，刚翻回去的标记这次抽不到。
         var previous = ArgText("previous");

@@ -45,7 +45,7 @@ internal static class SkirmishCommandCards
                     continue;
                 count = DealOpeningCommands(rules, seat, deck, hand, count);
                 var shuffled = deck.Cards.ToArray();
-                ReplayRandom.Shuffle(shuffled);
+                rules.Room.Shuffle(board, deck.Id, shuffled);
                 deck.Cards.Clear();
                 deck.Cards.AddRange(shuffled);
             }

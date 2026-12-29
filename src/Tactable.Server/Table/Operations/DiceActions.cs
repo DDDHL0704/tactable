@@ -298,8 +298,8 @@ internal sealed partial class BoardActions
 
     private RollDie CastDie(string id, string pool)
     {
-        var def = Definition(id);
-        return new(id, pool, ReplayRandom.GetInt32(def.Faces.Length));
+        var stream = pool is "free" or "test" ? pool : "combat";
+        return new(id, pool, room.Next(board, stream + ":" + id, Definition(id).Faces.Length));
     }
 
     private DieDef Definition(string id) => Find(room.Package.Dice, id, die => die.Id, "骰子");

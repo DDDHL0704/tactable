@@ -64,7 +64,7 @@ internal sealed partial class EffectExecution
         // 打乱上桌顺序，对手不能按放置先后猜出哪枚是哪种。
         while (placed.Count > 0)
         {
-            var index = ReplayRandom.GetInt32(placed.Count);
+            var index = rules.Room.Next(Board, "token-position", placed.Count);
             Board.Tokens.Add(placed[index]);
             placed.RemoveAt(index);
         }

@@ -14,6 +14,50 @@ namespace Tactable.Server.Tests;
 public sealed class AttackPipelineTests
 {
     [Fact]
+    public async Task UndoRestoresCombatFacesAcrossTargetsWithoutExposingRandomState()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var id = await CreateRoom(app, token, rerolls: 0, blastObjects: true);
+        await using var player = new TableSession(app);
+        await using var other = new TableSession(app);
+        await using var viewer = new TableSession(app);
+        await player.Join(id, "红方", "p1", token);
+        await other.Join(id, "蓝方", "p2", token);
+        await viewer.Connect(id, "旁观", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var first = await Deploy(other, "p2-unit-1", "p2", 3, 1, token);
+        var second = await Deploy(other, "p2-unit-1", "p2", 3, 2, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var rolled = await player.Apply(Attack(attacker.Id, first.Id), token);
+        var store = app.Services.GetRequiredService<RoomStore>();
+        var stored = Assert.Single(store.LoadActive());
+        Assert.Equal(1, stored.Board.RandomPositions["combat:strike"]);
+        void Check(object message)
+        {
+            var json = JsonSerializer.Serialize(message, Database.Json);
+            foreach (var key in new[] { "randomKey", "randomPositions", "seed", Convert.ToBase64String(stored.RandomKey) })
+                Assert.DoesNotContain(key, json, StringComparison.OrdinalIgnoreCase);
+        }
+        Check(rolled);
+        Check(await other.View(v => v.Seq == rolled.Seq, token));
+        Check(await viewer.View(v => v.Seq == rolled.Seq, token));
+        Check(await viewer.Do(new { type = "undo" }, token));
+        await player.Apply(new { type = "undo" }, token);
+        var restored = Assert.Single(store.LoadActive());
+        Assert.False(restored.Board.RandomPositions.ContainsKey("combat:strike"));
+        Assert.Equal(stored.RandomKey, restored.RandomKey);
+        foreach (var stream in new[] { "free:", "test:", "initiative:" })
+            restored.Next(restored.Board, stream + "strike", 6);
+        var dice = Assert.Single(rolled.Rolls).Dice;
+        Assert.Equal(Assert.Single(dice, d => d.Pool == "attack").Face,
+            restored.Next(restored.Board, "combat:strike", 6));
+        var repeated = await player.Apply(Attack(attacker.Id, second.Id), token);
+        Assert.Equal(dice, Assert.Single(repeated.Rolls).Dice);
+    }
+
+    [Fact]
     public void PrivateDiceOptionsStayWithTheChooserAndFreeSurgesHaveAnExplicitCost()
     {
         var choice = new PendingChoice("pick", "p1", "effect", "改骰",
@@ -4082,7 +4126,7 @@ public sealed class AttackPipelineTests
 
         var completed = Assert.Single(current.Rolls);
         Assert.True(completed.Applied);
-        Assert.NotNull(completed.Seed);
+        Assert.Null(completed.Seed);
         Assert.True(completed.Tally!.Hit);
         Assert.Equal(3, completed.Tally.NetDamage);
         var steps = Assert.IsType<AttackSteps>(completed.Steps);

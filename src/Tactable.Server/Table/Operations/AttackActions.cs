@@ -712,7 +712,7 @@ internal sealed partial class BoardActions
             ? SkirmishAttachments.UnitSurges(room, board, provider) : [];
         SurgeDef[] surges = [.. baseSurges, .. companionSurges, .. (state.AddedSurges ?? []),
             .. extraSurges];
-        var seed = rules.PreviewAttack is null ? ReplayRandom.GetBytes(32) : new byte[32];
+        var seed = rules.PreviewAttack is null ? ReplayRandom.RollSeed() : new byte[32];
         var dice = attackDice.Select((id, index) => CastAttackDie(id, "attack", seed, index))
             .Concat(defenseDice.Select((id, index) => CastAttackDie(id, "defense", seed, attackDice.Count + index))).ToArray();
         var accuracy = checked(defense.Accuracy + (currentPosition.Borrowed?.Accuracy ?? 0)
@@ -756,7 +756,10 @@ internal sealed partial class BoardActions
 
     internal RollDie CastAttackDie(string id, string pool, byte[] seed, int draw)
     {
-        // 同一种子和抽取序号总是给出同一个骰面。种子只在结算后公开。
+        // 旧待选、固定回放和试算仍沿用原来的骰卡种子。
+        if (seed.Length == 0)
+            return CastDie(id, pool);
+
         Span<byte> counter = stackalloc byte[sizeof(int)];
         BinaryPrimitives.WriteInt32LittleEndian(counter, draw);
         var hash = HMACSHA256.HashData(seed, counter);

@@ -8,11 +8,11 @@ internal sealed record PooledToken(string DefId, bool FaceUp);
 // 任务牌的随机暗放和放在一旁的随机堆。
 internal static class SkirmishTokens
 {
-    internal static IEnumerable<TokenView> PlaceRandom(PackageDef package, ScenarioDef scenario)
+    internal static IEnumerable<TokenView> PlaceRandom(PackageDef package, ScenarioDef scenario, RuleBatchContext? rules)
     {
         foreach (var group in scenario.RandomTokens ?? [])
         {
-            var faces = Shuffle(group.DefIds);
+            var faces = Shuffle(group.DefIds, rules);
             for (var i = 0; i < group.Cells.Length; i++)
             {
                 var definition = package.Tokens.Single(token => token.Id == faces[i]);
@@ -50,12 +50,13 @@ internal static class SkirmishTokens
             pools[pool.Id].Count(token => !token.FaceUp))).ToArray();
     }
 
-    private static string[] Shuffle(string[] ids)
+    private static string[] Shuffle(string[] ids, RuleBatchContext? rules)
     {
         string[] result = [.. ids];
         for (var last = result.Length - 1; last > 0; last--)
         {
-            var chosen = ReplayRandom.GetInt32(last + 1);
+            var chosen = rules is null ? ReplayRandom.GetInt32(last + 1)
+                : rules.Room.Next(rules.Board, "mission-faces", last + 1);
             (result[last], result[chosen]) = (result[chosen], result[last]);
         }
         return result;

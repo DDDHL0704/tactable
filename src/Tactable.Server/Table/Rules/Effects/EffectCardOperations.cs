@@ -492,7 +492,7 @@ internal sealed partial class EffectExecution
         {
             if (choices.Count == 0)
                 return false;
-            var index = ReplayRandom.GetInt32(choices.Count);
+            var index = rules.Room.Next(Board, "discard-command", choices.Count);
             var card = choices[index];
             choices.RemoveAt(index);
             Remember(hand, hand.Cards.IndexOf(card), card);
@@ -566,7 +566,7 @@ internal sealed partial class EffectExecution
         var choices = hand.Cards.Where(card => UsableCommand(card, opponent)).ToArray();
         if (choices.Length == 0)
             return;
-        var card = choices[ReplayRandom.GetInt32(choices.Length)];
+        var card = choices[rules.Room.Next(Board, "return-command", choices.Length)];
         Remember(hand, hand.Cards.IndexOf(card), card);
         hand.Cards.Remove(card);
         deck.Cards.Insert(0, card with { FaceUp = false, SecretOwner = null });
@@ -623,10 +623,10 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
-    private static void ShuffleDeck(ZoneState deck)
+    private void ShuffleDeck(ZoneState deck)
     {
         var shuffled = deck.Cards.ToArray();
-        ReplayRandom.Shuffle(shuffled);
+        rules.Room.Shuffle(Board, deck.Id, shuffled);
         deck.Cards.Clear();
         deck.Cards.AddRange(shuffled);
     }

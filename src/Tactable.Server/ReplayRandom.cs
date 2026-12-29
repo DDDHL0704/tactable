@@ -11,6 +11,9 @@ internal static class ReplayRandom
     private static Random? seeded;
     private static ReplayInstanceIds? instanceIds;
 
+    internal static bool IsReplay => seeded is not null;
+    internal static byte[] RollSeed() => IsReplay ? GetBytes(32) : [];
+
     internal static bool Initialize(string environment, string? seed, Database database)
     {
         var random = CreateSeededRandom(environment, seed);
