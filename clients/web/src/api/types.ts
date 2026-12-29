@@ -902,6 +902,8 @@ export type TargetRegion = { id: string; label: string; cells: { x: number; y: n
  * ability 是棋子那个能力的名字（#1454），能力没名字、来源不是棋子时没有。
  */
 export type ChoiceSource = { kind: "card" | "unit" | "condition" | "mission"; id: string; label: string; ability?: string | null };
+/** 开局选开放组（#1480）：count 是要占满的名额；remaining 是还能带几份；shared 的几份合起来只占一个名额。 */
+export type OpenGroupChoice = { count: number; candidates: { unitDefId: string; cost: number; remaining: number; shared: boolean }[] };
 export type ChoiceView = {
   optionCount: number;
   /** 发给不选的一方：对方在选什么，一句能公开的话；牵涉暗牌、手牌时没有。 */
@@ -932,6 +934,8 @@ export type ChoiceView = {
   figureId?: string | null;
   /** 掷骰前的待选（攻击确认、选武器、选目标这些）说的是哪一次攻击。 */
   attack?: PendingAttack | null;
+  /** 开局选开放组时才有，只发给指挥官方；选项里只有一个“确认”，不能替玩家点。 */
+  openGroups?: OpenGroupChoice | null;
 };
 export type ActionContext = {
   phase: ActionPhase;

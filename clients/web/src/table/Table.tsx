@@ -53,6 +53,7 @@ import { canActivate, doorActor, faceOf, figureFace, firstFigures, hasActivation
 import { awaitingMe, leadOf } from "./awaiting";
 import { SkirmishEnd } from "./SkirmishEnd";
 import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
+import { OpenGroups } from "./OpenGroups";
 import { CheckConfirm } from "./CheckConfirm";
 import { AttackConfirm, type AttackConfirmProps, type AttackOrder } from "./AttackConfirm";
 import { BattleStage, BattleStrip, useBattle } from "./BattleStage";
@@ -158,6 +159,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const [settling, setSettling] = useState(false);
   // 按故事书打的任务：顶栏可以重新打开简报；有结局时“结算任务”先看结局，再从结局里结算（奖励预填）。
   const [storyAsk, setStoryAsk] = useState<StoryAsk | null>(null);
+  const [briefOpen, setBriefOpen] = useState(false);
   const storyBook = live.story ? (pkg.storybooks?.find((b) => b.id === live.story!.storybookId) ?? null) : null;
   const crates = cratesOwed(live, storyBook);
   const scenario = pkg.scenarios.find((s) => s.id === live.scenarioId);
@@ -395,13 +397,13 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
    * 提交待选：每次新提交生成新的 requestId，带当前 seq；断线补发用同一个操作对象，requestId 不变（服务器按它去重）。
    * 待选区的按钮和地图上的准星格都走这里。
    */
-  const resolveChoice = async (optionId: string) => {
+  const resolveChoice = async (optionId: string, more: { unitDefIds?: string[] } = {}) => {
     const c = view.action?.choice;
     if (!c?.id || choiceSending === c.id) return false;
     setChoiceSending(c.id);
     setHoverOption(null);
     setArmedOption(null);
-    return run({ type: "choice.resolve", choiceId: c.id, optionId, requestId: newId(), seq: view.seq }).finally(() => setChoiceSending(null));
+    return run({ type: "choice.resolve", choiceId: c.id, optionId, ...more, requestId: newId(), seq: view.seq }).finally(() => setChoiceSending(null));
   };
 
   // 两人都能点的切换和推进带上玩家看到的桌面序号，同时点也只生效一次（见 seen.ts）。
@@ -1837,6 +1839,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
           news={news}
           busy={stageOn}
           onStart={openRound}
+          onBrief={setBriefOpen}
           onSettle={() => setSettling(true)}
           onResolveChoice={resolveChoice}
           choiceSending={choiceSending !== null}
@@ -1922,6 +1925,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
         <Log view={live} online={connection === "online"} onChat={actions.chat} />
       </aside>
       {armiesShown && <ArmyReveal view={live} pkg={pkg} units={units} onClose={closeArmies} />}
+      {myChoice?.openGroups && !briefOpen && <OpenGroups key={myChoice.id} ask={myChoice.openGroups} units={units} pkg={pkg} sending={choiceSending !== null} onConfirm={(unitDefIds) => void resolveChoice("confirm", { unitDefIds })} />}
       {stageOn && (
         <BattleStage
           battle={battle}
@@ -2810,7 +2814,7 @@ function StatusHud({
       {/* 任务或遭遇战结束后不再问负伤：只到任务结束为止的生命加成到期，英雄会刚好满伤，但这时确认已经没有意义。 */}
       {!ended && <DefeatAsk view={view} units={units} run={run} />}
       {!choosing && <StatusDeploy view={view} units={units} regions={regions} onHoverRegion={onHoverRegion} run={run} />}
-      {!choiceOnStage && <ChoicePanel key={view.action?.choice?.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} units={units} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} at={choiceAt} landing={landing} bare={lead !== null} hints={askHints} />}
+      {!choiceOnStage && !view.action?.choice?.openGroups && <ChoicePanel key={view.action?.choice?.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} units={units} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} at={choiceAt} landing={landing} bare={lead !== null} hints={askHints} />}
       {/* 流血、虚弱这些到点结算由服务器自动做（C 包），日志里有记录；旧服务器才需要提醒玩家手动处理。 */}
       {!view.action && <ActivationHints view={view} pkg={pkg} units={units} run={run} />}
     </div>
