@@ -47,7 +47,7 @@ public sealed class StoryEngineTests
         var view = await hero.Connect(room, "运输队", token);
         await using var officer = new TableSession(app);
         await officer.Join(room, "守卫", "p1", token);
-        var id = Assert.Single(view.Figures, f => f.UnitDefId == "p2-unit-3").Id;
+        var id = Assert.Single(view.Figures, f => f.Owner == "p2" && f.X == 3 && f.Y == 3).Id;
         Assert.Equal(id, view.Story!.ProtectedFigureId);
         Assert.False(view.Story.HasAllHeroesWoundedEnding);
         if (defeat)

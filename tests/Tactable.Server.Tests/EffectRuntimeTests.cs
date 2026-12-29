@@ -22,7 +22,7 @@ public sealed class EffectRuntimeTests
         using var http = app.CreateClient();
         var effect = Effect("watch-step", "unit", Enemy, RuleTiming.FigureEnterSpace,
             """{"type":"extraMovement","target":{"kind":"self"},"points":3,"immediateOutsideActivation":true}""")
-            with { Cost = new() { Optional = true } };
+            with { Cost = new() { Damage = 1, Optional = true } };
         var room = await Create(http, token, [effect], demo => demo with
         {
             Units = demo.Units.Select(u => u with { Size = new(1, 1), Figures = 1 }).ToArray()

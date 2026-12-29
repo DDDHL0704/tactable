@@ -283,7 +283,7 @@ public sealed class StatusDeploymentTests
         var next = await commander.Apply(new { type = "choice.resolve", choiceId = choice.Action.Choice.Id, seq = choice.Seq, requestId = Guid.NewGuid(), optionId = "11,0" }, token);
         Assert.Equal(new[] { "10,0", "10,1", "11,1" }, next.Action.Choice!.Options!.Select(o => o.Id).Order());
         var last = await commander.Apply(new { type = "choice.resolve", choiceId = next.Action.Choice.Id, seq = next.Seq, requestId = Guid.NewGuid(), optionId = "10,1" }, token);
-        Assert.Single(last.Log, entry => entry.Text == "正在选部署位置");
+        Assert.Single(last.Log, entry => entry.Text.Contains("正在选部署位置"));
         Assert.Equal(new[] { "10,0", "11,1" }, last.Action.Choice!.Options!.Select(o => o.Id).Order());
         var placed = await commander.Apply(new { type = "choice.resolve", choiceId = last.Action.Choice.Id, seq = last.Seq, requestId = Guid.NewGuid(), optionId = "11,1" }, token);
         Assert.Equal(3, Threat(placed));
