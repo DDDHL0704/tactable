@@ -3,15 +3,18 @@
 
 import type { AttackSteps, AttackTarget, ChoiceView, LogEntry, Roll, RollDie, Seat, TableView } from "../api/types";
 import { attackPackage, attackPreview } from "./attackFixture";
+import type { ChoiceOption } from "./choiceDice";
 
 type Mod = AttackSteps["modifiers"][number];
 /** 哪枚棋子的哪个能力。 */
 type Named = { id: string; label: string; ability: string };
+/** 问的时候服务器带的提示：最多几点伤害、会波及谁。 */
+type Hint = Pick<ChoiceOption, "maxDamage" | "blastTargets" | "cleaveTargets">;
 /** 掷完以后停下来问的：重掷（挑一颗，换成写好的面）、别的效果（只问用不用）、花涌动。 */
 type Ask =
   /** swaps：除了照原样重掷，还能换成别的攻击骰重掷，同一颗就有几项。 */
-  | { kind: "reroll"; seat: Seat; source: Named; prompt: string; faces: Record<number, number>; swaps?: boolean }
-  | { kind: "effect"; seat: Seat; source: Named; prompt: string; yes: string; gives: Mod }
+  | { kind: "reroll"; seat: Seat; source: Named; prompt: string; faces: Record<number, number>; swaps?: boolean; hint?: Hint }
+  | { kind: "effect"; seat: Seat; source: Named; prompt: string; yes: string; gives?: Mod; hint?: Hint }
   | { kind: "surge" };
 type Script = {
   /** 每颗骰子落在第几面，先攻击骰后防御骰。 */
@@ -26,10 +29,11 @@ const PLUS = { cost: 1, label: "+1 伤害", damage: 1 };
 const PIERCE = { cost: 1, label: "穿透 1", pierce: 1 };
 /** 键是“谁打谁”，和攻击预览的样例对得上。 */
 const SCRIPTS: Record<string, Script> = {
-  // 重掷一颗，再花两次涌动。
+  // 重掷一颗，再花两次涌动，确定打出伤害了才问要不要带爆炸。
   "f1 f9": {
     faces: [2, 2, 1, 5], surges: [PLUS, PIERCE],
-    asks: [{ kind: "reroll", seat: "p1", source: { id: "u-assault", label: "突击兵 1", ability: "瞄准镜" }, prompt: "请选择要重掷的攻击骰", faces: { 0: 3, 1: 3, 2: 3 } }, { kind: "surge" }],
+    asks: [{ kind: "reroll", seat: "p1", source: { id: "u-assault", label: "突击兵 1", ability: "瞄准镜" }, prompt: "请选择要重掷的攻击骰", faces: { 0: 3, 1: 3, 2: 3 }, hint: { maxDamage: 3 } }, { kind: "surge" },
+      { kind: "effect", seat: "p1", source: { id: "u-assault", label: "突击兵 1", ability: "碎片弹" }, prompt: "是否受到 1 点疲劳，获得爆炸 1", yes: "发动", hint: { blastTargets: [{ kind: "figure", id: "f7" }] } }],
   },
   // 够不到。
   "f1 f7": { faces: [1, 0, 0, 4] },
@@ -109,12 +113,12 @@ function asking(r: Roll, st: State): { seat: Seat; choice: ChoiceView } | null {
         if (d.pool !== "attack") return [];
         const label = `第 ${dieIndex + 1} 颗，${attackPackage.dice.find((x) => x.id === d.dieId)?.name}骰`;
         const others = ask.swaps ? attackPackage.dice.filter((x) => x.pool === "attack" && x.id !== d.dieId) : [];
-        return [{ id: String(dieIndex), label, dieIndex }, ...others.map((x) => ({ id: `${dieIndex}:${x.id}`, label: `${label}，换成${x.name}骰重掷`, dieIndex }))];
+        return [{ id: String(dieIndex), label, dieIndex, ...ask.hint }, ...others.map((x) => ({ ...ask.hint, id: `${dieIndex}:${x.id}`, label: `${label}，换成${x.name}骰重掷`, dieIndex }))];
       });
       return { seat: ask.seat, choice: { ...base, kind: "effect", purpose: "reroll", prompt: ask.prompt, source: { kind: "unit", ...ask.source }, optionCount: options.length + 1, options: [...options, { id: "finish", label: "结束重掷" }] } };
     }
     if (ask.kind === "effect")
-      return { seat: ask.seat, choice: { ...base, kind: "effect", prompt: ask.prompt, source: { kind: "unit", ...ask.source }, optionCount: 2, options: [{ id: "yes", label: ask.yes }, { id: "pass", label: "不用" }] } };
+      return { seat: ask.seat, choice: { ...base, kind: "effect", prompt: ask.prompt, source: { kind: "unit", ...ask.source }, optionCount: 2, options: [{ id: "yes", label: ask.yes, ...ask.hint }, { id: "pass", label: "不用" }] } };
     const options = (st.script.surges ?? []).filter((s) => s.cost <= st.left && (s.cost > 0 || !st.spent.includes(s))).map((s) => {
       const next = counted(r, { ...st, spent: [...st.spent, s] }).tally!;
       const cost = st.spent.reduce((n, x) => n + x.cost, s.cost);
@@ -132,8 +136,8 @@ function settle(v: TableView, roll: Roll, st: State, log: string): TableView {
   const ask = asking(r, st);
   const seq = v.seq + 1;
   if (!ask) r = counted({ ...r, applied: true, damageSuffered: Math.min(st.health.left, r.tally!.netDamage) }, st);
-  // 和服务器一样：花涌动之前还不定命中，没有合计，净伤害是 0。
-  else if (ask.choice.kind !== "surge") r = { ...r, tally: null, steps: { ...r.steps!, damage: { ...r.steps!.damage, net: 0 } } };
+  // 和服务器一样：花涌动之前还不定命中，没有合计，净伤害是 0；花完再问的照常有。
+  else if (ask.choice.kind !== "surge" && st.script.asks!.slice(st.ask).some((a) => a.kind === "surge")) r = { ...r, tally: null, steps: { ...r.steps!, damage: { ...r.steps!.damage, net: 0 } } };
   const rolls = v.rolls.some((x) => x.id === r.id) ? v.rolls.map((x) => (x.id === r.id ? r : x)) : [...v.rolls, r];
   const hurt = r.damageSuffered ?? 0;
   const gone = r.steps!.target?.defeated;
@@ -228,7 +232,7 @@ export function answerBattle(v: TableView, optionId: string): TableView {
   if (over) st.ask++;
   else if (ask.kind === "surge") st.spent = [...st.spent, st.script.surges!.find((s) => s.label === optionId)!];
   else if (ask.kind === "effect") {
-    st.mods = [...st.mods, ask.gives];
+    if (ask.gives) st.mods = [...st.mods, ask.gives];
     st.ask++;
   } else {
     const [at, swap] = optionId.split(":");

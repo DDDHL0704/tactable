@@ -59,12 +59,12 @@ import { BattleStage, BattleStrip, useBattle } from "./BattleStage";
 import { useBursts } from "./bursts";
 import { RoundRecap } from "./RoundRecap";
 import { useRecap } from "./recap";
-import { printedDice, unquoted } from "./attackPlan";
+import { combatant, printedDice, unquoted } from "./attackPlan";
 import { armyPoints, rosterStage, sealedArmy, type RosterStage } from "./roster";
 import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, HeroCards, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { deedAnswer, sentDeed } from "./checkPlan";
 import { choiceRoll, dieIndexOf, optionDie, optionDieKind, type ChoiceOption } from "./choiceDice";
-import { optionFace, optionParts, placed, SURGE_END, surgeEnd } from "./choiceText";
+import { attackHints, optionFace, optionParts, placed, SURGE_END, surgeEnd } from "./choiceText";
 import { sourceBefore, sourceName } from "./choiceSource";
 import { errorText } from "./errorText";
 import { DicePanel, DieChip } from "./DicePanel";
@@ -1076,6 +1076,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   useLayoutEffect(() => follow?.hold("round", recapOn), [follow, recapOn]);
   // 这个待选就是正在打的这次攻击里的，在过程面板里选。
   const choiceOnStage = stageOn && !battle.review && !battle.roll!.applied && Boolean(pendingChoice);
+  const askHints = attackHints(pendingChoice?.options ?? [], (t) => combatant(t, { view: live, pkg, units, tokenDefs, doors }, true)?.name ?? null);
   const interactTargets = interacting && interacting === view.action?.figureId ? option(view, "interact") : undefined;
   // 能互动的区域（#1147）：整块标在地图上，点其中任一格都是对这块区域互动；没有区域时是空的，照旧只有门、标记物、棋子。
   const interactRegions = interactTargets?.targetRegions ?? [];
@@ -1786,6 +1787,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
           choiceOnStage={choiceOnStage}
           choiceSending={choiceSending !== null}
           onResolveChoice={resolveChoice}
+          askHints={askHints}
           onHoverChoice={(id, armed) => {
             setHoverOption(id);
             setArmedOption(armed ? id : null);
@@ -1910,7 +1912,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
           battle={battle}
           look={{ view: live, pkg, units, tokenDefs, doors }}
           choice={choiceOnStage ? pendingChoice! : null}
-          panel={choiceOnStage && <ChoicePanel key={pendingChoice!.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} units={units} name={seatName} sending={choiceSending !== null} onResolve={resolveChoice} onHover={setHoverOption} at={() => null} />}
+          panel={choiceOnStage && <ChoicePanel key={pendingChoice!.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} units={units} name={seatName} sending={choiceSending !== null} onResolve={resolveChoice} onHover={setHoverOption} at={() => null} hints={askHints} />}
+          hints={askHints}
           sending={choiceSending !== null}
           onResolve={resolveChoice}
           name={seatName}
@@ -2372,6 +2375,7 @@ function StatusHud({
   choiceOnStage,
   choiceSending,
   onResolveChoice,
+  askHints,
   onHoverChoice,
   choiceAt,
   landing,
@@ -2420,6 +2424,8 @@ function StatusHud({
   choiceOnStage: boolean;
   choiceSending: boolean;
   onResolveChoice: (optionId: string) => void;
+  /** 攻击里问要不要用能力时的提示。 */
+  askHints: string[];
   onHoverChoice: (optionId: string | null, armed: boolean) => void;
   /** 待选的这一项在地图上的位置，没有就是 null。 */
   choiceAt: (optionId: string) => { x: number; y: number } | null;
@@ -2783,7 +2789,7 @@ function StatusHud({
       {/* 任务或遭遇战结束后不再问负伤：只到任务结束为止的生命加成到期，英雄会刚好满伤，但这时确认已经没有意义。 */}
       {!ended && <DefeatAsk view={view} units={units} run={run} />}
       {!choosing && <StatusDeploy view={view} units={units} regions={regions} onHoverRegion={onHoverRegion} run={run} />}
-      {!choiceOnStage && <ChoicePanel key={view.action?.choice?.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} units={units} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} at={choiceAt} landing={landing} bare={lead !== null} />}
+      {!choiceOnStage && <ChoicePanel key={view.action?.choice?.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} units={units} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} at={choiceAt} landing={landing} bare={lead !== null} hints={askHints} />}
       {/* 流血、虚弱这些到点结算由服务器自动做（C 包），日志里有记录；旧服务器才需要提醒玩家手动处理。 */}
       {!view.action && <ActivationHints view={view} pkg={pkg} units={units} run={run} />}
     </div>
@@ -3039,6 +3045,7 @@ function ChoicePanel({
   at,
   landing,
   bare = false,
+  hints = [],
 }: {
   view: TableView;
   dice: DieDef[];
@@ -3053,6 +3060,8 @@ function ChoicePanel({
   landing?: LandingControl;
   /** 外面已经写了在等谁：等对方时只剩来源要说，没有来源就什么都不画。 */
   bare?: boolean;
+  /** 写在问题下面：最多几点伤害、会波及谁。 */
+  hints?: string[];
 }) {
   // 鼠标指着（或键盘停在）哪个选项。上层按待选 ID 给 key，换了待选就重来，不会把上一个待选指着的项带过来。
   const [hot, setHot] = useState<string | null>(null);
@@ -3159,6 +3168,11 @@ function ChoicePanel({
           {choice.source && <ChoiceSourceTag source={choice.source} cards={cards} peeked={peek?.def} onPeek={setPeek} />}
           {unquoted(choice.prompt ?? "")}
         </p>
+        {hints.map((h) => (
+          <p key={h} className="choice-preview">
+            {h}
+          </p>
+        ))}
         {ahead.length > 0 && (
           <div className="choice-options ahead" onMouseLeave={() => setHot(null)}>
             {ahead.map(optionButton)}
