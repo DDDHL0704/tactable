@@ -14,7 +14,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { around, closeUp, doorSides, frameMap, READ_CELL, roomAt, shortTop, spreads, TILT, within } = await vite.ssrLoadModule("/src/table/frameMap.ts");
+const { around, clears, closeUp, doorSides, frameMap, READ_CELL, roomAt, shortTop, spreads, TILT, within } = await vite.ssrLoadModule("/src/table/frameMap.ts");
 const THREE = await import("three");
 
 /** 用真的镜头投一遍，返回整张图在屏幕上的框（像素）。 */
@@ -40,6 +40,61 @@ for (const [name, width, height, top] of [["矮屏", 1020, 351, 68], ["宽屏", 
     // 高度或宽度总有一头放满，不白白缩小。
     assert.ok(r.top < top + 27 || r.right - r.left > width * 0.95, "放得更大才对");
   });
+
+/** 站着棋子时用真的镜头投一遍：每枚棋子头顶的字最高到哪，图的南边到哪（像素）。 */
+function withHeads(w, h, width, height, top, heads) {
+  const tan = Math.tan(THREE.MathUtils.degToRad(20));
+  const placed = frameMap(w, h, tan, width / height, top, height, heads);
+  const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 500);
+  const up = new THREE.Vector3(0, Math.sin(TILT), -Math.cos(TILT)).multiplyScalar(placed.raise);
+  camera.position.set(0, Math.cos(TILT) * placed.distance, Math.sin(TILT) * placed.distance).add(up);
+  camera.lookAt(up);
+  camera.updateMatrixWorld();
+  const y = (v) => ((1 - v.project(camera).y) / 2) * height;
+  const tops = heads.map((p) => {
+    const at = new THREE.Vector3(0, p.y, p.z);
+    const deep = -at.clone().applyMatrix4(camera.matrixWorldInverse).z;
+    return y(at) - p.label(height / (2 * tan * deep));
+  });
+  return { placed, tan, tops, south: y(new THREE.Vector3(0, 0, h / 2)) };
+}
+/** 头顶的字：一格 50 像素以上时 35 像素高，小了跟着缩，最小四成。 */
+const label = (cell) => 35 * Math.min(1, Math.max(0.4, cell / 52));
+const ROOMS = [["1440 两行状态条", 1020, 480, 118], ["1440 再加待选区", 1020, 480, 170], ["矮屏加待选区", 860, 351, 120], ["手机", 390, 422, 160]];
+
+for (const [name, width, height, top] of ROOMS)
+  test(`${name}：站在顶排的模型连头顶的字都在状态条下面，图没缩太多`, () => {
+    const front = { z: -3.5, y: 1.45, label };
+    const { placed, tops, south } = withHeads(11, 8, width, height, top, [front, { z: -3.5, y: 2.1, label }, { z: 2.5, y: 1.45, label }]);
+    assert.ok(Math.min(...tops) >= top - 0.5, `头顶 ${tops}`);
+    assert.ok(south <= height - 9.5, `南边 ${south}`);
+    const bare = frameMap(11, 8, Math.tan(THREE.MathUtils.degToRad(20)), width / height, top, height);
+    assert.ok(placed.distance <= bare.distance * 1.3, `缩到 ${bare.distance / placed.distance}`);
+  });
+
+test("顶排没站人、棋子都在下面几排时，镜头和没有棋子时一样远", () => {
+  const { placed } = withHeads(11, 8, 1020, 480, 118, [{ z: 0.5, y: 1.45, label }, { z: 3.5, y: 2.1, label }]);
+  assert.equal(placed.distance, frameMap(11, 8, Math.tan(THREE.MathUtils.degToRad(20)), 1020 / 480, 118, 480).distance);
+});
+
+test("再高的棋子也只让图缩到七成，南边不出画面", () => {
+  const { placed, south } = withHeads(11, 8, 390, 300, 150, [{ z: -3.5, y: 6, label }]);
+  const bare = frameMap(11, 8, Math.tan(THREE.MathUtils.degToRad(20)), 390 / 300, 150, 300);
+  assert.ok(Math.abs(bare.distance / placed.distance - 0.7) < 0.001);
+  assert.ok(south <= 290.5, `南边 ${south}`);
+});
+
+test("棋子走上顶排才要让，让过以后就不再动", () => {
+  const [w, h, width, height, top] = [11, 8, 1020, 480, 118];
+  const [low, high] = [[{ z: 0.5, y: 1.45, label }], [{ z: -3.5, y: 1.45, label }]];
+  const before = withHeads(w, h, width, height, top, low);
+  assert.equal(clears(before.placed, h, before.tan, top, height, low), true);
+  assert.equal(clears(before.placed, h, before.tan, top, height, high), false);
+  const after = withHeads(w, h, width, height, top, high);
+  assert.equal(clears(after.placed, h, after.tan, top, height, high), true);
+  // 走开了镜头也不用动。
+  assert.equal(clears(after.placed, h, after.tan, top, height, low), true);
+});
 
 test("状态条占满地图区时说放不下", () => {
   assert.equal(frameMap(11, 8, 0.36, 2, 340, 351).distance, Infinity);

@@ -26,8 +26,12 @@ export const rowAt = (row: number, room: number) => (row < room ? row : room - 1
 export const linesOver = (bursts: Pick<Burst, "x" | "y" | "w" | "h" | "row">[], c: { x: number; y: number }) =>
   Math.max(0, ...bursts.filter((b) => c.x >= Math.floor(b.x) && c.x < b.x + b.w && c.y >= Math.floor(b.y) && c.y < b.y + b.h).map((b) => b.row + 1));
 
+/** 排过几批了。同一个 seq 会来两批（先用牌得到状态，打完又去掉），键按批数编才不重；键重了后一批在地图上冒不出来。 */
+let batch = 0;
+
 /** 一步里的变化排成先后。认不出的状态、内容包拿来记账的状态（分了好坏的包里没写好坏的那些）不冒。 */
-export function layBursts(marks: Mark[], conditions: Map<string, ConditionDef>, seq: number, start: number, after: number): Burst[] {
+export function layBursts(marks: Mark[], conditions: Map<string, ConditionDef>, start: number, after: number): Burst[] {
+  batch++;
   const sorted = [...conditions.values()].some((c) => c.category);
   const nth = new Map<string, number>();
   return marks.flatMap(({ conditionId, ...m }) => {
@@ -36,7 +40,7 @@ export function layBursts(marks: Mark[], conditions: Map<string, ConditionDef>, 
     const n = nth.get(m.id) ?? 0;
     nth.set(m.id, n + 1);
     const text = def ? (m.kind === "gain" ? zhName(def) : `${zhName(def)}解除`) : m.text!;
-    return [{ ...m, text, key: `${m.id}:${seq}:${n}`, color: m.kind === "gain" ? (def?.color ?? null) : null, start, delay: after + n * NEXT, row: 0 }];
+    return [{ ...m, text, key: `${m.id}:${batch}:${n}`, color: m.kind === "gain" ? (def?.color ?? null) : null, start, delay: after + n * NEXT, row: 0 }];
   });
 }
 
@@ -86,7 +90,7 @@ export function useBursts(view: TableView, moments: Moments | null, covered: boo
   }
   if (moments && moments !== r.from) {
     r.from = moments;
-    const fresh = layBursts(moments.marks, conditions, view.seq, moments.at, moments.after);
+    const fresh = layBursts(moments.marks, conditions, moments.at, moments.after);
     if (fresh.length && covered) r.held = [...r.held, ...fresh];
     else if (fresh.some((b) => b.kind !== "come")) Object.assign(r, { list: stack(alive(r.list), fresh.filter((b) => b.kind !== "come")), at: moments.at });
   }

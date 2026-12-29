@@ -10,7 +10,7 @@ import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
 import { clearShift, cornerBars, cornerMark, doorFrame, doorSpan, edgeSegment, extendRoute, fitTop, FOLLOW_CELL, followShift, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type Cover, type Frame, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import { BELOW, lifeOf, LINE, linesAbove, linesOver, rowAt } from "./bursts";
-import { around, closeUp, frameMap, READ_CELL, roomAt, shortTop, spreads, spreadTop, TILT, TINY_CELL, within } from "./frameMap";
+import { around, clears, closeUp, frameMap, type Head, type Placed, READ_CELL, roomAt, shortTop, spreads, spreadTop, TILT, TINY_CELL, within } from "./frameMap";
 import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
 import { extraTags } from "./moveCost";
 import type { DoorObject } from "./objects";
@@ -177,6 +177,10 @@ const TAG_H = 36;
 const lifeZoom = (widthPx: number) => Math.min(1, Math.max(0.4, (widthPx * 0.95) / (HP_W / 2)));
 /** 生命条离编号圆的间隔（屏幕像素）。 */
 const HUD_GAP = 3;
+/** 编号圆连同上面的生命条一共多高（屏幕像素，没缩小时）。 */
+const LABEL_H = TAG_H / 2 + HUD_GAP + HP_H / 2;
+/** 模型没加载完时先按这么高取景（格，连头顶的空）：大多数棋子差不多就这么高，加载完镜头不用再挪。 */
+const HEAD_GUESS = 1.45;
 /** 镜头停稳这么久才重新决定生命条摆哪：转镜头、缩放途中不换位置，免得来回跳。 */
 const BAR_REST_MS = 200;
 /** 底座前沿离格子中心多远（格）：生命条放在这里不会伸进前面一格。 */
@@ -710,8 +714,9 @@ class Board3D {
   private hudSpace = 0;
   /** 状态条连同展开的待选区的下沿（像素，见 MapViewProps.topInset）。 */
   private topInset = 0;
-  /** 默认镜头上次给顶上留了多少像素。 */
+  /** 默认镜头上次给顶上留了多少像素，镜头摆在哪（frameMap）。 */
   private fitted = 0;
+  private placed: Placed = { distance: Infinity, raise: 0 };
   /** 上次取景框住的是哪一块；tiny 是整张放进来看不清棋子，close 是这次只取了一块。whole 是玩家点了按钮要看整张，spread 是要露出来的格子散得一块装不下（和 2D 一样）。 */
   private framed = { b: { x: 0, y: 0, w: 0, h: 0 }, tiny: false, close: false };
   private whole = false;
@@ -1073,21 +1078,61 @@ class Board3D {
     if (this.viewTouched || !this.map) return;
     // 还在跟着看时不动，免得和播报抢镜头；手机上刚把镜头带到点中的那一项也一样。
     if (this.latest.current.glide || this.latest.current.bring) return;
-    const { top, close } = this.shot();
+    const { b, top, close } = this.shot();
     const slack = close && this.slack(top);
     if (!slack && this.steady()) return;
-    const grow = this.regrow && (close || this.cut(top) || this.fitDistance(this.fitted) > this.fitDistance(top) * 1.1);
+    const grow = this.regrow && (close || this.cut(top) || this.placed.distance > this.place(b, top).distance * 1.1);
     if (grow) this.regrow = false;
     // 只取一块时换个地方看是滑过去的，和 2D 一样。
     if (close && this.framed.close && (back || grow || walked || slack)) return this.glide(() => this.recenter());
-    if (base || back || grow || close !== this.framed.close || (top > this.fitted && this.northEdge() < inset + 6)) this.recenter();
+    if (base || back || grow || close !== this.framed.close || (top > this.fitted && Math.min(this.screenY(0, this.framed.b.y), this.headTop()) < inset + 6)) return this.recenter();
+    // 跟着看的时候有棋子走上顶排，看完再让。
+    this.makeRoom();
   }
 
-  /** 框住的那一块最北边在屏幕上离地图区顶多少像素。 */
-  private northEdge() {
+  /** 默认镜头下离地 y 高、第 z 行的一点在屏幕上离地图区顶多少像素；左右不影响高低。 */
+  private screenY(y: number, z: number) {
     const { b } = this.framed;
     this.camera.updateMatrixWorld();
-    return ((1 - new THREE.Vector3(b.x + b.w / 2, 0, b.y).project(this.camera).y) / 2) * this.viewHeight;
+    return ((1 - new THREE.Vector3(b.x + b.w / 2, y, z).project(this.camera).y) / 2) * this.viewHeight;
+  }
+
+  /** 框住的那一块里，棋子头顶的字最高到哪（离地图区顶多少像素）。 */
+  private headTop() {
+    const { b } = this.framed;
+    const cell = this.viewHeight / (2 * this.tan * this.camera.position.distanceTo(this.controls.target));
+    return Math.min(...this.heads(b).map((h) => this.screenY(h.y, b.y + b.h / 2 + h.z) - h.label(cell)));
+  }
+
+  /** 站在这一块里的棋子的头顶，给 frameMap 让位用。按落点算，不等它滑完；倒下的、模型和字都没有的不用让。 */
+  private heads(b: { x: number; y: number; w: number; h: number }): Head[] {
+    return [...this.pieces.values()].flatMap((g) => {
+      const at = g.userData.at as THREE.Vector3;
+      if (!g.userData.hud || at.x < b.x || at.x > b.x + b.w || at.z < b.y || at.z > b.y + b.h) return [];
+      const scale = g.scale.x;
+      const wide = (g.userData.size as [number, number])[0] * scale;
+      return [{ z: at.z - (b.y + b.h / 2), y: at.y + (g.userData.head as number) * scale, label: (cell: number) => LABEL_H * lifeZoom(cell * wide) }];
+    });
+  }
+
+  /** 顶上留出 top 像素时，框住这一块的镜头摆在哪。 */
+  private place(b: { x: number; y: number; w: number; h: number }, top: number) {
+    return frameMap(b.w, b.h, this.tan, this.camera.aspect, top, this.viewHeight, this.heads(b));
+  }
+
+  /**
+   * 默认镜头下有棋子站上顶排、头伸到状态条底下了：重新摆一次，把它让出来。只管让，不管收：
+   * 它走开以后等换了人行动、能放大一成以上再放回去（setHud），免得一步一缩放。
+   */
+  private makeRoom(now = false) {
+    if (this.viewTouched || !this.map || this.viewHeight <= 1 || this.latest.current.glide || this.latest.current.bring) return;
+    const { b } = this.framed;
+    if (clears(this.placed, b.h, this.tan, this.fitted, this.viewHeight, this.heads(b))) return;
+    // 再高也只让到 frameMap 肯让的地方，已经摆在那儿了就不动。
+    const { distance, raise } = this.place(b, this.fitted);
+    if (Math.abs(distance - this.placed.distance) < 0.01 && Math.abs(raise - this.placed.raise) < 0.01) return;
+    if (now) this.recenter();
+    else this.glide(() => this.recenter());
   }
 
   /** 状态条收短了，地图上面空出一格多、下面却出了画面：挪上去就能多露几格。 */
@@ -1152,7 +1197,7 @@ class Board3D {
     if (!this.latest.current.home) return true;
     const mine = pieces.filter((c) => within(b, c));
     this.camera.updateMatrixWorld();
-    return mine.length > 0 && mine.every((c) =>
+    return mine.length > 0 && this.headTop() >= top - 1 && mine.every((c) =>
       [0, 1].every((d) => {
         const v = new THREE.Vector3(c.x + d, 0, c.y + d).project(this.camera);
         const y = ((1 - v.y) / 2) * this.viewHeight;
@@ -1196,7 +1241,7 @@ class Board3D {
     const { b, top, tiny, close } = this.shot();
     this.framed = { b, tiny, close };
     this.fitted = top;
-    const { distance, raise } = frameMap(b.w, b.h, this.tan, this.camera.aspect, this.fitted, this.viewHeight);
+    const { distance, raise } = (this.placed = this.place(b, top));
     // 屏幕向上在世界里是 (0, sin, -cos)。
     const up = new THREE.Vector3(0, Math.sin(TILT), -Math.cos(TILT)).multiplyScalar(raise);
     const cx = b.x + b.w / 2;
@@ -1386,6 +1431,7 @@ class Board3D {
   // ---- 棋子和标记物 ----
 
   setPieces(p: MapViewProps) {
+    const first = !this.pieces.size;
     const alive = new Set<string>();
     const colors = seatColors(this.box);
     // 同格叠放的棋子和 2D 一样缩小散开；选中环跟着用（setMarks）。
@@ -1457,6 +1503,7 @@ class Board3D {
       }
     this.barsStale = true;
     this.updateZones();
+    this.makeRoom(first);
   }
 
   private figure(f: Figure, unit: UnitDef | undefined, activated: boolean, seatColor: string) {
@@ -1511,16 +1558,19 @@ class Board3D {
     const tag = (height: number) => {
       hit.scale.y = Math.max(0.3, height + 0.06);
       hit.position.y = hit.scale.y / 2;
-      hud.position.y = Math.max(0.26, height + 0.18);
+      g.userData.head = hud.position.y = Math.max(0.26, height + 0.18);
       this.barsStale = true;
     };
-    if (unit?.model)
+    if (unit?.model) {
+      g.userData.head = HEAD_GUESS;
       void loadModel(unit.model).then((proto) => {
         if (proto) {
           const m = proto.clone();
           placeModel(m, f.w, f.h);
           body.add(m);
-          return tag((m.userData.size as THREE.Vector3).y * m.scale.y + m.position.y);
+          tag((m.userData.size as THREE.Vector3).y * m.scale.y + m.position.y);
+          // 比估的高，头又伸到状态条底下了。
+          return this.makeRoom(true);
         } else {
           face(unit);
           top.color.set(0xffffff);
@@ -1528,7 +1578,7 @@ class Board3D {
         }
         tag(0.1);
       });
-    else tag(0.1);
+    } else tag(0.1);
     // 被击败的放倒在格子里，一眼能看出来又不挡路。
     if (f.defeated) {
       body.rotation.z = Math.PI / 2;
