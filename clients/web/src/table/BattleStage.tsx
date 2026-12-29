@@ -107,6 +107,8 @@ export type BattleStageProps = {
   choice: ChoiceView | null;
   /** 不在骰子和涌动那一行上选的待选，用平常的待选区画。 */
   panel: ReactNode;
+  /** 问要不要用能力时的提示：最多几点伤害、会波及谁。 */
+  hints: string[];
   sending: boolean;
   onResolve: (optionId: string) => void;
   name: (seat: Seat) => string;
@@ -121,7 +123,7 @@ export function BattleStage(p: BattleStageProps) {
   return r.test ? <CheckStage {...p} key={r.id} roll={r} /> : <Stage {...p} key={r.id} roll={r} />;
 }
 
-function Stage({ look, battle, choice, panel, sending, onResolve, name, still, roll: r }: BattleStageProps & { roll: Roll }) {
+function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, still, roll: r }: BattleStageProps & { roll: Roll }) {
   const { view, pkg } = look;
   const me = roller(r, look);
   const foe = foeOf(r, look, battle.before);
@@ -178,7 +180,7 @@ function Stage({ look, battle, choice, panel, sending, onResolve, name, still, r
       </div>
 
       <div className="duel-rows battle">
-        {step > 0 && ask.reroll.size > 0 && <RerollRow ask={ask} options={ask.others} ways={pick.ways} sending={sending} onResolve={onResolve} />}
+        {step > 0 && ask.reroll.size > 0 && <RerollRow ask={ask} options={ask.others} ways={pick.ways} hints={hints} sending={sending} onResolve={onResolve} />}
         <StageRow name="命中" shown={step >= 1} value={step >= 1 && hit.hit !== null && (hit.hit ? "命中" : "未命中")} tone={hit.hit === false ? "bad" : "good"}>
           {step >= 1 && hit.text}
           {step >= 1 && hit.why && <p className="duel-why">{hit.why}</p>}

@@ -16,6 +16,7 @@ const vite = await createServer({
 });
 after(() => vite.close());
 const { sourceBefore, sourceName } = await vite.ssrLoadModule("/src/table/choiceSource.ts");
+const { attackHints } = await vite.ssrLoadModule("/src/table/choiceText.ts");
 const { asking, RerollRow } = await vite.ssrLoadModule("/src/table/StageShell.tsx");
 
 const scope = { kind: "unit", id: "u1", label: "突击兵 2", ability: "瞄准镜" };
@@ -64,4 +65,18 @@ test("重掷那一行先写来源，再写请选择", () => {
   assert.equal(row(scope), "重掷 突击兵 2「瞄准镜」：请选择要重掷的攻击骰 不重掷了");
   assert.equal(row(unnamed), "重掷 突击兵 2：请选择要重掷的攻击骰 不重掷了");
   assert.equal(row(undefined), "重掷 请选择要重掷的攻击骰 不重掷了");
+});
+
+test("问要不要用能力时写最多几点伤害、会波及谁；没给就不写", () => {
+  const name = (t) => ({ f1: "突击兵 1", f2: "突击兵 2" })[t.id] ?? null;
+  const at = (id) => ({ kind: "figure", id });
+  const yes = { id: "activate", label: "发动" };
+  const no = { id: "skip", label: "跳过" };
+  assert.deepEqual(attackHints([yes, no], name), []);
+  assert.deepEqual(attackHints([{ ...yes, maxDamage: 0 }, no], name), ["照现在的骰面，花完涌动也打不出伤害"]);
+  assert.deepEqual(attackHints([{ ...yes, blastTargets: [at("f1"), at("f2")] }, no], name), ["爆炸会波及突击兵 1、突击兵 2"]);
+  assert.deepEqual(attackHints([{ ...yes, cleaveTargets: [] }, no], name), ["没有能顺劈到的"]);
+  // 几颗骰子说的一样只写一句；几个能力一起问，各写各的。
+  assert.deepEqual(attackHints([{ id: "0", label: "第 1 颗", maxDamage: 3 }, { id: "1", label: "第 2 颗", maxDamage: 3 }], name), ["照现在的骰面，花完涌动最多造成 3 点伤害"]);
+  assert.deepEqual(attackHints([{ id: "a", label: "碎片弹", blastTargets: [at("f1")] }, { id: "b", label: "横扫", cleaveTargets: [at("f9")] }], name), ["碎片弹：爆炸会波及突击兵 1", "横扫：能顺劈到目标"]);
 });

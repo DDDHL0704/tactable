@@ -916,7 +916,8 @@ export type ChoiceView = {
   /** source：这一项自己的来源（#1169），先结算哪个效果、打哪张牌这类逐项不同的待选才有。 */
   /** dieIndex：rollId 那张骰卡里的第几颗，从 0 数；同一颗可能有几种重掷法。dieId：骰子种类，骰子还没掷或选的是骰面时给。旧待选没有。 */
   /** surgeCost：花几点涌动，0 是免费；结束花费那一项没有。旧待选没有。 */
-  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null; w?: number; h?: number; moveCost?: MovementCost | null; tokenId?: string | null; cardId?: string | null; region?: TargetRegion | null; source?: ChoiceSource | null; dieIndex?: number | null; dieId?: string | null; surgeCost?: number | null }[];
+  /** 攻击里问要不要用能力（#1476）：maxDamage 是照现在的骰面花完涌动最多几点净伤害，blastTargets、cleaveTargets 是现在会波及、能顺劈到的。空数组是没有目标，缺字段是说不上，不写。 */
+  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null; w?: number; h?: number; moveCost?: MovementCost | null; tokenId?: string | null; cardId?: string | null; region?: TargetRegion | null; source?: ChoiceSource | null; dieIndex?: number | null; dieId?: string | null; surgeCost?: number | null; maxDamage?: number | null; blastTargets?: AttackTarget[] | null; cleaveTargets?: AttackTarget[] | null }[];
   /** 整个待选的来源（#1169）。等待方只在来源公开时收到；规则本身的询问（选武器、选攻击格）和旧存档没有。 */
   source?: ChoiceSource | null;
   placement?: { figureId: string; figureLabel: string; index: number; total: number; selectedCells: { x: number; y: number }[] } | null;

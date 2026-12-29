@@ -136,13 +136,18 @@ export function usePickedDie(ask: Asking): PickedDie {
 }
 
 /** 重掷那一行：提示和“不重掷”，要重掷就点上面的骰子；点中的骰子有几种重掷法时也摆在这里。 */
-export function RerollRow({ ask, options, ways = [], sending, onResolve }: { ask: Asking; options: ChoiceOption[]; ways?: ChoiceOption[]; sending: boolean; onResolve: (id: string) => void }) {
+export function RerollRow({ ask, options, ways = [], hints = [], sending, onResolve }: { ask: Asking; options: ChoiceOption[]; ways?: ChoiceOption[]; hints?: string[]; sending: boolean; onResolve: (id: string) => void }) {
   return (
     <StageRow name="重掷">
       <p>
         {ask.by && `${ask.by}：`}
         {ask.mine!.prompt}
       </p>
+      {hints.map((h) => (
+        <p key={h} className="duel-hint">
+          {h}
+        </p>
+      ))}
       <span className="duel-options">
         {wayList(ways).map((o) => (
           <button key={o.id} type="button" className="way" disabled={sending} onClick={() => onResolve(o.id)}>

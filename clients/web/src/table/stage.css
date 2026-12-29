@@ -544,6 +544,10 @@ button.duel-die.empty {
   background: var(--accent);
   outline-width: 4px;
 }
+/* 问要不要重掷时，照现在的骰面最多打几点。 */
+.duel-hint {
+  color: var(--text-2);
+}
 .duel-why {
   color: var(--danger);
 }
