@@ -308,6 +308,19 @@ internal sealed partial class EffectExecution
         var oncePerOption = Arg("oncePerOption").ValueKind == JsonValueKind.True;
         var used = oncePerOption ? state.UsedChoiceOptions.GetValueOrDefault(key) : null;
         bool IsAvailable(string id) => id != excluded && used?.Contains(id) != true;
+        ChoiceOptionView WithRangeCenter(ChoiceOptionView option)
+        {
+            // 固定选项也能指定范围中心。只标选择方看得到的中心，不标范围内的受影响对象。
+            if (option.Id.StartsWith("mission.token.", StringComparison.Ordinal) && Board.Story is { } story
+                && state.Steps.Skip(1).Any(step => step.Operation.Arguments?.GetValueOrDefault("target")
+                    is { ValueKind: JsonValueKind.Object } target && target.TryGetProperty("anchor", out var anchor)
+                    && anchor.ValueKind == JsonValueKind.String && anchor.GetString() == key)
+                && SpatialObject(option.Id) is { } marker && StoryVisibility.CanSeeToken(story, marker.Id, choosingSeat)
+                && !Board.Interaction.Carriers.ContainsKey(marker.Id))
+                return option with { Cell = marker.Point.Cell, TokenId = marker.Id };
+            return option;
+        }
+
         var source = value.ValueKind == JsonValueKind.Array ? null : value.Deserialize<TargetSpec>(Database.Json)!;
         var options = source is null
             ? value.EnumerateArray()
@@ -316,7 +329,7 @@ internal sealed partial class EffectExecution
                 .Select(item => item.ValueKind == JsonValueKind.String
                     ? new ChoiceOptionView(item.GetString()!, item.GetString()!)
                     : new ChoiceOptionView(item.GetProperty("id").GetString()!, item.GetProperty("label").GetString()!))
-                .Where(option => IsAvailable(option.Id)).ToArray()
+                .Where(option => IsAvailable(option.Id)).Select(WithRangeCenter).ToArray()
             : ChooseTargetOptions(source, IsAvailable, choosingSeat);
 
         var prompt = ArgText("prompt")!;

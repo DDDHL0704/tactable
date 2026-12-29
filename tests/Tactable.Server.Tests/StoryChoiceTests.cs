@@ -21,13 +21,14 @@ public sealed class StoryChoiceTests
         scenario["tokens"]![0]!["defId"] = "beacon";
         scenario["tokens"]![0]!["audience"] = audience;
         var script = scenario["script"]!;
+        script["doors"] = JsonNode.Parse("""[{"id":"north","edgeIds":["v:6,4"]}]""");
         script["setup"]!["groups"] = JsonNode.Parse("""
             [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[5,2]]}]
             """);
         script["regions"]!.AsArray().Add(JsonNode.Parse("""{"id":"hidden","name":"暗区","cells":[[8,4]],"hidden":true}"""));
         script["events"] = JsonNode.Parse("""
             [{"id":"plan","name":"选择方案","when":{"type":"round","timing":"end"},
-              "choice":{"seat":"p2","options":["look","give","repair","place","hidden-place","private-place","both"]}},
+              "choice":{"seat":"p2","options":["look","give","repair","place","secure","apart","hidden-place","private-place","both"]}},
              {"id":"look","name":"查看","mode":"manual","when":{"type":"manual"},"hint":{"text":"查看"},
               "actions":[{"type":"token.flip","ref":"crate"}]},
              {"id":"give","name":"交给守卫","mode":"manual","when":{"type":"manual"},"hint":{"text":"交给守卫"},
@@ -36,6 +37,12 @@ public sealed class StoryChoiceTests
               "actions":[{"type":"figure.adjust","groupRef":"guard","damage":-1}]},
              {"id":"place","name":"设置","mode":"manual","when":{"type":"manual"},"hint":{"text":"设置"},
               "actions":[{"type":"token.place","ref":"signal","defId":"beacon","x":5,"y":4}]},
+             {"id":"secure","name":"门边设岗","mode":"manual","when":{"type":"manual"},"hint":{"text":"门边设岗"},
+              "actions":[{"type":"token.place","ref":"post","defId":"beacon","x":5,"y":4},
+                         {"type":"object.set","target":{"kind":"door","doorId":"north"},"locked":true}]},
+             {"id":"apart","name":"分区设岗","mode":"manual","when":{"type":"manual"},"hint":{"text":"分区设岗"},
+              "actions":[{"type":"token.place","ref":"remote","defId":"beacon","x":3,"y":4},
+                         {"type":"object.set","target":{"kind":"door","doorId":"north"},"locked":true}]},
              {"id":"hidden-place","name":"备用位置","mode":"manual","when":{"type":"manual"},"hint":{"text":"备用位置"},
               "actions":[{"type":"token.place","ref":"extra","defId":"beacon","x":8,"y":4}]},
              {"id":"private-place","name":"内部设置","mode":"manual","when":{"type":"manual"},"hint":{"text":"内部设置"},
@@ -70,9 +77,54 @@ public sealed class StoryChoiceTests
         Assert.Equal(5, place.Cell?.X);
         Assert.Equal(4, place.Cell?.Y);
         Assert.Null(place.TokenId);
+        var secure = options.Single(o => o.Id == "secure");
+        Assert.Equal(place.Cell, secure.Cell);
+        Assert.Null(secure.TokenId);
+        Assert.Null(options.Single(o => o.Id == "apart").Cell);
         Assert.Null(options.Single(o => o.Id == "hidden-place").Cell);
         Assert.Null(options.Single(o => o.Id == "private-place").Cell);
         Assert.Null(options.Single(o => o.Id == "both").Cell);
+    }
+
+    [Theory]
+    [InlineData("all")]
+    [InlineData("p1")]
+    public async Task AreaChoicePointsToItsMarkerOnlyWhenVisibleToChooser(string audience)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["tokens"]![1]!["kind"] = "objective";
+        var marker = package["scenarios"]![0]!["tokens"]![0]!;
+        marker["defId"] = "beacon";
+        marker["audience"] = audience;
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"field","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"script","timing":["round.end"],"operations":[
+                {"type":"choose","choiceId":"center","chooseSeat":"p2","required":true,"prompt":"选择范围中心",
+                 "source":[{"id":"mission.token.crate","label":"补给点"}]},
+                {"type":"forEachTarget","limit":8,"target":{"kind":"range","anchor":"choice.center","range":3,
+                 "objectKind":"figure","seat":"p2"},"operations":[{"type":"recover","resource":"damage","amount":1,
+                 "target":{"kind":"context","selector":"iteration.target"}}]}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var initial = await officer.Join(room, "守卫", "p1", token);
+        var center = Assert.Single(initial.Tokens, t => !t.FaceUp);
+        await hero.Apply(new { type = "round.end" }, token);
+        var waiting = await officer.Apply(new { type = "round.statusDone" }, token);
+        Assert.Null(waiting.Action.Choice!.Options);
+        var view = await hero.View(v => v.Action.Choice?.Options is not null, token);
+        var option = Assert.Single(view.Action.Choice!.Options!);
+        Assert.Equal(audience == "all" ? center.Id : null, option.TokenId);
+        Assert.Equal(audience == "all" ? center.X : (int?)null, option.Cell?.X);
+        Assert.Equal(audience == "all" ? center.Y : (int?)null, option.Cell?.Y);
     }
 
     [Fact]
