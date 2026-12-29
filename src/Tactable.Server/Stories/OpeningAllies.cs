@@ -43,6 +43,30 @@ internal static class OpeningAllies
             FinishPlacement(rules, trigger.Data!.Value.Deserialize<Placement>(Database.Json)!));
     }
 
+    internal static string UndoSummary(RoomState room, BoardState before)
+    {
+        var board = room.Board;
+        // 逐枚选格时整组还没上图。只说公开的组名和已选枚数，不报格子或奖励。
+        if (room.PendingBatch?.Choice is { HandlerId: PlaceAlly, Placement: { } placement }
+            && board.Figures.Find(f => f.Id == placement.FigureId) is { } member
+            && StoryVisibility.CanSeeFigure(board, member.Id, null)
+            && StoryVisibility.CanSeeGroup(board, member.GroupId, null)
+            && board.Groups.Find(g => g.Id == member.GroupId) is { } pending)
+        {
+            var name = GroupDisplay.Group(board, pending);
+            return placement.SelectedCells.Length == 0
+                ? $"已选择盟友{name}，撤销后重新选盟友"
+                : $"已为{name}选好 {placement.SelectedCells.Length} 枚棋子的落点，撤销后重新选盟友";
+        }
+
+        if (board.Story is { } story && board.Groups.Find(g =>
+                (g.Id == story.OpeningAllyGroupId || story.ExtraAllyGroupIds.Contains(g.Id))
+                && !before.Groups.Any(old => old.Id == g.Id)
+                && StoryVisibility.CanSeeGroup(board, g.Id, null)) is { } deployed)
+            return $"部署{GroupDisplay.Group(board, deployed)} {deployed.FigureIds.Length} 枚，撤销后重新选盟友";
+        return "已处理开场盟友选择，撤销后重新选盟友";
+    }
+
     internal static bool Offer(RuleBatchContext rules, Campaign? campaign)
     {
         var rule = Scenario(rules).Script?.OpeningAlly?.ForBook(rules.Board.Story!.StorybookId);

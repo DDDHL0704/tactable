@@ -182,7 +182,7 @@ internal sealed partial class EffectExecution
 
     private bool ConfirmUse(string label, string optionId = "use")
     {
-        var prompt = Definition.Hint?.TextZh ?? Definition.Hint?.Text ?? $"是否使用{EffectLabel}？";
+        var prompt = Definition.Hint?.TextZh ?? Definition.Hint?.Text ?? $"是否使用{PromptEffectLabel}？";
         if (state.Trigger.Timing == RuleTiming.FigureEnterSpace
             && EffectRuntime.Text(state.Window.Values!.GetValueOrDefault("movement.figure")) is { } id
             && Board.Figures.Find(f => f.Id == id) is { } mover

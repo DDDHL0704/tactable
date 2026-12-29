@@ -23,6 +23,7 @@ internal sealed record EffectContinuation(ActiveEffect Source, RuleTrigger Trigg
     public string? LoopActor { get; set; }
     public bool UseActualThreat { get; set; }
     public bool LoggedPublicAttackModifier { get; set; }
+    public bool LoggedAttachment { get; set; }
     public bool HasAutomaticTarget { get; set; }
     public int StepsRun { get; set; }
     public bool Changed { get; set; }
@@ -501,25 +502,26 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     private EffectStep Step => state.Steps[0];
     private bool attackStarted;
     private bool waitingForHooks;
-    private string EffectLabel
+    private string EffectLabel => DescribeEffect(forPrompt: false);
+    private string PromptEffectLabel => DescribeEffect(forPrompt: true);
+
+    private string DescribeEffect(bool forPrompt)
     {
-        get
+        var figure = Board.Figures.Find(figure => figure.Id == Source.FigureId);
+        // 战役任务自己的效果不算哪一方的，只写效果名。遭遇战双方轮流用任务效果得分，照旧写明是谁。
+        var fromMission = rules.Room.Mode == "campaign" && Definition.Source.Kind is "scenario" or "mission" or "storybook";
+        // 循环结束后步骤已出队。汇总用实际执行席，多席共同结算只署任务名。
+        var seat = state.Steps.Count == 0 && Source.Scope == RuleHookScope.Mission ? state.LoopActor ?? Seat : Seat;
+        var actor = figure is not null
+            ? forPrompt ? GroupDisplay.InSentence(rules.Room, Board, figure, Seat) : GroupDisplay.Figure(Board, figure)
+            : fromMission || seat == "" ? null : rules.Room.Seats.GetValueOrDefault(seat)?.Label;
+        var label = Source.AbilityName ?? (Definition.Source.Kind switch
         {
-            var figure = Board.Figures.Find(figure => figure.Id == Source.FigureId);
-            // 战役任务自己的效果不算哪一方的，只写效果名。遭遇战双方轮流用任务效果得分，照旧写明是谁。
-            var fromMission = rules.Room.Mode == "campaign" && Definition.Source.Kind is "scenario" or "mission" or "storybook";
-            // 循环结束后步骤已出队。汇总用实际执行席，多席共同结算只署任务名。
-            var seat = state.Steps.Count == 0 && Source.Scope == RuleHookScope.Mission ? state.LoopActor ?? Seat : Seat;
-            var actor = figure is not null ? GroupDisplay.Figure(Board, figure)
-                : fromMission || seat == "" ? null : rules.Room.Seats.GetValueOrDefault(seat)?.Label;
-            var label = Source.AbilityName ?? (Definition.Source.Kind switch
-            {
-                "condition" => FigureConditionHooks.ConditionName(rules.Room.Package, Definition.Source.Ref),
-                "unit" => $"效果 {Definition.Id}",
-                _ => Source.Label
-            });
-            return actor is null || actor == label ? $"「{label}」" : $"「{actor}」的「{label}」";
-        }
+            "condition" => FigureConditionHooks.ConditionName(rules.Room.Package, Definition.Source.Ref),
+            "unit" => $"效果 {Definition.Id}",
+            _ => Source.Label
+        });
+        return actor is null || actor == label ? $"「{label}」" : $"「{actor}」的「{label}」";
     }
 
     internal bool HasRequiredSurgeCandidate(int remainingSurges)
@@ -691,8 +693,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     private void LogCompletion()
     {
         var summary = state.UseActualThreat ? null : Definition.LogZh?.Trim().TrimEnd('。', '.');
-        // 公开修正已单列。附属牌还有其他结算说明时仍按原受众保留。
-        if (state.LoggedPublicAttackModifier && state.Details.Count == 0
+        // 附牌或公开修正已单列。附属牌还有其他结算说明时仍按原受众保留。
+        if ((state.LoggedPublicAttackModifier || state.LoggedAttachment) && state.Details.Count == 0
             && (string.IsNullOrEmpty(summary) || summary == $"结算「{Source.Label}」"))
             return;
         if (Source.Scope == RuleHookScope.Mission && Source.AbilityName is null && state.Details.Count == 0)

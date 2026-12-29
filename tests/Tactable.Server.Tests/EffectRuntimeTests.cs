@@ -22,7 +22,7 @@ public sealed class EffectRuntimeTests
         using var http = app.CreateClient();
         var effect = Effect("watch-step", "unit", Enemy, RuleTiming.FigureEnterSpace,
             """{"type":"extraMovement","target":{"kind":"self"},"points":3,"immediateOutsideActivation":true}""")
-            with { Cost = new() { Damage = 1, Optional = true } };
+            with { NameZh = "巡道侧步", Hint = null, Cost = new() { Damage = 1, Optional = true } };
         var room = await Create(http, token, [effect], demo => demo with
         {
             Units = demo.Units.Select(u => u with { Size = new(1, 1), Figures = 1 }).ToArray()
@@ -38,6 +38,7 @@ public sealed class EffectRuntimeTests
         var step = await red.Apply(new { type = "figure.move", figureId = mover.FigureIds[0], x = 2, y = 1 }, token);
         var prompt = await blue.View(v => v.Seq == step.Seq, token);
         Assert.StartsWith($"{mover.Label}刚走了一格，距{owner.Label} 1 格。", prompt.Action.Choice!.Prompt);
+        Assert.Contains($"是否使用「{owner.Label}」的「巡道侧步」", prompt.Action.Choice.Prompt);
         Assert.Contains("3 点移动点", prompt.Action.Choice.Prompt);
     }
 

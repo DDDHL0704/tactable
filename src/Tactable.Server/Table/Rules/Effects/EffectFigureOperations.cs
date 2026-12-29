@@ -399,7 +399,7 @@ internal sealed partial class EffectExecution
         }
 
         var target = Target(legal: item => item.Figure is { } f && CanReceiveCardEffect(f) && Options(f).Any(),
-            prompt: $"使用{EffectLabel}，选择要弃置状态或强化标记的棋子", optional: Read<bool>("optional"));
+            prompt: $"使用{PromptEffectLabel}，选择要弃置状态或强化标记的棋子", optional: Read<bool>("optional"));
         if (target?.Figure is not { } figure)
             return;
         var selected = Pick("discardItem", Options(figure).ToArray(),

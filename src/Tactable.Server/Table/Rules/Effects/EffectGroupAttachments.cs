@@ -119,6 +119,7 @@ internal sealed partial class EffectExecution
         // 使用仍在场的组员，不能沿用刚被击败的棋子或其他组的激活棋子。
         var member = Board.Figures.First(item => item.GroupId == group.Id && EffectRuntime.InPlay(item));
         GroupAttachments.Attach(rules, group, entry, agenda, state.Window with { Seat = Seat, FigureId = member.Id, EffectId = null });
+        state.LoggedAttachment = true;
         if (result is not null)
             state.Values[result] = JsonSerializer.SerializeToElement(true);
         state.Changed = true;
@@ -181,6 +182,7 @@ internal sealed partial class EffectExecution
         }
 
         GroupAttachments.Attach(rules, group, entry, agenda, state.Window, influenceCost);
+        state.LoggedAttachment = true;
         state.Changed = true;
         if (influenceCost > 0)
             rules.Log("effect.cost", $"附属「{Source.Label}」，支付 {influenceCost} 点影响力。",

@@ -59,7 +59,7 @@ internal sealed partial class EffectExecution
         {
             var count = Number("count", 1);
             var use = Pick("search", [new("activate", "横置并少抽一张")],
-                $"是否横置{EffectLabel}，少抽一张并按特性检索指令牌？", optional: true);
+                $"是否横置{PromptEffectLabel}，少抽一张并按特性检索指令牌？", optional: true);
             if (rules.IsPaused)
                 return;
             if (use is not null)

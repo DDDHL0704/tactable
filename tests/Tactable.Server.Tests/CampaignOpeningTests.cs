@@ -170,7 +170,13 @@ public sealed class CampaignOpeningTests
             Assert.All(view.Figures.Where(f => f.Owner == "p2"), f => Assert.NotNull(f.X));
             if (!restart)
             {
-                Check(await hero.Apply(new { type = "undo" }, token));
+                await using var other = new TableSession(app, owner);
+                await other.Connect(room, "指挥官方", token);
+                Assert.Equal("requested", (await hero.Do(new { type = "undo" }, token)).UndoStatus);
+                var request = (await other.View(v => v.UndoRequest != null, token)).UndoRequest!;
+                Assert.Equal($"已摆放 {view.Figures.Count(f => f.Owner == "p2")} 枚英雄棋子，撤销后重新选择先摆哪名英雄", request.Summary);
+                var undone = await other.Apply(new { type = "undo.answer", undoRequestId = request.RequestId, accept = true }, token);
+                Check(await hero.View(v => v.Seq == undone.Seq, token));
                 return;
             }
         }
