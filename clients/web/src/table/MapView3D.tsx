@@ -1100,8 +1100,13 @@ class Board3D {
   /** 框住的那一块里，棋子头顶的字最高到哪（离地图区顶多少像素）。 */
   private headTop() {
     const { b } = this.framed;
-    const cell = this.viewHeight / (2 * this.tan * this.camera.position.distanceTo(this.controls.target));
+    const cell = this.cellPx();
     return Math.min(...this.heads(b).map((h) => this.screenY(h.y, b.y + b.h / 2 + h.z) - h.label(cell)));
+  }
+
+  /** 画面中间一格多少像素。 */
+  private cellPx() {
+    return this.viewHeight / (2 * this.tan * this.camera.position.distanceTo(this.controls.target));
   }
 
   /** 站在这一块里的棋子的头顶，给 frameMap 让位用。按落点算，不等它滑完；倒下的、模型和字都没有的不用让。 */
@@ -1907,7 +1912,12 @@ class Board3D {
       const xs = pts.map((p) => p[0]);
       const ys = pts.map((p) => p[1]);
       const box: Frame = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-      const heads = cells.flatMap((c, i) => (beat?.lines[i] ? [this.restY(c.x + 0.5, 1, c.y + 0.5) - HEAD_TOP - (beat.lines[i] - 1) * LINE] : []));
+      // 跟着看时，站在这几格上的棋子连头顶的编号、生命条和冒的字一起露出来。
+      const px = this.cellPx();
+      const heads = cells.flatMap((c, i) => [
+        ...(beat ? this.heads({ x: c.x, y: c.y, w: 1, h: 1 }).map((p) => this.restY(c.x + 0.5, p.y, c.y + 0.5 + p.z) - p.label(px)) : []),
+        ...(beat?.lines[i] ? [this.restY(c.x + 0.5, 1, c.y + 0.5) - HEAD_TOP - (beat.lines[i] - 1) * LINE] : []),
+      ]);
       const [dx, dy, zoom] = beat ? followShift(box, Math.min(...heads), size, blocked, beat.margin) : clearShift(box, size, blocked);
       if (zoom < 1) {
         // 放不下就沿视线把镜头拉远（屏幕上的大小大致和距离成反比），下一轮再挪。
