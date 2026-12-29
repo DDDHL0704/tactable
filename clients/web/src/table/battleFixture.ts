@@ -142,7 +142,7 @@ function settle(v: TableView, roll: Roll, st: State, log: string): TableView {
   if (gone) r.steps!.targetOutcome = hero ? "wounded" : "defeated";
   const next: TableView = {
     ...v, seq, rolls,
-    log: [...v.log, { seq, at: new Date().toISOString(), seat: r.seat, text: log, undone: false }],
+    log: [...v.log, { seq, batchId: `b${seq}`, at: new Date().toISOString(), seat: r.seat, text: log, undone: false }],
     action: v.action && { ...v.action, waitingFor: ask?.seat ?? null, choice: ask?.choice },
   };
   if (ask) {
@@ -156,7 +156,7 @@ function settle(v: TableView, roll: Roll, st: State, log: string): TableView {
   const target = name(r.targetFigureId) ?? r.targetLabel;
   const net = r.tally!.netDamage;
   const result = r.tally!.hit ? `命中，造成 ${net} 点伤害。涌动 ${r.tally!.surge}。结算 ${net} 点伤害。 主目标实际受到 ${hurt} 点伤害。` : "未命中。";
-  const line = (text: string, kind?: LogEntry["kind"]): LogEntry => ({ seq, at: next.log.at(-1)!.at, seat: r.seat, text, undone: false, ...(kind ? { kind, rollId: r.id } : {}) });
+  const line = (text: string, kind?: LogEntry["kind"]): LogEntry => ({ seq, batchId: `b${seq}`, at: next.log.at(-1)!.at, seat: r.seat, text, undone: false, ...(kind ? { kind, rollId: r.id } : {}) });
   return {
     ...next,
     log: [
