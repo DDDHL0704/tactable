@@ -100,7 +100,7 @@
 | `TakeSeat(seat)` | `Result` | `seat` 是 `p1` 或 `p2`；已被别人占的座位返回错误 |
 | `LeaveSeat()` | `Result` | 让出座位 |
 | `Do(op)` | `Result` | 所有状态改动（第 7 节） |
-| `QueryReach(figureId, mp)` | `{cells: [{x, y, cost, canEnd, difficultExtra, enemyExtra}]}` | 移动辅助，不改状态 |
+| `QueryReach(figureId, mp)` | `{cells: [{x, y, cost, canEnd, difficultExtra, enemyExtra, previous?: {x, y}}]}` | 移动辅助，不改状态 |
 | `QueryMeasure(from, to)` | `Measure` | 测量。`from` / `to` 是 `{figureId}` 或 `{x, y}` |
 | `QueryInteractionPreview(request)` | `InteractionPreview` | 本席互动前只读查询，无推送 |
 | `QueryAttackPreview(request)` | `AttackPreview` | 仅向攻击方返回攻击预览，无推送 |
@@ -1370,6 +1370,7 @@ type ActionOption = {
   targetIds?: string[] | null; targetLabels?: Record<string, string>; cellOptions?: [number, number][] | null;
   rotationOptions?: [number, number][];
   rotationCosts?: number[];
+  moveLinks?: [number, number, number, number][];
   moveCosts?: MovementCost[]; rotationDetails?: MovementCost[];
   baseCost?: number; description?: string; cost?: string;
 };
@@ -1433,6 +1434,8 @@ type Roll = {
 移动战报的 `movement.path` 从起点开始，按实际顺序列出每步底座左上角和宽高，原地转向也占一步。逐格移动在结束时给完整路线，未走的部分不计。普通、插入和效果移动用 `move`，推动用 `push`，直接放置和手动摆放用 `place`，只列起终点，备战区坐标为空。路径跟随战报可见性，看不到棋子时不发。旧记录可无此字段，撤销后按 `undone` 忽略。
 
 `cost` 是移动点总花费，已含困难地形的 `difficultExtra` 和穿过敌方占格的 `enemyExtra`。不花移动点时三项都是 0。`QueryReach` 返回同一口径。`figure.move` 的 `moveCosts` 和 `rotationDetails` 分别与 `cellOptions` 和 `rotationOptions` 同序。插入移动等按点选落点的待选可带 `moveCost`。
+
+`QueryReach` 的起点省略 `previous`，其余格给出上一步的坐标。`figure.move` 有平移落点时另给 `moveLinks`，每项为 `[x, y, 上一步x, 上一步y]`，含只可路过的格，起点没有连线。大型棋子按底座左上角取格。从目标倒推到起点后反转即可画路线。以当次局面和移动点为准，同价时沿用不指定 `path` 的实际移动选路。转向仍看 `rotationOptions`。
 
 `action.available` 按座位给出当前操作。禁用项带中文 `reason`，候选 `targetIds` 只包含该座位能看到的实例。 互动项的 `targetIds` 按当前棋子能提交的互动筛选，包含可互动的门、标记物、棋子和剧本区域。 入口和部署点标记只用于布置。移动行动项的 `type` 是 `move`，提交 `action.move`。花点移动项的 `type` 是 `figure.move`，`cellOptions` 列出当前移动点能抵达且可停下的格子，坐标为 `[x,y]`。`rotationOptions` 列出当前可一步转向的左上格。`rotationCosts` 按相同下标给出各落点要花的移动点，无转向选项时两者都省略。转向后用棋子的 `w,h` 画底座。英雄可以显式提交 `action.strainMove`。
 

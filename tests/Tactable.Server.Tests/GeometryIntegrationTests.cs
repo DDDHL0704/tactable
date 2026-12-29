@@ -56,5 +56,37 @@ public sealed class GeometryIntegrationTests(TactableApp app) : IClassFixture<Ta
         Assert.Equal(0, view.Figures.Single(figure => figure.Id == targetId).Damage);
     }
 
+    [Fact]
+    public async Task EqualCostRoutesFollowTheSamePredecessorsAsTheMove()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var room = await TableSession.Create(http, token);
+        await using var player = new TableSession(app);
+        await player.Join(room, "甲", "p1", token);
+        var group = await player.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var figureId = group.Figures[0].Id;
+        await player.Apply(new { type = "figure.move", figureId, x = 0, y = 0 }, token);
+        await player.Apply(new { type = "activation.start", groupId = group.Figures[0].GroupId, figureId }, token);
+        var ready = await player.Apply(new { type = "action.move" }, token);
+        var links = Assert.Single(ready.Action.Available, a => a.Type == "figure.move").MoveLinks!;
+        var reach = await player.Invoke<ReachView>("QueryReach", [figureId, ready.Action.MovementPoints], token);
+        Assert.Null(Assert.Single(reach.Cells, c => c is { X: 0, Y: 0 }).Previous);
+
+        // 横走再斜走和斜走再横走都花两点。让服务端自己选路。
+        var moved = await player.Apply(new { type = "figure.move", figureId, x = 2, y = 1 }, token);
+        var path = Assert.Single(moved.Log, l => l.Seq == moved.Seq && l.Movement != null).Movement!.Path;
+        Assert.Equal(3, path.Length);
+        for (var i = 1; i < path.Length; i++)
+        {
+            var step = path[i];
+            var prev = new Cell(path[i - 1].X!.Value, path[i - 1].Y!.Value);
+            Assert.Equal(prev, Assert.Single(reach.Cells, c => c.X == step.X && c.Y == step.Y).Previous);
+            Assert.Contains(links, link => link[0] == step.X && link[1] == step.Y
+                && link[2] == prev.X && link[3] == prev.Y);
+        }
+    }
+
     private sealed record ReachResponse(ReachCell[] Cells);
 }

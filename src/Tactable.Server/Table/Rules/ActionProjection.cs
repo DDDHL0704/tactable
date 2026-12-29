@@ -166,11 +166,8 @@ internal static class ActionProjection
         var movement = leaveReason is null && (points > 0 || TokenEntryCosts.CanMoveFree(board))
             ? ActionEngine.Movement(room, board, figure!, seat) : null;
         var rotations = movement?.RotationOptions(MovementFootprint.Of(figure!), points) ?? [];
-        var cells = movement is not null
-            ? movement.Reach(points)
-                .Where(cell => cell.CanEnd && (cell.Cell.X != figure!.X || cell.Cell.Y != figure.Y))
-                .ToArray()
-            : [];
+        var reach = movement?.Reach(points) ?? [];
+        var cells = reach.Where(cell => cell.CanEnd && cell.Previous is not null).ToArray();
         var actions = new BoardActions(room, board, active.Seat, default) { ExplainActions = seat == active.Seat };
         var attackReason = ActionReason("attack") ?? attackBlocked;
         var (attacks, weapons) = attackReason is null ? actions.AttackOptions(figure!) : ([], null);
@@ -194,6 +191,10 @@ internal static class ActionProjection
                 ? null : points == 0 ? "没有可用移动点" : "没有可达格"), cells: cells.Select(c => new[] { c.Cell.X, c.Cell.Y }).ToArray())
                 with
                 {
+                    // 只可路过的格子也可能是前一步，不能只发落点之间的连线。
+                    MoveLinks = cells.Length == 0 ? null :
+                        [.. from c in reach where c.Previous is not null
+                            select new[] { c.Cell.X, c.Cell.Y, c.Previous!.Value.X, c.Previous!.Value.Y }],
                     MoveCosts = cells.Length == 0 ? null : cells.Select(c =>
                         new MovementCost(c.Cost, c.DifficultExtra, c.EnemyExtra)).ToArray(),
                     RotationDetails = rotations.Length == 0 ? null : rotations.Select(r =>
