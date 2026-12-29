@@ -37,7 +37,7 @@ internal sealed partial class BoardActions
     {
         var choices = choice.Limits.Keys.Where(id => AttackDieError(choice, CurrentAttack.ChosenDice, id) is null)
             .Select(Definition)
-            .Select(die => new ChoiceOptionView(die.Id, ContentName.Display(die.Name, die.NameZh))).ToArray();
+            .Select(die => new ChoiceOptionView(die.Id, ContentName.Display(die.Name, die.NameZh)) { DieId = die.Id }).ToArray();
         if (choices.Length == 1)
         {
             // 只剩一种骰时可以一次补齐。内容校验保证剩余容量足够。
@@ -66,7 +66,7 @@ internal sealed partial class BoardActions
         {
             var die = Definition(id);
             return new ChoiceOptionView(index.ToString(CultureInfo.InvariantCulture),
-                $"第 {index + 1} 颗，{ContentName.Display(die.Name, die.NameZh)}");
+                $"第 {index + 1} 颗，{ContentName.Display(die.Name, die.NameZh)}") { DieId = id };
         }).ToArray();
         rules.Ask(seat, "effect", "请选择要移除的攻击骰", options, RemoveAttackDieChoice);
     }

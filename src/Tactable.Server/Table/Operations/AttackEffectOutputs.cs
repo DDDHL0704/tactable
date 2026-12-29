@@ -175,7 +175,7 @@ internal sealed partial class BoardActions
             return [];
         return roll.Dice.Select((die, index) => (die, index))
             .Where(item => item.die.Pool == "defense" && !item.die.ResultRemoved && !CurrentAttack.RemovedDefenseResults.Contains(item.index))
-            .Select(item => Option(item.index, $"第 {item.index + 1} 颗，{DiceText([item.die], showResult: true)}")).ToArray();
+            .Select(item => Option(item.index, $"第 {item.index + 1} 颗，{DiceText([item.die], showResult: true)}") with { DieIndex = item.index }).ToArray();
     }
 
     internal void RemoveDefenseResult(RuleBatchContext rules, int index, string? source = null)
@@ -225,7 +225,7 @@ internal sealed partial class BoardActions
             .Where(item => item.Die.Pool == "attack" && !item.Die.ResultRemoved
                 && (!requireRerollable || IsRerollableAttackDie(item.Die))
                 && (attackIcons is null || HasAttackIcons(item.Die, attackIcons.Value)))
-            .Select(item => Option(item.Index, $"第 {item.Index + 1} 颗，{DiceText([item.Die], showResult: true)}")).ToArray();
+            .Select(item => Option(item.Index, $"第 {item.Index + 1} 颗，{DiceText([item.Die], showResult: true)}") with { DieIndex = item.Index }).ToArray();
     }
 
     internal ChoiceOptionView[] AttackDieFaces(int index, bool includeCurrent)
@@ -233,7 +233,7 @@ internal sealed partial class BoardActions
         var die = CurrentAttackRoll.Dice[index];
         return Definition(die.DieId).Faces.Select((_, face) => face)
             .Where(face => includeCurrent || face != die.Face)
-            .Select(face => Option(face, DiceText([die with { Face = face }], showResult: true))).ToArray();
+            .Select(face => Option(face, DiceText([die with { Face = face }], showResult: true)) with { DieId = die.DieId }).ToArray();
     }
 
     internal void SetAttackDieFace(RuleBatchContext rules, int index, int face, bool consumesReroll,
@@ -350,7 +350,7 @@ internal sealed partial class BoardActions
             rules.Ask(choosingSeat, "effect", $"请选择要重掷的{poolName}骰", options, EffectRerollChoice,
                 JsonSerializer.SerializeToElement(choice, Database.Json),
                 resumeSeat: forced || chooser.ValueKind == JsonValueKind.String ? rules.Seat : null, rollId: roll.Id,
-                source: choice.Output.Source);
+                source: choice.Output.Source, purpose: "reroll");
             return true;
         }
 
@@ -418,7 +418,7 @@ internal sealed partial class BoardActions
                     continue;
                 rules.Ask(roller, "effect", "请选择这颗骰的重掷方式", options, EffectRerollChoice,
                     JsonSerializer.SerializeToElement(choice with { CheckedDice = i + 1 }, Database.Json),
-                    resumeSeat: rules.Seat, rollId: roll.Id, source: choice.Output.Source);
+                    resumeSeat: rules.Seat, rollId: roll.Id, source: choice.Output.Source, purpose: "reroll");
                 return true;
             }
         }

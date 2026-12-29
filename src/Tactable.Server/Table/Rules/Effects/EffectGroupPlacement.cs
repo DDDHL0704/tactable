@@ -265,7 +265,7 @@ internal sealed partial class EffectExecution
         var link = Read<TargetSpec>("linkTo");
         ChoiceOptionView[] links = link is null ? [] : Candidates(link, limit: false)
             .Where(target => target.Figure is { } figure && EffectRuntime.InPlay(figure))
-            .Select(target => new ChoiceOptionView(target.Id, target.Label)).ToArray();
+            .Select(TargetOption).ToArray();
         if (link is not null && links.Length == 0)
             return null;
 

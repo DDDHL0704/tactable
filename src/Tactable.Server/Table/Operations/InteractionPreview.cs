@@ -11,7 +11,8 @@ internal sealed record InteractionPreview(long ViewOrder, bool CanSubmit, string
     InteractionOptionPreview[] Options, string[] Notes,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Undecided = null);
 internal sealed record InteractionOptionPreview(string Label, string? Result,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CheckPreview? Check);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CheckPreview? Check,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OptionId = null);
 internal sealed record CheckPreview(string Attribute, PreviewDie[] Dice, int? AutomaticSuccesses, int Required,
     int PriorRetained, CheckModifier[] Modifiers, bool Keeps, CheckOdds? Odds);
 internal sealed record CheckModifier(int Amount, string? Source);
@@ -90,6 +91,8 @@ internal sealed partial class BoardActions
         var pay = PaysInteractionOnSelection(operation);
         ActionEngine.BeginAction(InteractionBatch, operation, input, pay);
         var options = SelectableInteractions(figure, InteractionOptions(figure, [target], strict: true).ToArray(), 1, pay);
+        // 先用提交时的候选生成编号。暗面的可能检定展开后不再对应真实选项。
+        var choices = options.Select(InteractionOptionView).ToArray();
         var hidden = target.Kind == "token" && !SeesFace(target.Id);
         bool? undecided = null;
         if (hidden)
@@ -121,7 +124,8 @@ internal sealed partial class BoardActions
                 PickUp => "拾取标记",
                 _ => null
             };
-            previews.Add(new(InteractionChoiceLabel(candidate), result, check));
+            var optionId = undecided is null && choices.Length > 1 ? choices[previews.Count].Id : null;
+            previews.Add(new(InteractionChoiceLabel(candidate), result, check, optionId));
         }
         return new(order, true, null, previews.ToArray(), notes.ToArray(), undecided);
     }

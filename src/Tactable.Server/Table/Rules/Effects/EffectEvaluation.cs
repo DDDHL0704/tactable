@@ -268,7 +268,10 @@ internal sealed partial class EffectExecution
         new(item.Id, TargetChoiceLabel(item, chooser))
         {
             Cell = item.Figure is { X: { } x, Y: { } y } ? new(x, y)
-                : item.Kind == "space" ? item.Point.Cell : null
+                : item.Kind == "space" ? item.Point.Cell
+                : item.Kind is "token" or "damageable" && !Board.Interaction.Carriers.ContainsKey(item.Id)
+                    && (Board.Story is null || StoryVisibility.CanSeeToken(Board.Story, item.Id, chooser))
+                    && Board.Tokens.Find(token => token.Id == item.Id) is { } marker ? new(marker.X, marker.Y) : null
         };
 
     private EffectTarget? Target(string key = "target", Func<EffectTarget, bool>? legal = null, string? prompt = null,

@@ -135,6 +135,7 @@ public sealed class StoryTokenInteractionTests
             [new { figureId = actor.Id, target = new { kind = "token", id = cart.Id } }], token);
         Assert.True(preview.CanSubmit, preview.Reason);
         Assert.Equal(published ? true : (bool?)null, preview.Undecided);
+        Assert.All(preview.Options, item => Assert.Null(item.OptionId));
         if (!published)
         {
             Assert.Null(labels?.GetValueOrDefault(cart.Id));
