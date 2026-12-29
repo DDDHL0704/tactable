@@ -69,7 +69,7 @@ internal sealed partial class EffectExecution
         points.UnionWith(StoryDeploymentCells.FromTokens(Board, rules.Room.Package, Seat));
         var cells = StoryPlacement.Candidates(rules.Room, Board, new(Seat) { AllowOccupied = true }, points, [], null);
         var label = ContentName.Display(unit.Name, unit.NameZh);
-        if (PickCell("sharedCompanionPoint", cells, $"选择 {label} 的部署点") is not { } cell)
+        if (PickCell("sharedCompanionPoint", cells, $"选择 {label} 的部署点", deploymentCell: true) is not { } cell)
             return;
 
         RemoveCompanion(previous);
@@ -377,11 +377,12 @@ internal sealed partial class EffectExecution
     }
 
     private Cell? PickCell(string key, Cell[] candidates, string prompt, PlacementChoiceView? placement = null,
-        string? choosingSeat = null)
+        string? choosingSeat = null, bool deploymentCell = false)
     {
         var options = candidates.Select(cell => new ChoiceOptionView(
             $"cell:{cell.X}:{cell.Y}", CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
-        return Pick(key, options, prompt, placement, choosingSeat: choosingSeat) is { } id && TryCell(id, out var cell)
+        return Pick(key, options, prompt, placement, choosingSeat: choosingSeat, deploymentCell: deploymentCell) is { } id
+            && TryCell(id, out var cell)
             ? cell : null;
     }
 }

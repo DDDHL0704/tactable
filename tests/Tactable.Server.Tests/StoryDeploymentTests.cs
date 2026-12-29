@@ -107,6 +107,11 @@ public sealed class StoryDeploymentTests
             Assert.All(choice.Options!, item => Assert.NotNull(item.Cell));
             closed = await officer.Apply(new { type = "choice.resolve", choiceId = choice.Id, optionId = "cell:10:0",
                 seq = closed.Seq, requestId = Guid.NewGuid().ToString() }, token);
+            var undo = await officer.Apply(new { type = "undo" }, token);
+            Assert.Equal(choice.Id, undo.Action.Choice?.Id);
+            Assert.DoesNotContain(undo.Groups, g => g.SeatCompanion);
+            closed = await officer.Apply(new { type = "choice.resolve", choiceId = choice.Id, optionId = "cell:10:0",
+                seq = undo.Seq, requestId = Guid.NewGuid().ToString() }, token);
         }
         Assert.Null(closed.Action.Choice);
         var placed = Assert.Single(closed.Figures, f => f.UnitDefId == "p1-unit-2");

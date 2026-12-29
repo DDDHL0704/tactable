@@ -70,6 +70,9 @@ public sealed class InstanceMarkerTests
         Assert.Equal("p1", drone.Owner);
         var figure = Assert.Single(placed.Figures, item => item.GroupId == drone.Id);
         Assert.Equal((5, 1), (figure.X, figure.Y));
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(started.Action.Choice.Id, undo.Action.Choice?.Id);
+        Assert.DoesNotContain(undo.Groups, group => group.IsCompanion);
         Assert.Contains(placed.Figures, item => item.Owner == "p2" && item.X == 4 && item.Y == 1 && item.W == 2);
     }
 

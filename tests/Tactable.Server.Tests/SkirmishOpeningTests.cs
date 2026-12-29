@@ -213,6 +213,9 @@ public sealed class SkirmishOpeningTests
         Assert.Equal(reserve.Id, done.Zones.Single(z => z.Id == "p1-play").Cards.Single().AttachedToGroupId);
         Assert.False((await game.Red.Do(new { type = "figure.move", figureId = reserve.FigureIds[0], x = 1, y = 3 }, game.Token)).Ok);
         var undo = await game.Blue.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(cell.Action.Choice.Id, (await game.Pending(game.Red, undo)).Action.Choice?.Id);
+        Assert.True(undo.Groups.Single(g => g.Id == reserve.Id).SetAside);
+        undo = await game.Blue.Apply(new { type = "undo" }, game.Token);
         Assert.DoesNotContain(undo.Groups, g => g.SetAside);
         Assert.All(undo.Figures, f => Assert.Null(f.X));
     }
@@ -287,6 +290,11 @@ public sealed class SkirmishOpeningTests
         Assert.All(done.Figures.Where(f => f.GroupId == reserve.Id), f => Assert.NotNull(f.X));
         Assert.Equal("p1", done.ActivationTurn);
         var undo = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(restored.Action.Choice.Id, undo.Action.Choice?.Id);
+        Assert.NotNull(undo.Figures.Single(f => f.Id == reserve.FigureIds[1]).X);
+        undo = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(cell.Action.Choice.Id, undo.Action.Choice?.Id);
+        undo = await game.Red.Apply(new { type = "undo" }, game.Token);
         Assert.True(undo.Groups.Single(g => g.Id == reserve.Id).SetAside);
         Assert.All(undo.Figures.Where(f => f.GroupId == reserve.Id), f => Assert.Null(f.X));
         Assert.Equal(enemy.Id, undo.Activation!.GroupId);
@@ -958,6 +966,12 @@ public sealed class SkirmishOpeningTests
         var done = await game.Choose(game.Blue, next, "11,3");
         Assert.Equal(second.Id, done.Zones.Single(z => z.Id == "p1-play").Cards.Single().AttachedToGroupId);
         var undone = await game.Blue.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(secondCell.Action.Choice!.Id, undone.Action.Choice?.Id);
+        Assert.Equal(0, undone.Figures.Single(f => f.Id == first.FigureIds[0]).X);
+        Assert.Null(undone.Figures.Single(f => f.Id == second.FigureIds[0]).X);
+        undone = await game.Blue.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(firstCell.Action.Choice!.Id, undone.Action.Choice?.Id);
+        undone = await game.Blue.Apply(new { type = "undo" }, game.Token);
         Assert.Empty(undone.Zones.Single(z => z.Id == "p1-play").Cards);
         var owner = await game.Red.View(v => v.Seq == undone.Seq, game.Token);
         Assert.Null(owner.Zones.Single(z => z.Id == "p1-play").Cards.Single().AttachedToGroupId);
@@ -1297,6 +1311,9 @@ public sealed class SkirmishOpeningTests
         Assert.All(done.Zones.Where(z => z.Kind == "hand"), hand => Assert.Equal(3, hand.Count));
         Assert.All(done.Zones.Single(z => z.Id == "p2-hand").Cards, c => Assert.Null(c.DefId));
         var undone = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(next.Action.Choice.Id, undone.Action.Choice?.Id);
+        Assert.Equal(0, undone.Figures.Single(f => f.Id == blue.FigureIds[0]).X);
+        undone = await game.Red.Apply(new { type = "undo" }, game.Token);
         Assert.Equal("p1", undone.Initiative);
         Assert.All(undone.Figures, figure => Assert.Null(figure.X));
         Assert.Equal(15, undone.Zones.Single(z => z.Id == "p1-deck").Count);

@@ -1183,7 +1183,7 @@ internal sealed partial class EffectExecution
                 .Where(item => item.Figure is { } hero && EffectRuntime.InPlay(hero)
                     && StoryVisibility.CanSeeGroup(Board, hero.GroupId, owner.Owner))
                 .SelectMany(item => MovementFootprint.Of(item.Figure!).Cells()).Distinct().ToArray();
-            if (PickCell("companionCell", cells, $"选择 {label} 要部署到的英雄占格", choosingSeat: owner.Owner)
+            if (PickCell("companionCell", cells, $"选择 {label} 要部署到的英雄占格", choosingSeat: owner.Owner, deploymentCell: true)
                 is not { } selected)
                 return;
             cell = selected;
