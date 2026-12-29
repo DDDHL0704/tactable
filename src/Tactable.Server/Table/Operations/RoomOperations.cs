@@ -712,6 +712,27 @@ internal sealed partial class RoomService
         }
     }
 
+    public Task Activity(string connectionId, string kind) => Locked(() =>
+    {
+        if (kind is not ("move" or "attack" or "none") || !TryGetClient(connectionId, out var room, out var client))
+            return false;
+        var board = room.Board;
+        var seat = room.SeatOf(client.PlayerId);
+        if (seat is null || board.Phase != BoardState.ActivationPhase || board.SkirmishReadySeats is not null
+            || board.SkirmishResult is not null || board.Story?.ResultId is not null
+            || room.CampaignTaskStatus == RoomState.SettledTask || board.Story?.DeploymentWindowOpen == true
+            || room.PendingBatch?.Choice is not null || room.UndoRequest is not null
+            || BoardActions.ActivationTurn(board) != seat
+            || board.Activation is { } active && !StoryVisibility.CanSeeGroup(board, active.GroupId, null)
+            || !client.Push.AcceptActivity(seat, room.Seq, kind))
+            return false;
+
+        var activity = new { seat, room.Seq, kind };
+        foreach (var receiver in clients.Values.Where(other => other.RoomId == room.RoomId && other != client))
+            receiver.Push.Send(room.RoomId, room.SeatOf(receiver.PlayerId), "ActivityChanged", activity);
+        return true;
+    });
+
     public Task Ping(string connectionId, int x, int y) => Locked(() =>
     {
         if (!TryGetClient(connectionId, out var room, out var client))
