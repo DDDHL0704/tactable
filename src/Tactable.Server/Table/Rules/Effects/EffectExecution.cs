@@ -22,6 +22,7 @@ internal sealed record EffectContinuation(ActiveEffect Source, RuleTrigger Trigg
     public List<string> Details { get; init; } = [];
     public string? LoopActor { get; set; }
     public bool UseActualThreat { get; set; }
+    public bool LoggedPublicAttackModifier { get; set; }
     public bool HasAutomaticTarget { get; set; }
     public int StepsRun { get; set; }
     public bool Changed { get; set; }
@@ -690,6 +691,10 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     private void LogCompletion()
     {
         var summary = state.UseActualThreat ? null : Definition.LogZh?.Trim().TrimEnd('。', '.');
+        // 公开修正已单列。附属牌还有其他结算说明时仍按原受众保留。
+        if (state.LoggedPublicAttackModifier && state.Details.Count == 0
+            && (string.IsNullOrEmpty(summary) || summary == $"结算「{Source.Label}」"))
+            return;
         if (Source.Scope == RuleHookScope.Mission && Source.AbilityName is null && state.Details.Count == 0)
         {
             // 得分、伤害等已有独立记录，不另报一句空泛的任务生效。

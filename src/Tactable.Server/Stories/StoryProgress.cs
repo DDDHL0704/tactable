@@ -119,7 +119,12 @@ internal sealed partial class StoryEngine
             return null;
         var defeated = Alternatives(result.When).Where(c => Matches(c, timing))
             .Select(DefeatTarget).OfType<FigureView>().ToArray();
-        return defeated is [var figure] ? $"{GroupDisplay.Figure(board, figure)}被击败" : null;
+        if (defeated is [var figure])
+            return $"{GroupDisplay.InSentence(room, board, figure)}被击败";
+
+        // 事件可能已改写目标。只用判胜时双方都能看到的唯一一条。
+        return state.Objectives.Where(o => o.Seat == result.Winner && StoryVisibility.Allows(o.Audience ?? o.Seat, null))
+            .ToArray() is [var goalNow] ? $"达成目标：{goalNow.TextZh ?? goalNow.Text}" : null;
     }
 
     // 只归纳实际命中的公开条件。私有分支即使没有命中也不靠有无原因来区分。
@@ -153,6 +158,8 @@ internal sealed partial class StoryEngine
             case { Type: "figure", State: "wounded" } when AllHeroes(condition):
                 return "heroesWounded";
             case { Type: "figure", State: "defeated" } when DefeatTarget(condition) != null:
+            case { Type: "event", EventId: { } triggered } when PublicEvent(triggered)
+                && state.Events.Any(entry => entry.Id == triggered):
             case { Type: "tracker", Id: { } key } when board.Trackers.Find(t => t.Id == key) is { } tracker
                 && StoryVisibility.CanSeeTracker(room, tracker, null):
             case { Type: "token", Refs: { Length: > 0 } refs } when refs.All(r => VisibleToken(r, null)):

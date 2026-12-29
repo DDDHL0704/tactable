@@ -67,6 +67,7 @@ public sealed class StoryEngineTests
         var id = Assert.Single(view.Figures, f => f.Owner == "p2" && f.X == 3 && f.Y == 3).Id;
         Assert.Equal(id, view.Story!.ProtectedFigureId);
         Assert.False(view.Story.HasAllHeroesWoundedEnding);
+        var group = view.Groups.Single(g => g.FigureIds.Contains(id));
         if (defeat)
             view = await hero.Apply(new { type = "figure.defeat", figureId = id }, token);
         else
@@ -75,7 +76,7 @@ public sealed class StoryEngineTests
             view = await officer.Apply(new { type = "round.statusDone" }, token);
         }
         if (defeat)
-            Assert.Contains("被击败", view.Story!.Result!.ReasonText);
+            Assert.Equal($"{group.Label}被击败", view.Story!.Result!.ReasonText);
         else
             Assert.Equal(collected == 0 ? "第 1 轮结束，英雄方未完成目标：收集" : "第 1 轮结束", view.Story!.Result!.ReasonText);
     }
