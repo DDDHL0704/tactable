@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Net.Http.Json;
 using System.Threading.Channels;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -8,11 +9,13 @@ namespace Tactable.Server.Tests;
 
 internal sealed class TableSession : IAsyncDisposable
 {
+    private readonly WebApplicationFactory<Program> application;
     private readonly HubConnection connection;
     private readonly Channel<TableView> views = Channel.CreateUnbounded<TableView>();
 
     public TableSession(WebApplicationFactory<Program> app, string? playerId = null)
     {
+        application = app;
         PlayerId = playerId ?? Guid.NewGuid().ToString();
         connection = TableClient.ConnectTo(app);
         connection.On<TableView>("View", view => views.Writer.TryWrite(view));
@@ -46,6 +49,18 @@ internal sealed class TableSession : IAsyncDisposable
     {
         var result = await Do(op, token);
         Assert.True(result.Ok, result.Error);
+        // 旧用例的 Apply 表示走完一次撤销。协议测试直接调用 Do，自行决定答复。
+        if (result.UndoStatus == "requested")
+        {
+            var pending = await View(v => v.Seq == result.Seq && v.UndoRequest is not null, token);
+            var request = pending.UndoRequest!;
+            var room = application.Services.GetRequiredService<RoomStore>().LoadActive().Single(r => r.RoomId == pending.RoomId);
+            var other = room.Seats[request.Requester == "p1" ? "p2" : "p1"];
+            await using var respondent = new TableSession(application, other.PlayerId!.Value.ToString());
+            await respondent.Connect(room.RoomId, other.Nickname!, token);
+            result = await respondent.Do(new { type = "undo.answer", undoRequestId = request.RequestId, accept = true }, token);
+            Assert.True(result.Ok, result.Error);
+        }
         Assert.NotNull(result.Seq);
         return await View(view => view.Seq == result.Seq, token);
     }

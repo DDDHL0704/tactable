@@ -1087,7 +1087,11 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `round.statusDone` | `askConfirmation?: boolean` | 战役由 p1 完成部署和增援，处理轮末剧本条件。传 `askConfirmation: true` 时先生成 `status.confirmFinish` 待选。遭遇战由本轮先手方确认进入下一轮 |
 | `effect.activate` | `effectId, requestId?, seq?` | `effectId` 取行动选项的 `id`。仅当前方可使用。可选部署期间，指挥官方可使用已列出的同伴部署效果。 |
 | `choice.resolve` | `choiceId, optionId, requestId, seq` | 完成当前待选。只能由待选绑定的座位提交，成功后继续同一批次的剩余队列 |
-| `undo` | `undoTargetId?` | 任何一方都可以撤销最近一个未撤销的批次。确认时可传当前 `undoTarget.id`。栈顶变化时返回 `staleUndoTarget`。撤销本身也记日志，最多保存 50 个撤销快照 |
+| `undo` | `undoTargetId?` | 任一席可发起。栈顶变化返回 `staleUndoTarget`。两席都有人时返回 `undoStatus: "requested"`，只发请求。对席空缺或本席独自准备保密阵容时直接撤，返回 `"undone"` |
+| `undo.answer` | `undoRequestId, accept: boolean` | 只有另一席可答。同意后撤销指定步骤，返回 `undoStatus: "undone"`。拒绝返回 `"declined"` |
+| `undo.cancel` | `undoRequestId` | 只有发起席可收回，返回 `undoStatus: "cancelled"` |
+
+同一房间同时只有一条撤销请求。答复和收回传 `undoRequest.requestId` 作为 `undoRequestId`，操作自己的 `requestId` 仍另取。断线保留座位和请求，重连后可答。新桌面操作成功或换席后原请求失效。请求、拒绝、收回都只更新视图，不增加 `seq`、战报或快照，请按 `viewOrder` 接收。真正撤销才写战报。对席从答复结果知道处理情况，发起席单独收到 `undoResult`，下一次桌面操作清除。私有步骤或找不到公开记录时，摘要统一为“上一步操作”。旁观者不收到请求和结果。
 
 巨型棋子部署时，普通棋子占格若能全部推离，仍可作为部署落点。遇到其他巨型棋子、禁止推动的棋子或没有合法推离空位时排除该落点。自动部署按完整底座到部署点的最小格距取最近合法位置，固定坐标仍限于剧本给出的范围。推离沿用 `figure.massivePush` 待选，部署、扣费与推离同批撤销。
 
@@ -1107,7 +1111,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 带 `seq` 的普通写操作在桌面版本不一致时返回 `staleSeq`，并带中文错误短句。旧客户端可继续省略 `requestId` 和 `seq`。
 
-待选、剩余队列和去重记录随房间保存。重连或重启后仍使用同一个待选 ID 和选项。暂停期间接受 `choice.resolve` 和 `undo`，其他写操作返回 `choicePending`。一般撤销恢复批次开始前的桌面并清除待选。指挥官方逐枚部署时恢复到上一次选格前。没有待选的旧房间照常运行，旧客户端可继续直接调用 `round.statusDone`。
+待选、剩余队列和去重记录随房间保存。重连或重启后仍使用同一个待选 ID 和选项。暂停期间接受 `choice.resolve`、`undo`、`undo.answer` 和 `undo.cancel`，其他写操作返回 `choicePending`。一般撤销恢复批次开始前的桌面并清除待选。指挥官方逐枚部署时恢复到上一次选格前。没有待选的旧房间照常运行，旧客户端可继续直接调用 `round.statusDone`。
 
 `choice.resolve` 提交 `action.choice.id`、选项 ID、当前视图的 `seq` 和新请求的 `requestId`。网络重试沿用原 ID 和参数。对手继续操作后也用原请求取回结果，不能按本席日志有无新增序号判断待选是否生效。续跑和原操作共用 `seq`、`batchId` 和撤销快照，同一个 `seq` 可以收到多份桌面更新。下一次待选有新的待选 ID。状态确认样板的 `finish` 完成本轮部署，`continue` 返回部署窗口。
 
@@ -1314,6 +1318,8 @@ type TableView = {
   pendingDefeat?: { figureId: string };
   statusDeployment?: { deployableGroupIds: string[]; reinforceableGroupIds: string[] };  // 战役状态阶段的 p1，按默认落点列可提交的组
   action: ActionContext;                    // 当前阶段、轮到谁和可做的事
+  undoRequest?: { requestId: string; requester: Seat; targetId: string; summary: string };
+  undoResult?: { requestId: string; status: "accepted" | "declined" | "cancelled" | "expired" };
   undoTarget?: { id: string; seat?: Seat; batchId?: string; seq?: number };
   groups: { id: string; owner: Seat; unitDefId: string; label: string; displayLabel?: string; activated: boolean;
             activationTokens: number; activationsUsed: number; figureIds: string[]; heroId?: string; attachedTokenCount?: number; setAside?: boolean;

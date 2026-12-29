@@ -246,6 +246,11 @@ public sealed class StoryVisibilityTests
         var officerView = await officer.View(view => view.Seq == privateAction.Seq, token);
         Assert.Equal("p1", officerView.UndoTarget?.Seat);
         Assert.Equal(officerView.UndoTarget?.Id, hiddenTarget.GetProperty("id").GetString());
+        Assert.Equal("requested", (await officer.Do(new { type = "undo" }, token)).UndoStatus);
+        var privateRequest = (await officer.View(v => v.UndoRequest != null, token)).UndoRequest!;
+        Assert.Equal("上一步操作", privateRequest.Summary);
+        Assert.True((await Do(new { type = "undo.answer", undoRequestId = privateRequest.RequestId, accept = false }))
+            .GetProperty("ok").GetBoolean());
         var group = await Do(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" });
         var placed = await View(group.GetProperty("seq").GetInt64());
         var groupTarget = placed.GetProperty("undoTarget");
@@ -275,7 +280,9 @@ public sealed class StoryVisibilityTests
 
         var undo = await Do(new { type = "undo", undoTargetId = doorView.GetProperty("undoTarget").GetProperty("id").GetString() });
         Assert.True(undo.GetProperty("ok").GetBoolean());
-        var nextTarget = (await View(undo.GetProperty("seq").GetInt64())).GetProperty("undoTarget");
+        var request = (await officer.View(v => v.UndoRequest?.Requester == "p2", token)).UndoRequest!;
+        var accepted = await officer.Do(new { type = "undo.answer", undoRequestId = request.RequestId, accept = true }, token);
+        var nextTarget = (await View(accepted.Seq!.Value)).GetProperty("undoTarget");
         Assert.Equal(revealed.GetProperty("undoTarget").GetProperty("id").GetString(),
             nextTarget.GetProperty("id").GetString());
 
