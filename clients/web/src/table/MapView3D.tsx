@@ -35,7 +35,6 @@ function seatColors(el: Element): Record<Owner, string> {
   return { p1: pick("p1"), p2: pick("p2"), neutral: pick("neutral") };
 }
 const ACCENT = 0xd8b169;
-const IN_RANGE = 0xff4f45;
 /** 地形和通行例外的提示色，和 2D 的 .map-hint 一样是淡紫。 */
 const HINT = 0xb994f0;
 /** 场景区域的点线，和 2D 的 .region-line 同色。 */
@@ -1686,12 +1685,15 @@ class Board3D {
       const b = new THREE.Vector3(x2, 0.42, y2);
       this.markLayer.add(tube(a, b, 0.022, 0xffe08a, true));
     }
-    // 棋子脚下的圈：选中的一圈黄，现在打得到的敌人一圈红。
+    // 棋子脚下的圈：选中的一圈黄，现在打得到的敌人是断成四段的白圈（红的会和红方底座混在一起）。
     for (const f of figures) {
-      const color = f.id === selectedId ? ACCENT : inRange?.includes(f.id) ? IN_RANGE : null;
-      if (color === null || f.x === null) continue;
+      const chosen = f.id === selectedId;
+      if ((!chosen && !inRange?.includes(f.id)) || f.x === null) continue;
       const r = Math.min(f.w, f.h) * 0.5;
-      const ring = new THREE.Mesh(new THREE.RingGeometry(r * 0.98, r * 1.12, 48), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, depthWrite: false }));
+      const ring = new THREE.Group();
+      const paint = new THREE.MeshBasicMaterial({ color: chosen ? ACCENT : 0xffffff, transparent: true, opacity: 0.95, depthWrite: false });
+      if (chosen) ring.add(new THREE.Mesh(new THREE.RingGeometry(r * 0.98, r * 1.12, 48), paint));
+      else for (let i = 0; i < 4; i++) ring.add(new THREE.Mesh(new THREE.RingGeometry(r * 1.1, r * 1.26, 16, 1, (i * Math.PI) / 2 - 0.5, 1), paint));
       ring.rotation.x = -Math.PI / 2;
       const st = this.stack.get(f.id);
       const k = st?.s ?? 1;
