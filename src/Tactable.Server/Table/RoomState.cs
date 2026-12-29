@@ -218,6 +218,7 @@ internal sealed record RoomState(
         var projectedFigures = figures.Select(figure =>
         {
             var display = GroupDisplay.Figure(Board, figure);
+            var unit = Package.Units.FirstOrDefault(definition => definition.Id == figure.UnitDefId);
             return figure with
             {
                 DisplayLabel = display == figure.Label ? null : display,
@@ -226,8 +227,8 @@ internal sealed record RoomState(
                 Evacuated = Board.Story?.EvacuatedFigures.Contains(figure.Id) == true,
                 Mobile = EffectRuntime.IsMobile(Board, figure),
                 // 旧存档可能留有缺少单位定义的在场棋子。
-                Speed = MissionInteractions.IsOnBoard(figure)
-                    && Package.Units.FirstOrDefault(definition => definition.Id == figure.UnitDefId) is { } unit
+                Endurance = unit is null ? null : ActionEngine.Endurance(this, Board, figure),
+                Speed = MissionInteractions.IsOnBoard(figure) && unit is not null
                     ? ActionEngine.Speed(this, Board, figure, unit) : null
             };
         }).ToArray();

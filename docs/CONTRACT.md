@@ -1326,7 +1326,7 @@ type TableView = {
             secretMarkers?: { id?: string; label?: string }[] }[];   // 暗放在组上的标记，一枚一项。对方和旁观者收到空对象
   figures: { id: string; groupId: string; owner: Seat; unitDefId: string; label: string; displayLabel?: string;
              x: number | null; y: number | null; w: number; h: number;
-             health?: number; speed?: number; damage: number; strain: number; conditions: string[];
+             health?: number; speed?: number; endurance?: number; damage: number; strain: number; conditions: string[];
              flags: Record<string, boolean>; defeated: boolean; evacuated?: true; evacuatedRound?: number;
              markers?: { id: string; label: string; count: number }[] }[];
   tokens: { id: string; defId: string | null; label: string; color: string | null;
@@ -1362,6 +1362,7 @@ type ActionContext = {
   actionsLeft: number;
   movementPoints: number;
   strainMoveUses: number;
+  strainMoveRemaining: number;
   available: ActionOption[];
   waitingFor: Seat | null;
   deploymentWindowSeat?: Seat | null;
@@ -1464,6 +1465,8 @@ type Roll = {
 开始激活项的 `targetLabels` 按组编号给出按钮名称。部署组和棋子的 `displayLabel` 在名称需要带组号时给出，否则用 `label`。同一方的公开同名组按桌面组顺序编号，已激活的组也在编号顺序里。未公开组在指挥官方视图排在公开组之后。激活、插入行动及棋子待选提示沿用同一编号。休息项只给战役英雄。可解除状态时，`figure.conditionDiscard` 项的 `targetIds` 列出当前棋子的状态编号。选定状态后用当前 `figureId` 和该 `conditionId` 提交。
 
 剧本部署窗口打开时，双方和旁观者都从 `action.deploymentWindowSeat` 读取部署方，目前为 `p1`。窗口关闭时该字段为 `null`，旧视图可以省略。激活途中开窗也会给出该字段，等待方可用它显示「等对方选择」。窗口可能还有别的方案，等待方不要写成部署。部署方从 `action.available` 读取 `status.deploy` 的候选组和 `status.deployDone`。允许增援的窗口还会给出 `status.reinforce` 及其候选组。两项仅对部署方提供。候选按剩余名额、独特单位限制、当前威胁与费用效果筛选，有能付清费用的选法才列出。预验不消耗费用或次数，手选落点仍由提交时校验。两项都没有候选也能完成部署。窗口另定了基础费用时，这两项各带整数 `baseCost`，对该项的所有候选组都适用，0 表示免费。没有另定时不带这个字段，按单位费用算。窗口内暂停普通行动和主动效果。部署费用提出待选时，先按 `action.choice` 处理，部署方字段仍然保留。
+
+`figures[].endurance` 是英雄当前的实际耐力，按健康或负伤面计算，含物品和属性修正。没有耐力的棋子省略。`action.strainMoveRemaining` 是本席现在能为当前英雄补的移动点数，取本次激活剩余次数和可支付疲劳的较小值。不能换点时给 0，包括等待对方、待选中和禁止移动时。
 
 `actionIndex` 和 `actionsLeft` 分别是当前棋子本次激活已用和剩余的行动数。`baseActions` 是开始激活时适用的基础行动数，包含失去行动能力或任务限制，不含激活中追加的行动。`movementPoints` 是当前棋子可花的移动点。`strainMoveUses` 是当前棋子本次激活已支付疲劳换点的次数。无激活或正在选择下一枚棋子时均为 0。旧存档的移动点和换点次数默认 0。
 
