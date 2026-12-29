@@ -4,12 +4,18 @@ namespace Tactable.Server.Table.Rules;
 
 internal sealed partial class RuleBatchContext
 {
-    internal bool StartMovement(FigureView figure, MovementFootprint[] footprints, int firstCost)
+    internal bool StartMovement(FigureView figure, MovementFootprint[] footprints, int firstCost, bool afterPayment = false)
     {
         var audience = StoryVisibility.CanSeeFigure(Board, figure.Id, null) ? null : figure.Owner;
         var movement = new PendingMovement(Board.Map.Id, Board.Activation?.Id, figure.Id, Seat, audience,
             MovementFootprint.Of(figure), footprints);
-        return ApplyMovementStep(movement, figure, firstCost);
+        // 先结算支付疲劳引发的响应，再从原地按现有续走规则逐步复核。
+        if (afterPayment)
+        {
+            batch.Movement = movement;
+            return true;
+        }
+        return ApplyMovementStep(movement, figure, firstCost, resuming: false);
     }
 
     private bool ContinueMovement()
@@ -34,7 +40,7 @@ internal sealed partial class RuleBatchContext
 
         Seat = movement.Seat;
         var previous = Story?.CaptureHookState();
-        ApplyMovementStep(movement, figure, cost);
+        ApplyMovementStep(movement, figure, cost, resuming: true);
         BoardActions.FollowObjectiveTokens(Board);
         if (previous is not null)
         {
@@ -102,7 +108,7 @@ internal sealed partial class RuleBatchContext
         return move.Reason is null ? (int?)move.Cost : null;
     }
 
-    private bool ApplyMovementStep(PendingMovement movement, FigureView figure, int cost)
+    private bool ApplyMovementStep(PendingMovement movement, FigureView figure, int cost, bool resuming)
     {
         var step = movement.NextStep;
         var next = movement.Footprints[step];
@@ -143,7 +149,7 @@ internal sealed partial class RuleBatchContext
 
         if (step + 1 < movement.Footprints.Length)
             batch.Movement = advanced;
-        else if (step > 0 || movement.ExitChecked)
+        else if (resuming)
         {
             var report = advanced.Report();
             Log("figure.move", $"移动 {GroupDisplay.Figure(Board, figure)}{LogLocation.To(Room, Board, cell.X, cell.Y)}，花费 {report.Cost} 点{report.ExtraText()}",

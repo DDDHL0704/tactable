@@ -891,18 +891,20 @@ internal static class ActionEngine
         return $"{figure.Label} 获得 {speed} 点移动";
     }
 
-    public static string BuyMovement(RuleBatchContext rules, string seat)
+    public static string BuyMovement(RuleBatchContext rules, string seat, int count = 1)
     {
-        var room = rules.Room;
         var board = rules.Board;
         var figure = RequireFigure(board, seat);
-        var state = board.ActionState;
-        var error = StrainMoveReason(room, board, figure);
-        if (error is not null)
-            throw new OperationError(error);
-        FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Pay, 1);
-        board.ActionState = state with { MovementPoints = state.MovementPoints + 1, StrainMoveUses = state.StrainMoveUses + 1 };
-        return $"{figure.Label} 支付 1 点疲劳，获得 1 点移动";
+        // 每点单独支付，保留两次换移动点各自的疲劳响应。
+        for (var i = 0; i < count; i++)
+        {
+            if (StrainMoveReason(rules.Room, board, figure) is { } error)
+                throw new OperationError(error);
+            var state = board.ActionState;
+            figure = FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Pay, 1);
+            board.ActionState = state with { MovementPoints = state.MovementPoints + 1, StrainMoveUses = state.StrainMoveUses + 1 };
+        }
+        return $"{figure.Label} 支付 {count} 点疲劳，获得 {count} 点移动";
     }
 
     internal static bool StoppedByPush(BoardState board, FigureView figure) =>
