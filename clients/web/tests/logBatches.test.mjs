@@ -96,3 +96,8 @@ test("标了别的种类的行，不因为措辞像就当成攻击结论", () =>
   const log = marked({ text: "步兵 1 受到 2 点攻击伤害" }, { text: "触发剧情「甲 攻击 乙，命中」。", kind: "story.trigger" });
   assert.deepEqual(logBatches(log)[0].summary, ["步兵 1 受到 2 点攻击伤害", "触发剧情「甲 攻击 乙，命中」。"]);
 });
+
+test("部署选完了只说部署了谁；还在选的时候说正在选", () => {
+  assert.deepEqual(batch("正在选部署位置", "部署 步兵 ×2，花费 7，威胁 8 → 1").summary, ["部署 步兵 ×2，花费 7，威胁 8 → 1"]);
+  assert.deepEqual(batch("正在选部署位置").summary, ["正在选部署位置"]);
+});

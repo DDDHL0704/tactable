@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import type { Owner, Seat, TableView } from "../api/types";
+import { storyDeploySeat } from "./activation";
 import { jumped, undid } from "./moments";
 
 export type Recap = {
@@ -49,12 +50,22 @@ export function recapOf(from: TableView, to: TableView, at: Recap["at"]): Recap 
   };
 }
 
+/** 开局还没摆完：选组、部署、摆英雄，谁先手说了也不能动。 */
+const settingUp = (v: TableView) => Boolean(v.action?.choice || storyDeploySeat(v));
+
 /** 还在激活，没在走轮末的流程：从这里往后的变化都算这次换轮带来的。 */
 const calm = (v: TableView) => v.phase !== "status" && !v.statusStarting && !v.statusEnding;
 
+type Said = { view: TableView; base: TableView; recap: Recap | null; /** 简报关了，开局还没摆完：摆完再报第几回合。 */ due?: boolean };
+
 /** 拿新的一份桌面和说过的比：要说就给出 recap。撤销了连没说完的也不说，从恢复后的桌面重新记；断线补上来的只报第几回合。 */
-export function nextRecap(was: { view: TableView; base: TableView; recap: Recap | null }, view: TableView): { view: TableView; base: TableView; recap: Recap | null } {
-  const { view: prev, base, recap } = was;
+export function nextRecap(was: Said, view: TableView): Said {
+  const next = turned(was, view);
+  if (!was.due || next.recap) return next;
+  return settingUp(view) ? { ...next, due: true } : { ...next, recap: plain(view) };
+}
+
+function turned({ view: prev, base, recap }: Said, view: TableView): Said {
   if (jumped(prev, view)) {
     if (view.round > prev.round) return { view, base: view, recap: plain(view) };
     // 断线时退回去的看不到撤销那一条：说着“这一轮打完”，桌面却还在激活。
@@ -66,9 +77,9 @@ export function nextRecap(was: { view: TableView; base: TableView; recap: Recap 
   return { view, base: calm(view) ? view : base, recap };
 }
 
-/** open 是开局关了简报，报一声第几回合；cut 是正说着被攻击、检定打断。 */
+/** open 是开局关了简报，报一声第几回合，还在摆就等摆完再报；cut 是正说着被攻击、检定打断。 */
 export function useRecap(view: TableView): { recap: Recap | null; open: () => void; done: () => void; cut: () => void } {
-  const ref = useRef({ view, base: view, recap: null as Recap | null });
+  const ref = useRef<Said>({ view, base: view, recap: null });
   const [, redraw] = useState(0);
   // 在渲染里算：它盖着地图时，这一步的变化要从第一次画出来就攒着。
   if (ref.current.view !== view) ref.current = nextRecap(ref.current, view);
@@ -76,5 +87,5 @@ export function useRecap(view: TableView): { recap: Recap | null; open: () => vo
     ref.current = { ...ref.current, recap };
     redraw((n) => n + 1);
   };
-  return { recap: ref.current.recap, open: () => set(plain(ref.current.view)), done: () => set(null), cut: () => ref.current.recap && isPlain(ref.current.recap) && set(null) };
+  return { recap: ref.current.recap, open: () => (settingUp(ref.current.view) ? void (ref.current.due = true) : set(plain(ref.current.view))), done: () => set(null), cut: () => ref.current.recap && isPlain(ref.current.recap) && set(null) };
 }
