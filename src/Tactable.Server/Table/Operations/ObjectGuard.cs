@@ -92,7 +92,7 @@ internal sealed partial class BoardActions
             return;
         }
         var actual = actions.ApplyObjectAttackDamage(context, guard.Target, guard.Damage, guard.Source,
-            guard.Audience, guard.Attacker, guarded: true, attackId: guard.AttackId);
+            guard.Audience, guard.Attacker, guard.PrimaryAttackId, guarded: true, attackId: guard.AttackId);
         // 只改本次攻击主目标的实伤。爆破和顺劈不能覆盖主目标，也不改骰面合计。
         if (board.Attack is { Completion: { } completion } attack && attack.Id == guard.PrimaryAttackId)
         {

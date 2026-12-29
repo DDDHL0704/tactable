@@ -266,7 +266,7 @@ internal sealed partial class EffectExecution
         };
 
         rules.Log("effect.test", $"「{AttributeNames.Display(roll.Label!)}」检定取得 {successes} 点，所需 {result.Required} 点。",
-            roll.TargetAudience);
+            roll.TargetAudience, kind: "check.result", rollId: roll.Id);
         if (test.Guard is { } guard)
         {
             BoardActions.ContinueObjectGuard(rules, guard, passed);

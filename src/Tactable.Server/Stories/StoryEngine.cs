@@ -203,7 +203,7 @@ internal sealed partial class StoryEngine
 
     internal void AdvanceRound(string? nextHeroGroupId)
     {
-        batch!.Log("round.statusDone", ModePreset.AdvanceCampaignRound(board, nextHeroGroupId));
+        batch!.Log("round.statusDone", ModePreset.AdvanceCampaignRound(board, nextHeroGroupId), kind: "round.start");
         ClearSignals();
         batch.Enqueue(RuleTiming.RoundStart, $"round-start:{board.Round}");
     }
@@ -270,6 +270,8 @@ internal sealed partial class StoryEngine
         var log = entries.TakeLast(200).Select(entry => new LogEntry(0, room.UpdatedAt, null, entry.Text, false)
         {
             Audience = entry.Audience,
+            Kind = entry.Kind,
+            RollId = entry.RollId,
             Movement = entry.Movement
         }).ToList();
         return room with { Log = log, InitialStoryLogs = entries };
@@ -774,7 +776,7 @@ internal sealed partial class StoryEngine
         if (choiceSeat is not null)
             return new("event", $"{room.Seats[choiceSeat].Label}选择了「{name}」。", item.Audience);
         reason ??= DescribeEventTrigger(item.When, timing);
-        return new("event", $"{reason}，触发剧情「{name}」。", item.Audience);
+        return new("event", $"{reason}，触发剧情「{name}」。", item.Audience, Kind: "story.trigger");
     }
 
     private string DescribeEventTrigger(StoryCondition condition, string? timing) => timing switch

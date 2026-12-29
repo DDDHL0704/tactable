@@ -444,7 +444,7 @@ internal static class ActionEngine
                 var text = rules.Room.Mode == "campaign"
                     ? ModePreset.AdvanceCampaignRound(board)
                     : FinishSkirmishStatus(rules);
-                rules.Log("round.end", text);
+                rules.Log("round.end", text, kind: "round.start");
                 previous = null;
                 continue;
             }
@@ -529,7 +529,7 @@ internal static class ActionEngine
                 return;
             }
 
-            rules.Log("round.status", StartStatus(rules));
+            rules.Log("round.status", StartStatus(rules), kind: "round.status");
         }
     }
 

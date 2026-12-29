@@ -43,7 +43,8 @@ internal static class FigureDamage
                 Others = [.. steps.Others, new(figureId, GroupDisplay.Figure(context.Board, figure), suffered, attackReason)]
             }, attackId, secondaryOnly: true);
         return ResolveDamage(context, figure, figure with { Damage = checked(figure.Damage + suffered) },
-            audience, suffered > 0 ? sourceFigureId : null, halfVictoryPoints, suffered > 0 && !directDefeat);
+            audience, suffered > 0 ? sourceFigureId : null, halfVictoryPoints, suffered > 0 && !directDefeat,
+            primaryAttackSeat is null ? null : attackId);
     }
 
     internal static int SufferedDamage(BoardState board, FigureView figure, PackageDef package, int amount,
@@ -304,7 +305,7 @@ internal static class FigureDamage
             && context.Board.Figures.Find(item => item.Id == figureId) is { X: not null, Y: not null } figure
             && HasLethalDamage(figure, context.Room.Package))
             ResolveDamage(context, figure, figure, deferred.Audience, deferred.SourceFigureId,
-                deferred.HalfVictoryPoints, deferred.FromDamage);
+                deferred.HalfVictoryPoints, deferred.FromDamage, deferred.PrimaryAttackId);
     }
 
     internal static bool IsHero(RoomState room, BoardState board, FigureView figure) =>
@@ -328,7 +329,7 @@ internal static class FigureDamage
 
     private static FigureView ResolveDamage(RuleBatchContext context, FigureView before, FigureView after,
         string? audience = null, string? sourceFigureId = null, bool halfVictoryPoints = false,
-        bool? fromDamage = null)
+        bool? fromDamage = null, string? primaryAttackId = null)
     {
         // 直接击败也借用满伤流程。只有实际承受致命伤害才提供手牌响应。
         var suffered = fromDamage ?? after.Damage > before.Damage;
@@ -351,9 +352,9 @@ internal static class FigureDamage
         {
             // 记住致命伤害的来源，激活结束时沿用同一次击败的归属。
             if (after.Damage > before.Damage)
-                deferred[after.Id] = new(audience, sourceFigureId, halfVictoryPoints, suffered);
+                deferred[after.Id] = new(audience, sourceFigureId, halfVictoryPoints, suffered, primaryAttackId);
             else
-                deferred.TryAdd(after.Id, new(audience, sourceFigureId, halfVictoryPoints, suffered));
+                deferred.TryAdd(after.Id, new(audience, sourceFigureId, halfVictoryPoints, suffered, primaryAttackId));
             return after;
         }
         deferred.Remove(after.Id);
@@ -366,14 +367,15 @@ internal static class FigureDamage
         // 记录造成最后一点伤害的来源，待选和重连后仍用这枚棋子。
         var window = new EffectWindow(visibility ?? after.Owner, FigureId: after.Id,
             Values: EffectRuntime.Fields(("defeat.audience", visibility), ("defeat.source", sourceFigureId),
-                ("defeat.halfVictoryPoints", halfVictoryPoints), ("defeat.fromDamage", suffered)));
+                ("defeat.halfVictoryPoints", halfVictoryPoints), ("defeat.fromDamage", suffered),
+                ("defeat.attackId", primaryAttackId)));
         if (context.Enqueue(timing, $"defeat:{after.Id}:{RoomState.NewId()}",
             JsonSerializer.SerializeToElement(window, Database.Json), DefeatContinuation))
         {
             context.PendingDefeats.Add(after.Id);
             return after;
         }
-        return Defeat(context, after, audience, sourceFigureId, halfVictoryPoints);
+        return Defeat(context, after, audience, sourceFigureId, halfVictoryPoints, primaryAttackId);
     }
 
     internal static void CompleteDefeat(RuleBatchContext context, RuleTrigger trigger)
@@ -391,11 +393,12 @@ internal static class FigureDamage
         if (figure is not null && CanConfirmDefeat(context.Room, context.Board, figure))
             Defeat(context, figure, EffectRuntime.Text(values["defeat.audience"]),
                 EffectRuntime.Text(values.GetValueOrDefault("defeat.source")),
-                values.GetValueOrDefault("defeat.halfVictoryPoints").ValueKind == JsonValueKind.True);
+                values.GetValueOrDefault("defeat.halfVictoryPoints").ValueKind == JsonValueKind.True,
+                EffectRuntime.Text(values.GetValueOrDefault("defeat.attackId")));
     }
 
     private static FigureView Defeat(RuleBatchContext context, FigureView figure, string? audience,
-        string? sourceFigureId, bool halfVictoryPoints)
+        string? sourceFigureId, bool halfVictoryPoints, string? primaryAttackId)
     {
         if (SetAsideInsteadOfDefeat(context.Room, context.Board, figure) is { } removed)
         {
@@ -415,6 +418,8 @@ internal static class FigureDamage
             : null;
         var result = ResolveDefeat(context.Room, context.Board, figure);
         EnqueueDefeat(context, figure, result, audience, tokens, sourceFigureId, observers, halfVictoryPoints);
+        BoardActions.NoteTargetOutcome(context.Board, primaryAttackId, result.Kind.ToString().ToLowerInvariant(),
+            StoryVisibility.Intersect(audience, Audience(context.Board, figure.Id)));
         return result.Figure;
     }
 

@@ -38,6 +38,7 @@ internal sealed partial class RoomService
 
         var previous = room.Board;
         long? undoneSeq = null;
+        string? kind = null;
         string type;
         string text;
         BoardState board;
@@ -92,6 +93,8 @@ internal sealed partial class RoomService
                 if (type == "campaign.useAgenda")
                 {
                     (agenda, text) = UseAgenda(room, board, seat, client.PlayerId, input);
+                    if (agenda.Action == "reveal")
+                        kind = "agenda.reveal";
                 }
                 else
                 {
@@ -100,6 +103,9 @@ internal sealed partial class RoomService
                     var payOnSelection = new BoardActions(room, board, seat, input, rules).PaysInteractionOnSelection(type);
                     var action = ActionEngine.BeginAction(rules, type, input, payOnSelection);
                     (text, audience) = ApplyOperation(rules, client, type, input);
+                    if (type == "round.end" && (room.Mode == "campaign" ||
+                        previous.Phase != BoardState.StatusPhase && board.Phase == BoardState.StatusPhase))
+                        kind = "round.status";
                     text = WithCorrection(rules, type, input, text, audience);
                     if (!payOnSelection && board.SkirmishReadySeats is null)
                         EffectRuntime.AfterOperation(rules, type, input, action);
@@ -117,7 +123,7 @@ internal sealed partial class RoomService
             if (board.SkirmishReadySeats is not null)
                 audience = StoryVisibility.Only(seat);
             var recorded = RecordOperation(room.WithBoard(board) with { PendingBatch = pending }, seat,
-                text, undoneSeq, storyActions, audience, batchId, movement: movement);
+                text, undoneSeq, storyActions, audience, batchId, movement: movement, kind: kind);
             var snapshots = room.UndoSnapshots.ToList();
             if (undoneSeq is not null)
                 snapshots.RemoveAt(snapshots.Count - 1);
@@ -551,7 +557,7 @@ internal sealed partial class RoomService
 
     private static RoomState RecordOperation(RoomState room, string seat, string text, long? undoneSeq = null,
         IReadOnlyList<StoryLog>? storyActions = null, string? audience = null, string? batchId = null,
-        bool continuing = false, MovementView? movement = null)
+        bool continuing = false, MovementView? movement = null, string? kind = null)
     {
         var seq = continuing ? room.Seq : room.Seq + 1;
         batchId ??= RoomState.NewId();
@@ -559,6 +565,8 @@ internal sealed partial class RoomService
         {
             BatchId = batchId,
             Audience = audience,
+            Kind = undoneSeq.HasValue ? "undo" : kind,
+            UndoneSeq = undoneSeq,
             Movement = movement
         };
         var details = (storyActions ?? []).TakeLast(199).ToArray();
@@ -572,6 +580,8 @@ internal sealed partial class RoomService
         {
             BatchId = batchId,
             Audience = detail.Audience,
+            Kind = detail.Kind,
+            RollId = detail.RollId,
             Movement = detail.Movement
         }));
         return room with { Seq = seq, Log = log };

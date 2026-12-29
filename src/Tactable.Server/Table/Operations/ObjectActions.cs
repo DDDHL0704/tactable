@@ -199,13 +199,17 @@ internal sealed partial class BoardActions
         if (retain)
             damage = Math.Min(damage, health - previous);
 
-        rules.Log("attack.damage", $"{label} 受到 {damage} 点{DamageLabel(source)}伤害", audience);
+        rules.Log("attack.damage", $"{label} 受到 {damage} 点{DamageLabel(source)}伤害", audience,
+            kind: primaryAttackId is null ? null : "attack.primary", rollId: primaryAttackId);
         NoteObjectDamage(target, token, label, damage, SecondaryReason(source), audience, attackId);
         if (retain || previous + (long)damage < health)
         {
             ChangeDamage(token, door, state, damage);
+            return damage;
         }
-        else if (token is not null)
+
+        NoteTargetOutcome(board, primaryAttackId, "defeated", audience);
+        if (token is not null)
         {
             if (rules.Story is { } story)
                 story.RemoveStoryToken(token, "destroyed", seat);

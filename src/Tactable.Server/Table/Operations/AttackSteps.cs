@@ -9,14 +9,22 @@ public sealed record AttackSteps(DieSource[] AttackSources, AttackBonus[] Modifi
     StepReroll[] Rerolls, StepHealth? Target, StepOther[] Others, StepCondition[] Conditions)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TargetOutcome { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TargetOutcomeAudience { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PreviewDie[]? RemovedAttackDice { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PreviewDie[]? RemovedDefenseDice { get; init; }
 
-    internal AttackSteps For(string? seat) => Others.Any(o => o.Audience is not null)
-        ? this with { Others = [.. Others.Where(o => StoryVisibility.Allows(o.Audience, seat))
-            .Select(o => o with { Audience = null })] }
-        : this;
+    internal AttackSteps For(string? seat) =>
+        TargetOutcomeAudience is null && !Others.Any(o => o.Audience is not null) ? this : this with
+        {
+            TargetOutcome = StoryVisibility.Allows(TargetOutcomeAudience, seat) ? TargetOutcome : null,
+            TargetOutcomeAudience = null,
+            Others = [.. Others.Where(o => StoryVisibility.Allows(o.Audience, seat))
+                .Select(o => o with { Audience = null })]
+        };
 }
 public sealed record DieSource(int DieIndex, string Source);
 public sealed record StepAccuracy(int Dice, int Modifiers, int Surge, int Total, int? Need);
@@ -45,6 +53,19 @@ internal sealed partial class BoardActions
         var index = board.Rolls.FindIndex(r => r.Id == attackId && (!secondaryOnly || r.TargetFigureId != figureId));
         if (index >= 0 && board.Rolls[index] is { Steps: { } steps } roll)
             board.Rolls[index] = roll with { Steps = change(steps) };
+    }
+
+    // 击败可能在反击后才确认，只回填引发这次击败的骰卡。
+    internal static void NoteTargetOutcome(BoardState board, string? attackId, string outcome, string? audience)
+    {
+        if (attackId is null)
+            return;
+        var index = board.Rolls.FindIndex(r => r.Id == attackId);
+        if (index >= 0 && board.Rolls[index] is { Steps: { } steps } roll)
+            board.Rolls[index] = roll with
+            {
+                Steps = steps with { TargetOutcome = outcome, TargetOutcomeAudience = audience }
+            };
     }
 
     private void NoteObjectDamage(AttackTarget target, TokenView? token, string label, int damage, string reason,
@@ -121,7 +142,11 @@ internal sealed partial class BoardActions
         var prior = roll.Steps;
         // 同一窗口的伤害、状态可能在本地的掷骰快照之后发生。
         if (prior is not null && CurrentAttackRoll.Steps is { } latest)
-            prior = prior with { Others = latest.Others, Conditions = latest.Conditions };
+            prior = prior with
+            {
+                Others = latest.Others, Conditions = latest.Conditions,
+                TargetOutcome = latest.TargetOutcome, TargetOutcomeAudience = latest.TargetOutcomeAudience
+            };
         var spent = purchases ?? prior?.SurgesSpent ?? [];
         var m = roll.Modifiers;
         // 追加攻击给的初始修正先于目标选择，等目标确定后再写来源。旧存档已写好的来源保持原样。
@@ -165,6 +190,8 @@ internal sealed partial class BoardActions
                 resolution?.Outcome?.Damage ?? roll.Tally?.NetDamage ?? 0),
             CurrentAttack.StepRerolls, target, prior?.Others ?? [], prior?.Conditions ?? [])
         {
+            TargetOutcome = prior?.TargetOutcome,
+            TargetOutcomeAudience = prior?.TargetOutcomeAudience,
             RemovedAttackDice = prior?.RemovedAttackDice,
             RemovedDefenseDice = prior?.RemovedDefenseDice
         };

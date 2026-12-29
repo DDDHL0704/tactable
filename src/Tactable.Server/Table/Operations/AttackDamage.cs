@@ -45,7 +45,7 @@ internal sealed partial class BoardActions
                 "zero" => 0,
                 "strain" => ApplyAttackStrain(rules, target, outcome.Damage, audience),
                 _ when state.GuardedDamage is { } amount => ApplyObjectAttackDamage(rules, target, amount, "attack",
-                    StoryVisibility.Intersect(audience, AttackAudience(state.AttackerId, target)), state.AttackerId, guarded: true),
+                    StoryVisibility.Intersect(audience, AttackAudience(state.AttackerId, target)), state.AttackerId, state.Id, guarded: true),
                 _ => ApplyAttackDamage(rules, target, outcome.Damage, "attack", audience, damagedFigures, state.Id)
             };
             if (state.DamageReplacement is { } replacement)
@@ -146,7 +146,8 @@ internal sealed partial class BoardActions
             Applied = true, Seed = Convert.ToHexStringLower(state.Seed), AttackDetails = details,
             DamageSuffered = completion.DamageSuffered
         });
-        rules.Log(RuleTiming.AttackAfter, $"{roll.Label}，{completion.Summary} {string.Join(" ", details)}", audience);
+        rules.Log(RuleTiming.AttackAfter, $"{roll.Label}，{completion.Summary} {string.Join(" ", details)}", audience,
+            kind: "attack.result", rollId: roll.Id);
         var values = new Dictionary<string, JsonElement>(completion.Window.Values!);
         values["attack.target.conditionsApplied"] = JsonSerializer.SerializeToElement(targetConditionsApplied.Distinct().ToArray());
         FinishAttackWindow(rules, state.Id, completion.Window with { Values = values }, audience);
@@ -403,10 +404,11 @@ internal sealed partial class BoardActions
         if (suffered == 0)
             return 0;
 
-        rules.Log("attack.damage", $"{GroupDisplay.Figure(board, figure)} 受到 {suffered} 点{DamageLabel(source)}伤害", audience);
+        rules.Log("attack.damage", $"{GroupDisplay.Figure(board, figure)} 受到 {suffered} 点{DamageLabel(source)}伤害", audience,
+            kind: primaryAttackId is null ? null : "attack.primary", rollId: primaryAttackId);
         damagedFigures.Add(figure.Id);
         FigureDamage.ApplyDamage(rules, figure.Id, suffered, audience, sourceFigureId: CurrentAttack.AttackerId,
-            primaryAttackSeat: primarySeat, attackReason: source);
+            primaryAttackSeat: primarySeat, attackReason: source, attackId: primaryAttackId);
         return suffered;
     }
 
