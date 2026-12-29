@@ -45,6 +45,8 @@ internal sealed partial class RoomService
         string? audience = null;
         AgendaChange? agenda = null;
         MovementView? movement = null;
+        int? order = null;
+        LogChange[]? changes = null;
         IReadOnlyList<StoryLog>? storyActions = null;
         var batchId = RoomState.NewId();
         RuleBatch? pending = null;
@@ -150,12 +152,14 @@ internal sealed partial class RoomService
                         SkirmishScoring.Update(rules, previous);
                     storyActions = RuleLogs(rules);
                     movement = rules.OperationMovement;
+                    order = rules.OperationOrder;
+                    changes = rules.TakeChanges();
                 }
             }
             if (board.SkirmishReadySeats is not null)
                 audience = StoryVisibility.Only(seat);
             var recorded = RecordOperation(room.WithBoard(board) with { PendingBatch = pending }, seat,
-                text, undoneSeq, storyActions, audience, batchId, movement: movement, kind: kind);
+                text, undoneSeq, storyActions, audience, batchId, movement: movement, kind: kind, changes: changes, order: order);
             var snapshots = room.UndoSnapshots.ToList();
             if (undoneSeq is not null)
                 snapshots.RemoveAt(snapshots.Count - 1);
@@ -262,7 +266,8 @@ internal sealed partial class RoomService
         var resumed = room.WithBoard(board) with { PendingBatch = batch.Choice is null ? null : batch,
             UndoSnapshots = snapshots };
         resumed = RecordOperation(resumed, seat, "完成规则选择", storyActions: storyActions,
-            batchId: batch.Id, continuing: !startsDeployment);
+            batchId: batch.Id, continuing: !startsDeployment, changes: rules.TakeChanges(),
+            movement: rules.OperationMovement, order: rules.OperationOrder);
         room = Save(WithReplay(resumed, requestId, player, result),
             startsDeployment ? choice.HandlerId : null, storyActions: storyActions);
         Log(room, seat, "choice.resolve");
@@ -606,7 +611,8 @@ internal sealed partial class RoomService
 
     private static RoomState RecordOperation(RoomState room, string seat, string text, long? undoneSeq = null,
         IReadOnlyList<StoryLog>? storyActions = null, string? audience = null, string? batchId = null,
-        bool continuing = false, MovementView? movement = null, string? kind = null)
+        bool continuing = false, MovementView? movement = null, string? kind = null, LogChange[]? changes = null,
+        int? order = null)
     {
         var seq = continuing ? room.Seq : room.Seq + 1;
         batchId ??= RoomState.NewId();
@@ -616,13 +622,19 @@ internal sealed partial class RoomService
             Audience = audience,
             Kind = undoneSeq.HasValue ? "undo" : kind,
             UndoneSeq = undoneSeq,
+            Order = order,
+            Changes = changes,
             Movement = movement
         };
         var details = (storyActions ?? []).TakeLast(199).ToArray();
         // 公开互动的结果已写进操作摘要，同一条明细不重复显示。
         if (audience is null && details is [{ Type: "interact" or "token.pickup" or "token.claimSupply", Audience: null } first, ..]
             && first.Text == text)
+        {
+            if (first.Changes is not null)
+                entry = entry with { Changes = [.. changes ?? [], .. first.Changes] };
             details = details[1..];
+        }
         var log = room.Log.TakeLast(199 - details.Length).Select(item => item.Seq == undoneSeq ? item with { Undone = true } : item).ToList();
         log.Add(entry);
         log.AddRange(details.Select(detail => new LogEntry(seq, entry.At, seat, detail.Text, false)
@@ -631,6 +643,8 @@ internal sealed partial class RoomService
             Audience = detail.Audience,
             Kind = detail.Kind,
             RollId = detail.RollId,
+            Order = detail.Order,
+            Changes = detail.Changes,
             Movement = detail.Movement
         }));
         return room.FinishUndoRequest(undoneSeq is null ? "expired" : "accepted") with { Seq = seq, Log = log };
@@ -711,6 +725,27 @@ internal sealed partial class RoomService
             return value.ValueKind == JsonValueKind.Undefined ? null : value.Deserialize<RewardRecipient[]>(Database.Json);
         }
     }
+
+    public Task Activity(string connectionId, string kind) => Locked(() =>
+    {
+        if (kind is not ("move" or "attack" or "none") || !TryGetClient(connectionId, out var room, out var client))
+            return false;
+        var board = room.Board;
+        var seat = room.SeatOf(client.PlayerId);
+        if (seat is null || board.Phase != BoardState.ActivationPhase || board.SkirmishReadySeats is not null
+            || board.SkirmishResult is not null || board.Story?.ResultId is not null
+            || room.CampaignTaskStatus == RoomState.SettledTask || board.Story?.DeploymentWindowOpen == true
+            || room.PendingBatch?.Choice is not null || room.UndoRequest is not null
+            || BoardActions.ActivationTurn(board) != seat
+            || board.Activation is { } active && !StoryVisibility.CanSeeGroup(board, active.GroupId, null)
+            || !client.Push.AcceptActivity(seat, room.Seq, kind))
+            return false;
+
+        var activity = new { seat, room.Seq, kind };
+        foreach (var receiver in clients.Values.Where(other => other.RoomId == room.RoomId && other != client))
+            receiver.Push.Send(room.RoomId, room.SeatOf(receiver.PlayerId), "ActivityChanged", activity);
+        return true;
+    });
 
     public Task Ping(string connectionId, int x, int y) => Locked(() =>
     {

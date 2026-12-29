@@ -581,7 +581,7 @@ internal sealed partial class EffectExecution
         if (Board.Story is not null || !token.FaceUp || !state.Steps.Skip(1).Any(step => step.Operation.Type == "placeToken"
             && EffectRuntime.Text(step.Operation.Arguments?.GetValueOrDefault("tokenDefId") ?? default) == token.DefId))
             return false;
-        state.LiftedTokens.Add(new(token.DefId!, token.Label, new(token.X, token.Y)));
+        state.LiftedTokens.Add(new(token.DefId!, token.Label, new(token.X, token.Y), token.Id));
         return true;
     }
 
@@ -589,7 +589,8 @@ internal sealed partial class EffectExecution
     private void LogLiftedAsRemoved(string? defId = null)
     {
         foreach (var token in state.LiftedTokens.Where(token => defId is null || token.DefId == defId))
-            rules.Log("token.remove", $"移除标记物 {token.Label}", Audience);
+            rules.Log("token.remove", $"移除标记物 {token.Label}", Audience,
+                changes: token.Id is { } id ? [new("token.remove", TokenId: id)] : null);
         state.LiftedTokens.RemoveAll(token => defId is null || token.DefId == defId);
     }
 

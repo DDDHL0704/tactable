@@ -292,7 +292,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         }
         board.Figures[index] = figure with { X = x, Y = y };
         if (rules is not null)
-            rules.OperationMovement = MovementView.Place(figure, board.Figures[index]);
+            rules.RecordMovement(MovementView.Place(figure, board.Figures[index]));
         if (massiveDeployment)
             DeploymentPush(rules, figure);
         if (x is null && GroupAttachments.OffMap(board, figure.GroupId))
@@ -329,6 +329,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         var adjusted = ApplyFigureAdjustment(room, board, figure, input.OptionalInt("damage") ?? 0,
             input.OptionalInt("strain") ?? 0, added, removed, flags);
         board.Figures[index] = adjusted;
+        rules?.NoteFigure(figure, adjusted);
         FigureConditionHooks.NotifyConditionChanges(rules, adjusted, figure.Conditions, adjusted.Conditions);
         if (FigureDamage.IsHero(room, board, figure))
         {

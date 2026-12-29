@@ -32,7 +32,8 @@ internal sealed partial class EffectExecution
             || ClosedEffectDoor(target) is not { } door)
             return;
         DoorObjects.Open(Board, door);
-        rules.Log("door.open", $"{EffectLabel}，打开{DoorLabel.ForLog(rules.Room, Board, door)}");
+        rules.Log("door.open", $"{EffectLabel}，打开{DoorLabel.ForLog(rules.Room, Board, door)}",
+            changes: [new("door.open", DoorId: door.Id)]);
         state.Changed = true;
     }
 

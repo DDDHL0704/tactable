@@ -9,6 +9,21 @@ internal sealed class RoomPush(HubCallerContext caller, IClientProxy proxy, ILog
     private long viewOrder;
     public long ViewOrder => viewOrder;
 
+    private (string Seat, long Seq, string Kind)? lastActivity;
+    private long lastActivityTime;
+
+    // 只限流同一步的重复动向，切换和清除必须立即送到。
+    public bool AcceptActivity(string seat, long seq, string kind)
+    {
+        var now = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (kind != "none" && lastActivity is { } last && last == (seat, seq, kind)
+            && System.Diagnostics.Stopwatch.GetElapsedTime(lastActivityTime, now) < TimeSpan.FromSeconds(1))
+            return false;
+        lastActivity = (seat, seq, kind);
+        lastActivityTime = now;
+        return true;
+    }
+
     // 进房响应和推送共用同一连接内的顺序。待选、聊天、换座不会推进操作序号。
     public TableView Stamp(TableView view) => view with { ViewOrder = ++viewOrder };
     public Task Pending { get; private set; } = Task.CompletedTask;

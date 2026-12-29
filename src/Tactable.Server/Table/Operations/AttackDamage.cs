@@ -150,7 +150,8 @@ internal sealed partial class BoardActions
             DamageSuffered = completion.DamageSuffered
         });
         rules.Log(RuleTiming.AttackAfter, $"{roll.Label}，{completion.Summary} {string.Join(" ", details)}", audience,
-            kind: "attack.result", rollId: roll.Id);
+            kind: "attack.result", rollId: roll.Id,
+            changes: state.DamageReplacement == "strain" ? rules.TakeChanges(target.Id) : null);
         var values = new Dictionary<string, JsonElement>(completion.Window.Values!);
         values["attack.target.conditionsApplied"] = JsonSerializer.SerializeToElement(targetConditionsApplied.Distinct().ToArray());
         FinishAttackWindow(rules, state.Id, completion.Window with { Values = values }, audience);
@@ -307,9 +308,10 @@ internal sealed partial class BoardActions
         if (suffered == 0)
             return;
         var targetAudience = StoryVisibility.Intersect(audience, FigureDamage.Audience(board, figure.Id));
-        rules!.Log("attack.damage", $"{GroupDisplay.Figure(board, figure)} 受到 {suffered} 点{DamageLabel(kind)}伤害", targetAudience);
+        rules!.Log("attack.damage", $"{GroupDisplay.Figure(board, figure)} 受到 {suffered} 点{DamageLabel(kind)}伤害", targetAudience,
+            changes: [new("damage", figure.Id, Amount: suffered, SourceFigureId: sourceFigureId)]);
         FigureDamage.ApplyDamage(rules, figure.Id, suffered, targetAudience, sourceFigureId: sourceFigureId,
-            attackReason: SecondaryReason(kind), attackId: attackId);
+            attackReason: SecondaryReason(kind), attackId: attackId, reported: true);
     }
 
     private void ApplyEffectAreaDamage(RuleBatchContext rules, string? audience, HashSet<string> damagedFigures,
@@ -364,7 +366,8 @@ internal sealed partial class BoardActions
                     board.Effects.TimedConditions.Add(new(figure.Id, added.InstanceId, scope, period));
                 }
                 applied.Add(id);
-                rules.Log("attack.condition", $"{GroupDisplay.Figure(board, figure)} 获得 {ConditionNames([id])}", audience);
+                rules.Log("attack.condition", $"{GroupDisplay.Figure(board, figure)} 获得 {ConditionNames([id])}", audience,
+                    changes: rules.TakeChanges(figure.Id));
             }
             figure = after;
         }
@@ -378,7 +381,8 @@ internal sealed partial class BoardActions
         if (outcome.RecoverStrain > 0 && FigureDamage.Endurance(room, board, figure) is not null)
             next = FigureDamage.ChangeStrain(rules, attackerId, StrainMode.Recover, outcome.RecoverStrain);
         if (next.Damage != figure.Damage || next.Strain != figure.Strain)
-            rules.Log("attack.recover", $"{GroupDisplay.Figure(board, figure)} 恢复 {figure.Damage - next.Damage} 点伤害和 {figure.Strain - next.Strain} 点疲劳", audience);
+            rules.Log("attack.recover", $"{GroupDisplay.Figure(board, figure)} 恢复 {figure.Damage - next.Damage} 点伤害和 {figure.Strain - next.Strain} 点疲劳", audience,
+                changes: rules.TakeChanges(figure.Id));
     }
 
     private int ApplyAttackStrain(RuleBatchContext rules, AttackTarget target, int amount, string? audience)
@@ -408,10 +412,11 @@ internal sealed partial class BoardActions
             return 0;
 
         rules.Log("attack.damage", $"{GroupDisplay.Figure(board, figure)} 受到 {suffered} 点{DamageLabel(source)}伤害", audience,
-            kind: primaryAttackId is null ? null : "attack.primary", rollId: primaryAttackId);
+            kind: primaryAttackId is null ? null : "attack.primary", rollId: primaryAttackId,
+            changes: [new("damage", figure.Id, Amount: suffered, SourceFigureId: CurrentAttack.AttackerId)]);
         damagedFigures.Add(figure.Id);
         FigureDamage.ApplyDamage(rules, figure.Id, suffered, audience, sourceFigureId: CurrentAttack.AttackerId,
-            primaryAttackSeat: primarySeat, attackReason: source, attackId: primaryAttackId);
+            primaryAttackSeat: primarySeat, attackReason: source, attackId: primaryAttackId, reported: true);
         return suffered;
     }
 
@@ -423,7 +428,8 @@ internal sealed partial class BoardActions
         FigureConditionHooks.NotifyConditionChanges(rules, current, figure.Conditions, current.Conditions, CurrentAttack.AttackerId);
         var added = current.Conditions.Except(figure.Conditions).ToArray();
         if (added.Length > 0)
-            rules.Log("attack.condition", $"{GroupDisplay.Figure(board, figure)} 获得 {ConditionNames(added)}", audience);
+            rules.Log("attack.condition", $"{GroupDisplay.Figure(board, figure)} 获得 {ConditionNames(added)}", audience,
+                changes: rules.TakeChanges(figure.Id));
         return added;
     }
 }

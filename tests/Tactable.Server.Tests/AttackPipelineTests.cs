@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.SignalR.Client;
+using System.Threading.Channels;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -13,6 +15,49 @@ namespace Tactable.Server.Tests;
 
 public sealed class AttackPipelineTests
 {
+    [Fact]
+    public async Task OnlyPublicTurnActivityReachesSpectatorsWithoutAdvancingTheRoom()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 1);
+        await using var player = new TableSession(app);
+        await using var other = new TableSession(app);
+        await using var viewer = TableClient.ConnectTo(app);
+        var messages = Channel.CreateUnbounded<string>();
+        viewer.On<JsonElement>("ActivityChanged", data => messages.Writer.TryWrite(
+            $"{data.GetProperty("seat")}:{data.GetProperty("seq")}:{data.GetProperty("kind")}"));
+        // 标点走同一条推送队列，用来确认之前的消息已经到齐。
+        viewer.On<JsonElement>("Pinged", _ => messages.Writer.TryWrite("ping"));
+        await viewer.StartAsync(token);
+        await viewer.InvokeAsync<TableView>("JoinRoom", room, Guid.NewGuid().ToString(), "旁观", token);
+        await player.Join(room, "红方", "p1", token);
+        await other.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(other, "p2-unit-1", "p2", 3, 1, token);
+        var active = await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        await other.Invoke<object?>("Activity", ["move"], token);
+        await player.Invoke<object?>("Activity", ["attack"], token);
+        await player.Invoke<object?>("Activity", ["attack"], token);
+        await Task.Delay(TimeSpan.FromMilliseconds(1050), token);
+        await player.Invoke<object?>("Activity", ["attack"], token);
+        await player.Invoke<object?>("Activity", ["move"], token);
+        await player.Invoke<object?>("Activity", ["none"], token);
+        var pending = await player.Apply(Attack(attacker.Id, target.Id), token);
+        Assert.Equal(active.Seq + 1, pending.Seq);
+        Assert.NotNull(pending.Action.Choice);
+        await using var fresh = new TableSession(app, player.PlayerId);
+        await fresh.Connect(room, "红方", token);
+        await fresh.Invoke<object?>("Activity", ["move"], token);
+        await fresh.Invoke<object?>("Ping", [0, 0], token);
+        Assert.Equal($"p1:{active.Seq}:attack", await messages.Reader.ReadAsync(token));
+        Assert.Equal($"p1:{active.Seq}:attack", await messages.Reader.ReadAsync(token));
+        Assert.Equal($"p1:{active.Seq}:move", await messages.Reader.ReadAsync(token));
+        Assert.Equal($"p1:{active.Seq}:none", await messages.Reader.ReadAsync(token));
+        Assert.Equal("ping", await messages.Reader.ReadAsync(token));
+    }
+
     [Fact]
     public async Task UndoRestoresCombatFacesAcrossTargetsWithoutExposingRandomState()
     {
@@ -4157,6 +4202,9 @@ public sealed class AttackPipelineTests
         Assert.Equal(0, steps.Target.After);
         Assert.Equal("defeated", steps.TargetOutcome);
         Assert.Equal(completed.Id, Assert.Single(current.Log, line => line.Kind == "attack.result").RollId);
+        var firstRoll = rolled.Log.First(line => line.RollId == completed.Id);
+        Assert.NotNull(firstRoll.Order);
+        Assert.True(firstRoll.Order < Assert.Single(current.Log, line => line.Kind == "attack.result").Order);
         Assert.Equal(completed.Id, Assert.Single(current.Log, line => line.Kind == "attack.primary").RollId);
 
         Assert.Contains(steps.Conditions, c => c == new StepCondition(attacker, "focus", "removed"));
@@ -5065,6 +5113,11 @@ public sealed class AttackPipelineTests
         var otherSeat = await enemy.View(v => v.Seq == settled.Seq && v.Rolls.Any(r => r.Applied), token);
         foreach (var view in new[] { settled, otherSeat })
         {
+            var changes = view.Log.SelectMany(entry => entry.Changes ?? []).Where(c => c.Kind == "damage").ToArray();
+            Assert.Contains(changes, c => c.FigureId == attacker.Id && c.Amount == 2);
+            Assert.Contains(changes, c => c.DoorId != null && c.Amount == 2);
+            Assert.Contains(changes, c => c.TokenId == barrier.Id && c.Amount == 2);
+            Assert.All(changes, c => Assert.Null(c.Audience));
             var others = Assert.Single(view.Rolls).Steps!.Others;
             Assert.Equal(covered && view.You == "p2" ? 3 : 4, others.Length);
             Assert.Contains(others, o => o.FigureId == attacker.Id);

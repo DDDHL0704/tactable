@@ -32,6 +32,8 @@ internal sealed class TableHub(RoomService rooms) : Hub
     public Task<CommandPlaysView> QueryCommandPlays(JsonElement plays) =>
         rooms.QueryCommandPlays(Context.ConnectionId, plays);
 
+    public Task Activity(string kind) => rooms.Activity(Context.ConnectionId, kind);
+
     public Task Ping(int x, int y) => rooms.Ping(Context.ConnectionId, x, y);
 
     public Task Chat(string text) => rooms.Chat(Context.ConnectionId, text);

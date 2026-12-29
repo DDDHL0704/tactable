@@ -13,7 +13,7 @@ internal sealed partial class StoryEngine
 
     private sealed record PlacementFrame(string? EventId, int NextAction, string? Timing, bool OfferChoice,
         string? FollowUpChoiceId = null, JsonElement? MapMoves = null, int EventNumber = 0, string? Reason = null,
-        string? ChoiceSeat = null);
+        string? ChoiceSeat = null, int? PathIndex = null);
     private sealed record PlacementChoice(PlacementFrame[] Frames, ChoiceContinuation Signals,
         FigureView[] Figures, Cell[] Selected, Cell[] Candidates, Cell? SelectedOrigin = null);
 
@@ -112,6 +112,8 @@ internal sealed partial class StoryEngine
 
     private void RecordAction(PlacementFrame frame, StoryLog entry)
     {
+        if (batch is not null)
+            entry = batch.CaptureLog(entry, frame.PathIndex);
         if (frame.EventId is not { } id)
         {
             logs.Add(entry);
@@ -418,7 +420,9 @@ internal sealed partial class StoryEngine
                 FigureDamage.ApplyDamage(batch!, figure.Id, action.Damage.Value);
         var verb = IsDeployment(action) ? "部署" : "放置";
         var names = string.Join("、", figures.Select(figure => figure.Label));
-        return new(action.Type, $"{verb} {names}{LogLocation.To(room, board, selected)}");
+        return new(action.Type, $"{verb} {names}{LogLocation.To(room, board, selected)}",
+            Changes: IsDeployment(action) ? figures.Select(figure =>
+                new LogChange(newlyDeployed.Contains(figure.GroupId) ? "deploy" : "reinforce", figure.Id)).ToArray() : null);
     }
 
     internal void CompleteGroupDeployment(string groupId)

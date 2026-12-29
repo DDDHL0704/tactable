@@ -121,7 +121,8 @@ internal sealed partial class EffectExecution
 
         var selected = doors.Single(door => door.Id == choice);
         DoorObjects.Open(Board, selected);
-        rules.Log("door.open", $"打开{DoorLabel.ForLog(rules.Room, Board, selected)}", Audience);
+        rules.Log("door.open", $"打开{DoorLabel.ForLog(rules.Room, Board, selected)}", Audience,
+            changes: [new("door.open", DoorId: selected.Id)]);
         state.Changed = true;
     }
 
