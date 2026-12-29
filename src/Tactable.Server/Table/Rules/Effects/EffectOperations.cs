@@ -1117,7 +1117,7 @@ internal sealed partial class EffectExecution
             {
                 var die = rules.Room.Package.Dice.Single(definition => definition.Id == item.Die);
                 return new ChoiceOptionView(item.Index.ToString(CultureInfo.InvariantCulture),
-                    $"第 {item.Index + 1} 颗，{ContentName.Display(die.Name, die.NameZh)}");
+                    $"第 {item.Index + 1} 颗，{ContentName.Display(die.Name, die.NameZh)}") { DieId = die.Id };
             }).ToArray();
             var choice = Pick($"removeDie.{selected.Count}", options, $"请选择要移除的{poolName}骰",
                 always: true, optional: mode == "optional");
@@ -1135,14 +1135,15 @@ internal sealed partial class EffectExecution
 
     private void ReplaceAttackDie()
     {
+        static ChoiceOptionView DieOption(DieDef die) =>
+            new(die.Id, ContentName.Display(die.Name, die.NameZh)) { DieId = die.Id };
+
         var pool = ArgText("pool")!;
         var from = ArgText("from");
         if (ArgText("chooseFrom") is { } mode)
         {
             var candidates = PreviewAttackDicePool(pool).Where(die => from is null || die == from).Distinct()
-                .Select(die => new ChoiceOptionView(die, ContentName.Display(
-                    rules.Room.Package.Dice.Single(definition => definition.Id == die).Name,
-                    rules.Room.Package.Dice.Single(definition => definition.Id == die).NameZh))).ToArray();
+                .Select(id => DieOption(rules.Room.Package.Dice.Single(die => die.Id == id))).ToArray();
             from = Pick("replaceDie.from", candidates, "请选择要替换的骰子",
                 always: true, optional: mode == "optional");
             if (rules.IsPaused || from is null)
@@ -1154,7 +1155,7 @@ internal sealed partial class EffectExecution
         {
             var differentFrom = Arg("differentFrom").ValueKind == JsonValueKind.True;
             var options = rules.Room.Package.Dice.Where(die => die.Pool == pool && (!differentFrom || die.Id != from))
-                .Select(die => new ChoiceOptionView(die.Id, ContentName.Display(die.Name, die.NameZh))).ToArray();
+                .Select(DieOption).ToArray();
             var selected = Pick("replaceDie.to", options, "请选择替换骰", always: true);
             if (rules.IsPaused || selected is null)
                 return;
