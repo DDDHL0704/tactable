@@ -68,6 +68,7 @@ internal sealed record PendingMovement(string MapId, string? ActivationId, strin
 
 internal sealed record RuleBatch(string Id)
 {
+    public long? StoryStartSeq { get; set; }
     public PendingChoice? Choice { get; set; }
     public List<QueuedRuleHook> Queue { get; set; } = [];
     public List<RuleHookKey> Scheduled { get; init; } = [];

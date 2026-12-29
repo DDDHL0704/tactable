@@ -204,6 +204,9 @@ public sealed class StoryRecoveryTests
         Assert.Equal((0, 6, 0, 0), (second.X, second.Y, second.Damage, second.Strain));
         Assert.Empty(second.Conditions);
         var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.Equal(pending.Action.Choice.Id, undone.Action.Choice!.Id);
+        Assert.Equal(threat, undone.Trackers.Single(item => item.Id == "threat").Value);
+        undone = await restored.Apply(new { type = "undo" }, token);
         Assert.True(undone.Figures.Single(item => item.Id == group.FigureIds[1]).Defeated);
         Assert.Equal(wholeGroup, undone.Figures.Single(item => item.Id == group.FigureIds[0]).Defeated);
         Assert.DoesNotContain(undone.Story!.Events, item => item.Id == "return");

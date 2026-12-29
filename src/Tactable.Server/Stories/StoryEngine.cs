@@ -731,9 +731,10 @@ internal sealed partial class StoryEngine
         return state.ResultId is not null;
     }
 
+    // 逐枚落位会推进步骤号，前一枚落位前触发的事件仍属于这一批。
     private bool TriggeredThisBatch(string id, string? timing = null) =>
         state.Events.Skip(timing == StoryBatch.SignalTiming ? signalEventStart : 0)
-            .Any(entry => entry.Seq == seq && entry.Id == id);
+            .Any(entry => entry.Seq >= (batch?.StoryStartSeq ?? seq) && entry.Id == id);
 
     private HashSet<string> PersistentMatches() => script.Events
         .Where(item => Matches(item.When, null, includeSignals: false)).Select(item => item.Id).ToHashSet();

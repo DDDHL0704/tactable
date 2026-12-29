@@ -2466,6 +2466,9 @@ public sealed class CampaignAgendaTests
         Assert.DoesNotContain(Cards(returned, "p1-play"), card => card.OwnedCardId == cardId);
 
         var undone = await officer.Apply(new { type = "undo" }, token);
+        Assert.NotNull(undone.Action.Choice);
+        Assert.Null(undone.Figures.Single(item => item.Id == figureId).X);
+        undone = await officer.Apply(new { type = "undo" }, token);
         Assert.Equal(before.Figures.Single(item => item.Id == figureId).X,
             undone.Figures.Single(item => item.Id == figureId).X);
         Assert.Equal(figureId, undone.Action.FigureId);

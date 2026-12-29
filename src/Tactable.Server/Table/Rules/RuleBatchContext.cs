@@ -23,7 +23,11 @@ internal sealed partial class RuleBatchContext
         this.batch = batch;
         // 旧存档只保留了整批记录，不能反推出上次玩家回答的位置。
         batch.HookCountStart ??= batch.Scheduled.Count;
-        story?.BindBatch(this);
+        if (story is not null)
+        {
+            batch.StoryStartSeq ??= Sequence;
+            story.BindBatch(this);
+        }
     }
     // 只用来拦住互相触发的死循环。回合末几个单位各走几格，“进入一格”的效果正常就会触发二十多次。
     internal const int MaxPerEffectAndTiming = 64;
@@ -133,6 +137,7 @@ internal sealed partial class RuleBatchContext
             or EffectExecution.TestRollContinuationId or EffectExecution.TestResolveContinuationId);
 
     public long Sequence { get; }
+    internal long StoryStartSeq => batch.StoryStartSeq ?? Sequence;
     internal CheckPreviewRun? PreviewCheck { get; set; }
     internal PreviewRun? PreviewAttack { get; set; }
     internal bool IsPreview { get; }
