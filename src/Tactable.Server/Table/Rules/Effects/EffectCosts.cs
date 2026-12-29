@@ -191,7 +191,7 @@ internal sealed partial class EffectExecution
             && StoryVisibility.CanSeeFigure(Board, owner.Id, Seat)
             && Geometry(owner).Distance(MeasureTarget.ForFigure(owner.Id), MeasureTarget.ForFigure(id)) is { } distance)
         {
-            prompt = $"{GroupDisplay.Figure(Board, mover)}刚走了一格，距{GroupDisplay.Figure(Board, owner)} {distance} 格。{prompt}";
+            prompt = $"{GroupDisplay.InSentence(rules.Room, Board, mover, Seat)}刚走了一格，距{GroupDisplay.InSentence(rules.Room, Board, owner, Seat)} {distance} 格。{prompt}";
             // 费用在确认项上。只承诺直接给本人的固定移动点。
             if (Definition.Operations is [{ Type: "extraMovement", Arguments: { } args }]
                 && EffectRuntime.Text(EffectRuntime.Field(args.GetValueOrDefault("target"), "kind")) == "self"

@@ -981,7 +981,10 @@ internal sealed partial class EffectExecution
             if (Definition.Source.GroupAttachment == "attached" && !Source.Hidden
                 && state.Window.AttackId is not null && EffectRuntime.EventAudience(state.Window) is null or "all"
                 && Audience is "p1" or "p2")
+            {
                 rules.Log("effect.execute", $"「{Source.Label}」{text}");
+                state.LoggedPublicAttackModifier = true;
+            }
             else
                 state.Details.Add(text);
         }

@@ -2465,7 +2465,7 @@ type StoryResultDef = {
 - `story.result.reason?: "roundLimit" | "heroesWounded" | "objective"` 表示到回合上限、英雄全部负伤或退出、达成目标。双方和旁观者相同。只在自动判定时记下能明确归类的公开条件。旧结局、手动结束、私有或原因不明时省略。
 - `story.hasAllHeroesWoundedEnding: boolean` 表示本席已知全体英雄负伤本身就能令指挥官方获胜。为 false 时不按负伤人数推断胜负。旧服务端可能缺此字段。
 - `story.protectedFigureId?: string` 指向公开且唯一的保护对象。用该棋子的有效生命上限减去伤害显示剩余生命，不从目标文字猜。无法确定时省略。
-- `story.result.reasonText?: string` 是判定时记录的公开原因。例如同一结局可由保护对象被击败或轮末超时触发。未能公开区分或旧记录缺失时仍按 `reason` 和结局正文显示。
+- `story.result.reasonText?: string` 是自动判定时记录的公开原因。优先写保护对象被击败或轮末超时。能公开归因为达成目标，且胜方当时只有一条公开目标时，写“达成目标：目标原文”。未能公开区分或旧记录缺失时仍按 `reason` 和结局正文显示。
 - `story.roundLimit?: number` 是当前结局条件里的轮末截止轮。多轮可满足的窗口不算。初始上限已在简报公开。随事件改期时，未公开的事件正文不给出新期限。
 - `story.progress?: { objectiveId?: string; seat: "p1" | "p2"; label: { text: string; textZh?: string }; done: number; total: number; trackerId?: string; tokenIds?: string[] }[]`。seat 为取胜方。目标或 `objective.set` 的 `progressKinds` 明确标出这一阶段公开哪些结局计数（`removed` 含领取、`wounded`、`tracker`、`checked`、`retainedSuccesses`）。只取本席可见、唯一对应的目标。私有计数器、隐藏标记和不能确定的数量省略。任一和全部条件各项分列，不能相加推断胜负。
   - 数公开计数器时，`trackerId` 对应本席 `trackers[].id`。数移除或领取标记时，`tokenIds` 对应本席 `tokens[].id`，只列仍在地面上的实例。符合条件的已移走标记只计入 `done`。整组已知但没有在地标记时给空数组。总数读 `total`，不能从数组长度反推。

@@ -11,9 +11,13 @@ namespace Tactable.Server.Tests;
 public sealed class StoryVisibilityTests
 {
     [Theory]
-    [InlineData(false, "objective")]
-    [InlineData(true, null)]
-    public async Task OnlyPublicGoalsExplainTheEnding(bool privateCounter, string? expected)
+    [InlineData(false, false, 1, "objective", "达成目标：完成清点")]
+    [InlineData(false, false, 2, "objective", null)]
+    [InlineData(false, false, 0, "objective", null)]
+    [InlineData(true, false, 1, null, null)]
+    [InlineData(false, true, 1, null, null)]
+    public async Task OnlyPublicGoalsExplainTheEnding(bool privateCounter, bool privateEvent, int publicGoals,
+        string? expected, string? text)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -24,10 +28,24 @@ public sealed class StoryVisibilityTests
         script["setup"]!["trackers"] = JsonNode.Parse("""[{"id":"score","name":"进度","value":1}]""");
         if (privateCounter)
             script["setup"]!["trackers"]![0]!["owner"] = "p1";
-        script["events"]![0]!["actions"] = JsonNode.Parse("""[{"type":"tracker.adjust","id":"score","delta":1}]""");
+        if (privateEvent)
+            script["events"]![0]!["audience"] = "p1";
+        script["objectives"] = JsonNode.Parse("""
+            [{"id":"hold","seat":"p1","audience":"all","text":"守住仓库"},
+             {"id":"watch","seat":"p1","text":"等待回信"}]
+            """);
+        if (publicGoals == 2)
+            script["objectives"]![1]!["audience"] = "all";
+        script["events"]![0]!["actions"] = JsonNode.Parse("""
+            [{"type":"objective.set","objective":{"id":"hold","seat":"p1","audience":"all","text":"核对","textZh":"完成清点"}},
+             {"type":"tracker.adjust","id":"score","delta":1}]
+            """);
+        if (publicGoals == 0)
+            script["events"]![0]!["actions"]![0]!["objective"]!["audience"] = "p1";
         script["results"] = JsonNode.Parse("""
             [{"id":"done","winner":"p1","story":{"text":"守住了"},
-              "when":{"type":"tracker","id":"score","op":"gte","value":2}}]
+              "when":{"type":"all","conditions":[{"type":"event","eventId":"check"},
+                {"type":"tracker","id":"score","op":"gte","value":2}]}}]
             """);
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
@@ -37,8 +55,11 @@ public sealed class StoryVisibilityTests
         await hero.Connect(room, "运输队", token);
         await officer.Join(room, "守卫", "p1", token);
         var ended = await officer.Apply(new { type = "story.trigger", eventId = "check" }, token);
-        Assert.Equal(expected, ended.Story!.Result!.Reason);
-        Assert.Equal(expected, (await hero.View(view => view.Seq == ended.Seq, token)).Story!.Result!.Reason);
+        foreach (var view in new[] { ended, await hero.View(view => view.Seq == ended.Seq, token) })
+        {
+            Assert.Equal(expected, view.Story!.Result!.Reason);
+            Assert.Equal(text, view.Story.Result.ReasonText);
+        }
     }
 
     [Fact]

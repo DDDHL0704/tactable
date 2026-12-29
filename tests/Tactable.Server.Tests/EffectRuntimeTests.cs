@@ -32,12 +32,12 @@ public sealed class EffectRuntimeTests
         await red.Join(room, "甲", "p1", token);
         await blue.Join(room, "乙", "p2", token);
         var mover = await Place(red, "p1", 1, 1, token);
-        await Place(blue, "p2", 2, 2, token);
+        var owner = await Place(blue, "p2", 2, 2, token);
         await red.Apply(new { type = "activation.start", groupId = mover.Id }, token);
         await red.Apply(new { type = "action.move" }, token);
         var step = await red.Apply(new { type = "figure.move", figureId = mover.FigureIds[0], x = 2, y = 1 }, token);
         var prompt = await blue.View(v => v.Seq == step.Seq, token);
-        Assert.Contains("刚走了一格", prompt.Action.Choice!.Prompt);
+        Assert.StartsWith($"{mover.Label}刚走了一格，距{owner.Label} 1 格。", prompt.Action.Choice!.Prompt);
         Assert.Contains("3 点移动点", prompt.Action.Choice.Prompt);
     }
 
@@ -16124,11 +16124,12 @@ public sealed class EffectRuntimeTests
                     Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" }) }
             },
             Effect("guard-bonus", "card", card, RuleTiming.AttackDeclare,
-                """{"type":"pierce","roll":"attack","amount":1}""") with { Source = source, Visibility = "owner" },
+                """{"type":"pierce","roll":"attack","amount":1}""") with
+                { Source = source, Visibility = "owner", LogZh = "结算「定距环」。" },
             Effect("expire", "card", card, RuleTiming.RoundEnd, heal, discard) with { Source = source }
         ], demo => demo with
         {
-            Cards = demo.Cards.Select(c => c.Id == card ? c with { CommandWindow = RuleTiming.RoundStart,
+            Cards = demo.Cards.Select(c => c.Id == card ? c with { NameZh = "定距环", CommandWindow = RuleTiming.RoundStart,
                 CommandAttachToUserGroup = true, CommandUser = new(null, null, null) { Unique = true } } : c).ToArray(),
             Dice = demo.Dice.Select(d => d.Id == "strike" ? d with
                 { Faces = Enumerable.Repeat(new DieFace(1, 0, 0, 0, 0, 0, null), 6).ToArray() } : d).ToArray(),
@@ -16159,6 +16160,7 @@ public sealed class EffectRuntimeTests
             Assert.Contains("「", detail.Text);
             var other = await blue.View(v => v.Seq == view.Seq, token);
             Assert.Contains(other.Log, line => line.Text == detail.Text);
+            Assert.DoesNotContain(other.Log, line => line.Text.Contains("生效，结算「定距环」"));
         }
         else
         {
