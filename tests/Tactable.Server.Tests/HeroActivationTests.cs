@@ -121,8 +121,13 @@ public sealed class HeroActivationTests
         if (choosePlacement)
         {
             Assert.NotNull(placing.Action.Choice);
-            Assert.All(initial.Figures.Where(f => f.Owner == "p2"), f => Assert.Equal(health + bonus, f.Health));
-            Assert.Equal(4, placing.Groups.Where(g => g.Owner == "p2").Sum(g => g.ActivationTokens));
+            foreach (var view in new[] { initial, placing })
+            {
+                var heroes = view.Figures.Where(f => f.Owner == "p2").ToArray();
+                Assert.Equal(count, heroes.Length);
+                Assert.All(heroes, f => Assert.Equal(health + bonus, f.Health));
+                Assert.Equal(4, view.Groups.Where(g => g.Owner == "p2").Sum(g => g.ActivationTokens));
+            }
             while (placing.Action.Choice is { } choice)
                 placing = await hero.Apply(new { type = "choice.resolve", choiceId = choice.Id, placing.Seq,
                     optionId = choice.Options!.First().Id, requestId = Guid.NewGuid() }, token);
@@ -140,6 +145,13 @@ public sealed class HeroActivationTests
             Assert.Equal(0, figure.Damage);
             Assert.Equal(count == 2 || count == 3 && index == 0 ? 2 : 1, group.ActivationTokens);
             Assert.Equal(0, group.ActivationsUsed);
+        }
+
+        if (choosePlacement)
+        {
+            Assert.All(placing.Figures.Where(f => f.Owner == "p2"), f => Assert.Equal(health + bonus, f.Health));
+            Assert.Equal(4, placing.Groups.Where(g => g.Owner == "p2").Sum(g => g.ActivationTokens));
+            return;
         }
 
         if (structured)
