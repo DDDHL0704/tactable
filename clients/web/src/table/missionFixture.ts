@@ -211,3 +211,24 @@ export function landView(): TableView {
     },
   };
 }
+
+/** 开局选开放组：六十来张候选，头两种能带两份，另有两种共用一个名额。 */
+export function openGroupsView(): TableView {
+  const v = missionView("p1");
+  const names = ["巡逻兵", "重装兵", "侦察机", "机枪组", "破门手", "工兵", "督战官", "狙击手", "猎犬", "火炮车"];
+  const units = Array.from({ length: 60 }, (_, i): UnitDef => ({
+    id: `og${i}`, name: `${names[i % 10]}${i >= 10 ? `·${"甲乙丙丁戊"[Math.floor(i / 10) - 1]}` : ""}`, side: "p1", figures: 1 + (i % 3), size: { w: 1, h: 1 }, health: 3 + (i % 9), speed: 3 + (i % 3),
+    defense: ["def-armor"], attack: { type: i % 4 ? "ranged" : "melee", dice: i % 2 ? ["atk-heavy", "atk-precise"] : ["atk-precise"] }, surges: [], cost: 2 + (i % 11),
+  }));
+  for (const u of units) if (!missionPackage.units.some((x) => x.id === u.id)) missionPackage.units.push(u);
+  const candidates = units.map((u, i) => ({ unitDefId: u.id, cost: u.cost, remaining: i < 2 ? 2 : 1, shared: i === 4 || i === 5 }));
+  return {
+    ...v,
+    activation: null,
+    rolls: [],
+    action: {
+      ...v.action!, figureId: null, groupId: null, activationId: null, waitingFor: "p1", available: [],
+      choice: { id: "groups", kind: "story.openGroups", prompt: "选择开放组", waitText: "选开放组", optionCount: 1, options: [{ id: "confirm", label: "确认开放组" }], openGroups: { count: 3, candidates } },
+    },
+  };
+}

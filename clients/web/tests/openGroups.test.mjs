@@ -1,0 +1,55 @@
+// 开局选开放组：名额怎么算、什么时候能再带、共用的几份摆一起；对方只看到在等。
+// 跑法：cd clients/web && npm test
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createServer } from "vite";
+
+const vite = await createServer({
+  configFile: false,
+  root: fileURLToPath(new URL("..", import.meta.url)),
+  logLevel: "error",
+  appType: "custom",
+  server: { middlewareMode: true, ws: false },
+  // 只转用到的文件，不用扫依赖做预打包（扫到一半关服务会报错）。
+  optimizeDeps: { noDiscovery: true, include: [] },
+});
+after(() => vite.close());
+const { canAdd, OpenGroups, slotsUsed, trayOf } = await vite.ssrLoadModule("/src/table/OpenGroups.tsx");
+const { missionPackage: pkg, openGroupsView } = await vite.ssrLoadModule("/src/table/missionFixture.ts");
+
+const c = (unitDefId, remaining = 1, shared = false) => ({ unitDefId, cost: 3, remaining, shared });
+const ask = { count: 2, candidates: [c("a", 2), c("b"), c("s1", 1, true), c("s2", 2, true)] };
+
+test("共用的几份合起来占一个名额，其余一份一个", () => {
+  assert.equal(slotsUsed([], ask.candidates), 0);
+  assert.equal(slotsUsed(["a", "a"], ask.candidates), 2);
+  assert.equal(slotsUsed(["s1", "s2", "s2"], ask.candidates), 1);
+  assert.equal(slotsUsed(["a", "s1", "s2"], ask.candidates), 2);
+});
+
+test("牌还有剩、名额也够才能再带；名额满了，共用的还能接着加", () => {
+  assert.equal(canAdd("a", ["a"], ask), true);
+  assert.equal(canAdd("b", ["b"], ask), false);
+  assert.equal(canAdd("b", ["a", "a"], ask), false);
+  assert.equal(canAdd("s1", ["a", "a"], ask), false);
+  assert.equal(canAdd("s2", ["a", "s1"], ask), true);
+  assert.equal(canAdd("s2", ["a", "s2", "s2"], ask), false);
+  assert.equal(canAdd("没有这种", [], ask), false);
+});
+
+test("底下的空位跟着名额走，共用的摆在同一个位子", () => {
+  assert.deepEqual(trayOf([], ask), [null, null]);
+  assert.deepEqual(trayOf(["s1", "a", "s2"], ask), [["s1", "s2"], ["a"]]);
+});
+
+test("一张候选一张牌，写费用和枚数；没挑齐不能确认", () => {
+  const { openGroups } = openGroupsView().action.choice;
+  const html = renderToStaticMarkup(createElement(OpenGroups, { ask: openGroups, units: new Map(pkg.units.map((u) => [u.id, u])), pkg, sending: false, onConfirm() {} }));
+  assert.equal(html.match(/og-card/g).length, 60);
+  assert.equal(html.match(/og-seat empty/g).length, 3);
+  assert.match(html, /disabled=""[^>]*>还差 3 组/);
+  assert.match(html, /暗中带上 3 组/);
+});
