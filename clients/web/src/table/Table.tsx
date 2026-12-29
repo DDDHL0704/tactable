@@ -99,6 +99,7 @@ import { PosePicker, type LandingControl } from "./PosePicker";
 import { GoalBoard } from "./GoalBoard";
 import { EndAsk, leftBehind, SpareNote, untouched, useSpare, type Spare } from "./Spare";
 import { ThreatCost, ThreatValue } from "./Threat";
+import { UndoAsk, undoTalk } from "./UndoAsk";
 import { WhyButton } from "./WhyButton";
 import { cratesOwed, type Purse } from "./purse";
 import { terrainNow } from "./terrain";
@@ -189,7 +190,15 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   // 轮到自己（激活、待选、部署、换轮）时提醒：标签页标题、图标加点、响一声。排在上面的音效后面，不和它们叠在一起。
   // 对方连着走了几步、还在一步步放时，等放到那里再提醒；人不在这一页就按最新的来。
   const awaiting = awaitingMe(document.hidden && follow ? follow.live : live);
-  useAttention(awaiting ? [{ key: "table", text: awaiting, name: live.mode === "campaign" && scenario ? zhName(scenario) : live.name }] : [], connection === "online");
+  const tableName = live.mode === "campaign" && scenario ? zhName(scenario) : live.name;
+  const undoAsk = undoTalk(live, live.undoTarget?.id === live.undoRequest?.targetId && live.undoTarget ? undoSummary(live, live.undoTarget) : null);
+  useAttention(
+    [
+      ...(undoAsk?.kind === "answer" ? [{ key: `undo:${undoAsk.id}`, text: "对方想撤销", name: tableName }] : []),
+      ...(awaiting ? [{ key: "table", text: awaiting, name: tableName }] : []),
+    ],
+    connection === "online",
+  );
   // 选中的棋子存在本标签页，刷新后还选着；棋子不在了 selected 自然是空。
   const selKey = `table-sel:${live.roomId}`;
   const [selectedId, setSelectedId] = useState<string | null>(() => sessionStorage.getItem(selKey));
@@ -1924,6 +1933,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
         <GoalBoard view={live} me={me} name={seatName} tokenDefs={tokenDefs} isHero={(id) => units.get(id)?.strain != null} onSeek={(ids, hold = false) => setSeek((was) => (ids ? { ids, hold } : was?.hold ? was : null))} />
         <Log view={live} online={connection === "online"} onChat={actions.chat} />
       </aside>
+      {live.you && <UndoAsk talk={undoAsk} seat={otherSeat(live.you)} name={seatName(otherSeat(live.you))} send={run} />}
       {armiesShown && <ArmyReveal view={live} pkg={pkg} units={units} onClose={closeArmies} />}
       {myChoice?.openGroups && !briefOpen && <OpenGroups key={myChoice.id} ask={myChoice.openGroups} units={units} pkg={pkg} sending={choiceSending !== null} onConfirm={(unitDefIds) => void resolveChoice("confirm", { unitDefIds })} />}
       {stageOn && (
@@ -2142,9 +2152,9 @@ function UndoButton({ view, undo, seatName }: { view: TableView; undo: (op: Op) 
     <span className="undo-wrap">
       <button
         className={seen ? "on" : undefined}
-        disabled={!target || sending}
+        disabled={!target || sending || Boolean(view.undoRequest)}
         aria-expanded={seen !== null}
-        title={target ? "撤销最近一步操作（双方都算）" : "没有可撤销的操作"}
+        title={target ? "撤销最近一步操作（双方都算），对方在座时要对方同意" : "没有可撤销的操作"}
         onClick={press}
       >
         撤销
@@ -2707,7 +2717,7 @@ function StatusHud({
         ))
       )}
       {endAsk && <EndAsk onEnd={() => onEndAnswer(true)} onStay={() => onEndAnswer(false)} />}
-      {spare && !ended && <SpareNote spare={spare} onUndo={() => void run({ type: "undo", undoTargetId: spare.step, seq: view.seq })} />}
+      {spare && !ended && !view.undoRequest && <SpareNote spare={spare} onUndo={() => void run({ type: "undo", undoTargetId: spare.step, seq: view.seq })} />}
       {!choosing && <EffectButtons view={view} run={run} />}
       {!choosing && acting && actingFace && (
         <Kit face={actingFace} view={view} pkg={pkg} stats={!campaignHero(view, acting, actingFace)} speed={acting.speed} onOpen={() => onKit(acting.id)} />
