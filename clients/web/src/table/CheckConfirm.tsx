@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { AttackTarget, InteractionOptionPreview, InteractionPreview, InteractionPreviewRequest } from "../api/types";
 import { Side } from "./AttackConfirm";
 import { checkTarget, combatant, mean, nobody, percent, uncounted, type Lookup } from "./attackPlan";
-import { answerOf, deedOf, possibleChecks, successBars } from "./checkPlan";
+import { answerOf, deedOf, type PickedDeed, possibleChecks, successBars } from "./checkPlan";
 import { attributeName } from "./labels";
 import { covered, Extras, Pips, PoolDie, StageRow, useDuelKeys } from "./stageParts";
 import { SurgeIcon } from "./UnitStats";
@@ -18,8 +18,8 @@ export type CheckConfirmProps = {
   queryPreview: (r: InteractionPreviewRequest) => Promise<InteractionPreview | null>;
   /** 上一次提交没成功的原因。 */
   error: string | null;
-  /** label 是选中的那一项，服务器还会按它再问一遍，由桌面替玩家答。不用选的时候服务器不问，给 null。 */
-  onCheck: (label: string | null) => Promise<boolean>;
+  /** deed 是挑好的做法，服务器还会再问一遍，由桌面替玩家答。不用挑的时候服务器不问，给 null。 */
+  onCheck: (deed: PickedDeed | null) => Promise<boolean>;
   onBack: () => void;
 };
 
@@ -33,8 +33,10 @@ const toneOf = (odds: Check["odds"]) => (!odds ? undefined : odds.pass >= 1 - 1e
 export function CheckConfirm(p: CheckConfirmProps) {
   const { pkg } = p.look;
   const preview = usePreview(p);
-  const [picked, setPicked] = useState<string | null>(null);
-  const option = preview.options.find((o) => o.label === picked) ?? preview.options.find((o) => o.check) ?? preview.options[0];
+  // 桌面变了会重问一次，先后可能不同：挑过的那项按位置和文字一起认，换了位置再按文字找。
+  const [picked, setPicked] = useState<{ at: number; label: string } | null>(null);
+  const kept = picked && (preview.options[picked.at]?.label === picked.label ? preview.options[picked.at] : preview.options.find((o) => o.label === picked.label));
+  const option = kept ?? preview.options.find((o) => o.check) ?? preview.options[0];
   // 标记还盖着，考哪一项没定：几种可能都列出来，不给选。
   const maybe = possibleChecks(preview);
   const check = maybe.length ? null : (option?.check ?? null);
@@ -78,8 +80,8 @@ export function CheckConfirm(p: CheckConfirmProps) {
                 <span className="duel-with">{deedOf(option)}</span>
               ) : preview.options.length > 1 ? (
                 <span className="duel-weapons" role="group" aria-label="怎么做">
-                  {preview.options.map((o) => (
-                    <button key={o.label} type="button" className={o === option ? "on" : undefined} aria-pressed={o === option} onClick={() => setPicked(o.label)}>
+                  {preview.options.map((o, i) => (
+                    <button key={i} type="button" className={o === option ? "on" : undefined} aria-pressed={o === option} onClick={() => setPicked({ at: i, label: o.label })}>
                       {nameOf(o)}
                     </button>
                   ))}

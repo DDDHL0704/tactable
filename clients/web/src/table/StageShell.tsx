@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ChoiceView, DieDef, Roll, Seat, TableView } from "../api/types";
 import type { Battle } from "./BattleStage";
-import { dieOptions, type ChoiceOption } from "./battle";
+import { type ChoiceOption, rerollWays, wayList } from "./choiceDice";
 import { sourceBefore, sourceName } from "./choiceSource";
 import { Die, faceText, type RollAnim } from "./DicePanel";
 import { zhName } from "./labels";
@@ -97,8 +97,8 @@ export function StageShell({ label, shell: s, end, note, miss, waiting, children
 export type Asking = {
   /** 轮到自己选的待选。 */
   mine: ChoiceView | null;
-  /** 直接点骰子重掷的那几项。 */
-  reroll: Map<number, ChoiceOption>;
+  /** 能点着重掷的骰子，各有哪几种重掷法。 */
+  reroll: Map<number, ChoiceOption[]>;
   /** 重掷待选里不是点骰子的那几项（“不重掷”）。 */
   others: ChoiceOption[];
   /** 是谁或哪张牌让人选的，写在提示前面；提示里已经写着就不写。 */
@@ -110,19 +110,33 @@ export type Asking = {
 /** 停下来等人选的是什么。names 是面板上的两位，来源只有他们的名字、没有能力名时不用再写一遍。 */
 export function asking(choice: ChoiceView | null, r: Roll, names: string[], view: TableView, name: (seat: Seat) => string): Asking {
   const mine = choice?.id ? choice : null;
-  const reroll = dieOptions(mine, r);
+  const reroll = rerollWays(mine, r);
+  const onDice = new Set([...reroll.values()].flat());
   const from = choice?.source;
   const source = from && (from.ability || !names.includes(from.label)) ? sourceName(from) : null;
   const seat = choice && !mine ? view.action?.waitingFor : null;
   return {
     mine, reroll, by: sourceBefore(from, choice?.prompt),
-    others: mine && reroll.size ? (mine.options ?? []).filter((o) => !reroll.has(Number(o.id)) || !/第 \d+ 颗/.test(o.label)) : [],
+    others: reroll.size ? (mine?.options ?? []).filter((o) => !onDice.has(o)) : [],
     waiting: seat ? `等${name(seat)}${choice!.waitText ?? "选择"}${source ? `：${source}` : ""}` : null,
   };
 }
 
-/** 重掷那一行：提示和“不重掷”，要重掷就点上面的骰子。 */
-export function RerollRow({ ask, options, sending, onResolve }: { ask: Asking; options: ChoiceOption[]; sending: boolean; onResolve: (id: string) => void }) {
+export type PickedDie = { die: number | null; ways: ChoiceOption[]; pick: (die: number) => void };
+
+/** 一颗骰有几种重掷法（能换成别的骰）时，点它只是选中，怎么重掷在下面那一行挑，不替人决定。换了待选就重来。 */
+export function usePickedDie(ask: Asking): PickedDie {
+  const [picked, setPicked] = useState<{ choice?: string; die: number } | null>(null);
+  const pick = (to: number) => setPicked({ choice: ask.mine?.id, die: to });
+  // 只有这一颗能选时不用先点它。
+  const only = ask.reroll.size === 1 ? [...ask.reroll.keys()][0] : null;
+  const die = picked && picked.choice === ask.mine?.id ? picked.die : only;
+  const ways = die === null ? undefined : ask.reroll.get(die);
+  return ways && ways.length > 1 ? { die, ways, pick } : { die: null, ways: [], pick };
+}
+
+/** 重掷那一行：提示和“不重掷”，要重掷就点上面的骰子；点中的骰子有几种重掷法时也摆在这里。 */
+export function RerollRow({ ask, options, ways = [], sending, onResolve }: { ask: Asking; options: ChoiceOption[]; ways?: ChoiceOption[]; sending: boolean; onResolve: (id: string) => void }) {
   return (
     <StageRow name="重掷">
       <p>
@@ -130,6 +144,11 @@ export function RerollRow({ ask, options, sending, onResolve }: { ask: Asking; o
         {ask.mine!.prompt}
       </p>
       <span className="duel-options">
+        {wayList(ways).map((o) => (
+          <button key={o.id} type="button" className="way" disabled={sending} onClick={() => onResolve(o.id)}>
+            {o.text}
+          </button>
+        ))}
         {options.map((o) => (
           <button key={o.id} type="button" disabled={sending} onClick={() => onResolve(o.id)}>
             {o.label === "结束重掷" ? "不重掷了" : o.label}
@@ -141,12 +160,13 @@ export function RerollRow({ ask, options, sending, onResolve }: { ask: Asking; o
 }
 
 /** 一方掷出的骰子。能重掷的直接点。 */
-export function StageDice({ roll: r, pool, dice, rolling, reroll, sending, onResolve, empty }: {
+export function StageDice({ roll: r, pool, dice, rolling, reroll, pick, sending, onResolve, empty }: {
   roll: Roll;
   pool: Roll["dice"][number]["pool"];
   dice: DieDef[];
   rolling: RollAnim | null;
-  reroll?: Map<number, ChoiceOption>;
+  reroll?: Map<number, ChoiceOption[]>;
+  pick: PickedDie;
   sending: boolean;
   onResolve: (id: string) => void;
   /** 一颗骰子都没有时写什么。 */
@@ -158,9 +178,18 @@ export function StageDice({ roll: r, pool, dice, rolling, reroll, sending, onRes
         if (d.pool !== pool) return null;
         const def = dice.find((x) => x.id === d.dieId);
         const die = <Die key={i} die={d} def={def} landAt={rolling?.land.get(i)} token={rolling?.token} />;
-        const option = reroll?.get(i);
-        return option ? (
-          <button key={i} type="button" className="duel-reroll" disabled={sending} onClick={() => onResolve(option.id)} aria-label={`重掷${def ? zhName(def) : "骰子"}，现在是${faceText(def?.faces[d.face])}`}>
+        const ways = reroll?.get(i);
+        const many = ways && ways.length > 1;
+        return ways ? (
+          <button
+            key={i}
+            type="button"
+            className="duel-reroll"
+            disabled={sending}
+            onClick={() => (many ? pick.pick(i) : onResolve(ways[0].id))}
+            aria-pressed={many ? pick.die === i : undefined}
+            aria-label={`重掷${def ? zhName(def) : "骰子"}，现在是${faceText(def?.faces[d.face])}`}
+          >
             {die}
           </button>
         ) : (

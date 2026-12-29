@@ -539,6 +539,11 @@ button.duel-die.empty {
   background: none;
   filter: brightness(1.2);
 }
+/* 点中的那颗，几种重掷法摆在下面那一行。 */
+.duel-reroll[aria-pressed="true"] {
+  background: var(--accent);
+  outline-width: 4px;
+}
 .duel-why {
   color: var(--danger);
 }
@@ -548,9 +553,22 @@ button.duel-die.empty {
   gap: 6px;
   margin-top: 6px;
 }
+/* 重掷那一行右边没有数字，按钮占满。 */
+.duel-m:has(> .duel-options:not(.surge)) {
+  grid-column: 2 / -1;
+}
+.duel-m:has(> .duel-options:not(.surge)) + .duel-v {
+  display: none;
+}
 .duel-options button {
   min-height: 36px;
+  max-width: 100%;
   padding: 4px 12px;
+  white-space: normal;
+}
+.duel-options button.way {
+  text-align: left;
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
 }
 .duel-options.surge button {
   display: grid;
@@ -569,6 +587,10 @@ button.duel-die.empty {
   align-items: center;
   gap: 5px;
   font-size: 14px;
+}
+.duel-options.surge em {
+  font-style: normal;
+  color: var(--accent);
 }
 .duel-options.surge small {
   font-size: 12px;

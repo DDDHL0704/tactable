@@ -25,7 +25,6 @@ import type {
   Owner,
   ReachCell,
   Result,
-  RollDie,
   Seat,
   TableView,
   Token,
@@ -62,7 +61,9 @@ import { useRecap } from "./recap";
 import { printedDice, unquoted } from "./attackPlan";
 import { armyPoints, rosterStage, sealedArmy, type RosterStage } from "./roster";
 import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, HeroCards, SUPPLY_DECK, type AgendaAction } from "./CardArea";
-import { optionFace, optionLabel, optionParts, placed } from "./choiceText";
+import { deedAnswer, sentDeed } from "./checkPlan";
+import { choiceRoll, dieIndexOf, optionDie, optionDieKind, type ChoiceOption } from "./choiceDice";
+import { optionFace, optionParts, placed, SURGE_END, surgeEnd } from "./choiceText";
 import { sourceBefore, sourceName } from "./choiceSource";
 import { errorText } from "./errorText";
 import { DicePanel, DieChip } from "./DicePanel";
@@ -706,7 +707,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   // 要检定的互动先停在确认面板：问得到预览、而且真有检定才弹，拾取、开门这些照旧直接做。
   const [checking, setChecking] = useState<{ figureId: string; target: AttackTarget; first: InteractionPreview } | null>(null);
   const askingCheck = useRef(false);
-  const pickedDeed = useRef<string | null>(null);
+  const pickedDeed = useRef<ReturnType<typeof sentDeed>>(null);
   const interactWith = async (figureId: string, target: AttackTarget) => {
     if (askingCheck.current) return false;
     // 预览只算正在行动的棋子；没有行动可言的自由桌面照旧直接互动。
@@ -739,6 +740,10 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   // 待选的选项里带格子坐标的（攻击目标“步兵 2（3，4）”、大型目标的占格“坐标（3，4），距离 2”）：在地图上画准星，点准星格或格上的棋子就选它。
   // 不按 kind 分别处理，以后别的待选带坐标也一样。
   const myChoice = view.action?.choice?.id ? view.action.choice : null;
+  // 断过线就不替玩家答了：中间可能问过别的，留给玩家自己点。
+  useEffect(() => {
+    if (connection !== "online") pickedDeed.current = null;
+  }, [connection]);
   // 打大型单位：瞄准哪一格在确认面板里选好了，占格直接用它，不再问一遍。挑好的攻击骰同样照着答。
   useEffect(() => {
     const cell = aimed.current;
@@ -757,9 +762,9 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     // 确认检定时选好了用哪项属性，服务器紧接着问就照着答；问的是别的就作废，不留给以后效果引出的互动。
     const deed = pickedDeed.current;
     pickedDeed.current = null;
-    if (myChoice.kind === "interact.choose" && deed) {
-      const same = options.filter((o) => o.label === deed);
-      if (same.length === 1) void resolveChoice(same[0].id);
+    if (myChoice.kind === "interact.choose") {
+      const answer = deed && deedAnswer(deed, myChoice, view.seq);
+      if (answer !== null) void resolveChoice(answer);
       return;
     }
     if (myChoice.kind === "attack.dice") {
@@ -1892,8 +1897,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
           first={checking.first}
           queryPreview={actions.queryInteractionPreview}
           error={failed?.text ?? null}
-          onCheck={async (label) => {
-            pickedDeed.current = label;
+          onCheck={async (deed) => {
+            pickedDeed.current = sentDeed(deed, view);
             const ok = await interact(checking.figureId, checking.target);
             if (ok) setChecking(null);
             else pickedDeed.current = null;
@@ -3043,28 +3048,9 @@ function ChoicePanel({
     const cells = choice.options.filter((o) => optionCell(choice.kind, o)).length;
     // 插入行动：亮格是移动，和“攻击”并排让玩家二选一，写清楚点格子就是移动。
     const moves = choice.options.some((o) => optionCell(choice.kind, o) && o.label.startsWith("移动到"));
-    // 选骰子的待选，选项都写成“第 N 颗，某某骰……”；检定付疲劳重掷（#349）写成“重掷第 N 颗骰”。
-    const dieOption = (label: string) => /^(重掷)?第 \d+ 颗[，骰]/.test(label);
-    // 重掷（#200）：选项编号是这次攻击里骰子的序号，按钮里画出这颗现在的骰面，服务器写的“第几面”就去掉。
-    // 设置骰面（#583）的第一步“选要设置骰面的攻击骰”也一样。
-    // 待选带了骰卡 ID（#330）就用那张，嵌套攻击时最近一次掷骰不一定是这次要重掷的。
-    const roll = choice.prompt?.includes("重掷") || choice.prompt?.includes("骰面")
-      ? ((choice.rollId ? view.rolls.find((r) => r.id === choice.rollId) : undefined) ?? [...view.rolls].reverse().find((r) => r.kind === "attack" && !r.applied))
-      : undefined;
-    const rolled = (o: { id: string; label: string }) => (roll && dieOption(o.label) ? roll.dice[Number(o.id)] : undefined);
-    // 设置骰面的第二步：选项编号是骰面序号，服务器写成“某骰 第 N 面（结果）”。按名字找到这颗骰，画出选了以后的那一面。
-    const faceOf = (o: { id: string; label: string }): RollDie | undefined => {
-      const m = /^(.+) 第 (\d+) 面（/.exec(o.label);
-      const def = m && Number(m[2]) === Number(o.id) + 1 ? dice.find((d) => zhName(d) === m[1] || d.name === m[1]) : undefined;
-      return def && { dieId: def.id, pool: "attack", face: Number(o.id), rerolled: false };
-    };
-    // 选攻击骰（#187）：选项编号就是骰子编号。掷骰前移骰（#208）：骰子还没掷，按名字配颜色。两种都在按钮前画骰子的颜色。
-    const dieColor = (o: { id: string; label: string }) =>
-      choice.kind === "attack.dice"
-        ? dice.find((d) => d.id === o.id)?.color
-        : choice.prompt?.includes("移除") && dieOption(o.label)
-          ? dice.find((d) => o.label.endsWith(`，${zhName(d)}`))?.color
-          : undefined;
+    // 选的是掷出的骰子（重掷、设置骰面的第一步）：按钮里画出这颗现在的骰面，服务器写的“第几面”就去掉。
+    const roll = choiceRoll(choice, view.rolls);
+    const rolled = (o: ChoiceOption) => roll?.dice[dieIndexOf(choice, o) ?? -1];
     const previews = choice.options.some((o) => o.preview);
     const hotPreview = choice.options.find((o) => o.id === focus)?.preview;
     // 选地图板块（#1018 选项编号是板块名，#1019 是 "tile:板块名"）：指着哪项地图上就描出哪块，
@@ -3105,9 +3091,10 @@ function ChoicePanel({
     const names = new Map(placed(plain.map((o) => ({ id: o.id, label: label(o), at: at(o.id) }))).map((n) => [n.id, n.label]));
     const optionButton = (o: (typeof plain)[number]) => {
       const text = names.get(o.id)!;
-      const die = rolled(o) ?? faceOf(o);
-      const [lead, gain] = o.preview ? optionParts(text, armed?.id === o.id) : ["", optionLabel(text, choice.prompt)];
-      const color = dieColor(o);
+      const die = rolled(o) ?? optionDie(choice, o, dice);
+      const ends = choice.kind === "surge" && o.id === SURGE_END;
+      const [lead, gain] = o.preview ? optionParts(text, armed?.id === o.id) : ["", ends ? surgeEnd(text, roll?.steps?.surge.left) : text];
+      const color = optionDieKind(choice, o, dice)?.color;
       // 逐项来源（#1169）：和整个待选的来源不同、选项文字里也没写时才补，几张牌同时能发动时分得清是哪张。
       const from = o.source && (!choice.source || sourceName(o.source) !== sourceName(choice.source)) ? sourceBefore(o.source, o.label) : null;
       return (
@@ -3128,7 +3115,7 @@ function ChoicePanel({
           {color && <i className="choice-die" style={{ ["--die" as string]: color }} />}
           {from && <small className="choice-src">{from}</small>}
           {lead && <span className="choice-lead">{lead}</span>}
-          {die ? o.label.replace(/\s*第 \d+ 面(?=（|$)/, "") : gain}
+          {die ? o.label.replace(/\s*第 \d+ 面(?=[，（]|$)/g, "") : gain}
           {twice && !o.preview && armed?.id === o.id && <small className="choice-again">再点确认</small>}
         </button>
       );

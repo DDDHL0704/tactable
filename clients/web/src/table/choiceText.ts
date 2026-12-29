@@ -1,6 +1,7 @@
 // 待选和选目标的按钮上写什么、画哪张牌。
 
 import type { CardDef, UnitDef } from "../api/types";
+import type { ChoiceOption } from "./choiceDice";
 
 /**
  * 选项没带牌的实例时按编号找牌面：选附属牌（比如变形者换形态牌）的编号直接是牌定义，
@@ -20,11 +21,16 @@ export function optionParts(label: string, armed: boolean): [lead: string, gain:
   return [armed ? "再点确认" : lead, gain];
 }
 
-/** “结束花费”时手里还有没花的涌动，就写明会放弃几点；剩几点服务器写在待选的提示里。 */
-export function optionLabel(label: string, prompt: string | null | undefined): string {
-  const left = label === "结束花费" ? Number(/^剩余 (\d+) 点涌动/.exec(prompt ?? "")?.[1] ?? 0) : 0;
-  return left > 0 ? `放弃剩余 ${left} 点` : label;
+/** 花涌动待选里这一项要几点，0 是免费的；结束花费是 null。旧待选没给费用，从“花 N 点：”里认。 */
+export function surgeCostOf(o: Pick<ChoiceOption, "id" | "label" | "surgeCost">): number | null {
+  if (o.id === SURGE_END) return null;
+  const old = /^花 (\d+) 点：/.exec(o.label);
+  return o.surgeCost ?? (old ? Number(old[1]) : null);
 }
+export const SURGE_END = "finish";
+
+/** 结束花费时写明会放弃几点。left 是这张骰卡还剩的涌动，没有骰卡明细时照服务器的原话。 */
+export const surgeEnd = (label: string, left: number | null | undefined): string => (left ? `放弃剩余 ${left} 点` : label);
 
 /** 重名的几项（三个“终端”）光看名字分不清：只给重名的补上行列，写法和日志一样（审计 TAU-068）。 */
 export function placed<T extends { label: string; at: { x: number; y: number } | null }>(items: T[]): T[] {

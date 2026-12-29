@@ -101,13 +101,6 @@ test("打倒了没有，认结算那一步的日志，不认同一步里别人�
   assert.equal(b.fallOf(roll({ targetLabel: "哨兵 2" }), v), null);
 });
 
-test("能直接点骰子的待选：只认骰子那几项", () => {
-  const options = [{ id: "0", label: "第 1 颗，瞄准骰" }, { id: "1", label: "重掷第 2 颗骰" }, { id: "pass", label: "结束重掷" }];
-  assert.deepEqual([...b.dieOptions({ kind: "attack.reroll", options }, roll()).keys()], [0, 1]);
-  assert.equal(b.dieOptions({ kind: "surge", prompt: "剩余 1 点涌动", options }, roll()).size, 0);
-  assert.equal(b.dieOptions({ kind: "effect", prompt: "请选择这颗骰的重掷方式", options: [{ id: "0", label: "自己重掷" }] }, roll()).size, 0);
-});
-
 test("该摆哪一次：打完没看过的、停着等人选的；中断的旧记录不摆", () => {
   const none = new Set();
   const open = roll({ applied: false });

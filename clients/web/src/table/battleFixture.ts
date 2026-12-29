@@ -9,7 +9,8 @@ type Mod = AttackSteps["modifiers"][number];
 type Named = { id: string; label: string; ability: string };
 /** 掷完以后停下来问的：重掷（挑一颗，换成写好的面）、别的效果（只问用不用）、花涌动。 */
 type Ask =
-  | { kind: "reroll"; seat: Seat; source: Named; prompt: string; faces: Record<number, number> }
+  /** swaps：除了照原样重掷，还能换成别的攻击骰重掷，同一颗就有几项。 */
+  | { kind: "reroll"; seat: Seat; source: Named; prompt: string; faces: Record<number, number>; swaps?: boolean }
   | { kind: "effect"; seat: Seat; source: Named; prompt: string; yes: string; gives: Mod }
   | { kind: "surge" };
 type Script = {
@@ -36,6 +37,11 @@ const SCRIPTS: Record<string, Script> = {
   "f1 k2": { faces: [0, 3, 4] },
   // 被完全避开。
   "f11 f9": { faces: [3, 3, 3], surges: [PLUS] },
+  // 重掷时能换骰，涌动里有一项免费。
+  "f11 k2": {
+    faces: [2, 0, 2], surges: [{ cost: 0, label: "穿透 1", pierce: 1 }, PLUS],
+    asks: [{ kind: "reroll", seat: "p1", source: { id: "u-gunner", label: "多管炮手 1", ability: "备用枪管" }, prompt: "请选择要重掷的攻击骰", faces: { 0: 3, 1: 3, 2: 3 }, swaps: true }, { kind: "surge" }],
+  },
   // 防守方先用效果挡一下，进攻方再花涌动，打完带状态。
   "f9 f4 w1": {
     faces: [2, 3, 2, 0], surges: [PLUS, { cost: 1, label: "流血", condition: "bleed" }],
@@ -99,18 +105,23 @@ function asking(r: Roll, st: State): { seat: Seat; choice: ChoiceView } | null {
     const ask = st.script.asks![st.ask];
     const base = { id: `${r.id}:${st.ask}:${st.spent.length}`, rollId: r.id };
     if (ask.kind === "reroll") {
-      const options = r.dice.flatMap((d, i) => (d.pool === "attack" ? [{ id: String(i), label: `第 ${i + 1} 颗，${attackPackage.dice.find((x) => x.id === d.dieId)?.name}骰` }] : []));
-      return { seat: ask.seat, choice: { ...base, kind: "effect", prompt: ask.prompt, source: { kind: "unit", ...ask.source }, optionCount: options.length + 1, options: [...options, { id: "pass", label: "不重掷" }] } };
+      const options = r.dice.flatMap((d, dieIndex) => {
+        if (d.pool !== "attack") return [];
+        const label = `第 ${dieIndex + 1} 颗，${attackPackage.dice.find((x) => x.id === d.dieId)?.name}骰`;
+        const others = ask.swaps ? attackPackage.dice.filter((x) => x.pool === "attack" && x.id !== d.dieId) : [];
+        return [{ id: String(dieIndex), label, dieIndex }, ...others.map((x) => ({ id: `${dieIndex}:${x.id}`, label: `${label}，换成${x.name}骰重掷`, dieIndex }))];
+      });
+      return { seat: ask.seat, choice: { ...base, kind: "effect", purpose: "reroll", prompt: ask.prompt, source: { kind: "unit", ...ask.source }, optionCount: options.length + 1, options: [...options, { id: "finish", label: "结束重掷" }] } };
     }
     if (ask.kind === "effect")
       return { seat: ask.seat, choice: { ...base, kind: "effect", prompt: ask.prompt, source: { kind: "unit", ...ask.source }, optionCount: 2, options: [{ id: "yes", label: ask.yes }, { id: "pass", label: "不用" }] } };
-    const options = (st.script.surges ?? []).filter((s) => s.cost <= st.left).map((s) => {
+    const options = (st.script.surges ?? []).filter((s) => s.cost <= st.left && (s.cost > 0 || !st.spent.includes(s))).map((s) => {
       const next = counted(r, { ...st, spent: [...st.spent, s] }).tally!;
       const cost = st.spent.reduce((n, x) => n + x.cost, s.cost);
-      return { id: s.label, label: `花 ${s.cost} 点：${s.label}`, preview: `命中，造成 ${next.netDamage} 点伤害。涌动 ${next.surge}，抵消 ${next.surge - next.netSurge - cost}，使用 ${cost}，剩余 ${next.netSurge}。` };
+      return { id: s.label, label: `花 ${s.cost} 点：${s.label}`, surgeCost: s.cost, preview: `命中，造成 ${next.netDamage} 点伤害。涌动 ${next.surge}，抵消 ${next.surge - next.netSurge - cost}，使用 ${cost}，剩余 ${next.netSurge}。` };
     });
     if (r.tally?.hit && options.length)
-      return { seat: r.seat, choice: { ...base, kind: "surge", prompt: `剩余 ${st.left} 点涌动，请选择花法`, optionCount: options.length + 1, options: [...options, { id: "pass", label: "结束花费" }] } };
+      return { seat: r.seat, choice: { ...base, kind: "surge", prompt: `剩余 ${st.left} 点涌动，请选择花法`, optionCount: options.length + 1, options: [...options, { id: "finish", label: "结束花费" }] } };
   }
   return null;
 }
@@ -204,17 +215,19 @@ export function answerBattle(v: TableView, optionId: string): TableView {
   const st = { ...kept };
   const ask = st.script.asks![st.ask];
   let next = roll;
-  if (optionId === "pass") st.ask++;
+  const over = optionId === "pass" || optionId === "finish";
+  if (over) st.ask++;
   else if (ask.kind === "surge") st.spent = [...st.spent, st.script.surges!.find((s) => s.label === optionId)!];
   else if (ask.kind === "effect") {
     st.mods = [...st.mods, ask.gives];
     st.ask++;
   } else {
-    const i = Number(optionId);
+    const [at, swap] = optionId.split(":");
+    const i = Number(at);
     const to = ask.faces[i] ?? 0;
     st.rerolls = [...st.rerolls, { dieIndex: i, seat: ask.seat, source: ask.source.ability, fromFace: roll.dice[i].face, toFace: to }];
-    next = { ...roll, dice: roll.dice.map((d, k) => (k === i ? { ...d, face: to, rerolled: true } : d)) };
+    next = { ...roll, dice: roll.dice.map((d, k) => (k === i ? { ...d, dieId: swap ?? d.dieId, face: to, rerolled: true } : d)) };
     st.ask++;
   }
-  return settle(v, next, st, optionId === "pass" ? "不使用" : "完成规则选择");
+  return settle(v, next, st, over ? "不使用" : "完成规则选择");
 }

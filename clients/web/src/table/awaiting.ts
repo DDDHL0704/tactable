@@ -1,13 +1,14 @@
 import type { ChoiceView, Seat, TableView } from "../api/types";
 import { inStatusPhase, option, storyDeploySeat, whoseTurn } from "./activation";
+import { diceUse } from "./choiceDice";
 import { rosterAwaiting, rosterStage } from "./roster";
 
 /** 待选在等什么：说得出是选目标、改骰、防御的写明，别的一律“等你选择”。 */
 function choiceText(c: ChoiceView) {
   if (c.kind === "attack.target") return "等你选目标";
-  if (c.kind === "attack.reroll" || c.prompt?.includes("重掷")) return "等你改骰";
-  if (c.prompt?.includes("防御")) return "等你选防御";
-  return "等你选择";
+  const use = diceUse(c);
+  if (!use) return "等你选择";
+  return use === "defense" ? "等你选防御" : "等你改骰";
 }
 
 /**

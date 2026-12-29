@@ -1,10 +1,8 @@
 // 战斗过程面板写的字：一次自动攻击的命中、涌动、伤害、目标各怎么来的。
 // 数字都来自服务器：有逐步明细（Roll.steps）就逐项写，旧记录没有时按骰卡的汇总写个大概。这里只组织文字，不推算规则。
 
-import type { ChoiceView, Roll, TableView } from "../api/types";
+import type { Roll, TableView } from "../api/types";
 import type { Combatant } from "./attackPlan";
-
-export type ChoiceOption = NonNullable<ChoiceView["options"]>[number];
 
 /** 过程面板管的攻击：服务器自动结算的那种。手动掷的骰子还在骰卡上改。 */
 export const isBattle = (r: Roll) => r.kind === "attack" && Boolean(r.automatic);
@@ -148,14 +146,6 @@ export function shortResult(r: Roll): string | null {
   const net = r.tally?.netDamage ?? 0;
   const real = suffered(r) ?? 0;
   return real === net ? `${net} 伤害` : `实际扣 ${real}`;
-}
-
-/** 待选里能直接在骰子上点的那几项：选项编号是骰子下标，文字是“第 N 颗……”“重掷第 N 颗骰”。 */
-export function dieOptions(choice: ChoiceView | null | undefined, r: Roll): Map<number, ChoiceOption> {
-  const at = new Map<number, ChoiceOption>();
-  if (!choice?.options || !(choice.kind === "attack.reroll" || choice.prompt?.includes("重掷"))) return at;
-  for (const o of choice.options) if (/^(重掷)?第 \d+ 颗/.test(o.label) && r.dice[Number(o.id)]) at.set(Number(o.id), o);
-  return at;
 }
 
 /** 攻击停在第几步：骰子、命中、涌动、伤害、目标。 */

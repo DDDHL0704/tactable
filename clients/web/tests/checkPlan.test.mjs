@@ -99,7 +99,7 @@ test("标记还盖着：可能的几项都列出来、写各有几成，不给�
   // 自己能挑做法的照旧是按钮，提交带上选中的那一项。
   const open = panel("k2");
   assert.deepEqual(c.possibleChecks(open.first), []);
-  assert.equal(c.answerOf(open.first, open.first.options[1]), open.first.options[1].label);
+  assert.deepEqual(c.answerOf(open.first, open.first.options[1]), { viewOrder: view.seq, label: open.first.options[1].label, optionId: "1", optionIds: ["0", "1"] });
   assert.equal(open.html.split("aria-pressed").length - 1, 2);
   assert.equal(open.html.includes("由正面决定"), false);
 });
@@ -117,4 +117,32 @@ test("同一步来了几次检定，按先后一次次看；停下来等人选�
   assert.equal(b.currentBattle({ rolls: open, action: { choice: {} } }, new Set()).id, "b");
   // 检定前问花不花威胁：编号有了、骰子还没掷，不能摆成外面没打完的那次。
   assert.equal(b.currentBattle({ rolls: open, action: { choice: { rollId: "c" } } }, new Set()), null);
+});
+
+test("挑好的做法只对同一批候选代答，对不上就留给玩家点", () => {
+  const options = [{ id: "0", label: "接入终端" }, { id: "1", label: "接入终端" }];
+  const choice = { kind: "interact.choose", optionCount: 2, options };
+  const preview = { viewOrder: 40, canSubmit: true, notes: [], options: [{ label: "接入终端", optionId: "0" }, { label: "接入终端", optionId: "1" }] };
+  const deed = c.answerOf(preview, preview.options[1]);
+  const sent = c.sentDeed(deed, { viewOrder: 40, seq: 7 });
+  // 两项文字一样也认得出挑的是第二项。
+  assert.equal(c.deedAnswer(sent, choice, 8), "1");
+  // 提交时桌面已经变了，编号作废。
+  assert.equal(c.sentDeed(deed, { viewOrder: 41, seq: 8 }), null);
+  // 先问了别的，或者中间又走了一步。
+  assert.equal(c.deedAnswer(sent, { ...choice, kind: "effect" }, 8), null);
+  assert.equal(c.deedAnswer(sent, choice, 9), null);
+  // 候选少了、多了、换了先后。
+  assert.equal(c.deedAnswer(sent, { ...choice, options: options.slice(0, 1) }, 8), null);
+  assert.equal(c.deedAnswer(sent, { ...choice, options: [...options, { id: "2", label: "拆掉终端" }] }, 8), null);
+  assert.equal(c.deedAnswer(sent, { ...choice, options: [options[1], options[0]] }, 8), null);
+});
+
+test("旧服务器的预览没有编号：照旧按文字对，重名的不猜", () => {
+  const preview = { viewOrder: 40, canSubmit: true, notes: [], options: [{ label: "接入终端" }, { label: "拆掉终端" }] };
+  const sent = c.sentDeed(c.answerOf(preview, preview.options[1]), { viewOrder: 41, seq: 7 });
+  const ask = (labels) => ({ kind: "interact.choose", optionCount: labels.length, options: labels.map((label, i) => ({ id: String(i), label })) });
+  assert.equal(c.deedAnswer(sent, ask(["接入终端", "拆掉终端"]), 8), "1");
+  assert.equal(c.deedAnswer(sent, ask(["拆掉终端", "拆掉终端"]), 8), null);
+  assert.equal(c.deedAnswer(sent, ask(["接入终端"]), 8), null);
 });
