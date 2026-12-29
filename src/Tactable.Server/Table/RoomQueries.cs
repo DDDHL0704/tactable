@@ -42,7 +42,7 @@ internal sealed partial class RoomService
             throw Error("请先加入房间");
 
         var figure = room.Board.Figures.FirstOrDefault(figure => figure.Id == figureId);
-        if (figure is not { W: 1, H: 1 } || !StatusDeployment.IsOnMap(figure) || mp < 0
+        if (figure is null || !StatusDeployment.IsOnMap(figure) || mp < 0
             || !StoryVisibility.CanSeeGroup(room.Board, figure.GroupId, room.SeatOf(client.PlayerId)))
             return new ReachView([]);
 
