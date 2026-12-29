@@ -46,6 +46,15 @@ public sealed class StoryDeploymentTests
         var staging = await officer.Apply(new { type = "choice.resolve", choiceId = initial.Action.Choice!.Id,
             seq = initial.Seq, requestId = Guid.NewGuid(), optionId = "confirm", unitDefIds = new[] { "p1-unit-1" } }, token);
         var group = Assert.Single(staging.Groups, g => g.Owner == "p1");
+        var hurt = await officer.Apply(new { type = "figure.strain", figureId = group.FigureIds[0],
+            mode = "suffer", amount = 1 }, token);
+        Assert.Contains(hurt.Log, l => l.Seq == hurt.Seq && l.Text.Contains("没有耐力，1 点疲劳按伤害算"));
+        foreach (var other in new[] { hero, spectator })
+        {
+            var view = await other.View(v => v.Seq == hurt.Seq, token);
+            Assert.DoesNotContain(view.Log, l => l.Seq == hurt.Seq && l.Text.Contains("疲劳"));
+        }
+
         await officer.Apply(new { type = "round.end" }, token);
         await officer.Apply(new { type = "round.statusDone" }, token);
         var waiting = await officer.Apply(new { type = "status.deploy", groupId = group.Id }, token);

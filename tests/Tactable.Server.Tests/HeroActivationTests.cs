@@ -40,9 +40,11 @@ public sealed class HeroActivationTests
     [InlineData(3, 3, true)]
     [InlineData(2, 10, false, true)]
     [InlineData(3, 3, false, true)]
+    [InlineData(2, 10, false, true, false, true)]
+    [InlineData(3, 3, false, true, false, true)]
     [InlineData(3, 3, false, false, true)]
     public async Task HeroCardsApplyHealthAndActivationAtMissionStart(int count, int bonus, bool stackHealth = false,
-        bool structured = false, bool transfer = false)
+        bool structured = false, bool transfer = false, bool choosePlacement = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -80,7 +82,7 @@ public sealed class HeroActivationTests
                    ]},
                   {"id":"first-round-check","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
                    "mode":"triggered","timing":["round.start"],"logZh":"首轮就位",
-                   "operations":[{"type":"resource","target":"owner","resourceId":"threat","delta":1}]}]
+                   "operations":[{"type":"resource","target":"p1","resourceId":"threat","delta":1}]}]
                 """);
         if (transfer)
             package["effects"] = JsonNode.Parse("""
@@ -99,6 +101,8 @@ public sealed class HeroActivationTests
             package["storybooks"]![0]!["preparation"]!["startingAwards"]![1]!["eachHeroCardIds"]!.AsArray().Add("reward");
         }
 
+        if (choosePlacement)
+            package["scenarios"]!.AsArray().Single(s => (string?)s!["id"] == "supplies")!["script"]!["chooseOpeningHeroPlacement"] = true;
         using var imported = await StoryDataTests.Import(http, package);
         imported.EnsureSuccessStatusCode();
         using var created = await CreateCampaign(http, count, "depot", token);
@@ -113,7 +117,22 @@ public sealed class HeroActivationTests
         opened.EnsureSuccessStatusCode();
         var roomId = (string)(await opened.Content.ReadFromJsonAsync<JsonObject>(token))!["roomId"]!;
         var initial = await officer.Connect(roomId, "守卫", token);
-        await hero.Join(roomId, "巡查队", "p2", token);
+        var placing = await hero.Join(roomId, "巡查队", "p2", token);
+        if (choosePlacement)
+        {
+            Assert.NotNull(placing.Action.Choice);
+            foreach (var view in new[] { initial, placing })
+            {
+                var heroes = view.Figures.Where(f => f.Owner == "p2").ToArray();
+                Assert.Equal(count, heroes.Length);
+                Assert.All(heroes, f => Assert.Equal(health + bonus, f.Health));
+                Assert.Equal(4, view.Groups.Where(g => g.Owner == "p2").Sum(g => g.ActivationTokens));
+            }
+            while (placing.Action.Choice is { } choice)
+                placing = await hero.Apply(new { type = "choice.resolve", choiceId = choice.Id, placing.Seq,
+                    optionId = choice.Options!.First().Id, requestId = Guid.NewGuid() }, token);
+            initial = await officer.View(v => v.Seq == placing.Seq, token);
+        }
 
         var groups = initial.Groups.Where(group => group.Owner == "p2").ToArray();
         Assert.Equal(count, groups.Length);
@@ -126,6 +145,13 @@ public sealed class HeroActivationTests
             Assert.Equal(0, figure.Damage);
             Assert.Equal(count == 2 || count == 3 && index == 0 ? 2 : 1, group.ActivationTokens);
             Assert.Equal(0, group.ActivationsUsed);
+        }
+
+        if (choosePlacement)
+        {
+            Assert.All(placing.Figures.Where(f => f.Owner == "p2"), f => Assert.Equal(health + bonus, f.Health));
+            Assert.Equal(4, placing.Groups.Where(g => g.Owner == "p2").Sum(g => g.ActivationTokens));
+            return;
         }
 
         if (structured)

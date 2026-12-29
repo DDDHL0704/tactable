@@ -160,7 +160,7 @@ internal static class FigureDamage
             figure = figure with { Damage = Math.Max(0, figure.Damage + adjustment) };
             if (strain > 0)
                 figure = ChangeStrain(room, board, figure, StrainMode.Suffer, strain,
-                    damageImmune ? 0 : SufferedDamage(board, figure, room.Package, int.MaxValue));
+                    damageImmune ? 0 : SufferedDamage(board, figure, room.Package, int.MaxValue), context, audience);
             else if (strain < 0)
                 figure = figure with { Strain = Endurance(room, board, figure) is { } limit
                     ? Math.Max(0, Math.Min(figure.Strain, limit) + strain) : 0 };
@@ -191,7 +191,7 @@ internal static class FigureDamage
         if (figure.IsIncapacitated)
             return figure;
         var damageCapacity = mode == StrainMode.Suffer ? SufferedDamage(context.Board, figure, context.Room.Package, int.MaxValue) : (int?)null;
-        var changed = ChangeStrain(context.Room, context.Board, figure, mode, amount, damageCapacity);
+        var changed = ChangeStrain(context.Room, context.Board, figure, mode, amount, damageCapacity, context, audience);
         changed = ResolveStrain(context, figure, changed, audience);
         context.NoteFigure(figure, changed, audience, sourceFigureId);
         // 负伤或击败会重置棋子的伤害，先保留本次实际承受量。
@@ -222,12 +222,14 @@ internal static class FigureDamage
         FigureView figure, StrainMode mode, int amount)
     {
         var damageCapacity = mode == StrainMode.Suffer ? SufferedDamage(board, figure, room.Package, int.MaxValue) : (int?)null;
-        var changed = ChangeStrain(room, board, figure, mode, amount, damageCapacity);
+        var changed = ChangeStrain(room, board, figure, mode, amount, damageCapacity, rules);
         return Store(board, CampaignSupply.StoreStrain(room, board, rules, figure, changed));
     }
 
+    internal static string NoEnduranceText(int amount) => $"没有耐力，{amount} 点疲劳按伤害算";
+
     private static FigureView ChangeStrain(RoomState room, BoardState board, FigureView figure, StrainMode mode, int amount,
-        int? damageCapacity = null)
+        int? damageCapacity, RuleBatchContext? rules = null, string? audience = null)
     {
         // 没有耐力的棋子受疲劳会直接变成伤害，剧情免疫须在换算前拦下。
         if (mode == StrainMode.Suffer && board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.StrainImmune == true)
@@ -236,6 +238,15 @@ internal static class FigureDamage
         try
         {
             var changed = FigureRules.ChangeStrain(figure, endurance, mode, amount, damageCapacity);
+            // 规则参考手册第 23、25 页。翻面前按实际增加的伤害记，纯预估没有批次。
+            if (rules is not null && changed.Damage > figure.Damage)
+            {
+                var damage = changed.Damage - figure.Damage;
+                var reason = endurance is null ? NoEnduranceText(damage)
+                    : damage < amount ? $"疲劳已满，其中 {damage} 点改扣生命" : $"疲劳已满，{damage} 点改扣生命";
+                rules.Log("figure.strain", $"{GroupDisplay.Figure(board, figure)} {reason}",
+                    StoryVisibility.Intersect(audience, Audience(board, figure.Id)));
+            }
             if (changed.Damage < figure.Damage && !AllowsDamageRecovery(room, board, figure))
                 changed = changed with { Damage = figure.Damage };
             return endurance is null ? changed with { Strain = 0 } : changed;

@@ -14,6 +14,34 @@ namespace Tactable.Server.Tests;
 public sealed class EffectRuntimeTests
 {
     [Fact]
+    public async Task OptionalMovementResponseExplainsTriggerAndBenefit()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("watch-step", "unit", Enemy, RuleTiming.FigureEnterSpace,
+            """{"type":"extraMovement","target":{"kind":"self"},"points":3,"immediateOutsideActivation":true}""")
+            with { Cost = new() { Damage = 1, Optional = true } };
+        var room = await Create(http, token, [effect], demo => demo with
+        {
+            Units = demo.Units.Select(u => u with { Size = new(1, 1), Figures = 1 }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var mover = await Place(red, "p1", 1, 1, token);
+        await Place(blue, "p2", 2, 2, token);
+        await red.Apply(new { type = "activation.start", groupId = mover.Id }, token);
+        await red.Apply(new { type = "action.move" }, token);
+        var step = await red.Apply(new { type = "figure.move", figureId = mover.FigureIds[0], x = 2, y = 1 }, token);
+        var prompt = await blue.View(v => v.Seq == step.Seq, token);
+        Assert.Contains("刚走了一格", prompt.Action.Choice!.Prompt);
+        Assert.Contains("3 点移动点", prompt.Action.Choice.Prompt);
+    }
+
+    [Fact]
     public async Task ActivationButtonsUseNamesAndDisambiguateOnlyAvailableActions()
     {
         await using var app = new TactableApp();
@@ -16095,6 +16123,8 @@ public sealed class EffectRuntimeTests
                 Conditions = new("compare") { Ref = "defeat.figure", Operator = "eq",
                     Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" }) }
             },
+            Effect("guard-bonus", "card", card, RuleTiming.AttackDeclare,
+                """{"type":"pierce","roll":"attack","amount":1}""") with { Source = source, Visibility = "owner" },
             Effect("expire", "card", card, RuleTiming.RoundEnd, heal, discard) with { Source = source }
         ], demo => demo with
         {
@@ -16125,6 +16155,10 @@ public sealed class EffectRuntimeTests
             await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
             view = await red.Apply(new { type = "attack.declare", attackerFigureId = actor.FigureIds[0],
                 target = new { kind = "figure", id = figureId } }, token);
+            var detail = Assert.Single(view.Log, line => line.Text.Contains("本次攻击增加 1 点穿透"));
+            Assert.Contains("「", detail.Text);
+            var other = await blue.View(v => v.Seq == view.Seq, token);
+            Assert.Contains(other.Log, line => line.Text == detail.Text);
         }
         else
         {

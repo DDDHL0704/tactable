@@ -752,6 +752,7 @@ internal sealed partial class StoryEngine
                 result.Mode != "manual" && Matches(result.When, timing)) is { } result)
         {
             state.ResultReason = PublicReason(result.When, timing);
+            state.ResultReasonText = ReasonText(result, timing);
             logs.Add(EndMission(result));
         }
         return state.ResultId is not null;

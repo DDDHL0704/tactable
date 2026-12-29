@@ -970,10 +970,21 @@ internal sealed partial class EffectExecution
             var isTest = state.Trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve;
             var field = RollFieldLabel(ArgText("field"), isTest);
             var action = isTest ? "检定" : "攻击";
-            state.Details.Add($"本次{action}的{field}{SignedDelta(arguments["delta"].GetInt32())}。");
+            AttackDetail($"本次{action}的{field}{SignedDelta(arguments["delta"].GetInt32())}。");
         }
         if (operation.Type == "pierce")
-            state.Details.Add($"本次攻击增加 {arguments["amount"].GetInt32()} 点穿透。");
+            AttackDetail($"本次攻击增加 {arguments["amount"].GetInt32()} 点穿透。");
+
+        void AttackDetail(string text)
+        {
+            // 只公开明置附属牌对公开攻击的修正，其他效果细节仍按原受众记录。
+            if (Definition.Source.GroupAttachment == "attached" && !Source.Hidden
+                && state.Window.AttackId is not null && EffectRuntime.EventAudience(state.Window) is null or "all"
+                && Audience is "p1" or "p2")
+                rules.Log("effect.execute", $"「{Source.Label}」{text}");
+            else
+                state.Details.Add(text);
+        }
     }
 
     // 花电之前可有多个响应。先结算当前修正，之后的条件读取更新后的结果。

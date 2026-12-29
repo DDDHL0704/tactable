@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Tactable.Geometry;
+using Tactable.Server.Stories;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Content;
 
@@ -166,7 +168,10 @@ internal sealed partial class EffectExecution
         if (payer is not null && damage is { } paidDamage)
         {
             FigureDamage.ApplyDamage(rules, payer.Id, paidDamage, Audience);
-            LogFigureResult(payer, $"承受 {paidDamage} 点伤害作为费用。", "effect.cost");
+            var detail = strainAsDamage && cost.Damage is null
+                ? $"{FigureDamage.NoEnduranceText(paidDamage)}。"
+                : $"承受 {paidDamage} 点伤害作为费用。";
+            LogFigureResult(payer, detail, "effect.cost");
         }
         state.Selections.Clear();
         state.SkipOption = null;
@@ -175,9 +180,26 @@ internal sealed partial class EffectExecution
         return true;
     }
 
-    private bool ConfirmUse(string label, string optionId = "use") =>
-        Pick(optionId, [new(optionId, label)],
-            Definition.Hint?.TextZh ?? Definition.Hint?.Text ?? $"是否使用{EffectLabel}？", optional: true) is not null;
+    private bool ConfirmUse(string label, string optionId = "use")
+    {
+        var prompt = Definition.Hint?.TextZh ?? Definition.Hint?.Text ?? $"是否使用{EffectLabel}？";
+        if (state.Trigger.Timing == RuleTiming.FigureEnterSpace
+            && EffectRuntime.Text(state.Window.Values!.GetValueOrDefault("movement.figure")) is { } id
+            && Board.Figures.Find(f => f.Id == id) is { } mover
+            && Board.Figures.Find(f => f.Id == Source.FigureId) is { } owner && owner.Id != mover.Id
+            && StoryVisibility.CanSeeFigure(Board, mover.Id, Seat)
+            && StoryVisibility.CanSeeFigure(Board, owner.Id, Seat)
+            && Geometry(owner).Distance(MeasureTarget.ForFigure(owner.Id), MeasureTarget.ForFigure(id)) is { } distance)
+        {
+            prompt = $"{GroupDisplay.Figure(Board, mover)}刚走了一格，距{GroupDisplay.Figure(Board, owner)} {distance} 格。{prompt}";
+            // 费用在确认项上。只承诺直接给本人的固定移动点。
+            if (Definition.Operations is [{ Type: "extraMovement", Arguments: { } args }]
+                && EffectRuntime.Text(EffectRuntime.Field(args.GetValueOrDefault("target"), "kind")) == "self"
+                && args.GetValueOrDefault("points") is { ValueKind: JsonValueKind.Number } points)
+                prompt += $"使用后获得 {points.GetInt32()} 点移动点。";
+        }
+        return Pick(optionId, [new(optionId, label)], prompt, optional: true) is not null;
+    }
 
     internal bool CanPayPreviewCosts() =>
         CanPayActionCost(ActionCost(Definition.Cost)) && CanPayMovementPoints(Definition.Cost)

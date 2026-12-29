@@ -187,6 +187,7 @@ internal static class StoryVisibility
         var objectives = story.Objectives.Where(objective => Allows(objective.Audience ?? objective.Seat, seat)).ToArray();
         var engine = new StoryEngine(room, room.Board, room.Seq);
         var (limit, progress) = engine.VisibleGoals(seat, objectives, events);
+        var woundedEnding = engine.HasWoundedEnding(objectives);
         objectives = objectives.Select(o => o.ProgressKinds is null ? o : o with { ProgressKinds = null }).ToArray();
         var result = script.Results.FirstOrDefault(result => result.Id == story.ResultId);
         var stage = StoryDeploymentCells.CurrentStage(room, room.Board)!;
@@ -199,7 +200,9 @@ internal static class StoryVisibility
             DoorPlacement = script.DoorPlacement is not null
                 ? engine.DoorPlacementView(seat) : null,
             Result = result is null ? null : new(result.Id, result.Winner, result.Story,
-                story.Resolution?.Epilogue, story.Resolution?.After, story.Resolution?.RewardPreview.ForSeat(seat)) { Reason = story.ResultReason },
+                story.Resolution?.Epilogue, story.Resolution?.After, story.Resolution?.RewardPreview.ForSeat(seat)) { Reason = story.ResultReason, ReasonText = story.ResultReasonText },
+            HasAllHeroesWoundedEnding = woundedEnding,
+            ProtectedFigureId = engine.ProtectedFigure()?.Id,
             RoundLimit = limit,
             Progress = progress,
             Script = seat == "p1" ? script with

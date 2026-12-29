@@ -469,6 +469,45 @@ public sealed class StrainTests
     }
 
     [Fact]
+    public async Task StrainOverflowExplainsPartialDamageThenBleedingBeforeWounding()
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var definition = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-3")!;
+        definition["strain"] = 4;
+        definition["health"] = 5;
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+
+        await using var hero = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var view = await hero.Connect(roomId, "巡线员", token);
+        var figure = view.Figures.First(item => item.Owner == "p2");
+        var figureId = figure.Id;
+        await hero.Apply(new { type = "figure.move", figureId, x = 1, y = 1, reason = "布置测试棋子" }, token);
+        var health = figure.Health ?? 5;
+        await hero.Apply(new { type = "figure.adjust", figureId, strain = 3, damage = health - 2, conditionsAdd = new[] { "bleed" } }, token);
+
+        var split = await hero.Apply(new { type = "figure.strain", figureId, mode = "suffer", amount = 2 }, token);
+        var hurt = split.Figures.Single(f => f.Id == figureId);
+        Assert.Equal(4, hurt.Strain);
+        Assert.Equal(health - 1, hurt.Damage);
+        Assert.Contains(split.Log, l => l.Seq == split.Seq && l.Text.Contains("疲劳已满，其中 1 点改扣生命"));
+
+        await hero.Apply(new { type = "activation.start", groupId = figure.GroupId, figureId }, token);
+        var result = await hero.Apply(new { type = "action.move" }, token);
+        Assert.True(result.Figures.Single(f => f.Id == figureId).IsWounded);
+        var text = result.Log.Where(l => l.Seq == result.Seq).Select(l => l.Text).ToList();
+        var bleed = text.FindIndex(line => line.Contains("因流血承受 1 点疲劳"));
+        var converted = text.FindIndex(line => line.Contains("疲劳已满，1 点改扣生命"));
+        var wound = text.FindIndex(line => line.Contains("负伤"));
+        Assert.True(bleed >= 0 && bleed < converted && converted < wound, string.Join(" / ", text));
+    }
+
+    [Fact]
     public async Task CampaignStrainSeparatesPaymentSufferingAndRecoveryAndRestSpendsAnAction()
     {
         await using var app = new TactableApp();
@@ -518,6 +557,8 @@ public sealed class StrainTests
         var hurtAlly = view.Figures.Single(item => item.Id == ally.Id);
         Assert.Equal(2, hurtAlly.Damage);
         Assert.Equal(0, hurtAlly.Strain);
+        Assert.Contains(view.Log, l => l.Seq == view.Seq && l.Text.Contains("没有耐力，2 点疲劳按伤害算"));
+        Assert.DoesNotContain(view.Log, l => l.Seq == view.Seq && l.Text.Contains("疲劳已满"));
 
         Task<TableView> Strain(string mode, int amount) =>
             hero.Apply(new { type = "figure.strain", figureId, amount, mode }, token);

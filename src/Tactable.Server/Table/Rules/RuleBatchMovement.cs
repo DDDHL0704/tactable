@@ -4,13 +4,13 @@ namespace Tactable.Server.Table.Rules;
 
 internal sealed partial class RuleBatchContext
 {
-    internal bool StartMovement(FigureView figure, MovementFootprint[] footprints, int firstCost, bool afterPayment = false)
+    internal bool StartMovement(FigureView figure, MovementFootprint[] footprints, int firstCost, int paidStrain)
     {
         var audience = StoryVisibility.CanSeeFigure(Board, figure.Id, null) ? null : figure.Owner;
         var movement = new PendingMovement(Board.Map.Id, Board.Activation?.Id, figure.Id, Seat, audience,
             MovementFootprint.Of(figure), footprints);
         // 先结算支付疲劳引发的响应，再从原地按现有续走规则逐步复核。
-        if (afterPayment)
+        if (paidStrain > 0)
         {
             batch.Movement = movement;
             return true;
@@ -154,7 +154,7 @@ internal sealed partial class RuleBatchContext
         else if (resuming)
         {
             var report = advanced.Report();
-            Log("figure.move", $"移动 {GroupDisplay.Figure(Board, figure)}{LogLocation.To(Room, Board, cell.X, cell.Y)}，花费 {report.Cost} 点{report.ExtraText()}",
+            Log("figure.move", $"移动 {GroupDisplay.Figure(Board, figure)}{report.RouteText()}，花费 {report.Cost} 点移动{report.ExtraText()}",
                 movement.Audience, report, order: advanced.Order);
         }
         else
