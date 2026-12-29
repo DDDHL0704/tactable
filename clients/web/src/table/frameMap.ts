@@ -6,24 +6,60 @@ export const TILT = 0.87;
 const NORTH_PAD = 26;
 const SOUTH_PAD = 10;
 
+/** 有棋子站在顶排时，最多让地图缩到原来的几成。 */
+const SMALLEST = 0.7;
+
 /**
- * w、h 是地图几格宽几格高，tan 是纵向半视角的正切，aspect 是地图区宽高比，top 是顶上被状态条占掉的像素，height 是地图区总高。
- * 斜着看时近处的南边比远处的北边大，对准中心会上面空一截、下面贴边，所以南北两条边分别算：
- * 边在屏幕上的高低 = (离中心多远 × cos + 往上挪的距离) ÷ 这条边的深度。两条边各贴住一头，解出距离和挪多少。
+ * 一枚棋子的头顶。z 是它在图中心往南几格，y 是离桌面几格高；label 是头顶的编号和生命条在屏幕上多高（像素），
+ * 随一格在屏幕上多大（cell，像素）变。
  */
-export function frameMap(w: number, h: number, tan: number, aspect: number, top: number, height: number) {
+export type Head = { z: number; y: number; label: (cell: number) => number };
+export type Placed = { distance: number; raise: number };
+
+/**
+ * 顶上要露出来的几个点：图的北边，和每枚棋子的头顶。up 是它在屏幕上比图中心高多少，near 是比图中心离镜头近多少，
+ * edge 是它最高能到哪（换成正切）。distance 是镜头多远，头顶的字多大跟着它变。
+ */
+function peaks(h: number, tan: number, top: number, height: number, heads: Head[], distance: number) {
+  const point = (z: number, y: number, px: (near: number) => number) => {
+    const near = y * Math.cos(TILT) + z * Math.sin(TILT);
+    // 屏幕上的位置换成正切：最上面是 -tan，最下面是 tan。
+    return { up: y * Math.sin(TILT) - z * Math.cos(TILT), near, edge: ((2 * (top + px(near))) / height - 1) * tan };
+  };
+  return [point(-h / 2, 0, () => NORTH_PAD), ...heads.map((p) => point(p.z, p.y, (near) => p.label(height / (2 * tan * (distance - near)))))];
+}
+type Peak = ReturnType<typeof peaks>[number];
+/** 镜头这么远时，至少往上挪多少这个点才露得出来。 */
+const lift = (p: Peak, distance: number) => p.edge * (distance - p.near) + p.up;
+
+/**
+ * w、h 是地图几格宽几格高，tan 是纵向半视角的正切，aspect 是地图区宽高比，top 是顶上被状态条占掉的像素，height 是地图区总高，
+ * heads 是站在图上的棋子：模型有一格多高，头顶还有字，站在顶排的比图的北边高出一截，得给它多让。
+ * 斜着看时近处的南边比远处的北边大，对准中心会上面空一截、下面贴边，所以南北两条边分别算：
+ * 边在屏幕上的高低 = (往上挪的距离 - 比中心高多少) ÷ 这条边的深度。两条边各贴住一头，解出距离和挪多少。
+ */
+export function frameMap(w: number, h: number, tan: number, aspect: number, top: number, height: number, heads: Head[] = []): Placed {
   const across = (h / 2) * Math.cos(TILT);
   const deep = (h / 2) * Math.sin(TILT);
-  // 屏幕上的位置换成正切：最上面是 -tan，最下面是 tan。
-  const at = (px: number) => ((2 * px) / height - 1) * tan;
-  const [north, south] = [at(top + NORTH_PAD), at(height - SOUTH_PAD)];
-  if (south <= north) return { distance: Infinity, raise: 0 };
-  // 高度正好放满要多远；宽度按最近、也最宽的南边算。取远的那个。
-  const distance = Math.max((2 * across + deep * (north + south)) / (south - north), ((w / 2) * 1.04) / (tan * aspect) + deep);
-  // 挪到上下居中。
-  const raise = ((north + south) * (distance ** 2 - deep ** 2) - 2 * across * deep) / (2 * distance);
+  const south = ((2 * (height - SOUTH_PAD)) / height - 1) * tan;
+  // 从这个点到南边正好放满要多远；宽度按最近、也最宽的南边算。取最远的那个。
+  const full = (p: Peak) => (p.edge < south ? (across + p.up + deep * south - p.near * p.edge) / (south - p.edge) : Infinity);
+  const wide = ((w / 2) * 1.04) / (tan * aspect) + deep;
+  const bare = Math.max(full(peaks(h, tan, top, height, [], 0)[0]), wide);
+  if (bare === Infinity) return { distance: Infinity, raise: 0 };
+  let distance = bare;
+  // 镜头远了头顶的字也小了，要留的跟着变：算三遍就稳了。
+  for (let i = 0; i < 3 && heads.length; i++) distance = Math.min(bare / SMALLEST, Math.max(bare, ...peaks(h, tan, top, height, heads, distance).map(full)));
+  // 按最高的那个点和南边挪到上下居中。留不够时南边先顾住。
+  const high = peaks(h, tan, top, height, heads, distance).reduce((a, b) => (lift(b, distance) > lift(a, distance) ? b : a));
+  const [near, far] = [distance - deep, distance - high.near];
+  const raise = Math.min((high.edge + south - across / near + high.up / far) / (1 / near + 1 / far), south * near - across);
   return { distance, raise };
 }
+
+/** 镜头照 placed 摆着时，顶上的都露得出来（差不到一个像素也算）。参数同 frameMap。 */
+export const clears = ({ distance, raise }: Placed, h: number, tan: number, top: number, height: number, heads: Head[]) =>
+  peaks(h, tan, top, height, heads, distance).every((p) => lift(p, distance) <= raise + (2 * tan * distance) / height);
 
 /** 整张图放进来一格不到 TINY_CELL 像素时，棋子和标记已经看不清，改成一格 READ_CELL 像素、只取一块。中间留一截，免得差一点点就裁掉一行。 */
 export const TINY_CELL = 26;

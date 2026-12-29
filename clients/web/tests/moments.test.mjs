@@ -71,7 +71,7 @@ test("打门、打坏物件：门上掉生命，摧毁写在原地；捡走的�
 test("同一枚的几件事一件接一件冒，记账用的状态不冒", () => {
   const marks = [{ id: "f1", kind: "hurt", text: "-2", x: 1, y: 1, w: 1, h: 1 }, { id: "f1", kind: "gain", conditionId: "stun", x: 1, y: 1, w: 1, h: 1 }, { id: "f2", kind: "gain", conditionId: "used", x: 2, y: 1, w: 1, h: 1 }];
   const defs = new Map([["stun", { id: "stun", name: "眩晕", color: "#8e6bd1", category: "harmful" }], ["used", { id: "used", name: "本回合用过", color: "#777" }]]);
-  const list = layBursts(marks, defs, 7, 1000, 650);
+  const list = layBursts(marks, defs, 1000, 650);
   assert.deepEqual(list.map((b) => b.text), ["-2", "眩晕"]);
   assert.equal(list[0].delay, 650);
   assert.ok(list[1].delay > list[0].delay);
@@ -89,7 +89,16 @@ test("同一枚的几件事一件接一件冒，记账用的状态不冒", () =>
   assert.deepEqual(stack([], [...low, ...near(6, 4, [["hurt", "负伤"]])]).map((b) => b.row), [0, 1, 0]);
   assert.deepEqual(stack([], [...near(4, 5, [["hurt", "-6"]]), ...near(5, 5, [["hurt", "-2"]])]).map((b) => b.row), [0, 0]);
   // 没分好坏的内容包，状态都冒。
-  assert.equal(layBursts(marks, new Map([...defs].map(([id, d]) => [id, { ...d, category: undefined }])), 7, 1000, 0).length, 3);
+  assert.equal(layBursts(marks, new Map([...defs].map(([id, d]) => [id, { ...d, category: undefined }])), 1000, 0).length, 3);
+});
+
+test("同一个 seq 来两批：先得到专注，打完又去掉，两条字的键不重", () => {
+  const defs = new Map([["focus", { id: "focus", name: "专注", color: "#46c07a", category: "beneficial" }]]);
+  const mark = (kind) => [{ id: "f1", kind, conditionId: "focus", x: 1, y: 1, w: 1, h: 1 }];
+  const gained = layBursts(mark("gain"), defs, 1000, 0);
+  const both = stack(gained, layBursts(mark("lose"), defs, 1600, 0));
+  assert.deepEqual(both.map((b) => b.text), ["专注", "专注解除"]);
+  assert.equal(new Set(both.map((b) => b.key)).size, 2);
 });
 
 test("聊天、重连后隔了几步、撤销，都不播", () => {
