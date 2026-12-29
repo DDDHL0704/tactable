@@ -1078,7 +1078,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const storyOn = news.told && !stageOn;
   // 换轮说一声变了什么，排在看结果、念剧情后面。任务打完了就不说了。
   const { recap, open: openRound, done: closeRecap, cut: cutRecap } = useRecap(live);
-  const recapOn = recap !== null && !stageOn && !storyOn && !armiesShown && !live.story?.result && !live.skirmishResult?.winner;
+  const recapOn = recap !== null && !briefOpen && !stageOn && !storyOn && !armiesShown && !live.story?.result && !live.skirmishResult?.winner;
   // 左下角说着对方刚做了什么。换轮小结说着同一件事，它在的时候让开。
   const beatOn = Boolean(foeStep) && !stageOn && !battle.folded && !recapOn;
   // 只报第几回合的那一道，正播着就开打了：算说完了，不等面板收起再从头播一遍、盖住地图。
