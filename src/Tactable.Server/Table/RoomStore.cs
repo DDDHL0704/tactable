@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Tactable.Server.Storage;
@@ -14,6 +15,8 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
 {
     private static readonly JsonSerializerOptions SnapshotJson = new(Database.Json)
     {
+        // 只写入库内 JSON，不嵌入网页。撤销历史里的中文直接存 UTF-8。
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         TypeInfoResolver = new DefaultJsonTypeInfoResolver
         {
             Modifiers =
@@ -112,12 +115,12 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
         }
         command.Transaction = transaction;
         command.CommandText = """
-            INSERT INTO rooms (id, code, snapshot) VALUES ($id, $code, $snapshot)
+            INSERT INTO rooms (id, code, snapshot) VALUES ($id, $code, CAST($snapshot AS TEXT))
             ON CONFLICT (code) DO NOTHING
             """;
         command.Parameters.AddWithValue("$code", state.Code);
         command.Parameters.AddWithValue("$id", state.RoomId);
-        command.Parameters.AddWithValue("$snapshot", JsonSerializer.Serialize(state, SnapshotJson));
+        command.Parameters.AddWithValue("$snapshot", JsonSerializer.SerializeToUtf8Bytes(state, SnapshotJson));
         if (command.ExecuteNonQuery() == 0)
             return null;
 
@@ -201,9 +204,10 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
             state = RefreshRewards(state, connection, transaction);
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "UPDATE rooms SET snapshot = $snapshot WHERE id = $id";
+        // 直接绑定 UTF-8，避免每步把整份快照往返转成 UTF-16。列仍存 TEXT。
+        command.CommandText = "UPDATE rooms SET snapshot = CAST($snapshot AS TEXT) WHERE id = $id";
         command.Parameters.AddWithValue("$id", state.RoomId);
-        command.Parameters.AddWithValue("$snapshot", JsonSerializer.Serialize(state, SnapshotJson));
+        command.Parameters.AddWithValue("$snapshot", JsonSerializer.SerializeToUtf8Bytes(state, SnapshotJson));
         command.ExecuteNonQuery();
 
         if (operation is not null)

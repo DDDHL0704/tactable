@@ -109,7 +109,14 @@ public sealed class RoomTests
         replaced.EnsureSuccessStatusCode();
         using var cached = await Get(path, downloaded.Headers.ETag);
         Assert.Equal(HttpStatusCode.NotModified, cached.StatusCode);
+        Assert.Equal(downloaded.Headers.ETag, cached.Headers.ETag);
         Assert.Empty(await cached.Content.ReadAsByteArrayAsync());
+
+        var next = await TableSession.Create(http, CancellationToken.None);
+        using var fresh = await Get($"/api/rooms/{next}/package", downloaded.Headers.ETag);
+        Assert.Equal(HttpStatusCode.OK, fresh.StatusCode);
+        Assert.NotEqual(downloaded.Headers.ETag, fresh.Headers.ETag);
+        Assert.Equal("新补给路线", (await http.GetFromJsonAsync<PackageDef>($"/api/rooms/{next}/package"))!.NameZh);
 
         // 房间列表不是公开包，照旧不压。
         using var rooms = await Get("/api/rooms");
