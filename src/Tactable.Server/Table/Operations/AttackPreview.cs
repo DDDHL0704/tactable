@@ -12,7 +12,8 @@ internal sealed record PreviewWeapon(string? CardId, string? Name, string Type, 
 public sealed record PreviewDie(string DieId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Source = null);
 internal sealed record PreviewSurge(int Cost, string Label);
-internal sealed record DiceSelection(int Count, string[] Options);
+internal sealed record DiceSelection(int Count, string[] Options, Dictionary<string, int> Limits,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? MaxPerColor);
 public sealed record AttackBonus(string Field, int Amount, string? Source = null);
 public sealed record AttackHealth(int Left, int Max);
 
@@ -111,9 +112,21 @@ internal sealed partial class BoardActions
                 throw new OperationError("本次攻击的武器、目标或占格不符");
             if (run.Result is { } result)
             {
-                if (dice.ValueKind == JsonValueKind.Array && !CurrentAttack.ChosenDice.SequenceEqual(
-                    dice.EnumerateArray().Select(value => value.ValueKind == JsonValueKind.String ? value.GetString() : null)))
-                    throw new OperationError("请选择合法的攻击骰");
+                // 只剩一种时会自动补齐，提交的尾部也要按补齐前已选的骰子解释超限。
+                if (dice.ValueKind == JsonValueKind.Array)
+                {
+                    var chosen = CurrentAttack.ChosenDice;
+                    var index = 0;
+                    foreach (var value in dice.EnumerateArray())
+                    {
+                        var die = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+                        if (index >= chosen.Length || chosen[index] != die)
+                            throw new OperationError(InvalidAttackDie(die, index));
+                        index++;
+                    }
+                    if (index != chosen.Length)
+                        throw new OperationError($"本次需要选 {chosen.Length} 颗攻击骰");
+                }
                 return result;
             }
             if (batch.Choice is not { } choice || board.Attack is not { } state || state.AttackerId != id)
@@ -135,7 +148,11 @@ internal sealed partial class BoardActions
                     if (dice.ValueKind != JsonValueKind.Array || index >= dice.GetArrayLength())
                     {
                         var selection = CurrentAttackDefinition(RequireAttacker(id, true)).DiceChoice!;
-                        return PreviewBase(run) with { NeedsDiceChoice = new(selection.Count, choice.Options.Select(o => o.Id).ToArray()) };
+                        return PreviewBase(run) with
+                        {
+                            NeedsDiceChoice = new(selection.Count, choice.Options.Select(o => o.Id).ToArray(),
+                                selection.Limits, selection.MaxPerColor)
+                        };
                     }
                     option = dice[index].ValueKind == JsonValueKind.String ? dice[index].GetString() : null;
                     break;
@@ -150,7 +167,8 @@ internal sealed partial class BoardActions
                     break;
             }
             if (option is null || !choice.Options.Any(o => o.Id == option))
-                throw new OperationError("请先完成武器、目标、占格或骰子的选择");
+                throw new OperationError(choice.Kind == AttackDiceChoiceKind
+                    ? InvalidAttackDie(option) : "请先完成武器、目标、占格或骰子的选择");
             context.Resolve(option);
         }
         throw new OperationError("当前不能预览这次攻击");

@@ -140,6 +140,10 @@ type InteractionPreview = {
 
 `QueryAttackPreview` 在桌面副本上按声明攻击的规则校验，不扣行动、不改变选择、也不写入房间。仅已入座的攻击方可查。请求对应的视图或选项已改变时丢弃旧结果。不能声明时只读 `canSubmit=false` 和 `reason`。目标有多个合法占格时传所选格。需要选骰时返回 `needsDiceChoice` 和 `odds=null`，选齐后把整组 `attackDice` 带上重查。
 
+选骰以这次攻击生效的规则为准，包括临时替换。`count` 是总颗数，`options` 是此刻下一颗可选的骰子编号。`limits` 按骰子编号给整组上限，`maxPerColor` 限制整组里同色骰子的总数，颜色不分大小写。两种上限同时生效，省略 `maxPerColor` 时不另限颜色。预览和实际的 `attack.dice` 待选按同一规则拒绝超限选择，说明是哪项上限。
+
+先不带 `attackDice` 查询。成功且没有 `needsDiceChoice` 时，这次预览不用挑骰，直接显示 `attackDice`，即使单位原本有选骰规则也一样。带整组选骰重查成功后不重复发已满足的规则。真实宣告后如果另选了可选效果，以新的待选为准。
+
 ```ts
 type AttackPreviewRequest = {
   attackerFigureId: string;
@@ -173,7 +177,7 @@ type AttackPreview = {
     damage: { value: number; p: number }[];
     defeat: number | null;
   };
-  needsDiceChoice?: { count: number; options: string[] };
+  needsDiceChoice?: { count: number; options: string[]; limits: Record<string, number>; maxPerColor?: number };
   notes: string[];            // 没算进去的，例如可选重掷、对方可能的反应
 };
 ```
