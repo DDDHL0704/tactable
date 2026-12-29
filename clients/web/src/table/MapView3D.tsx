@@ -8,9 +8,9 @@ import { maxHealth } from "./activation";
 import { barSpots, pickSpots, type BarSpot, type Box } from "./hudSpots";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { clearShift, cornerMark, doorSpan, edgeSegment, extendRoute, fitTop, FOLLOW_CELL, followShift, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type Cover, type Frame, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
+import { clearShift, cornerBars, cornerMark, doorFrame, doorSpan, edgeSegment, extendRoute, fitTop, FOLLOW_CELL, followShift, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type Cover, type Frame, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import { BELOW, lifeOf, LINE, linesAbove, linesOver, rowAt } from "./bursts";
-import { around, closeUp, frameMap, READ_CELL, roomAt, shortTop, spreads, TILT, TINY_CELL, within } from "./frameMap";
+import { around, closeUp, frameMap, READ_CELL, roomAt, shortTop, spreads, spreadTop, TILT, TINY_CELL, within } from "./frameMap";
 import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
 import { extraTags } from "./moveCost";
 import type { DoorObject } from "./objects";
@@ -39,8 +39,14 @@ const ACCENT = 0xd8b169;
 const HINT = 0xb994f0;
 /** 场景区域的点线，和 2D 的 .region-line 同色。 */
 const REGION = 0xf3ead8;
-/** 待选格子的红框，和 2D 的 .choice-mark 同色。 */
+/** 指着的那块板块、区域，和 2D 的 .choice-mark 同色。 */
 const CHOICE = 0xff4f45;
+/** 能打的目标：亮一点的红，指着的那个再亮一档。和 2D 的 .choice-mark.target 同色。 */
+const TARGET = 0xff5546;
+const TARGET_HOT = 0xffb4a8;
+/** 等我挑的候选：和“轮到你选”同一个黄，指着的那个再亮一档。和 2D 的 .choice-mark.pick 同色。 */
+const PICK = 0xf2c230;
+const PICK_HOT = 0xffe58a;
 /** 冒的字从中线到上沿有多高，连同往上飘的那一点。 */
 const HEAD_TOP = 20;
 /** 头上冒的字垫什么底色；得到状态用状态自己的颜色。 */
@@ -1065,8 +1071,8 @@ class Board3D {
     const wanted = this.latest.current.focus ?? [];
     if (this.revealing && (wanted.length !== this.revealing.cells.length || wanted.some((c, i) => c.x !== this.revealing!.cells[i].x || c.y !== this.revealing!.cells[i].y))) this.revealing = null;
     if (this.viewTouched || !this.map) return;
-    // 还在跟着看时不动，免得和播报抢镜头。
-    if (this.latest.current.glide) return;
+    // 还在跟着看时不动，免得和播报抢镜头；手机上刚把镜头带到点中的那一项也一样。
+    if (this.latest.current.glide || this.latest.current.bring) return;
     const { top, close } = this.shot();
     const slack = close && this.slack(top);
     if (!slack && this.steady()) return;
@@ -1114,12 +1120,9 @@ class Board3D {
     return this.hudSpace ? Math.min(this.hudSpace + 6, this.viewHeight / 2) : 0;
   }
 
-  /** 露候选时顶上留多少：手机上选目标时状态条收短了，地图能大一点。 */
-  private get spreadTop() {
-    return Math.min(this.baseTop, this.topInset + 6);
-  }
-  private get shortened() {
-    return this.spreadTop < this.baseTop;
+  /** 状态条连同展开的待选区一共占掉的像素。 */
+  private get panelTop() {
+    return this.topInset + 6;
   }
 
   /** 镜头离多远时一格在屏幕上宽 px 像素。 */
@@ -1133,7 +1136,7 @@ class Board3D {
     // 裁不裁只看状态条最高时占的，状态条一高一矮、待选区一开一合时不在整张和一块之间来回跳。
     const tiny = this.fitDistance(this.baseTop) > this.farFor(TINY_CELL);
     const close = tiny && !this.whole && !this.spread;
-    const top = shortTop(this.baseTop, this.topInset + 6, this.spread, close) ?? fitTop(this.baseTop, this.topInset + 6, (t) => 1 / this.fitDistance(t));
+    const top = spreadTop(this.panelTop, this.viewHeight, this.spread) ?? shortTop(this.baseTop, this.panelTop, this.spread, close) ?? fitTop(this.baseTop, this.panelTop, (t) => 1 / this.fitDistance(t));
     const room = roomAt(this.farFor(READ_CELL), this.tan, this.camera.aspect, top, this.viewHeight);
     const { home = [], homeRing = 0 } = this.latest.current;
     const pieces = around(home, homeRing, all, room.w, room.h);
@@ -1161,12 +1164,14 @@ class Board3D {
   /** 要露出来的格子散不散：变了就在整张和一块之间换。 */
   private setSpread(cells: { x: number; y: number }[]) {
     if (!this.map || this.viewHeight <= 1) return;
-    const room = roomAt(this.farFor(READ_CELL), this.tan, this.camera.aspect, this.spreadTop, this.viewHeight);
+    // 放不放得下按待选区下面真正剩的地方算，和 2D 一样。
+    const room = roomAt(this.farFor(READ_CELL), this.tan, this.camera.aspect, this.panelTop, this.viewHeight);
     const wide = spreads(cells, room.w, room.h);
-    // 已经是整张、状态条又收短了的，也重摆一次。
-    if (wide === this.spread && !(wide && this.shortened && this.spreadTop < this.fitted - 1)) return;
+    // 已经是整张、待选区或状态条的高矮又变了的，也重摆一次。
+    const top = spreadTop(this.panelTop, this.viewHeight, wide);
+    if (wide === this.spread && !(top !== undefined && Math.abs(top - this.fitted) > 1)) return;
     this.spread = wide;
-    if (this.framed.tiny && !this.viewTouched) this.resetView();
+    if (!this.viewTouched) this.resetView();
   }
 
   /** 顶栏的复位按钮：先看整张图；已经是整张图了，大图就回到棋子跟前。 */
@@ -1639,13 +1644,42 @@ class Board3D {
   }
 
   /**
-   * 待选里带坐标的格子和攻击目标（Table 给的 marks）：和 2D 一样画红色虚线框加淡底，指着的那项改成实线、底色加深。
-   * 框比底座顶面略高，棋子格上的框露在底座外圈，模型照常挡在前面。
+   * 待选里带坐标的格子和攻击目标（Table 给的 marks）：和 2D 一样，候选画黄色粗实线，攻击目标画红色准星、四角加粗，外面都压一道深色边，指着的那项更粗更亮。
+   * 候选的框比底座顶面略高，露在底座外圈，模型照常挡在前面；准星和门的框画在最上面。
    */
   setChoiceMarks(marks: MapViewProps["marks"]) {
     clearGroup(this.choiceLayer);
     const lift = 0.07;
     for (const m of marks ?? []) {
+      if (m.pick || m.target) {
+        const door = m.edges && doorFrame(m.edges);
+        const box = door || { x: m.x + 0.06, y: m.y + 0.06, w: 0.88, h: 0.88 };
+        const color = m.target ? (m.hot ? TARGET_HOT : TARGET) : m.hot ? PICK_HOT : PICK;
+        // 准星和门框画在最上面：棋子的底座、立着的门板都不挡它，整圈看得见；血条、编号照旧在它上面。
+        const onTop = Boolean(door || m.target);
+        // 几层叠在同一个高度，按先后画：淡底、浅边、深色边、亮线。
+        const put = (order: number, tint: THREE.ColorRepresentation, opacity: number, px: number, py: number, pw: number, ph: number) => {
+          const q = flatSquare(px, py, pw, ph, tint, opacity, lift);
+          q.renderOrder = (onTop ? 8 : 1) + order / 4;
+          if (onTop) (q.material as THREE.MeshBasicMaterial).depthTest = false;
+          this.choiceLayer.add(q);
+        };
+        const { x, y, w, h } = box;
+        const t = m.hot ? 0.13 : 0.09;
+        /** 往外退 out、宽 t 的一圈边。 */
+        const ring = (out: number, t: number) => [
+          ...[y - out, y + h + out].map((at) => ({ x: x - out - t / 2, y: at - t / 2, w: w + 2 * out + t, h: t })),
+          ...[x - out, x + w + out].map((at) => ({ x: at - t / 2, y: y - out - t / 2, w: t, h: h + 2 * out + t })),
+        ];
+        const bars = [...ring(0, t), ...(m.target ? cornerBars(box, t) : [])];
+        // 准星的底压在棋子上面，淡一点，免得看不清是谁。
+        put(0, color, m.target ? (m.hot ? 0.28 : 0.12) : m.hot ? 0.45 : 0.2, x, y, w, h);
+        // 目标站在红色部署区、红边房间里时，靠最外面这道浅边和底色分开。
+        if (m.target) for (const b of ring(t / 2 + 0.045, 0.03)) put(1, 0xffe3df, 1, b.x, b.y, b.w, b.h);
+        for (const b of bars) put(2, 0x0b0c0f, 1, b.x - 0.03, b.y - 0.03, b.w + 0.06, b.h + 0.06);
+        for (const b of bars) put(3, color, 1, b.x, b.y, b.w, b.h);
+        continue;
+      }
       const [x, y, s] = [m.x + 0.04, m.y + 0.04, 0.92];
       // 站着棋子的落点用可落格的绿色实线，和攻击准星区分开（2D 的 .choice-mark.cell）；目标说的那几个用强调色（.seek）。
       const color = m.seek ? ACCENT : m.cell ? REACH : CHOICE;
@@ -1767,11 +1801,14 @@ class Board3D {
   /**
    * 跟着对方看：把刚动过的那几格滑到画面里靠中间的地方，本来就看得清就不动。手机上整张图缩得太小时先拉近，和平面图一样。
    * lines 是每一格头上要摞几行字，上沿跟着多留。
+   * keep 是手机上点中一项把镜头带过去：整批候选的取景留着，换一项不会先缩回去再放大。
    */
-  follow(cells: { x: number; y: number }[], topInset: number, covers: () => Cover[], lines: number[]) {
+  follow(cells: { x: number; y: number }[], topInset: number, covers: () => Cover[], lines: number[], keep = false) {
     const { width, height } = this.box.getBoundingClientRect();
-    this.span = [];
-    this.setSpread(this.span);
+    if (!keep) {
+      this.span = [];
+      this.setSpread(this.span);
+    }
     this.glide(() => {
       this.camera.updateMatrixWorld();
       const at = (x: number) => (new THREE.Vector3(x, 0, cells[0].y + 0.5).project(this.camera).x * width) / 2;
@@ -2482,9 +2519,9 @@ export function MapView3D(props: MapViewProps) {
   const dockKey = props.dock?.key ?? "";
   useEffect(() => {
     const [cells, covers] = [focusKey ? (latest.current.focus ?? []) : [], () => latest.current.dock?.measure() ?? []];
-    if (ready && latest.current.glide && cells.length) boardRef.current?.follow(cells, topInset, covers, cells.map((c) => linesOver(latest.current.bursts ?? [], c)));
+    if (ready && (latest.current.glide || latest.current.bring) && cells.length) boardRef.current?.follow(cells, topInset, covers, cells.map((c) => linesOver(latest.current.bursts ?? [], c)), Boolean(latest.current.bring));
     else if (ready) boardRef.current?.reveal(cells, topInset, covers, undefined, latest.current.focusSpan);
-  }, [ready, focusKey, spanKey, topInset, dockKey]);
+  }, [ready, focusKey, spanKey, topInset, dockKey, props.bring]);
 
   // 复位视角（顶栏按钮）。
   useEffect(() => {

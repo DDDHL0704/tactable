@@ -86,7 +86,7 @@ import { logBatches, sentences, type LogBatch } from "./logBatches";
 import { useEdgeFade } from "../ui/EdgeFade";
 import { useDismiss } from "../ui/dismiss";
 import { useReveal } from "../ui/reveal";
-import { canAttackDoor, doorObjects, doorOpening, objectHost, objectParts, seekTime, turnedUp, withObjectHealth, type DoorActor, type DoorObject, type Seek } from "./objects";
+import { canAttackDoor, doorAt, doorCells, doorObjects, doorOpening, objectHost, objectParts, seekTime, turnedUp, withObjectHealth, type DoorActor, type DoorObject, type Seek } from "./objects";
 import { DetailSheet } from "./DetailSheet";
 import { HeroVitals, HeroWeapons, UnitBasics } from "./HeroVitals";
 import { Kit } from "./Kit";
@@ -285,6 +285,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   // 待选（B 包起攻击目标、占格、重掷、涌动、顺劈都走它）：正在提交的待选 ID 挡连点；鼠标指着的选项在地图上加粗。
   const [choiceSending, setChoiceSending] = useState<string | null>(null);
   const [hoverOption, setHoverOption] = useState<string | null>(null);
+  /** 手机上点中了、等再点一下的那一项：地图把镜头带过去。 */
+  const [armedOption, setArmedOption] = useState<string | null>(null);
 
   const selected = view.figures.find((f) => f.id === selectedId) ?? null;
   const selectedToken = view.tokens.find((t) => t.id === tokenId) ?? null;
@@ -390,6 +392,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     if (!c?.id || choiceSending === c.id) return false;
     setChoiceSending(c.id);
     setHoverOption(null);
+    setArmedOption(null);
     return run({ type: "choice.resolve", choiceId: c.id, optionId, requestId: newId(), seq: view.seq }).finally(() => setChoiceSending(null));
   };
 
@@ -837,7 +840,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   };
   const choiceMarks = useMemo(
     () =>
-      (myChoice?.options ?? []).flatMap((o): { x: number; y: number; key: string; tokenId?: string; cell?: boolean }[] => {
+      (myChoice?.options ?? []).flatMap((o): { x: number; y: number; key: string; tokenId?: string; cell?: boolean; door?: string }[] => {
         // 落点选项（编号 cell:x:y）由 choiceCells 画成可落格。#1052 起这类选项也带 cell，这里再画准星就重了一层，
         // 落点上站着棋子时还和 occupiedChoice 的框同键。
         if (optionCell(myChoice?.kind, o)) return [];
@@ -848,7 +851,9 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
         // 剧情选标记（story.chooseToken）#1106 起也带 cell，编号就是标记编号：照旧记下这一枚，同格几枚时点哪枚选哪项。
         if (o.cell) {
           const tokenId = o.tokenId ?? view.tokens.find((x) => x.id === o.id && !x.carrierFigureId)?.id;
-          return [{ x: o.cell.x, y: o.cell.y, key: o.id, ...(tokenId ? { tokenId } : {}) }];
+          // 说的是一扇门的，框住整扇门；点门、点服务器给的门边那一格都是选它。
+          const door = tokenId ? undefined : (doors.find((d) => d.id === o.id) ?? doorAt(doors, o.cell, o.label))?.id;
+          return [{ x: o.cell.x, y: o.cell.y, key: o.id, ...(tokenId ? { tokenId } : {}), ...(door ? { door } : {}) }];
         }
         const target = targetCell(myChoice?.kind, o.id);
         if (target) return [{ ...target, key: o.id }];
@@ -872,8 +877,22 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
         const t = view.tokens.find((x) => x.id === o.id && !x.carrierFigureId);
         return t ? [{ x: t.x, y: t.y, key: o.id, tokenId: t.id }] : [];
       }),
-    [myChoice, view.figures, view.tokens, view.groups],
+    [myChoice, view.figures, view.tokens, view.groups, doors],
   );
+  const cellsOf = (m: { x: number; y: number; door?: string }) => {
+    const door = m.door && doors.find((d) => d.id === m.door);
+    return door ? doorCells(door) : [{ x: m.x, y: m.y }];
+  };
+  // 候选要露出来的格子：门取两边的，整扇都看得见。
+  const choiceFocus = [...choiceMarks.flatMap(cellsOf), ...doors.filter((d) => choiceDoorIds.has(d.id)).flatMap(doorCells)];
+  // 手机上点中的那一项，四周各多带一格，看得出在哪块地方。
+  const armedCells = armedOption ? choiceMarks.filter((m) => m.key === armedOption).flatMap(cellsOf) : [];
+  const broughtCells = armedCells.length
+    ? [
+        { x: Math.min(...armedCells.map((c) => c.x)) - 1, y: Math.min(...armedCells.map((c) => c.y)) - 1 },
+        { x: Math.max(...armedCells.map((c) => c.x)) + 1, y: Math.max(...armedCells.map((c) => c.y)) + 1 },
+      ]
+    : null;
   // 待选项里的落点（插入行动、剧情放置）：画成可落格，点格子就选它，不在待选区逐个列按钮。
   const landed = useMemo(() => landings(myChoice), [myChoice]);
   // 长方形底座横放还是竖放：默认按服务器先列的那种，自己换过的在这一串落位里一直沿用。
@@ -1073,7 +1092,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     // 区域用可落格的框色逐格框出来，看着是一整块地方，和棋子、标记物的红准星分开。
     interactRegions.flatMap((r) => r.cells.map((c) => ({ x: c.x, y: c.y, key: `${r.id}:${c.x},${c.y}`, hot: r.id === hotTarget, cell: true }))),
   );
-  // 选目标时地图要露出来的：全部候选连同自己这一枚，一屏放不下就看整张；指着哪个先保证露出哪个。门没有准星，取两边的格子。
+  // 选目标时地图要露出来的：全部候选连同自己这一枚，一屏放不下就看整张；指着哪个先保证露出哪个。门取两边的格子。
   const targetCells = [
     ...targetMarks.map((m) => ({ x: m.x, y: m.y, hot: m.hot })),
     ...doors.filter((d) => pickTargets.includes(d.id)).flatMap((d) => doorSides(d).map((c) => ({ ...c, hot: d.id === hotTarget }))),
@@ -1085,7 +1104,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   useEffect(() => setFigurePick(null), [activationId, actingFigureId]);
   const pickGroup = figurePick?.kind === "start" ? view.groups.find((g) => g.id === figurePick.groupId && startable(view, g)) : undefined;
   const pickFigures = pickGroup ? firstFigures(view, pickGroup) : figurePick?.kind === "switch" && !view.action?.choice ? nextFigures(view) : [];
-  const pickMarks = pickFigures.flatMap((f) => figureCells(f).map((c, i) => ({ ...c, key: `${f.id}:${i}`, hot: f.id === hotTarget })));
+  const pickMarks = pickFigures.flatMap((f) => figureCells(f).map((c, i) => ({ ...c, key: `${f.id}:${i}`, hot: f.id === hotTarget, pick: true })));
   const pickFigure = (f: Figure) => {
     setFigurePick(null);
     void run(pickGroup ? { type: "activation.start", groupId: pickGroup.id, figureId: f.id } : { type: "activation.figure", figureId: f.id });
@@ -1142,14 +1161,24 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   // 占好几格的物件，附加的几格也一起框。
   const seekMarks = seek ? view.tokens.filter((t) => seek.ids.includes(t.attackTargetId ?? t.id)).map((t) => ({ x: t.x, y: t.y, key: `seek:${t.id}`, tokenId: t.id, seek: true })) : [];
   const seekFocus = Boolean(seek?.hold && !seek.still && seekMarks.length);
-  const pickable = choiceMarks.length || occupiedChoice.length || hotTile.length
+  // 要打谁用红色准星，别的等我挑的都用“轮到你选”的黄色框；门都是框住整扇。
+  const aiming = myChoice ? Boolean(myChoice.kind?.startsWith("attack.")) : targeting !== null;
+  const look = aiming ? { target: true } : { pick: true };
+  const doorFrameOf = (d: DoorObject, hot: boolean) => ({ x: Math.floor(d.cx), y: Math.floor(d.cy), key: d.id, edges: d.edgeIds, ...look, hot });
+  const targetDoors = doors.filter((d) => pickTargets.includes(d.id)).map((d) => doorFrameOf(d, d.id === hotTarget));
+  const choiceFrames = onePerPlace([
+    ...choiceMarks.map((m) => ({ ...m, ...(m.cell ? {} : look), edges: doors.find((d) => d.id === m.door)?.edgeIds, hot: m.key === hoverOption })),
+    ...doors.filter((d) => choiceDoorIds.has(d.id)).map((d) => doorFrameOf(d, d.id === hoverOption)),
+  ]);
+  const pickable = choiceFrames.length || occupiedChoice.length || hotTile.length
     ? [
-        ...[...choiceMarks, ...occupiedChoice.map((c) => ({ ...c, cell: true }))].map((m) => ({ ...m, hot: m.key === hoverOption })),
+        ...choiceFrames,
+        ...occupiedChoice.map((c) => ({ ...c, cell: true, hot: c.key === hoverOption })),
         ...hotFootprint.map((c) => ({ ...c, key: `${hoverOption}:${c.x},${c.y}`, cell: true, hot: true })),
         ...hotTile,
       ]
-    : targetMarks.length
-      ? targetMarks
+    : targetMarks.length || targetDoors.length
+      ? [...targetMarks.map((m) => ({ ...m, ...("cell" in m ? {} : look) })), ...targetDoors]
       : pickMarks.length
         ? pickMarks
         : regionMarks.length
@@ -1444,7 +1473,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
       <SeatPanel side="far" purse={purse} crates={crates} view={view} pkg={pkg} units={units} seat={foe} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
       <main className="board">
         {(() => {
-          const glide = beatCells !== undefined && !(seekFocus || hotTile.length || choiceCells.length || choiceMarks.length || targetFocus || pickMarks.length || askedFor);
+          const glide = beatCells !== undefined && !(seekFocus || hotTile.length || choiceCells.length || choiceFocus.length || targetFocus || pickMarks.length || askedFor);
           // 大地图只取一块时对准谁：正在行动的棋子连同周围三格（homeRing），没人在行动就是自己的棋子（旁观看全部）。跟着对方看时镜头归播报管。
           const acting = view.figures.find((f) => f.id === view.action?.figureId && f.x !== null);
           const home = glide
@@ -1475,12 +1504,13 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             // 待选要点的格子（落点、准星）、挑先动棋子时的候选，都没有时是正在交战的双方：被状态条、骰卡或详情盖住时地图让开，免得要先拖地图才看得见。
             // 都没有时是自己正在行动的棋子：缩放过地图的，刚激活时状态条多一行会压住它。
             // 选板块时指着的那块排在最前：板块按钮多，待选区会盖住半张图。
-            focus: seekFocus ? seekMarks : hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : targetFocus ? targetFocus : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn && !coming ? moverFocus : (beatCells ?? fightCells ?? moverFocus ?? (acting && view.activation?.seat === view.you ? figureCells(acting) : undefined)),
-            focusSpan: seekFocus || hotTile.length || choiceCells.length || choiceMarks.length ? undefined : targetSpan,
+            focus: broughtCells ? broughtCells : seekFocus ? seekMarks : hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceFocus.length ? choiceFocus : targetFocus ? targetFocus : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn && !coming ? moverFocus : (beatCells ?? fightCells ?? moverFocus ?? (acting && view.activation?.seat === view.you ? figureCells(acting) : undefined)),
+            focusSpan: seekFocus || hotTile.length || choiceCells.length || choiceFocus.length ? undefined : targetSpan,
+            bring: broughtCells !== null,
             glide,
             // 该自己动了、又没在跟着看：跟着看时挪开、放大的地图这时放回来。
             settled: !glide && awaitingMe(live) !== null,
-            focusWide: seekFocus || hotTile.length || choiceCells.length || choiceMarks.length || targetFocus || pickMarks.length || askedFor || (fightCells && !walkOn) || !mover || !walkCells ? undefined : [...walkCells, ...(fightCells ?? [])],
+            focusWide: seekFocus || hotTile.length || choiceCells.length || choiceFocus.length || targetFocus || pickMarks.length || askedFor || (fightCells && !walkOn) || !mover || !walkCells ? undefined : [...walkCells, ...(fightCells ?? [])],
             topInset: hudBottom,
             hudSpace: hudBase,
             // 跟着对方看时，播报换了一句、冒了新的字也再让一次。
@@ -1637,8 +1667,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             // 点了有结果的格子和这次能选的门：手指落在这些格子里时不被旁边的门、标记抢走（RE-014）。
             aim: {
               any: Boolean(tokenOn || benchOn),
-              cells: [...choiceCells, ...(marks ?? []), ...(targeting || interacting || doorMode ? [] : (walkCells ?? []))],
-              edges: doors.filter((d) => choiceDoorIds.has(d.id) || pickTargets.includes(d.id)).flatMap((d) => d.edgeIds),
+              cells: [...choiceCells, ...choiceMarks, ...(marks ?? []).filter((m) => !m.edges), ...(targeting || interacting || doorMode ? [] : (walkCells ?? []))],
+              edges: doors.filter((d) => choiceDoorIds.has(d.id) || pickTargets.includes(d.id) || choiceMarks.some((m) => m.door === d.id)).flatMap((d) => d.edgeIds),
             },
             onDoorSlot: doorMode === "place" ? (edgeId) => submitDoor({ edgeId }) : undefined,
             // 给标记挑新位置时门边不单独认，点到的都是格子。
@@ -1653,6 +1683,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
                     setDoorId(door.id);
                   };
                   if (choiceDoorIds.has(door.id)) return resolveChoice(door.id);
+                  const option = onlyChoice(choiceMarks.filter((m) => m.door === door.id));
+                  if (option) return resolveChoice(option);
                   // 有待选时服务器只收选择和撤销，点到不相干的门不发操作（RE-014）：压在要点的亮格上就选那一格，不然只看详情。
                   if (view.action?.choice) {
                     const picked = at && choiceAt([at]);
@@ -1719,7 +1751,10 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
           choiceOnStage={choiceOnStage}
           choiceSending={choiceSending !== null}
           onResolveChoice={resolveChoice}
-          onHoverChoice={setHoverOption}
+          onHoverChoice={(id, armed) => {
+            setHoverOption(id);
+            setArmedOption(armed ? id : null);
+          }}
           choiceAt={(id) => choiceMarks.find((m) => m.key === id) ?? null}
           landing={big ? { pose, poses, onPose: setTurned, onPlace: ready && (() => resolveChoice(ready.key)) } : undefined}
           onHudBottom={setHudBottom}
@@ -2347,7 +2382,7 @@ function StatusHud({
   choiceOnStage: boolean;
   choiceSending: boolean;
   onResolveChoice: (optionId: string) => void;
-  onHoverChoice: (optionId: string | null) => void;
+  onHoverChoice: (optionId: string | null, armed: boolean) => void;
   /** 待选的这一项在地图上的位置，没有就是 null。 */
   choiceAt: (optionId: string) => { x: number; y: number } | null;
   landing?: LandingControl;
@@ -2919,6 +2954,41 @@ function tileCellsOf(optionId: string, map: MapDef, regions: StoryRegion[]): [nu
   return map.tileCells?.[optionId] ?? [];
 }
 
+/** 几个选项指着同一处时只画一个框，指着其中哪个都算亮；亮着的画在最后，不被旁边的框压住。 */
+function onePerPlace<T extends { x: number; y: number; hot?: boolean; tokenId?: string; edges?: string[] }>(marks: T[]): T[] {
+  const kept = new Map<string, T>();
+  for (const m of marks) {
+    const place = m.edges?.join() ?? `${m.tokenId ?? ""}@${m.x},${m.y}`;
+    if (m.hot || !kept.has(place)) kept.set(place, m);
+  }
+  return [...kept.values()].sort((a, b) => Number(Boolean(a.hot)) - Number(Boolean(b.hot)));
+}
+
+/** 没有位置的选项超过这么多时，待选区也限高，不盖满地图。 */
+const MANY_OPTIONS = 6;
+
+/** 一排选项。限了高、排不下时里面滚：下面还有的，末一行淡出去，看得出能往下滑。 */
+function OptionList({ children, onMouseLeave }: { children: ReactNode; onMouseLeave: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  const look = () => {
+    const el = ref.current;
+    if (el) setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 4);
+  };
+  // 限了高的框自己不变大小，选项换了、按钮多出一行字时要在这里重看。
+  useEffect(look);
+  useEffect(() => {
+    const ro = new ResizeObserver(look);
+    ro.observe(ref.current!);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div ref={ref} className="choice-options" data-more={more || undefined} onScroll={look} onMouseLeave={onMouseLeave}>
+      {children}
+    </div>
+  );
+}
+
 function ChoicePanel({
   view,
   dice,
@@ -2939,7 +3009,8 @@ function ChoicePanel({
   name: (s: Seat) => string;
   sending: boolean;
   onResolve: (optionId: string) => void;
-  onHover: (optionId: string | null) => void;
+  /** armed 是触屏点中了、等再点一下的那一项。 */
+  onHover: (optionId: string | null, armed: boolean) => void;
   at: (optionId: string) => { x: number; y: number } | null;
   landing?: LandingControl;
   /** 外面已经写了在等谁：等对方时只剩来源要说，没有来源就什么都不画。 */
@@ -2949,13 +3020,14 @@ function ChoicePanel({
   const [hot, setHot] = useState<string | null>(null);
   // 触屏没有悬停，点一下按钮先得到焦点再提交，估算来不及看（审计 TAU-020）。
   // 触屏点带估算的选项：第一下只摆出估算，再点同一项才提交；鼠标、键盘照旧一步。
+  // 选项指着地图上几处不同的地方时也一样：第一下先看清说的是哪一处。
   const touch = useRef(false);
   // 点的是牌面选项时，大图也跟着这一下走，记在 card 里。
   const [armed, setArmed] = useState<{ id: string; card?: { def: CardDef; rect: DOMRect } } | null>(null);
   // 估算、地图准星和大图说的都是同一项：手指点过、等确认的优先，没有才看鼠标指着的。
   // 鼠标停在别的按钮上时，手指点完浏览器会在那里补一次移入，不能把刚点的那项换掉（RG-026）；鼠标真的挪了才放下。
   const focus = armed?.id ?? hot;
-  useEffect(() => onHover(focus), [focus]);
+  useEffect(() => onHover(focus, armed !== null), [focus, armed !== null]);
   useEffect(() => finger.onMouseMove(() => setArmed(null)), []);
   // 指着牌面选项时的大图。
   const [peek, setPeek] = useState<{ def: CardDef; rect: DOMRect } | null>(null);
@@ -3024,6 +3096,11 @@ function ChoicePanel({
     // 能力和指令牌合在一个待选里时（#1253）服务器先列能力再列牌：排在牌前面的选项就摆在牌前面，不自己重排。
     const firstCard = picks.length ? shown.indexOf(picks[0].o) : 0;
     const [ahead, rest] = [plain.filter((o) => shown.indexOf(o) < firstCard), plain.filter((o) => shown.indexOf(o) >= firstCard)];
+    const spots = new Set(plain.flatMap((o) => at(o.id) ?? []).map((p) => `${p.x},${p.y}`));
+    // 一批里有的要点两下、有的点一下就生效反而容易点错：只要指着两处以上，每一项都先选中再确定。
+    const twice = spots.size > 1;
+    // 要在地图上认地方的、选项多得会盖满地图的：状态条收起、待选区限高，把地图让出来。
+    const yields = spots.size > 0 || cells > 0 || plain.length > MANY_OPTIONS;
     // 几枚标记同名时，按钮带上各自的位置。
     const names = new Map(placed(plain.map((o) => ({ id: o.id, label: label(o), at: at(o.id) }))).map((n) => [n.id, n.label]));
     const optionButton = (o: (typeof plain)[number]) => {
@@ -3037,12 +3114,13 @@ function ChoicePanel({
         <button
           key={o.id}
           className={armed?.id === o.id ? "armed" : undefined}
+          aria-pressed={twice ? armed?.id === o.id : undefined}
           disabled={sending}
           onPointerDown={(e) => (touch.current = e.pointerType !== "mouse")}
           onMouseEnter={() => setHot(o.id)}
           onFocus={() => setHot(o.id)}
           onClick={() => {
-            if (touch.current && o.preview && armed?.id !== o.id) return setArmed({ id: o.id });
+            if (touch.current && (o.preview || twice) && armed?.id !== o.id) return setArmed({ id: o.id });
             onResolve(o.id);
           }}
         >
@@ -3051,11 +3129,12 @@ function ChoicePanel({
           {from && <small className="choice-src">{from}</small>}
           {lead && <span className="choice-lead">{lead}</span>}
           {die ? o.label.replace(/\s*第 \d+ 面(?=（|$)/, "") : gain}
+          {twice && !o.preview && armed?.id === o.id && <small className="choice-again">再点确认</small>}
         </button>
       );
     };
     return (
-      <div className={picks.length ? "choice-panel mine cards" : "choice-panel mine"} role="group" aria-label={choice.prompt}>
+      <div className={`choice-panel mine${picks.length ? " cards" : yields ? " clear-map" : ""}`} role="group" aria-label={choice.prompt}>
         <p className="choice-prompt">
           {choice.source && <ChoiceSourceTag source={choice.source} cards={cards} peeked={peek?.def} onPeek={setPeek} />}
           {unquoted(choice.prompt ?? "")}
@@ -3104,11 +3183,11 @@ function ChoicePanel({
           </div>
         )}
         {bigCard}
-        <div className="choice-options" onMouseLeave={() => setHot(null)}>
+        <OptionList onMouseLeave={() => setHot(null)}>
           {cells > 0 && <span className="choice-map">{moves ? "点亮格移动" : "在地图上点落点"}</span>}
           {landing && <PosePicker {...landing} sending={sending} />}
           {rest.map(optionButton)}
-        </div>
+        </OptionList>
         {/* 涌动估算（#267）：按钮上只写花多少、得到什么，指着哪项在这里写选后的命中和伤害。
             放在按钮下面单独一行、常驻占位：估算变长只往下撑，按钮不挪位（审计 TAU-067）。 */}
         {previews && <p className="choice-preview">{hotPreview ? `选这项：${hotPreview}` : "\u00a0"}</p>}
