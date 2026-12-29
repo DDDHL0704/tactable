@@ -652,6 +652,10 @@ select {
     padding-top: 10px;
     background: var(--panel);
   }
+  .side-right > .chat-box {
+    max-height: 40vh;
+    margin-bottom: 0;
+  }
 }
 
 /* ---- 顶栏 ---- */
@@ -2875,7 +2879,7 @@ button.initiative:hover {
   flex: 1;
 }
 /* 离开之后多出来的记录从这道线往下。 */
-.log li.log-left {
+.log-left {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2883,15 +2887,15 @@ button.initiative:hover {
   font-size: 11px;
   color: var(--accent);
 }
-.log li.log-left::after {
+.log-left::after {
   content: "";
   flex: 1;
   height: 1px;
   background: currentColor;
   opacity: 0.45;
 }
-/* 往上翻日志时来了新内容：粘在日志框底边中间，点了回到底部。 */
-.log li.log-unread {
+/* 往上翻着看时来了新内容：粘在这一栏底边中间，点了回到底部。 */
+.log-unread {
   position: sticky;
   bottom: 4px;
   align-self: center;
@@ -2904,18 +2908,37 @@ button.initiative:hover {
   border: 1px solid var(--line-2);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
 }
-.log li.chat {
-  color: var(--text);
+/* 聊天单独一栏，压在右栏最下面：没人说话时只有输入框，有话了按条数长高，最多占右栏三成，记录留大头。 */
+.chat-box {
+  flex: 0 1 auto;
+  max-height: 30%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: -10px;
+  padding: 10px 14px 14px;
+  background: var(--panel-2);
+  border-top: 1px solid var(--line-2);
 }
-.log li.chat b {
+.chat {
+  list-style: none;
+  margin: 0;
+  padding: 0 2px;
+  overflow: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.chat li b {
   margin-right: 6px;
   color: var(--seat, var(--accent));
   font-weight: 600;
 }
-.chat-form {
-  padding: 8px 14px 14px;
-}
-.chat-form input {
+.chat-box input {
   width: 100%;
 }
 

@@ -5132,56 +5132,24 @@ function useLeftAt(roomId: string, newest: number, online: boolean) {
   return left;
 }
 
-/** 日志和聊天按时间排在一起，聊天行带昵称。日志按批次折叠：默认只看结果，点开看每一步和数值。 */
-function Log({ view, online, onChat }: { view: TableView; online: boolean; onChat: (text: string) => void }) {
+type FeedItem = { key: string; at: number; end: number; mine: boolean; node: ReactNode };
+
+/**
+ * 从上往下排、新的在底下的一栏，日志和聊天各用一份，各滚各的。
+ * 只滚自己的框（scrollIntoView 会连整页一起滚）。看着底部时新内容跟着走；往上翻着看时不动，
+ * 底部出一个“新 N 条”，点了回到底部（界面检查第 17 条）。
+ * tail 是最后一行的样子，变了才算有新内容，不看条数：视图只带最近 200 条日志、50 条聊天，满了以后条数不再涨。
+ * 同一批里追加的行（攻击选完涌动出结果）也算；展开、收起不滚。
+ */
+function Feed({ className, items, tail, left }: { className: string; items: FeedItem[]; tail: string; left: ReturnType<typeof useLeftAt> }) {
   const boxRef = useRef<HTMLOListElement>(null);
-  const [text, setText] = useState("");
-  const [open, setOpen] = useState<Set<string>>(() => new Set());
-  const toggle = (key: string) =>
-    setOpen((s) => {
-      const n = new Set(s);
-      if (!n.delete(key)) n.add(key);
-      return n;
-    });
-  const items = useMemo(() => {
-    // 聊天的 key 同样不用下标：视图只带最近 50 条，满了以后下标整体前移。
-    const nth = new Map<string, number>();
-    return [
-      ...logBatches(view.log, view.rolls).map((b) => ({ key: `l${b.key}`, at: b.at, end: Date.parse(b.lines.at(-1)!.at), mine: b.seat === view.you, node: <LogBatchItem key={`l${b.key}`} batch={b} rolls={view.rolls} open={open.has(b.key)} onToggle={() => toggle(b.key)} /> })),
-      ...view.chat.map((c) => {
-        const n = nth.get(c.at) ?? 0;
-        nth.set(c.at, n + 1);
-        const key = `c${c.at}-${n}`;
-        return {
-          key,
-          at: Date.parse(c.at),
-          end: Date.parse(c.at),
-          mine: false,
-          node: (
-            <li key={key} className={`chat ${c.seat ?? ""}`}>
-              <b>{c.nickname}</b>
-              {c.text}
-            </li>
-          ),
-        };
-      }),
-    ].sort((a, b) => a.at - b.at);
-  }, [view.log, view.rolls, view.chat, view.you, open]);
   // 离开之后多出来的从哪条开始。自己接着动过手，就算都看过了，不再画线。
-  const left = useLeftAt(view.roomId, Math.max(0, ...items.map((it) => it.end)), online);
   const since = left.at === null ? -1 : items.findIndex((it) => it.end > left.at!);
   const newFrom = since > 0 && !items.slice(since).some((it) => it.mine) ? since : -1;
-  // 只滚日志自己的框（scrollIntoView 会连整页一起滚）。看着底部时新内容跟着走；往上翻着看时不动，
-  // 底部出一个“新 N 条”，点了回到底部（界面检查第 17 条）。
-  // 看最后一行变没变来判断有没有新内容，不看条数：视图只带最近 200 条日志、50 条聊天，满了以后条数不再涨。
-  // 同一批里追加的行（攻击选完涌动出结果）也算；展开、收起不滚。
   // 用 layout effect：满了以后头上的旧行掉出去，浏览器的滚动锚定会把位置往上挪并在下一帧发 scroll 事件，
   // 普通 effect 可能晚于这个事件，那时 stick 已被误判成“人往上翻了”。赶在绘制前滚到底就没有这个先后问题。
   const stick = useRef(true);
   const [unread, setUnread] = useState(0);
-  const lastLine = view.log.at(-1);
-  const lastChat = view.chat.at(-1);
-  const tail = [view.log.length, lastLine?.seq, lastLine?.at, lastLine?.text, view.chat.length, lastChat?.at, lastChat?.text].join("|");
   const seen = useRef<{ tail: string; keys: Set<string> }>({ tail: "", keys: new Set() });
   useLayoutEffect(() => {
     const box = boxRef.current;
@@ -5202,47 +5170,99 @@ function Log({ view, online, onChat }: { view: TableView; online: boolean; onCha
     if (box) box.scrollTop = box.scrollHeight;
   };
   return (
-    <div className="log-box">
-      <ol
-        className="log"
-        ref={boxRef}
-        onScroll={(e) => {
-          const box = e.currentTarget;
-          // 差不到一行就算在底部，免得小数像素让它以为人在往上翻。
-          stick.current = box.scrollHeight - box.scrollTop - box.clientHeight < 24;
-          if (stick.current) setUnread(0);
-        }}
-      >
-        {items.map((it, i) =>
-          i === newFrom ? (
-            <Fragment key={it.key}>
-              <li ref={markRef} className="log-left">
-                离开后
-              </li>
-              {it.node}
-            </Fragment>
-          ) : (
-            it.node
-          ),
-        )}
-        {unread > 0 && (
-          <li className="log-unread">
-            <button onClick={toBottom}>新 {unread} 条</button>
+    <ol
+      className={className}
+      ref={boxRef}
+      onScroll={(e) => {
+        const box = e.currentTarget;
+        // 差不到一行就算在底部，免得小数像素让它以为人在往上翻。
+        stick.current = box.scrollHeight - box.scrollTop - box.clientHeight < 24;
+        if (stick.current) setUnread(0);
+      }}
+    >
+      {items.map((it, i) =>
+        i === newFrom ? (
+          <Fragment key={it.key}>
+            <li ref={markRef} className="log-left">
+              离开后
+            </li>
+            {it.node}
+          </Fragment>
+        ) : (
+          it.node
+        ),
+      )}
+      {unread > 0 && (
+        <li className="log-unread">
+          <button onClick={toBottom}>新 {unread} 条</button>
+        </li>
+      )}
+    </ol>
+  );
+}
+
+/** 右栏下半：上面是对局记录，下面是聊天，分成两栏，聊天不会被一串结算冲走。 */
+function Log({ view, online, onChat }: { view: TableView; online: boolean; onChat: (text: string) => void }) {
+  // 日志按批次折叠：默认只看结果，点开看每一步和数值。
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
+  const toggle = (key: string) =>
+    setOpen((s) => {
+      const n = new Set(s);
+      if (!n.delete(key)) n.add(key);
+      return n;
+    });
+  const log = useMemo<FeedItem[]>(
+    () =>
+      logBatches(view.log, view.rolls)
+        .map((b) => ({ key: b.key, at: b.at, end: Date.parse(b.lines.at(-1)!.at), mine: b.seat === view.you, node: <LogBatchItem key={b.key} batch={b} rolls={view.rolls} open={open.has(b.key)} onToggle={() => toggle(b.key)} /> }))
+        .sort((a, b) => a.at - b.at),
+    [view.log, view.rolls, view.you, open],
+  );
+  const chat = useMemo<FeedItem[]>(() => {
+    // key 不用下标：视图只带最近 50 条，满了以后下标整体前移。
+    const nth = new Map<string, number>();
+    return view.chat.map((c) => {
+      const n = nth.get(c.at) ?? 0;
+      nth.set(c.at, n + 1);
+      const key = `${c.at}-${n}`;
+      const at = Date.parse(c.at);
+      return {
+        key,
+        at,
+        end: at,
+        mine: c.seat !== null && c.seat === view.you,
+        node: (
+          <li key={key} className={c.seat ?? ""}>
+            <b>{c.nickname}</b>
+            {c.text}
           </li>
-        )}
-      </ol>
-      <form
-        className="chat-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!text.trim()) return;
-          onChat(text.trim());
-          setText("");
-        }}
-      >
-        <input value={text} maxLength={300} placeholder="聊天" onChange={(e) => setText(e.target.value)} />
-      </form>
-    </div>
+        ),
+      };
+    });
+  }, [view.chat, view.you]);
+  const left = useLeftAt(view.roomId, Math.max(0, ...log.map((it) => it.end), ...chat.map((it) => it.end)), online);
+  const [text, setText] = useState("");
+  const lastLine = view.log.at(-1);
+  const lastChat = view.chat.at(-1);
+  return (
+    <>
+      <div className="log-box">
+        <Feed className="log" items={log} left={left} tail={[view.log.length, lastLine?.seq, lastLine?.at, lastLine?.text].join("|")} />
+      </div>
+      <div className="chat-box">
+        {chat.length > 0 && <Feed className="chat" items={chat} left={left} tail={[view.chat.length, lastChat?.at, lastChat?.text].join("|")} />}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!text.trim()) return;
+            onChat(text.trim());
+            setText("");
+          }}
+        >
+          <input value={text} maxLength={300} placeholder="聊天" onChange={(e) => setText(e.target.value)} />
+        </form>
+      </div>
+    </>
   );
 }
 
