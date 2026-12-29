@@ -268,7 +268,14 @@ internal sealed partial class BoardActions
     private ChoiceOptionView InteractionOptionView(InteractionCandidate candidate, int index) =>
         new(index.ToString(System.Globalization.CultureInfo.InvariantCulture), InteractionChoiceLabel(candidate))
         {
-            Region = candidate.Region
+            Region = candidate.Region,
+            Cell = candidate.Target.Kind switch
+            {
+                "token" when !IsCarriedToken(candidate.Target.Id)
+                    && board.Tokens.Find(t => t.Id == candidate.Target.Id) is { } token => new(token.X, token.Y),
+                "figure" when board.Figures.Find(f => f.Id == candidate.Target.Id) is { X: { } x, Y: { } y } => new(x, y),
+                _ => null
+            }
         };
 
     internal string[] InteractionTargetIds(FigureView figure) => InteractionTargetIds(figure, out _);
@@ -1523,7 +1530,7 @@ internal sealed partial class BoardActions
     {
         var roll = board.Rolls.Single(item => item.Id == rollId);
         return RerollCandidates(roll, pool, selector)
-            .Select(item => Option(item.Index, $"第 {item.Index + 1} 颗，{DiceText([item.Die], showResult: true)}")).ToArray();
+            .Select(item => Option(item.Index, $"第 {item.Index + 1} 颗，{DiceText([item.Die], showResult: true)}") with { DieIndex = item.Index }).ToArray();
     }
 
     internal static int TakeTestSuccessModifiers(RuleBatchContext context, string triggerKey)
@@ -1628,7 +1635,7 @@ internal sealed partial class BoardActions
         var options = roll.Dice.Select((die, index) => (die, index))
             .Where(item => !item.die.Rerolled)
             .Select(item => new ChoiceOptionView(item.index.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                $"重掷第 {item.index + 1} 颗骰"))
+                $"重掷第 {item.index + 1} 颗骰") { DieIndex = item.index })
             .Append(new("finish", "结束重掷"))
             .ToArray();
         InteractionBatch.Ask(seat, CheckRerollDieChoice, "请选择一颗尚未重掷的检定骰，或结束重掷",

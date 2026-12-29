@@ -11,6 +11,8 @@ internal sealed record PendingChoice(string Id, string Seat, string Kind, string
 {
     public PlacementChoiceView? Placement { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Purpose { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ResumeSeat { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RollId { get; init; }
@@ -25,7 +27,7 @@ internal sealed record PendingChoice(string Id, string Seat, string Kind, string
     public bool HideOptionCount { get; init; }
 
     public ChoiceView View(string? seat) => (seat == Seat
-        ? new ChoiceView(Options.Length, Id, Kind, Prompt, Options) { Placement = Placement, MovingTokenId = MovingTokenId, FigureId = FigureId }
+        ? new ChoiceView(Options.Length, Id, Kind, Prompt, Options) { Purpose = Purpose, Placement = Placement, MovingTokenId = MovingTokenId, FigureId = FigureId }
         // 数量也可能暴露手牌或私有目标。
         : new(HideOptionCount || Options.Any(option => option.CardId is not null) ? 0 : Options.Length))
         with { Source = Source?.For(seat) };
