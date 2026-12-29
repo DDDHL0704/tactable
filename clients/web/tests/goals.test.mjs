@@ -41,8 +41,16 @@ test("双方目标都写出来，自己一方在前；服务器给了进度就�
 
 test("别的进度碰巧差一样多时，还剩几个照样写", () => {
   const v = missionView("p2");
-  const progress = v.story.progress.map((p) => (p.seat === "p2" ? { ...p, label: { text: "撤离的人数", textZh: "撤离的人数" } } : p));
+  const progress = v.story.progress.map((p) => (p.seat === "p2" ? { ...p, label: { text: "撤离的人数", textZh: "撤离的人数" }, tokenIds: undefined } : p));
   assert.match(board({ ...v, story: { ...v.story, progress } }), /撤离的人数 1\/4 .*终端 ?还剩 3 个/);
+});
+
+test("进度写明数的是哪几个标记，就能点着找；一个都不在了只是一行字", () => {
+  const v = missionView("p2");
+  const html = (tokenIds) => renderToStaticMarkup(createElement(GoalBoard, { view: { ...v, story: { ...v.story, progress: v.story.progress.map((p) => (p.seat === "p2" ? { ...p, tokenIds } : p)) } }, me: "p2", name, tokenDefs, isHero }));
+  assert.match(html(["term0", "term1", "term2"]), /<button class="goal-seek goal-count"><span>摧毁终端/);
+  assert.match(html([]), /<p class="goal-count"><span>摧毁终端/);
+  assert.match(html(undefined), /<p class="goal-count"><span>摧毁终端/);
 });
 
 test("进度的名字就是目标原文时只写一遍，数字跟在后面", () => {

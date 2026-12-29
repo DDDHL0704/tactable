@@ -136,7 +136,7 @@ export function missionView(you: "p1" | "p2"): TableView {
         { id: "wreck", seat: "p2", text: "摧毁四台终端。" },
         { id: "hold", seat: "p1", text: "守到第 6 回合结束，或者让所有英雄负伤。" },
       ],
-      ...(you === "p2" ? { roundLimit: 6, progress: [{ seat: "p2" as const, label: { text: "摧毁终端" }, done: 1, total: 4 }, { seat: "p1" as const, label: { text: "英雄负伤" }, done: 1, total: 4 }] } : {}),
+      ...(you === "p2" ? { roundLimit: 6, progress: [{ seat: "p2" as const, label: { text: "摧毁终端" }, done: 1, total: 4, tokenIds: ["term0", "term1", "term2"] }, { seat: "p1" as const, label: { text: "英雄负伤" }, done: 1, total: 4 }] } : {}),
       events: [{ id: "fortify", seq: 4, title: { text: "加固" }, actions: [] }, { id: "east", seq: 4, title: { text: "东侧机枪" }, actions: [] }],
       supplyCrates: { total: 3, byHero: { "m-scout": 2, "m-watch": 1 } },
       // 和服务器一样，剧本只发给指挥官方。
