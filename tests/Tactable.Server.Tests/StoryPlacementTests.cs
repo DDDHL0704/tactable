@@ -851,6 +851,56 @@ public sealed class StoryPlacementTests
         Assert.Equal(marker, Assert.Single(stayed.Tokens, item => item.DefId == "beacon"));
     }
 
+    [Fact]
+    public async Task DoorDeploymentCanUndoTwoFiguresWithoutClosingTheDoor()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        await Import(http, """
+            {"id":"arrive","name":"岗亭换班","when":{"type":"door","doorId":"north","state":"opened"},
+             "actions":[
+               {"type":"deploy","groupRef":"guard","placement":{"seat":"p1","regionId":"yard"}},
+               {"type":"deploy","groupRef":"second","placement":{"seat":"p1","regionId":"yard"}},
+               {"type":"deploy","groupRef":"third","placement":{"seat":"p1","regionId":"yard"}}]}
+            """, configure: package =>
+            {
+                var script = package["scenarios"]![0]!["script"]!;
+                script["regions"]!.AsArray().Add(JsonNode.Parse("""
+                    {"id":"yard","name":"换班处","cells":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0]]}
+                    """));
+                var groups = script["setup"]!["groups"]!.AsArray();
+                foreach (var id in new[] { "second", "third" })
+                {
+                    var copy = groups[0]!.DeepClone();
+                    copy["ref"] = id;
+                    groups.Add(copy);
+                }
+                package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p1-unit-1")!["figures"] = 1;
+            });
+        var heroId = Guid.NewGuid().ToString();
+        var room = await StoryEngineTests.Start(http, heroId, token);
+        await using var hero = new TableSession(app, heroId);
+        await using var guard = new TableSession(app, Guid.NewGuid().ToString());
+        await hero.Connect(room, "运输队", token);
+        await guard.Join(room, "守卫", "p1", token);
+        var opened = await hero.Apply(new { type = "door.toggle", doorId = "north" }, token);
+        var first = await guard.View(v => v.Seq == opened.Seq, token);
+        var second = await guard.Apply(Resolve(first, first.Action.Choice!.Options![0].Id), token);
+        var third = await guard.Apply(Resolve(second, second.Action.Choice!.Options![0].Id), token);
+        var done = await guard.Apply(Resolve(third, third.Action.Choice!.Options![0].Id), token);
+        Assert.Null(done.Action.Choice);
+        var oneBack = await guard.Apply(new { type = "undo" }, token);
+        Assert.Equal(third.Action.Choice.Id, oneBack.Action.Choice?.Id);
+        var twoBack = await guard.Apply(new { type = "undo" }, token);
+        Assert.Equal(second.Action.Choice.Id, twoBack.Action.Choice?.Id);
+        Assert.True(twoBack.Map.Edges.Single(edge => edge.Id == "v:6,4").Open);
+        Assert.Equal(second.Trackers.Single(t => t.Id == "threat").Value, twoBack.Trackers.Single(t => t.Id == "threat").Value);
+        Assert.Equal(second.Figures.Select(f => (f.Id, f.X, f.Y)), twoBack.Figures.Select(f => (f.Id, f.X, f.Y)));
+        Assert.Single(twoBack.Figures, f => f.Owner == "p1" && f.X is not null);
+    }
+
     private static object Resolve(TableView view, string option) => new
     {
         type = "choice.resolve", choiceId = view.Action.Choice!.Id,

@@ -616,6 +616,9 @@ public sealed class StoryChoiceTests
         Assert.Single(finished.Story.Events, item => item.Id == "reinforce");
 
         var undone = await rejoined.Apply(new { type = "undo" }, token);
+        Assert.Equal("story.placeCell", undone.Action.Choice!.Kind);
+        Assert.Equal(4, undone.Trackers.Single(item => item.Id == "threat").Value);
+        undone = await rejoined.Apply(new { type = "undo" }, token);
         Assert.Equal(7, undone.Trackers.Single(item => item.Id == "threat").Value);
         Assert.DoesNotContain(undone.Story!.Events, item => item.Id is "inspect" or "reinforce");
         var offeredAgain = await rejoined.Apply(new { type = "round.statusDone" }, token);

@@ -286,6 +286,14 @@ public sealed class StatusDeploymentTests
         Assert.Equal(new[] { "10,0", "11,1" }, last.Action.Choice!.Options!.Select(o => o.Id).Order());
         var placed = await commander.Apply(new { type = "choice.resolve", choiceId = last.Action.Choice.Id, seq = last.Seq, requestId = Guid.NewGuid(), optionId = "11,1" }, token);
         Assert.Equal(3, Threat(placed));
+        var third = await commander.Apply(new { type = "undo" }, token);
+        Assert.Equal(last.Action.Choice.Id, third.Action.Choice?.Id);
+        Assert.Equal(Threat(choice), Threat(third));
+        var second = await commander.Apply(new { type = "undo" }, token);
+        Assert.Equal(next.Action.Choice.Id, second.Action.Choice?.Id);
+        Assert.Equal(Threat(choice), Threat(second));
+        var first = await commander.Apply(new { type = "undo" }, token);
+        Assert.Equal(choice.Action.Choice.Id, first.Action.Choice?.Id);
         await commander.Apply(new { type = "undo" }, token);
         var deployed = await commander.Apply(deploy, token);
         Assert.Equal(3, Threat(deployed));
@@ -960,6 +968,9 @@ public sealed class StatusDeploymentTests
                     optionId = turned.Id, seq = choose.Seq, requestId = "turn" }, token);
                 Assert.Contains(landed.Figures, f => f.GroupId == group.Id && f is { X: 0, Y: 0, W: 3, H: 2 });
                 Assert.Equal(0, Threat(landed));
+                var pickingAgain = await commander.Apply(new { type = "undo" }, token);
+                Assert.Equal(choice.Id, pickingAgain.Action.Choice?.Id);
+                Assert.Equal(9, Threat(pickingAgain));
                 Assert.Equal(9, Threat(await commander.Apply(new { type = "undo" }, token)));
             }
             var placed = await commander.Apply(new { type = "status.deploy", groupId = group.Id,
@@ -1208,7 +1219,7 @@ public sealed class StatusDeploymentTests
             {
                 type = "choice.resolve", choiceId = choice.Id, seq = waiting.Seq, optionId = cell, requestId = $"deploy-{cell}"
             }, token)).Ok);
-            waiting = await commander.View(view => view.Seq == waiting.Seq && view.Action.Choice?.Id != choice.Id, token);
+            waiting = await commander.View(view => view.Seq == waiting.Seq + 1 && view.Action.Choice?.Id != choice.Id, token);
         }
         Assert.Null(waiting.Action.Choice);
         Assert.Equal(3, Threat(waiting));
@@ -1223,7 +1234,7 @@ public sealed class StatusDeploymentTests
         {
             type = "choice.resolve", choiceId = reinforce.Id, seq = waiting.Seq, optionId = "0,0", requestId = "reinforce"
         }, token)).Ok);
-        var restored = await commander.View(view => view.Seq == waiting.Seq && view.Action.Choice is null, token);
+        var restored = await commander.View(view => view.Seq == waiting.Seq + 1 && view.Action.Choice is null, token);
         Assert.Equal(1, Threat(restored));
         var undone = await commander.Apply(new { type = "undo" }, token);
         Assert.Equal(3, Threat(undone));

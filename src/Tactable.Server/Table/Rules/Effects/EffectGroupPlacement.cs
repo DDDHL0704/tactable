@@ -372,7 +372,7 @@ internal sealed partial class EffectExecution
             && fits.FirstOrDefault() is { } shape && shape.W != shape.H)
             return new(cell, width, shape.W == width ? shape.H : shape.W);
         var options = fits.Select(fit => fit.Option(width, $"cell:{fit.Cell.X}:{fit.Cell.Y}")).ToArray();
-        return Pick(key, options, prompt, placement, choosingSeat: choosingSeat) is { } id
+        return Pick(key, options, prompt, placement, choosingSeat: choosingSeat, deploymentCell: true) is { } id
             ? fits[Array.FindIndex(options, option => option.Id == id)] : null;
     }
 
