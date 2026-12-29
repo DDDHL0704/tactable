@@ -16,7 +16,7 @@ const vite = await createServer({
 });
 after(() => vite.close());
 const { farCells, strainRoom } = await vite.ssrLoadModule("/src/table/strainWalk.tsx");
-const { strainOnce, walkReach, walkView } = await vite.ssrLoadModule("/src/table/missionFixture.ts");
+const { payStrain, walkReach, walkView } = await vite.ssrLoadModule("/src/table/missionFixture.ts");
 const { extraTags } = await vite.ssrLoadModule("/src/table/moveCost.ts");
 
 const view = walkView(5);
@@ -50,9 +50,16 @@ test("外圈只算手里点数走不到、又能停的格子，写明补几点",
 });
 
 test("补一点以后近处多出一格", () => {
-  const next = strainOnce(view);
+  const next = payStrain(view);
   assert.equal(next.action.movementPoints, 6);
   assert.equal(next.action.strainMoveUses, 1);
   assert.equal(me(next).strain, me(view).strain + 1);
   assert.equal(next.action.available.find((o) => o.type === "figure.move").cellOptions.length, 6);
+});
+
+test("一次补两点", () => {
+  const next = payStrain(view, 2);
+  assert.equal(next.action.movementPoints, 7);
+  assert.equal(next.action.strainMoveUses, 2);
+  assert.equal(me(next).strain, me(view).strain + 2);
 });

@@ -180,18 +180,18 @@ export function walkView(mp = 7): TableView {
   };
 }
 
-/** 受 1 点疲劳换 1 点移动，远一格的跟着能走。 */
-export function strainOnce(v: TableView): TableView {
-  const mp = v.action!.movementPoints + 1;
+/** 受几点疲劳换几点移动，远一格的跟着能走。 */
+export function payStrain(v: TableView, points = 1): TableView {
+  const mp = v.action!.movementPoints + points;
   const next = walkView(mp).action!;
   // 记录要写上是自己做的，页面才当成自己这一步、不排队播放，紧跟着的移动才发得出去。
-  const line = { seq: v.seq + 1, batchId: `b${v.seq + 1}`, at: "2026-12-07T19:00:00+08:00", seat: v.you, text: "受 1 点疲劳，多 1 点移动", undone: false };
+  const line = { seq: v.seq + 1, batchId: `b${v.seq + 1}`, at: "2026-12-07T19:00:00+08:00", seat: v.you, text: `受 ${points} 点疲劳，多 ${points} 点移动`, undone: false };
   return {
     ...v,
     seq: v.seq + 1,
     log: [...v.log, line],
-    figures: v.figures.map((f) => (f.id === v.action!.figureId ? { ...f, strain: f.strain + 1 } : f)),
-    action: { ...next, strainMoveUses: v.action!.strainMoveUses + 1 },
+    figures: v.figures.map((f) => (f.id === v.action!.figureId ? { ...f, strain: f.strain + points } : f)),
+    action: { ...next, strainMoveUses: v.action!.strainMoveUses + points },
   };
 }
 
