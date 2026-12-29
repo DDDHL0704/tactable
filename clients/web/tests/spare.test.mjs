@@ -19,7 +19,7 @@ const vite = await createServer({
 after(() => vite.close());
 const load = (path) => vite.ssrLoadModule(path);
 const { missionPackage: pkg, missionView } = await load("/src/table/missionFixture.ts");
-const { leftBehind, onStep } = await load("/src/table/Spare.tsx");
+const { EndAsk, leftBehind, onStep, untouched } = await load("/src/table/Spare.tsx");
 const { ThreatCost, ThreatValue } = await load("/src/table/Threat.tsx");
 const { UnitBasics } = await load("/src/table/HeroVitals.tsx");
 
@@ -35,6 +35,18 @@ test("还剩行动就结束，记下剩几个；行动用完了不提", () => {
   assert.equal(leftBehind({ ...v, action: { ...v.action, actionsLeft: 0 } }), null);
   assert.equal(leftBehind({ ...v, activation: { ...v.activation, figureId: null } }), null);
   assert.equal(leftBehind({ ...v, activation: null }), null);
+});
+
+test("什么都没做就结束才先问一句；动过、拿过移动点、用过疲劳都不问", () => {
+  const v = missionView("p2");
+  const at = (more) => untouched({ ...v, action: { ...v.action, ...more } });
+  assert.equal(at({}), `${v.activation.figureId}@${v.seq}`);
+  for (const more of [{ actionIndex: 1, actionsLeft: 1 }, { actionsLeft: 0 }, { movementPoints: 1 }, { strainMoveUses: 1 }]) assert.equal(at(more), null);
+  // 问过以后桌面又变了，这次确认作废。
+  assert.notEqual(untouched({ ...v, seq: v.seq + 1 }), at({}));
+  assert.equal(untouched({ ...v, activation: null }), null);
+  assert.equal(untouched({ ...v, action: undefined }), null);
+  assert.equal(text(EndAsk, { onEnd() {}, onStay() {} }), "一个行动都没用 接着行动 就到这里");
 });
 
 test("提示认准结束激活那一步，再走一步就收起", () => {

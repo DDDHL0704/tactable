@@ -96,7 +96,7 @@ import { Kit } from "./Kit";
 import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
 import { PosePicker, type LandingControl } from "./PosePicker";
 import { GoalBoard } from "./GoalBoard";
-import { leftBehind, SpareNote, useSpare, type Spare } from "./Spare";
+import { EndAsk, leftBehind, SpareNote, untouched, useSpare, type Spare } from "./Spare";
 import { ThreatCost, ThreatValue } from "./Threat";
 import { WhyButton } from "./WhyButton";
 import { cratesOwed, type Purse } from "./purse";
@@ -420,9 +420,18 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
 
   // 还剩行动就点了结束激活：状态条上留一句，能马上撤回来。
   const [spare, setSpare] = useSpare(view);
+  // 什么都没做就点了结束激活：先问一句，记下是哪一刻问的。点“就到这里”才真的结束，连点结束激活不算。
+  const [endAsk, setEndAsk] = useState<string | null>(null);
+  const endSure = useRef(false);
   const run: Run = async (raw) => {
     const op = pin(raw);
     const ending = op.type === "activation.end";
+    const idle = ending ? untouched(view) : null;
+    if (idle && !endSure.current) {
+      setEndAsk(idle);
+      return false;
+    }
+    endSure.current = false;
     if (ending) setSpare(leftBehind(view));
     // 新操作先清掉上一次的失败原因：互动这类常被拒的操作，旧原因留着会被当成这一次的结果。
     setError(null);
@@ -1760,6 +1769,12 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
         <StatusHud
           view={view}
           spare={spare}
+          endAsk={endAsk !== null && endAsk === untouched(view)}
+          onEndAnswer={(end) => {
+            setEndAsk(null);
+            endSure.current = end;
+            if (end) void run({ type: "activation.end" });
+          }}
           book={storyBook}
           pkg={pkg}
           units={units}
@@ -2356,6 +2371,8 @@ function useHudBottom(onChange: (px: number) => void, onBase: (px: number) => vo
 function StatusHud({
   view,
   spare,
+  endAsk,
+  onEndAnswer,
   book,
   pkg,
   units,
@@ -2394,6 +2411,9 @@ function StatusHud({
   view: TableView;
   /** 刚结束的那次激活还剩行动没用。 */
   spare: Spare | null;
+  /** 什么都没做就点了结束激活，正等着确认。 */
+  endAsk: boolean;
+  onEndAnswer: (end: boolean) => void;
   book: Storybook | null;
   pkg: ContentPackage;
   units: Map<string, UnitDef>;
@@ -2682,6 +2702,7 @@ function StatusHud({
           </span>
         ))
       )}
+      {endAsk && <EndAsk onEnd={() => onEndAnswer(true)} onStay={() => onEndAnswer(false)} />}
       {spare && !ended && <SpareNote spare={spare} onUndo={() => void run({ type: "undo", undoTargetId: spare.step, seq: view.seq })} />}
       {!choosing && <EffectButtons view={view} run={run} />}
       {!choosing && acting && actingFace && (
