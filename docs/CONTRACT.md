@@ -116,7 +116,7 @@
 
 断线会保留座位，`connected` 表示这个玩家当前在该房间有连接。用相同的 `playerId` 再次调用 `JoinRoom` 会恢复座位。一个玩家在同一房间只能坐一个座位，换到空位会释放原位。
 
-`QueryReach` 对未部署、已击败或超过 1×1 的棋子返回空列表。`QueryMeasure` 的坐标须在地图内。测量端点是未部署或已击败的棋子时，距离和视线线段为 null，`los` 为 false。
+`QueryReach` 对未部署、已击败或本席看不到的棋子返回空列表。多格棋子按当前朝向计算，坐标和 `previous` 均指底座左上格。路线不含转向，转向后重新查询。`QueryMeasure` 的坐标须在地图内。测量端点是未部署或已击败的棋子时，距离和视线线段为 null，`los` 为 false。
 
 `QueryInteractionPreview({figureId, target: {kind, id}})` 在副本上按 `interact` 校验，不消耗行动、状态或掷骰随机数，不写战报和撤销记录。只有能操作该棋子的一席可查。返回的 `viewOrder` 过期就丢弃。不能执行时返回 `canSubmit=false`、`reason` 和空的选项列表。
 

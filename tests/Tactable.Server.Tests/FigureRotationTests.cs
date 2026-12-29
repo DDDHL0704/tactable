@@ -1,3 +1,4 @@
+using Tactable.Server.Table;
 using System.Text.Json.Nodes;
 
 namespace Tactable.Server.Tests;
@@ -30,6 +31,9 @@ public sealed class FigureRotationTests
         await player.Apply(new { type = "figure.move", figureId, x = 0, y = 0 }, token);
         await player.Apply(new { type = "activation.start", groupId = figure.GroupId, figureId }, token);
         var ready = await player.Apply(new { type = "action.move" }, token);
+        var reach = await player.Invoke<ReachView>("QueryReach", [figureId, 2], token);
+        Assert.Contains(reach.Cells, c => c is { X: 1, Y: 0, CanEnd: true, Previous: { X: 0, Y: 0 } });
+        Assert.DoesNotContain(reach.Cells, c => c.X < 0 || c.Y < 0);
         var movement = Assert.Single(ready.Action.Available, option => option.Type == "figure.move");
         var costs = Assert.IsType<long[]>(movement.RotationCosts);
         Assert.Equal(movement.RotationOptions!.Length, costs.Length);
