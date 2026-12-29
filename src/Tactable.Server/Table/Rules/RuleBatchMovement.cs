@@ -8,7 +8,7 @@ internal sealed partial class RuleBatchContext
     {
         var audience = StoryVisibility.CanSeeFigure(Board, figure.Id, null) ? null : figure.Owner;
         var movement = new PendingMovement(Board.Map.Id, Board.Activation?.Id, figure.Id, Seat, audience,
-            MovementFootprint.Of(figure), footprints) { PaidStrain = paidStrain };
+            MovementFootprint.Of(figure), footprints);
         // 先结算支付疲劳引发的响应，再从原地按现有续走规则逐步复核。
         if (paidStrain > 0)
         {
@@ -154,8 +154,7 @@ internal sealed partial class RuleBatchContext
         else if (resuming)
         {
             var report = advanced.Report();
-            var refund = movement.PaidStrain > 0 ? $"，撤销退回 {movement.PaidStrain} 点疲劳" : "";
-            Log("figure.move", $"移动 {GroupDisplay.Figure(Board, figure)}{report.RouteText()}，花费 {report.Cost} 点移动{report.ExtraText()}{refund}",
+            Log("figure.move", $"移动 {GroupDisplay.Figure(Board, figure)}{report.RouteText()}，花费 {report.Cost} 点移动{report.ExtraText()}",
                 movement.Audience, report, order: advanced.Order);
         }
         else

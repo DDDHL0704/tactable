@@ -80,16 +80,7 @@ internal sealed partial class RoomService
                     // 看席位绑定，不能把断线当作离座。私有开场仍由本席自行撤回。
                     if (previous.SkirmishReadySeats is null && room.Seats.Values.All(s => s.PlayerId is not null))
                     {
-                        var summary = room.Log.FirstOrDefault(l => l.Seq == step.Seq && !l.Undone && l.BatchId == step.BatchId);
-                        var textForBoth = summary is { Audience: null } && step.Audience is null
-                            ? summary.Text : "上一步操作";
-                        // 补疲劳和逐格移动的摘要只记起步，实际路线要等续走结束才有。
-                        if (summary is { Audience: null, Movement: null } && step.Audience is null
-                            && room.Log.FirstOrDefault(l => l.Seq == step.Seq && l.BatchId == step.BatchId
-                                && !l.Undone && l.Audience is null && l.Movement?.Mode == "move") is { } walk
-                            && StoryVisibility.CanSeeFigure(room.Board, walk.Movement!.FigureId, null))
-                            textForBoth = walk.Text;
-                        var request = new UndoRequestView(RoomState.NewId(), seat, step.TargetId, textForBoth);
+                        var request = new UndoRequestView(RoomState.NewId(), seat, step.TargetId, UndoSummary(room, step));
                         return NotifyUndo(room with { UndoRequest = request, UndoResult = null, UndoResultSeat = null },
                             client.PlayerId, requestId, "requested");
                     }
@@ -208,6 +199,27 @@ internal sealed partial class RoomService
         Broadcast(room);
         return new TableResult(true, Seq: room.Seq, UndoStatus: undoneSeq is null ? null : "undone");
     });
+
+    private static string UndoSummary(RoomState room, UndoSnapshot step)
+    {
+        const string hidden = "上一步操作";
+        var entries = room.Log.Where(l => l.Seq == step.Seq && !l.Undone && l.BatchId == step.BatchId);
+        if (step.Audience is not null || entries.FirstOrDefault() is not { Audience: null } summary)
+            return hidden;
+
+        // 逐格移动的摘要只记起步。路线在明细里，实际退回量还包括途中承受或恢复的疲劳。
+        var walk = summary.Movement is null ? entries.FirstOrDefault(l => l.Movement?.Mode == "move") : summary;
+        if (walk?.Movement is not { Mode: "move" } move)
+            return summary.Text;
+        if (walk.Audience is not null || !StoryVisibility.CanSeeFigure(step.Board, move.FigureId, null)
+            || !StoryVisibility.CanSeeFigure(room.Board, move.FigureId, null))
+            return hidden;
+
+        var before = step.Board.Figures.Find(f => f.Id == move.FigureId);
+        var after = room.Board.Figures.Find(f => f.Id == move.FigureId);
+        var refund = after?.Strain - before?.Strain;
+        return refund > 0 ? $"{walk.Text}，撤销退回 {refund} 点疲劳" : walk.Text;
+    }
 
     private TableResult NotifyUndo(RoomState room, Guid player, string? requestId, string status)
     {

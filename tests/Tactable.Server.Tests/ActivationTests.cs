@@ -265,14 +265,14 @@ public sealed class ActivationTests
         Assert.Contains(logs, l => l.Text.Contains("支付"));
         var walk = Assert.Single(logs, l => l.Movement?.FigureId == figureId);
         Assert.Contains($"从第 2 行第 4 列到第 2 行第 {x + 1} 列，花费 {strain} 点移动", walk.Text);
-        Assert.EndsWith($"撤销退回 {strain} 点疲劳", walk.Text);
+        Assert.DoesNotContain(logs, l => l.Text.Contains("撤销"));
         Assert.Single(logs.Select(l => l.BatchId).Distinct());
 
         await using var officer = new TableSession(app);
         await officer.Join(roomId, "指挥", "p1", token);
         Assert.Equal("requested", (await hero.Do(new { type = "undo" }, token)).UndoStatus);
         var request = (await officer.View(v => v.UndoRequest != null, token)).UndoRequest!;
-        Assert.Equal(walk.Text, request.Summary);
+        Assert.Equal($"{walk.Text}，撤销退回 {strain} 点疲劳", request.Summary);
         var accepted = await officer.Apply(new { type = "undo.answer", undoRequestId = request.RequestId, accept = true }, token);
         var undone = await hero.View(v => v.Seq == accepted.Seq && v.UndoRequest is null, token);
         var before = undone.Figures.Single(f => f.Id == figureId);
