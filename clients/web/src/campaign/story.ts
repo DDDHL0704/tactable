@@ -391,6 +391,8 @@ export type MissionResult = {
   winner: Seat | null;
   /** 因为哪一条结束的：到回合上限、英雄全部负伤或退出、达成目标。手动结束、分不清或不能公开时没有。 */
   reason?: "roundLimit" | "heroesWounded" | "objective" | null;
+  /** 判定时记下的一句原因，比 reason 具体（谁被击败、哪条没完成）；旧记录、分不清时没有。 */
+  reasonText?: string;
   story: StoryText;
   epilogue?: StoryText | null;
   after?: StoryText | null;
@@ -410,6 +412,10 @@ export type StoryState = {
   objectives: Objective[];
   /** 这一关最晚打到第几轮结束；本席按目标可见范围不该知道时没有。 */
   roundLimit?: number | null;
+  /** 英雄全部负伤本身会不会让指挥官方赢。false 时负伤几位和胜负无关；旧服务器不带。 */
+  hasAllHeroesWoundedEnding?: boolean;
+  /** 倒下就输的那枚棋子，双方都看得见且只有一枚时才有。 */
+  protectedFigureId?: string;
   /**
    * 各方离赢还差多少，服务器按结局条件算；算不成数量的、本席看不到的不发。
    * 数计数器的带 trackerId。数标记的带 tokenIds，只有还在地上的几个，全没了是空的；还认不出是哪几个时不带。

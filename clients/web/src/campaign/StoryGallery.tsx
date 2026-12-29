@@ -8,7 +8,7 @@ import { cardIndex, PrepRound, PrepSetup } from "./Preparation";
 import { prepRound, prepSetup, type PrepStep } from "./prepFixture";
 import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
 import { BookPicker, BookSetup, Journey } from "./StoryCampaign";
-import { endReason, standing } from "../table/goals";
+import { endReason, guarded, standing } from "../table/goals";
 import { tokenDefMap } from "../table/tokenIcons";
 import { RoundRecap } from "../table/RoundRecap";
 import { Briefing, MissionEnd, StoryComm } from "./StoryParts";
@@ -311,7 +311,7 @@ export function StoryGallery() {
         <MissionEnd
           result={sampleStory.result!}
           why={endReason(over)}
-          state={standing(over, tokenDefMap(pkg.tokens), (id) => pkg.units.find((u) => u.id === id)?.strain != null)}
+          state={standing(over, tokenDefMap(pkg.tokens), (id) => pkg.units.find((u) => u.id === id)?.strain != null, guarded(over, new Map(pkg.units.map((u) => [u.id, u]))))}
           book={book}
           scenario={scenario}
           seat={seat}

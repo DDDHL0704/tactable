@@ -3,7 +3,7 @@
 import type { MouseEvent, PointerEvent } from "react";
 import { otherSeat, type Seat, type TableView, type Token, type TokenDef } from "../api/types";
 import { storyZh } from "../campaign/story";
-import { breakables, countedBy, woundedHeroes } from "./goals";
+import { breakables, countedBy, type guarded, woundedHeroes } from "./goals";
 import { tokenLook, tokenName } from "./labels";
 import { iconInk, TOKEN_ICONS, tokenIconKind } from "./tokenIcons";
 import { assetUrl } from "../api/rest";
@@ -32,7 +32,7 @@ function Glyph({ token, def }: { token: Token | undefined; def: TokenDef | undef
 const plain = (text: string) => text.trim().replace(/。$/, "");
 
 /** onSeek：指着（或点了）目标里的一种东西，地图上把这几个框出来；hold 是点的，手指抬起后还要留一会儿。 */
-export function GoalBoard({ view, me, name, tokenDefs, isHero, onSeek }: { view: TableView; me: Seat; name: (s: Seat) => string; tokenDefs: Map<string, TokenDef>; isHero: (unitDefId: string) => boolean; onSeek: (ids: string[] | null, hold?: boolean) => void }) {
+export function GoalBoard({ view, me, name, tokenDefs, isHero, guard, onSeek }: { view: TableView; me: Seat; name: (s: Seat) => string; tokenDefs: Map<string, TokenDef>; isHero: (unitDefId: string) => boolean; guard?: ReturnType<typeof guarded>; onSeek: (ids: string[] | null, hold?: boolean) => void }) {
   const objectives = view.story?.objectives ?? [];
   const progress = view.story?.progress ?? [];
   const sides = [me, otherSeat(me)].filter((s) => objectives.some((o) => o.seat === s) || progress.some((p) => p.seat === s));
@@ -93,7 +93,7 @@ export function GoalBoard({ view, me, name, tokenDefs, isHero, onSeek }: { view:
           </div>
         );
       })}
-      {(things.length > 0 || wounded) && (
+      {(things.length > 0 || wounded || guard) && (
         <ul className="goal-facts">
           {things.map((g) => {
             const token = view.tokens.find((t) => t.id === g.ids[0]);
@@ -123,6 +123,19 @@ export function GoalBoard({ view, me, name, tokenDefs, isHero, onSeek }: { view:
               </li>
             );
           })}
+          {guard && (
+            <li>
+              <button className="goal-seek" {...seeking([guard.id])}>
+                <span>{guard.name}</span>
+                <span className="goal-hp">
+                  生命
+                  <b className={guard.now < guard.max ? "hurt" : undefined}>
+                    {guard.now}/{guard.max}
+                  </b>
+                </span>
+              </button>
+            </li>
+          )}
           {wounded && (
             <li>
               英雄负伤 <b className={wounded.down ? "hurt" : undefined}>{wounded.down}/{wounded.all}</b>

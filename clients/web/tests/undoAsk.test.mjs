@@ -30,6 +30,9 @@ test("对方发起时等自己答复，自己发起时等对方，旁观者看�
 test("本席日志里找得到那一步就用日志的说法", () => {
   assert.equal(undoTalk(asked, ["移动 4 格", "拾取物资箱"]).what, "移动 4 格；拾取物资箱");
   assert.equal(undoTalk(asked, []).what, asked.undoRequest.summary);
+  // 服务器那句多写了退回什么，就用它的；别的几句照旧。
+  const back = { ...asked, undoRequest: { ...asked.undoRequest, summary: "移动 4 格，退回 2 点疲劳" } };
+  assert.equal(undoTalk(back, ["支付 2 点疲劳", "移动 4 格"]).what, "支付 2 点疲劳；移动 4 格，退回 2 点疲劳");
 });
 
 test("没同意要说，同意了和自己收回的不用说", () => {

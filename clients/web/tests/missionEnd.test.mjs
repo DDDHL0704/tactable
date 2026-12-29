@@ -15,7 +15,7 @@ const vite = await createServer({
 after(() => vite.close());
 const load = (path) => vite.ssrLoadModule(path);
 const { missionPackage: pkg, missionView } = await load("/src/table/missionFixture.ts");
-const { breakables, endReason, standing } = await load("/src/table/goals.ts");
+const { breakables, endReason, guarded, standing } = await load("/src/table/goals.ts");
 
 const tokenDefs = new Map(pkg.tokens.map((t) => [t.id, t]));
 const isHero = (id) => pkg.units.find((u) => u.id === id)?.strain != null;
@@ -47,6 +47,25 @@ test("因为哪一条结束写成一句，局面里不再写第二遍；服务�
   assert.deepEqual(both("heroesWounded", [hurt(4)]), ["英雄全部负伤或退出", "第 6 回合结束，终端还剩 3 个"]);
   assert.deepEqual(both("objective", [hurt(2)]), ["达成了任务目标", "第 6 回合结束，英雄负伤 2/4，终端还剩 3 个"]);
   assert.deepEqual(both(undefined), [null, "第 6 回合结束，终端还剩 3 个，英雄负伤 1/4"]);
+});
+
+test("服务器写明了原因就照它写；负伤和胜负无关时不提几位英雄负伤", () => {
+  const story = { ...v.story, hasAllHeroesWoundedEnding: false, progress: [], result: { id: "end", winner: "p1", story: { text: "" }, reason: "objective", reasonText: "补给官 1被击败" } };
+  assert.equal(endReason({ ...v, story }), "补给官 1被击败");
+  assert.equal(say({ phase: "status", story }), "第 6 回合结束，终端还剩 3 个");
+});
+
+test("要保护的那位还剩几点生命；倒下了、没有这么一位就不提", () => {
+  const units = new Map(pkg.units.map((u) => [u.id, u]));
+  const f = v.figures.find((x) => x.owner === "p2" && v.figures.filter((y) => y.unitDefId === x.unitDefId).length === 1);
+  const at = (more) => guarded({ ...v, story: { ...v.story, protectedFigureId: f.id }, figures: v.figures.map((x) => (x.id === f.id ? { ...x, health: 14, damage: 11, ...more } : x)) }, units);
+  const { name, now, max } = at();
+  assert.deepEqual([now, max], [3, 14]);
+  assert.doesNotMatch(name, /\d$/);
+  const tail = (guard) => standing({ ...v, phase: "status", tokens: [], story: { ...v.story, hasAllHeroesWoundedEnding: false } }, tokenDefs, isHero, guard);
+  assert.equal(tail(at()), `第 6 回合结束，${name}还剩 3 点生命`);
+  assert.equal(tail(at({ damage: 14, defeated: true })), "第 6 回合结束");
+  assert.equal(guarded(v, units), null);
 });
 
 test("盖着的不说，打满伤害留在原地的不算剩下的", () => {

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, assetUrl } from "../api/rest";
 import type { ContentPackage, Seat, TableView } from "../api/types";
 import type { TableActions } from "../table/Table";
-import { endReason, standing } from "../table/goals";
+import { endReason, guarded, standing } from "../table/goals";
 import { tokenDefMap } from "../table/tokenIcons";
 import { cardIndex, GrantList, needsHero } from "./Preparation";
 import { scriptFor } from "./scriptText";
@@ -192,7 +192,7 @@ export function StoryLayer({
         <MissionEnd
           result={result}
           why={endReason(view)}
-          state={standing(view, tokenDefMap(pkg.tokens), (id) => pkg.units.find((u) => u.id === id)?.strain != null)}
+          state={standing(view, tokenDefMap(pkg.tokens), (id) => pkg.units.find((u) => u.id === id)?.strain != null, guarded(view, new Map(pkg.units.map((u) => [u.id, u]))))}
           book={book}
           scenario={scenario}
           seat={seat}
