@@ -358,7 +358,8 @@ internal sealed partial class StoryEngine
         var definition = room.Package.Tokens.Single(token => token.Id == action.DefId);
         var label = action.FaceUp == false ? "暗面标记" : ScenarioToken.Label(definition, action.Name, action.NameZh);
         var region = Regions.FirstOrDefault(item => item.Id == action.Placement!.RegionId);
-        return region is null ? $"选择{label}的放置格" : $"选择{label}的放置格，放在{region.NameZh ?? region.Name}";
+        return region is null || region.PrivateLocation && action.Placement!.Seat != "p1"
+            ? $"选择{label}的放置格" : $"选择{label}的放置格，放在{region.NameZh ?? region.Name}";
     }
 
     private void AskPlacement(string seat, string prompt, FigureView[] figures, Cell[] selected, Cell[] candidates,

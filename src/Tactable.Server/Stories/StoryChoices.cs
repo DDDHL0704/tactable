@@ -166,7 +166,7 @@ internal sealed partial class StoryEngine
         if (state.OpeningRulesPending && script.Setup?.BeforeHeroPlacementEventId is { } opening
             && continuation.ParentId == opening)
         {
-            BeginOpeningHeroes(batch);
+            BeginOpeningSetup(batch);
             return;
         }
         if (continuation.Timing is { } timing)

@@ -15,7 +15,7 @@ internal static class LogLocation
         var regions = StoryDeploymentCells.CurrentStage(room, board)?.Regions;
         if (regions is null)
             return "";
-        var visible = regions.Where(region => StoryMapReveal.IsVisible(region, board.Story))
+        var visible = regions.Where(region => !region.PrivateLocation && StoryMapReveal.IsVisible(region, board.Story))
             .OrderBy(region => region.Cells.Length).ToArray();
         var names = cells.Select(cell => visible.FirstOrDefault(region =>
                 region.Cells.Any(pair => pair[0] == cell.X && pair[1] == cell.Y)))

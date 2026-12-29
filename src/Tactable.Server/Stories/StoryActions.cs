@@ -225,6 +225,10 @@ internal sealed partial class StoryEngine
         return next.WindowCosts is null ? $"{text}，接着处理下一次部署" : text;
     }
 
+    // 公开实际落位，不公开指挥官方的部署起点。
+    private static string PublicDestination(StoryRegion? region) =>
+        region is null || region.PrivateLocation ? "指定位置" : ContentName.Display(region.Name, region.NameZh);
+
     private StoryLog? Deploy(string reference, string? regionId = null, int[][]? cells = null,
         Func<FigureView, MovementFootprint[], MovementFootprint?>? choose = null)
     {
@@ -238,7 +242,7 @@ internal sealed partial class StoryEngine
             throw new OperationError("部署坐标不在当前地图内");
 
         var group = GetOrCreateStoryGroup(definition);
-        var destination = region is null ? "指定位置" : ContentName.Display(region.Name, region.NameZh);
+        var destination = PublicDestination(region);
         return PlaceGroup(group, explicitCells ?? region?.Cells ?? [], destination, choose);
     }
 
@@ -367,7 +371,7 @@ internal sealed partial class StoryEngine
             return null;
         var region = Regions.FirstOrDefault(item => item.Id == regionId)
             ?? throw new OperationError("当前地图找不到指定的部署区");
-        var destination = ContentName.Display(region.Name, region.NameZh);
+        var destination = PublicDestination(region);
         var publicLogs = new List<StoryLog>();
         foreach (var group in groups)
         {
@@ -398,7 +402,8 @@ internal sealed partial class StoryEngine
             state.ActiveRegions.Add(id);
         else
             state.ActiveRegions.Remove(id);
-        return new("region.setActive", $"{(active ? "启用" : "停用")}部署区 {ContentName.Display(region.Name, region.NameZh)}");
+        return new("region.setActive", $"{(active ? "启用" : "停用")}部署区 {ContentName.Display(region.Name, region.NameZh)}",
+            region.PrivateLocation ? "p1" : null);
     }
 
     private StoryLog? RevealRegion(string id)
@@ -418,7 +423,8 @@ internal sealed partial class StoryEngine
             edges.TryAdd(edge.Id, edge);
         board.Map = revealed with { Edges = [.. edges.Values] };
         DoorObjects.Initialize(board, [.. Doors, .. state.PlacedDoors.Values], board.DoorObjects.Keys);
-        return new("region.reveal", $"揭示区域 {ContentName.Display(region.Name, region.NameZh)}");
+        return new("region.reveal", $"揭示区域 {ContentName.Display(region.Name, region.NameZh)}",
+            region.PrivateLocation ? "p1" : null);
     }
 
     private StoryLog PlaceToken(string? reference, string defId, int x, int y, bool faceUp, string? audience, JsonElement attackable,

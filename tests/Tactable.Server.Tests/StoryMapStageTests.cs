@@ -1358,8 +1358,7 @@ public sealed class StoryMapStageTests
             await hero.StartAsync(cancellation);
             var initial = await hero.InvokeAsync<JsonElement>("JoinRoom", roomId, heroId, "运输队", cancellation);
             AssertPrivate(initial);
-            var startingRegion = Assert.Single(initial.GetProperty("story").GetProperty("deployRegions").EnumerateArray());
-            Assert.Equal("depot", startingRegion.GetProperty("id").GetString());
+            Assert.Empty(initial.GetProperty("story").GetProperty("deployRegions").EnumerateArray());
             Assert.DoesNotContain("PrivateRegion", initial.GetRawText());
             Assert.DoesNotContain("east-storage", initial.GetRawText());
 
@@ -1386,11 +1385,8 @@ public sealed class StoryMapStageTests
                 if (view.GetProperty("seq").GetInt64() == stageSeq)
                 {
                     var zones = view.GetProperty("story").GetProperty("deployRegions");
-                    Assert.Equal(["depot", "landing"], zones.EnumerateArray().Select(zone => zone.GetProperty("id").GetString()));
-                    var heroLanding = zones[1];
-                    Assert.Equal("卸货点", heroLanding.GetProperty("nameZh").GetString());
-                    Assert.Equal([4, 3], heroLanding.GetProperty("cells")[0].EnumerateArray().Select(cell => cell.GetInt32()));
-                    Assert.Equal("p1", heroLanding.GetProperty("deployment").GetProperty("seat").GetString());
+                    Assert.Empty(zones.EnumerateArray());
+                    Assert.DoesNotContain("卸货点", view.GetRawText());
                     Assert.DoesNotContain("PrivateRegion", view.GetRawText());
                     Assert.Equal("east-storage", view.GetProperty("map").GetProperty("id").GetString());
                     Assert.Contains(view.GetProperty("log").EnumerateArray(), entry =>

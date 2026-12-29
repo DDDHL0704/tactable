@@ -223,9 +223,10 @@ internal static class StoryVisibility
             SetupNotes = seat == "p1" ? story.SetupNotes.ToArray() : null,
             ActiveRegions = seat == "p1" ? story.ActiveRegions.Where(id =>
                 stage.Regions?.Any(region => region.Id == id && StoryMapReveal.IsVisible(region, story)) == true).ToArray() : null,
-            RevealedRegions = stage.Regions?.Any(region => region.Hidden) == true ? story.RevealedRegions.ToArray() : null,
+            RevealedRegions = stage.Regions?.Any(region => region.Hidden) == true ? story.RevealedRegions
+                .Where(id => seat == "p1" || !stage.Regions.Any(r => r.Id == id && r.PrivateLocation)).ToArray() : null,
             DeployRegions = StoryDeploymentCells.ResolveRegions(stage, room.Board)
-                .Where(region => region.Deployment is not null
+                .Where(region => region.Deployment is not null && (seat == "p1" || region.Deployment.Seat != "p1")
                     && (story.ActiveRegions.Contains(region.Id)
                         || seat == "p1" && story.DeploymentWindow?.AllowsInactiveRegion(region.Id) == true)
                     && (seat != "p1" || region.Deployment.Seat != "p1"

@@ -2139,7 +2139,7 @@ type StoryRoute = {
 - `oncePerActivation: true` 在同一棋子的同一次激活中最多允许开始一次检定，无论检定成功与否。下一次激活可再次检定。
 - 门互动可用 `target.refs` 代替 `target.ref`，填写一组不重复的门编号。每次选一扇门。若设 `oncePerActivation: true`，同一棋子在一次激活内只能尝试其中一扇，失败也算用过。
 - 没有检定的互动把 `oncePerActivation: true` 直接写在互动规则上（与 `check` 平级）。同一棋子在同一次激活里只能用一次这条规则，用 `target.defId` 匹配多枚标记时合计一次。有检定的规则写在哪一层效果相同。
-- 部署区可加 `tokenDefId`，填写标记物定义 ID。当前地图上该定义的公开明面标记未被携带时，它的坐标会并入该区的 `cells`。静态 `cells` 可填空数组。同格只算一次。双方的 `story.deployRegions`、服务器部署和剧本选格都用实时格子。给标记定义加 `terrain: "~"`，同一落点也会增加困难地形。
+- 部署区可加 `tokenDefId`，填写标记物定义 ID。当前地图上该定义的公开明面标记未被携带时，它的坐标会并入该区的 `cells`。静态 `cells` 可填空数组。同格只算一次。有权看到该区的座位的 `story.deployRegions`、服务器部署和剧本选格都用实时格子。给标记定义加 `terrain: "~"`，同一落点也会增加困难地形。
 - `script.setup` 写 `{groups, openGroupCount?, sharedOpenSlotLimits?, round?, roundByHeroCount?, roundCardCount?, trackers?, actions?, instructions?}`。`groups[]` 每项是 `{ref, unitDefId, seat, reserve?, regionId?, cells?, stats?, rotateOnSetup?}`。普通组和预备组的长方形底座都可用 `rotateOnSetup: true`。首次建组时交换宽高，再次部署沿用当前朝向，坐标仍指旋转后的左上格。只影响该组，不改变单位定义或消耗移动点。普通组用 `regionId` 或精确 `cells` 摆放。预备组直到剧情部署才进入桌面。英雄阵容从存档的 `heroes` 读，按场景为英雄方配置的部署区放置。`trackers[]` 每项是 `{id, name, nameZh?, owner?, value, hidden?}`，可覆盖战役预设计数器。`hidden: true` 标明只给剧本判断用（如记一件事做没做过）：不发到 `trackers`，变动不进双方的日志和事件动作，手动调整也会拒绝，条件和数值引用照常可用。玩家要看的进度不要标。地图的 `terrainOverrides`、`passThrough` 要按数值画在图上，引用标了 `hidden` 的计数器会校验失败。流程传入的 `threatLevel` 先成为威胁等级初值，再执行开局动作。
 - 剧情事件可用 `choice: {seat, options, optional?, extraThreatCost?, repeatResourceId?}` 暂停在选项待选。`options` 引用同一剧本的手动事件。选项可配正整数 `resourceCost`，扣除 `repeatResourceId` 指定且归属 `seat` 的计数器。设置 `repeatResourceId` 后，服务器按剩余资源重新提供可付费的选项，直到余额不足或玩家跳过；同一选项可在这轮待选中重复选择。未设置时选项仍按普通剧情事件的重复限制处理。
 - `roundByHeroCount` 可按战役存档登记的英雄数覆盖起始轮次。键为 `"2"`、`"3"` 或 `"4"`，轮次填大于 0 且小于 2147483647 的整数。缺少对应人数时使用 `round`，未填 `round` 时从 1 开始。首轮时点、状态阶段和任务结束条件都使用实际轮号。
@@ -2479,7 +2479,7 @@ type StoryResultDef = {
 - 可用时，英雄方收到 `TableView.story.doorPlacement: {edgeCount, strainCost, edgeIds, doorIds}`。`edgeIds` 是每个合法放置位置的起始边，`doorIds` 是可打开的已放置门编号。放上地图后由双方通过 `story.doors` 看到，并沿用现有门的攻击入口。
 
 - `TableView.story.revealedRegions?: string[]` 向双方公开当前地图阶段已揭示的隐藏区域编号。含隐藏区域的剧本中才发送。桌面地图本身只包含已揭示的格子、贴图和门边。
-- `TableView.story.deployRegions?: StoryRegion[]` 向双方公开当前地图阶段已揭示且启用的部署区，保留区域的名称、格子和部署定义。窗口指定部署区时，p1 视图里的本方部署区只列该区。换图后按新阶段重新计算。非部署区和 `activeRegions` 仍只随指挥官方的视图发送。
+- `TableView.story.deployRegions?: StoryRegion[]` 按座位列出当前地图阶段已揭示且启用的部署区。指挥官方部署区仅发给 p1，英雄入口仍公开。公开战报不引用指挥官方部署区名称。仅用作剧情落点的区域也可设置 `privateName: true`，对其他座位隐藏区域名称。可见区域，保留区域的名称、格子和部署定义。窗口指定部署区时，p1 视图里的本方部署区只列该区。换图后按新阶段重新计算。非部署区和 `activeRegions` 仍只随指挥官方的视图发送。
 - 只有绑定在本存档 `p1` 的连接收到当前任务的完整 `script` 和 `pending: [{id, title, hint}]`。英雄方收到公开或已向自己揭示的事件、剧本文字、目标、结果和候选任务。未部署的预备组、暗面朝上标记物的正面也只发给指挥官方。未入座连接只获公开信息。桌面、日志、错误和推送都按同一可见范围处理。
 - 公开包保存时，若提交的地图与当前公开地图完全相同，服务器用原地图校验和保存，保留未揭示的区域。改动过的地图仍按提交内容校验。
 - 普通内容包 GET 发送书的目录字段和主题图片，省略书的 `flow` 和场景的 `script`。地图、场景备注和公开初始布置沿用现有字段。暗面初始标记省略 `defId` 和 `attackable`，格子和朝向仍公开。没有剧本的场景同样省略暗面标记的定义。保存公开版本时按格子找回原定义，可以删除暗面标记，移动或新增要通过 ZIP。完整剧本随内容包 ZIP 导入和导出。首版编辑器不编辑剧本。
@@ -2779,7 +2779,8 @@ type OwnedCard = {
 
 #### 英雄开局部署
 
-- 剧本可用 `script.setup.beforeHeroPlacementEventId` 指定一个开局事件。在初始组就位后、固定英雄落位和英雄选格前运行一次。事件用 `when.type=manual`，不设手动模式。可用 `story.event` 让指定席选择一次，主事件及手动选项只允许固定格放标记、分配标记、由指定组携带标记，不支持付费或循环待选。选择结束才部署英雄，原有 `setup.actions` 仍在英雄部署后执行。省略该字段时流程不变。
+- 剧本可用 `script.setup.beforeHeroPlacementEventId` 指定一个开局事件。在初始组就位后、固定英雄落位和英雄选格前运行一次。事件用 `when.type=manual`，不设手动模式。可用 `story.event` 让指定席选择一次，主事件及手动选项只允许固定格放标记、分配标记、由指定组携带标记，不支持付费或循环待选。选开放组后先处理这个事件，再处理开局设置。任务或场景的 `mission.start` 脚本若只做选组或预留组，也在这个事件之前完成。
+- `script.setup.beforeHeroPlacementCount` 指定 `setup.actions` 中前几项在英雄摆位前执行。默认 0，不能超过动作数。前段不允许 `hero.place`。待选和部署窗口结束后再摆固定英雄、其余英雄，然后执行剩余动作。自选盟友及其额外部署仍在英雄之后。已进入英雄摆位的旧房间会在摆完后完整执行一次开局设置。
 - 剧本可用 `script.setup.fixedHeroPlacements: [{ unitDefId, cell: [x, y] }]` 在入口部署前指定开局格。每种单位只能配置一次，且其英雄只有一枚棋子。按战役阵容顺序匹配第一名同单位英雄。阵容中没有该英雄时跳过。固定格须满足整个底座的部署规则，全部固定落位完成后再布置其余英雄。
 - 开局有公开朝上且未被携带的 `entrance` 标记时，默认由英雄方部署。`p2` 用 `story.chooseOpeningHero` 选下一组英雄，用 `story.placeCell` 选落点。只剩一个可部署组时直接进入选格，唯一合法格直接落位。第一次手选英雄或落点时建立撤销快照，整批英雄及落点共用。任一席可撤回到首次选择。显式设 `script.chooseOpeningHeroPlacement: true` 也会开启选格。依次使用公开朝上的 `entrance` 标记、可见的 `entrance` 区域、启用的英雄方部署点、场景英雄方部署区作为入口。
 - 落点须符合整个底座的地形、占位和剧本部署限制。入口格可用时先占入口。离入口最近的合法格有多个时由英雄方选择，唯一时自动采用。待选和落点随桌面存档恢复。全部英雄落位后才结算开场剧情动作和 `mission.start`。

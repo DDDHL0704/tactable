@@ -111,7 +111,8 @@ public sealed class StoryPlacementTests
         Assert.Equal((8, 4), (marker.X, marker.Y));
         Assert.Equal(new[] { 8, 4 }, Assert.Single(Assert.Single(initial.Story!.DeployRegions!).Cells));
         var heroView = await hero.Connect(room, "运输队", token);
-        Assert.Equal(new[] { 8, 4 }, Assert.Single(Assert.Single(heroView.Story!.DeployRegions!).Cells));
+        Assert.Empty(heroView.Story!.DeployRegions!);
+        Assert.Contains(heroView.Tokens, t => t.Id == marker.Id);
         await guard.Apply(new { type = "round.end" }, token);
         var next = await guard.Apply(new { type = "round.statusDone" }, token);
         Assert.Equal(2, next.Round);

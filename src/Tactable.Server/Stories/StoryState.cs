@@ -1,9 +1,12 @@
 using System.Text.Json.Serialization;
 using Tactable.Server.Campaigns;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Stories;
 
 internal sealed record HeroRole(string FigureId, string Label, bool BlockDeclarationWhenGuarded = false);
+
+internal sealed record OpeningContinuation(RuleTrigger Start, RuleHookKey[] Scheduled);
 
 internal sealed record StoryState(string StorybookId, string MissionId, int MissionNo)
 {
@@ -63,6 +66,10 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public Dictionary<string, long> EarlyRevealedEvents { get; init; } = [];
     public List<string> SetupNotes { get; init; } = [];
     public bool OpeningRulesPending { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int OpeningActionsStarted { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OpeningContinuation? StartAfterHeroPlacement { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public string? OpeningAllyUnitDefId { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

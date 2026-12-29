@@ -321,6 +321,10 @@ internal static class StoryValidation
                 $"场景 {scenario.Id} 的视线端点引用了无效标记物");
             ValidateInteractions();
             ValidateActions(script.Setup?.Actions, [initial], "开局设置", setup: true);
+            if (script.Setup is { BeforeHeroPlacementCount: var count } openingSetup)
+                Require(count >= 0 && count <= (openingSetup.Actions?.Length ?? 0)
+                    && !(openingSetup.Actions ?? []).Take(count).Any(action => action.Type == "hero.place"),
+                    $"场景 {scenario.Id} 的 beforeHeroPlacementCount 超出开局动作范围或包含英雄摆位");
             foreach (var item in script.Events)
             {
                 Require(ValidCondition(item.When) && IsEventAudience(item.Audience)
@@ -1099,7 +1103,7 @@ internal static class StoryValidation
             }
             if (script.Setup?.BeforeHeroPlacementEventId is { } opening)
             {
-                // 选项返回后直接布置英雄，前置动作本身不能再发起待选。
+                // 选项返回后进入开局设置，前置动作本身不能再发起待选。
                 static bool MarkerEvent(StoryEventDef item) =>
                     item.When is { Type: "manual" } && item.Repeat is null or "once"
                     && item.ThreatCost is null && item.ResourceCost is null
