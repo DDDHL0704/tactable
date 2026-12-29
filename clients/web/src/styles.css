@@ -3575,10 +3575,11 @@ button.initiative:hover {
   stroke-width: 3;
   animation: reach-pick 1.6s ease-in-out infinite;
 }
-/* 要补疲劳才走得到的格子：和疲劳条同一个琥珀色。 */
+/* 要补疲劳才走得到的格子：橙色虚线，和困难地形的黄框分得开。 */
 .reach.pick.far {
-  fill: rgba(232, 177, 74, 0.28);
-  stroke: #e8b14a;
+  fill: rgba(255, 138, 61, 0.24);
+  stroke: #ff8a3d;
+  stroke-dasharray: 7 5;
   animation: none;
 }
 @keyframes reach-pick {

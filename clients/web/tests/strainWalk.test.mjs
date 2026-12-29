@@ -46,7 +46,7 @@ test("外圈只算手里点数走不到、又能停的格子，写明补几点",
   const far = farCells(walkReach(7), 5, near);
   assert.deepEqual(far.map((c) => [c.x, c.y, c.strain]), [[4, 8, 1], [5, 8, 2]]);
   assert.deepEqual(farCells([{ x: 1, y: 1, cost: 6, canEnd: false }], 5, []), []);
-  assert.equal(extraTags(far[1])[0], "疲劳 2");
+  assert.deepEqual(extraTags(far[1]), ["疲劳 2"]);
 });
 
 test("补一点以后近处多出一格", () => {
