@@ -237,10 +237,12 @@ internal sealed partial class RoomService
         }
 
         // 开场待选没有发起操作。首问可能直接选格，后续英雄和选格共用首问快照。
+        // 关部署窗口可能在同一批次交给另一席摆英雄，不能把两席的步骤并到一起。
+        var last = room.UndoSnapshots.LastOrDefault();
         var startsDeployment = seat == "p1" && choice.DeploymentCell
             || choice.HandlerId == OpeningAllies.ChooseAlly
             || choice.HandlerId is (OpeningHeroPlacement.ChooseHero or OpeningHeroPlacement.PlaceHero)
-                && room.UndoSnapshots.LastOrDefault()?.BatchId != pending.Id;
+                && (last?.BatchId != pending.Id || last.Seat != seat);
         var seq = startsDeployment ? room.Seq + 1 : room.Seq;
         var batch = pending.Copy();
         var board = CopyBoard(room.Board);

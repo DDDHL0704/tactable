@@ -7,6 +7,62 @@ namespace Tactable.Server.Tests;
 
 public sealed class OpeningHeroPlacementTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OpeningActionsRunOnceAcrossRestartAndHeroPlacement(bool oldRoom)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        SplitOpening(script);
+        script["regions"]!.AsArray().Add(JsonNode.Parse("""
+            {"id":"camp","name":"山谷营地","cells":[[5,4]],"deployment":{"seat":"p1","active":true}}
+            """));
+        // 旧快照没有分段字段，保存时已在摆英雄。恢复后要补跑一次完整设置。
+        if (!oldRoom)
+            script["setup"]!["beforeHeroPlacementCount"] = 4;
+        script["setup"]!["actions"] = JsonNode.Parse("""
+            [{"type":"region.setActive","regionId":"camp","active":false},
+             {"type":"region.setActive","regionId":"camp","active":true},
+             {"type":"tracker.adjust","id":"threat","delta":3},{"type":"deploy.openWindow"},
+             {"type":"tracker.adjust","id":"threat","delta":1}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token, 2);
+        var first = await hero.Connect(room, "运输队", token);
+        Assert.All(first.Figures.Where(f => f.Owner == "p2"), f => Assert.Null(f.X));
+        Assert.Equal(2, first.Story!.DeployRegions!.Length);
+        Assert.DoesNotContain(first.Log, entry => entry.Text.Contains("山谷营地"));
+        Assert.All(first.Story.DeployRegions, r => Assert.Equal("p2", r.Deployment!.Seat));
+        Assert.Equal(oldRoom ? null : "p1", first.Action.WaitingFor);
+        var before = first.Trackers.Single(t => t.Id == "threat").Value;
+
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var officer = new TableSession(restarted);
+        var view = await officer.Join(room, "守卫", "p1", token);
+        Assert.Contains(view.Story!.DeployRegions!, r => r.Id == "camp");
+        if (!oldRoom)
+            await officer.Apply(new { type = "status.deployDone" }, token);
+        await using var restored = new TableSession(restarted, hero.PlayerId);
+        var placing = await restored.Connect(room, "运输队", token);
+        Assert.Equal("story.chooseOpeningHero", placing.Action.Choice?.Kind);
+        var next = await Pick(restored, placing, placing.Action.Choice!.Options![0].Id, token);
+        Assert.Equal(placing.Seq + 1, next.Seq);
+        var done = await PlaceRemaining(restored, next, token);
+        Assert.Equal(before + (oldRoom ? 4 : 1), done.Trackers.Single(t => t.Id == "threat").Value);
+        Assert.Equal(oldRoom ? "p1" : null, done.Action.DeploymentWindowSeat);
+        Assert.All(done.Figures.Where(f => f.Owner == "p2"), f => Assert.NotNull(f.X));
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.Equal("story.chooseOpeningHero", undone.Action.Choice?.Kind);
+        Assert.Equal(before, undone.Trackers.Single(t => t.Id == "threat").Value);
+    }
+
     [Fact]
     public async Task PrivateMarkerChoicePrecedesHeroCellsAndOrdinarySetup()
     {
@@ -18,8 +74,10 @@ public sealed class OpeningHeroPlacementTests
             var script = package["scenarios"]!.AsArray().Single(item => (string?)item!["id"] == "supplies")!["script"]!;
             script["chooseOpeningHeroPlacement"] = true;
             script["setup"]!["beforeHeroPlacementEventId"] = "deal";
+            script["setup"]!["beforeHeroPlacementCount"] = 1;
             script["setup"]!["actions"] = JsonNode.Parse("""
-                [{"type":"token.place","ref":"public","defId":"opening-beacon","x":3,"y":1}]
+                [{"type":"token.place","ref":"hidden","defId":"opening-beacon","x":4,"y":1,"audience":"p1"},
+                 {"type":"token.place","ref":"public","defId":"opening-beacon","x":3,"y":1}]
                 """);
             var events = script["events"]!.AsArray();
             events.Add(JsonNode.Parse("""
@@ -42,7 +100,8 @@ public sealed class OpeningHeroPlacementTests
         Assert.Equal("story.event", first.Action.Choice?.Kind);
         Assert.All(first.Figures.Where(f => f.Owner == "p2"), f => Assert.Null(f.X));
         var selected = await Pick(officer, first, "east", game.Token);
-        Assert.Equal(2, Assert.Single(selected.Tokens, t => t.DefId == "opening-beacon").X);
+        Assert.DoesNotContain(first.Tokens, t => t.DefId == "opening-beacon");
+        Assert.Equal(new[] { 2, 4 }, selected.Tokens.Where(t => t.DefId == "opening-beacon").Select(t => t.X).Order());
         await using var hero = new TableSession(app, game.HeroId);
         var view = await hero.Connect(room, "运输队", game.Token);
         Assert.DoesNotContain(view.Tokens, t => t.DefId == "opening-beacon");

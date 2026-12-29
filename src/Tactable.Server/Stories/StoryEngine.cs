@@ -260,7 +260,7 @@ internal sealed partial class StoryEngine
                 ("agenda.cardDefId", agenda.CardDefId));
         batch.PendingMissionStart = new(RuleTiming.MissionStart, $"mission-start:{missionId}",
             JsonSerializer.SerializeToElement(new EffectWindow(Seat: "p1", Values: values), Database.Json));
-        if (engine.NeedsOpeningGroups())
+        if (engine.script.Setup?.OpenGroupCount > 0)
             rules.StartOpeningGroups(batch.PendingMissionStart);
         else
             engine.BeginBeforeHeroes(rules);
@@ -280,7 +280,21 @@ internal sealed partial class StoryEngine
         return room with { Log = log, InitialStoryLogs = entries };
     }
 
-    private void BeginOpeningHeroes(RuleBatchContext rules)
+    private void BeginOpeningSetup(RuleBatchContext rules)
+    {
+        if (script.Setup is not { BeforeHeroPlacementCount: > 0 } setup)
+        {
+            BeginOpeningHeroes(rules);
+            return;
+        }
+
+        // 部署窗口可能跨多个操作批次。先把开局触发器存进房间，窗口关完再交还。
+        state.OpeningActionsStarted = setup.BeforeHeroPlacementCount;
+        rules.DeferMissionStart();
+        RunActions(new(null, 0, null, false));
+    }
+
+    internal void BeginOpeningHeroes(RuleBatchContext rules)
     {
         var remainingHeroes = OpeningHeroPlacement.PlaceFixed(rules, script.Setup?.FixedHeroPlacements);
         if (OpeningHeroPlacement.Begin(rules, remainingHeroes))
@@ -366,7 +380,8 @@ internal sealed partial class StoryEngine
 
     }
 
-    internal void RunOpeningSetupActions() => RunActions(new(null, 0, null, false));
+    // 旧房间若已经在摆英雄，尚未执行过前段，仍从第一个动作补跑。
+    internal void RunOpeningSetupActions() => RunActions(new(null, state.OpeningActionsStarted, null, false));
 
     private void PlaceOpeningHeroesFallback(string[] remainingHeroes)
     {
@@ -812,10 +827,12 @@ internal sealed partial class StoryEngine
     {
         var item = frame.EventId is { } id ? script.Events.Single(item => item.Id == id) : null;
         var actions = item is null ? script.Setup?.Actions ?? [] : item.Actions ?? [];
+        // 待选按原数组下标续跑，嵌套事件不受开局分段影响。
+        var end = item is null && state.StartAfterHeroPlacement is not null ? state.OpeningActionsStarted : actions.Length;
         placementFrames.Add(frame);
         try
         {
-            for (var i = frame.NextAction; i < actions.Length && !IsEnded && !StoryActionsPaused; i++)
+            for (var i = frame.NextAction; i < end && !IsEnded && !StoryActionsPaused; i++)
             {
                 var action = WithDeploymentPlacement(actions[i], frame);
                 placementFrames[^1] = frame with { NextAction = i + 1 };
