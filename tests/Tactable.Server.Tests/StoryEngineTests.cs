@@ -16,7 +16,9 @@ public sealed class StoryEngineTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task OneEndingDistinguishesDefeatFromTimeout(bool defeat)
+    [InlineData(false, 0)]
+    [InlineData(false, 1)]
+    public async Task OneEndingDistinguishesDefeatFromTimeout(bool defeat, int? collected = null)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -37,9 +39,24 @@ public sealed class StoryEngineTests
         script["objectives"] = JsonNode.Parse("""[{"id":"stop","seat":"p1","audience":"all","text":"拦截信使"}]""");
         script["results"] = JsonNode.Parse("""
             [{"id":"stop","winner":"p1","story":{"text":"任务结束"},"when":{"type":"any","conditions":[
-                {"type":"figure","selector":{"groupRef":"courier"},"state":"defeated"},
+                {"type":"any","conditions":[
+                  {"type":"figure","selector":{"groupRef":"courier"},"state":"defeated"},
+                  {"type":"tracker","id":"threat","op":"gte","value":99}]},
                 {"type":"round","timing":"end","rounds":[1]}]}}]
             """);
+        if (collected.HasValue)
+        {
+            script["setup"]!["trackers"] = JsonNode.Parse("""[{"id":"collected","name":"已收集","value":0}]""");
+            script["setup"]!["trackers"]![0]!["value"] = collected.Value;
+            script["objectives"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"gather","seat":"p2","audience":"all","text":"收集","progressKinds":["tracker"]}
+                """));
+            script["results"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"gather","winner":"p2","story":{"text":"收齐"},"when":{"type":"all","conditions":[
+                    {"type":"round","timing":"end","rounds":[1]},
+                    {"type":"tracker","id":"collected","op":"gte","value":1}]}}
+                """));
+        }
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
         await using var hero = new TableSession(app);
@@ -57,7 +74,10 @@ public sealed class StoryEngineTests
             await hero.Apply(new { type = "round.end" }, token);
             view = await officer.Apply(new { type = "round.statusDone" }, token);
         }
-        Assert.Contains(defeat ? "被击败" : "第 1 轮结束", view.Story!.Result!.ReasonText);
+        if (defeat)
+            Assert.Contains("被击败", view.Story!.Result!.ReasonText);
+        else
+            Assert.Equal(collected == 0 ? "第 1 轮结束，英雄方未完成目标：收集" : "第 1 轮结束", view.Story!.Result!.ReasonText);
     }
 
     [Fact]

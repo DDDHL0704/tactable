@@ -1,3 +1,6 @@
+using Microsoft.Extensions.DependencyInjection;
+using Tactable.Server.Stories;
+using Tactable.Server.Table.Rules;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Tactable.Server.Table;
@@ -474,7 +477,9 @@ public sealed class OpeningHeroPlacementTests
     [InlineData(false, true)]
     [InlineData(null, false)]
     [InlineData(true, false, true)]
-    public async Task FixedHeroDeploysBeforeTheOthers(bool? choosePlacement, bool hasEntrance, bool twoCells = false)
+    [InlineData(true, false, true, true)]
+    public async Task FixedHeroDeploysBeforeTheOthers(bool? choosePlacement, bool hasEntrance, bool twoCells = false,
+        bool window = false)
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
@@ -494,12 +499,30 @@ public sealed class OpeningHeroPlacementTests
                 scenario["script"]!["chooseOpeningHeroPlacement"] = choosePlacement.Value;
             scenario["script"]!["setup"]!["fixedHeroPlacements"] =
                 JsonNode.Parse("""[{"unitDefId":"p2-unit-3","cell":[1,1]}]""");
+            if (window)
+            {
+                var setup = scenario["script"]!["setup"]!;
+                setup["beforeHeroPlacementCount"] = 1;
+                setup["actions"] = JsonNode.Parse("""[{"type":"deploy.openWindow"}]""");
+            }
         });
         await game.JoinHero();
 
         var room = await game.Open("first");
         await using var hero = new TableSession(app, game.HeroId);
         var table = await hero.Connect(room, "运输队", game.Token);
+        if (window)
+        {
+            var saved = Assert.Single(app.Services.GetRequiredService<RoomStore>().LoadActive(), r => r.RoomId == room);
+            var figure = saved.Board.Figures.First(f => f.Owner == "p2");
+            var cells = BoardActions.FreeDeploymentCells(saved, saved.Board, figure, 0, null);
+            Assert.NotEmpty(cells);
+            Assert.DoesNotContain(cells, c => c.Cell.X == 1 && c.Cell.Y == 1);
+            await using var officer = new TableSession(app, game.OfficerId);
+            await officer.Connect(room, "守卫", game.Token);
+            var done = await officer.Apply(new { type = "status.deployDone" }, game.Token);
+            table = await hero.View(v => v.Seq == done.Seq, game.Token);
+        }
         var scout = Assert.Single(table.Figures, figure => figure.UnitDefId == "p2-unit-3");
         var guideFigure = Assert.Single(table.Figures, figure => figure.UnitDefId == "p2-unit-1");
         Assert.Equal((1, 1), (scout.X, scout.Y));
@@ -512,6 +535,8 @@ public sealed class OpeningHeroPlacementTests
         Assert.Null(table.Action.Choice);
         Assert.Equal("1,1", Assert.Single(FigureCells(table, scout.GroupId)));
         Assert.Equal("5,4", Assert.Single(FigureCells(table, guideFigure.GroupId)));
+        foreach (var figure in new[] { scout, guideFigure })
+            Assert.Single(table.Log.SelectMany(e => e.Changes ?? []), c => c.Kind == "deploy" && c.FigureId == figure.Id);
         if (twoCells)
         {
             var undone = await hero.Apply(new { type = "undo" }, game.Token);
@@ -615,8 +640,21 @@ public sealed class OpeningHeroPlacementTests
         Assert.Equal(!includeAllies || disableEast, options.Any(option => option.Id == "0,1"));
         Assert.Equal(!disableEast, options.Any(option => option.Id == "9,0"));
         Assert.All(options, option => Assert.True(option.Cell is { } cell && option.Id == $"{cell.X},{cell.Y}"));
+        if (includeAllies && !disableEast)
+        {
+            // 落位后批次会结束，在同一份待选的读档副本上核对本批最终人数差。
+            var saved = Assert.Single(app.Services.GetRequiredService<RoomStore>().LoadActive(), r => r.RoomId == room);
+            var rules = new RuleBatchContext(saved, saved.Board, "p2", new StoryEngine(saved, saved.Board, saved.Seq),
+                app.Services.GetRequiredService<RuleHooks>(), saved.PendingBatch!);
+            Assert.Equal(1, rules.OpeningDeploymentBalance); // 两人在西，一人在东。
+            rules.Resolve("9,0");
+            rules.Drain();
+            Assert.Equal(0, rules.OpeningDeploymentBalance);
+        }
         table = await Pick(hero, table, disableEast ? "0,1" : "9,0", game.Token);
         Assert.Null(table.Action.Choice);
+        foreach (var ally in table.Figures.Where(f => f.UnitDefId == "p2-unit-2"))
+            Assert.Single(table.Log.SelectMany(e => e.Changes ?? []), c => c.Kind == "deploy" && c.FigureId == ally.Id);
         Assert.Equal(disableEast ? 1 : 2, table.Figures.Count(figure => figure.Owner == "p2" && figure.X >= 8));
     }
 

@@ -36,26 +36,49 @@ internal static class OpeningHeroPlacement
         });
     }
 
-    internal static string[] PlaceFixed(RuleBatchContext rules, StoryFixedHeroPlacement[]? placements)
+    private static IEnumerable<(GroupView Group, int Index, Cell Cell)> FixedHeroes(
+        BoardState board, StoryFixedHeroPlacement[]? placements, List<string> remaining)
     {
-        var remaining = rules.Board.Story!.HeroGroups.ToList();
         foreach (var placement in placements ?? [])
         {
-            var group = rules.Board.Groups.FirstOrDefault(group =>
+            var group = board.Groups.FirstOrDefault(group =>
                 group.UnitDefId == placement.UnitDefId && remaining.Contains(group.Id));
             if (group is null)
                 continue;
+            remaining.Remove(group.Id);
+            yield return (group, board.Figures.FindIndex(f => f.GroupId == group.Id),
+                new Cell(placement.Cell[0], placement.Cell[1]));
+        }
+    }
 
-            var index = rules.Board.Figures.FindIndex(figure => figure.GroupId == group.Id);
+    internal static HashSet<Cell>? ReservedCells(RoomState room, BoardState board)
+    {
+        // 只有开场前段会抢占尚未摆放的英雄格。进入英雄摆位时续接点已经清掉。
+        if (board.Story is not { StartAfterHeroPlacement: not null } story)
+            return null;
+        var placements = room.Package.Scenarios.Single(s => s.Id == room.ScenarioId).Script?.Setup?.FixedHeroPlacements;
+        var cells = new HashSet<Cell>();
+        foreach (var (_, index, cell) in FixedHeroes(board, placements, [.. story.HeroGroups]))
+        {
+            var hero = board.Figures[index];
+            cells.UnionWith(new MovementFootprint(cell, hero.W, hero.H).Cells());
+        }
+        return cells;
+    }
+
+    internal static string[] PlaceFixed(RuleBatchContext rules, StoryFixedHeroPlacement[]? placements)
+    {
+        var remaining = rules.Board.Story!.HeroGroups.ToList();
+        foreach (var (group, index, cell) in FixedHeroes(rules.Board, placements, remaining))
+        {
             var figure = rules.Board.Figures[index];
-            var cell = new Cell(placement.Cell[0], placement.Cell[1]);
             var legal = StoryPlacement.Candidates(rules.Room, rules.Board, new(Seat), [cell], [], figure, deploy: true);
             if (legal.Length == 0)
                 throw new OperationError($"英雄 {group.Label} 的固定开局部署格不可用");
             rules.Board.Figures[index] = figure with { X = cell.X, Y = cell.Y };
             BoardActions.DeploymentPush(rules, figure);
-            remaining.Remove(group.Id);
-            rules.Log("deploy", $"部署英雄 {group.Label}。");
+            rules.Note(new("deploy", figure.Id));
+            rules.Log("deploy", $"部署英雄 {group.Label}。", changes: rules.TakePlacements());
         }
         return [.. remaining];
     }
@@ -125,15 +148,16 @@ internal static class OpeningHeroPlacement
             rules.Board.Figures[rules.Board.Figures.FindIndex(item => item.Id == figure.Id)] =
                 figure with { X = cell.X, Y = cell.Y };
             BoardActions.DeploymentPush(rules, figure);
+            rules.Note(new("deploy", figure.Id));
         }
         var group = rules.Board.Groups.Single(item => item.Id == placement.GroupId);
-        rules.Log("deploy", $"部署英雄 {group.Label}{LogLocation.To(rules.Room, rules.Board, selected)}。");
+        rules.Log("deploy", $"部署英雄 {group.Label}{LogLocation.To(rules.Room, rules.Board, selected)}。", changes: rules.TakePlacements());
         OfferNext(rules, placement.RemainingGroupIds);
     }
 
     private static Cell[] EntranceTokens(RuleBatchContext rules) =>
         rules.Board.Tokens.Where(token => token.DefId == "entrance" && token.FaceUp
-                && token.CarrierFigureId is null && StoryVisibility.CanSeeToken(rules.Board.Story!, token.Id, null))
+                && StoryDeploymentCells.OnGround(rules.Board, token) && StoryVisibility.CanSeeToken(rules.Board.Story!, token.Id, null))
             .Select(token => new Cell(token.X, token.Y)).Distinct().ToArray();
 
     private static Cell[] Origins(RuleBatchContext rules)

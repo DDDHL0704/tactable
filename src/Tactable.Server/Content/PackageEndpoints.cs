@@ -115,6 +115,11 @@ internal static class PackageEndpoints
         return Results.Bytes(bytes, "application/json; charset=utf-8", entityTag: tag);
     }
 
+    // 导入读回和编辑仍要保留效果定义。只有对局、战役的玩家下载不发执行规则。
+    internal static PackageDef PlayerPackage(PackageDef package,
+        Func<Storybook, StoryMission, bool>? showMissionCard = null) =>
+        PublicPackage(package, showMissionCard) with { Effects = null };
+
     internal static PackageDef PublicPackage(PackageDef package,
         Func<Storybook, StoryMission, bool>? showMissionCard = null) => package with
     {

@@ -8,6 +8,10 @@ namespace Tactable.Server.Stories;
 
 internal static class StoryDeploymentCells
 {
+    // 携带关系先记在棋盘上，投影时才会填进标记。
+    internal static bool OnGround(BoardState board, TokenView token) =>
+        token.CarrierFigureId is null && !board.Interaction.Carriers.ContainsKey(token.Id);
+
     public static StoryMapStage? CurrentStage(RoomState room, BoardState board)
     {
         if (board.Story is not { } story)
@@ -61,7 +65,7 @@ internal static class StoryDeploymentCells
             ? region with
             {
                 Cells = region.Cells.Concat(board.Tokens.Where(token => token.DefId == defId && token.FaceUp
-                        && token.CarrierFigureId is null && !board.Interaction.Carriers.ContainsKey(token.Id)
+                        && OnGround(board, token)
                         && StoryVisibility.CanSeeToken(story, token.Id, null)
                         && PackageValidation.IsPlayableCell(board.Map, token.X, token.Y))
                     .Select(token => new[] { token.X, token.Y }))
@@ -91,7 +95,7 @@ internal static class StoryDeploymentCells
             return [];
 
         var candidates = board.Tokens.Where(token => token.DefId is { } id && definitions.Contains(id)
-                && token.FaceUp && token.CarrierFigureId is null && StoryVisibility.CanSeeToken(story, token.Id, null))
+                && token.FaceUp && OnGround(board, token) && StoryVisibility.CanSeeToken(story, token.Id, null))
             .Select(token => new Cell(token.X, token.Y)).ToHashSet();
         if (candidates.Count == 0)
             return [];
