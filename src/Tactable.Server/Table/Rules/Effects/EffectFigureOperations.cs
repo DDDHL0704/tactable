@@ -10,7 +10,8 @@ internal sealed partial class EffectExecution
 
     private void LogFigureResult(FigureView figure, string detail, string type = "effect.result", MovementView? movement = null) =>
         rules.Log(type, $"{EffectLabel}，{GroupDisplay.Figure(Board, figure)} {detail}",
-            Stories.StoryVisibility.Intersect(Audience, FigureDamage.Audience(Board, figure.Id)), movement);
+            Stories.StoryVisibility.Intersect(Audience, FigureDamage.Audience(Board, figure.Id)), movement,
+            changes: rules.TakeChanges(figure.Id));
 
     private string ConditionLogName(string id)
     {
@@ -445,6 +446,7 @@ internal sealed partial class EffectExecution
         state.Values["removedConditions.count"] = JsonSerializer.SerializeToElement(removed.Length);
         var remaining = conditions.Where(condition => !removedInstances.Contains(condition.InstanceId)).ToArray();
         var changed = FigureDamage.SetConditions(Board, figure, remaining);
+        rules.NoteFigure(figure, changed, Audience, Source.FigureId);
         foreach (var condition in removed)
             FigureConditionHooks.NotifyConditionChange(rules, changed, condition.Id, applied: false, attackId: state.Window.AttackId);
         var scope = category switch

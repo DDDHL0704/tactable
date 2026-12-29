@@ -13,7 +13,7 @@ internal sealed partial class StoryEngine
 
     private sealed record PlacementFrame(string? EventId, int NextAction, string? Timing, bool OfferChoice,
         string? FollowUpChoiceId = null, JsonElement? MapMoves = null, int EventNumber = 0, string? Reason = null,
-        string? ChoiceSeat = null);
+        string? ChoiceSeat = null, int? PathIndex = null);
     private sealed record PlacementChoice(PlacementFrame[] Frames, ChoiceContinuation Signals,
         FigureView[] Figures, Cell[] Selected, Cell[] Candidates, Cell? SelectedOrigin = null);
 
@@ -112,6 +112,8 @@ internal sealed partial class StoryEngine
 
     private void RecordAction(PlacementFrame frame, StoryLog entry)
     {
+        if (entry.Changes is not null && batch is not null)
+            entry = entry with { Changes = batch.Capture(entry.Changes, frame.PathIndex) };
         if (frame.EventId is not { } id)
         {
             logs.Add(entry);

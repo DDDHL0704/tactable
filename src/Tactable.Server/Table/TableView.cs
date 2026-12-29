@@ -430,6 +430,8 @@ public sealed record LogEntry(long Seq, DateTimeOffset At, string? Seat, string 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? UndoneSeq { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LogChange[]? Changes { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public MovementView? Movement { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? BatchId { get; init; }

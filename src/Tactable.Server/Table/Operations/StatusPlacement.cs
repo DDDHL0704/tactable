@@ -28,7 +28,7 @@ internal sealed partial class BoardActions
                 int.Parse(selection[1], System.Globalization.CultureInfo.InvariantCulture));
             var actions = new BoardActions(context.Room, context.Board, "p1", default, context);
             var log = actions.PlaceStatusGroup(pending with { Selected = [.. pending.Selected, cell] });
-            context.Log(pending.Reinforce ? "status.reinforce" : "status.deploy", log);
+            context.Log(pending.Reinforce ? "status.reinforce" : "status.deploy", log, changes: context.TakePlacements());
         });
 
     private string PlaceStatusGroup(StatusPlacementOrder pending, JsonElement requested = default)
@@ -87,9 +87,12 @@ internal sealed partial class BoardActions
         PlaceSelected(placing, selected);
         var group = board.Groups[GroupIndex(pending.GroupId)];
         var index = Index(board.Trackers, ModePreset.Threat, tracker => tracker.Id, "威胁计数器");
-        return PayForStatusPlacement(group, placing.Length, pending.Reinforce, pending.Cost, index,
+        var log = PayForStatusPlacement(group, placing.Length, pending.Reinforce, pending.Cost, index,
             pending.BaseCost ?? pending.Cost, pending.CostDelta, costCards: pending.CostCards,
             optionalDeployment: pending.OptionalDeployment);
+        foreach (var member in placing)
+            rules?.Note(new(pending.Reinforce ? "reinforce" : "deploy", member.Id));
+        return log;
     }
 
     // 同组底座相同。每放一枚就排除占格，并保留仍能解释全部已选位置的部署点。

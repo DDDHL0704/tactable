@@ -75,7 +75,7 @@ internal sealed partial class StoryEngine
         if (points != 0)
             changes.Add(points > 0 ? $"获得 {points} 个移动点" : $"失去 {-points} 个移动点");
         var text = changes.Count == 0 ? "没有变化" : string.Join("，", changes);
-        return new(action.Type, $"{figure.Label}{text}", visibility);
+        return new(action.Type, $"{figure.Label}{text}", visibility, Changes: batch!.TakeChanges(figure.Id));
     }
 
     private StoryLog? StartCarrierChoice(StoryAction action, string? timing)

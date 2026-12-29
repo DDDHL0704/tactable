@@ -687,6 +687,41 @@ public sealed class AttackableObjectsTests
     }
 
     [Fact]
+    public async Task RemovedTokenChangeUsesVisibilityBeforeRemoval()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"]![0]!["audience"] = "p1";
+        scenario["tokens"]![0]!["attackable"] = JsonNode.Parse("""{"health":4}""");
+        scenario["script"]!["events"] = JsonNode.Parse("""
+            [{"id":"collect","name":"回收器材","when":{"type":"manual"},"mode":"manual",
+              "hint":{"text":"回收器材"},"actions":[{"type":"token.remove","ref":"crate"}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+
+        await using var hero = new TableSession(app);
+        await using var commander = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(roomId, "英雄", token);
+        var view = await commander.Join(roomId, "指挥官", "p1", token);
+        var hidden = view.Tokens[0];
+        await using var observer = new TableSession(app);
+        await observer.Connect(roomId, "看客", token);
+        var taken = await commander.Apply(new { type = "story.trigger", eventId = "collect" }, token);
+        Assert.Contains(taken.Log.SelectMany(e => e.Changes ?? []), c => c.Kind == "token.remove" && c.TokenId == hidden.Id);
+        foreach (var other in new[] { hero, observer })
+        {
+            var visible = await other.View(v => v.Seq == taken.Seq, token);
+            Assert.DoesNotContain(visible.Log.SelectMany(e => e.Changes ?? []), c => c.TokenId == hidden.Id);
+        }
+    }
+
+    [Fact]
     public async Task SecretTokenDamageAndRollAreVisibleOnlyToCommander()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));

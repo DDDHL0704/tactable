@@ -83,6 +83,7 @@ public sealed class FigureDefeatTests
         var wounded = await heroes.Apply(new { type = "figure.defeatConfirm", figureId }, token);
         var woundedFigure = wounded.Figures.Single(figure => figure.Id == figureId);
         Assert.True(woundedFigure.IsWounded);
+        Assert.Contains(wounded.Log, entry => entry.Changes?.Any(c => c.Kind == "wound" && c.FigureId == figureId) == true);
         var withoutSecond = await officer.Apply(new { type = "group.remove", groupId = second.GroupId }, token);
         Assert.DoesNotContain(withoutSecond.Figures, figure => figure.Id == second.Id);
         Assert.Null(withoutSecond.Story!.Result);

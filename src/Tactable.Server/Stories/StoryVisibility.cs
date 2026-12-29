@@ -92,6 +92,7 @@ internal static class StoryVisibility
         .Where(entry => Allows(entry.Audience, seat)).Select(entry => entry with
         {
             Audience = null,
+            Changes = LogChange.ForSeat(entry.Changes, seat),
             RollId = entry.RollId is { } id && visibleRolls.Contains(id) ? id : null,
             Movement = entry.Movement is { } move && CanSeeFigure(room.Board, move.FigureId, seat) ? move : null
         }).ToArray();

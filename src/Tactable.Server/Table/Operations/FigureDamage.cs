@@ -29,7 +29,7 @@ internal static class FigureDamage
     internal static FigureView ApplyDamage(RuleBatchContext context, string figureId, int amount,
         string? audience = null, bool fromInteractionCheck = false, string? sourceFigureId = null,
         bool halfVictoryPoints = false, bool directDefeat = false, string? primaryAttackSeat = null,
-        string attackReason = "effect", string? attackId = null)
+        string attackReason = "effect", string? attackId = null, bool reported = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
         var figure = RequireFigure(context.Board, figureId);
@@ -37,6 +37,8 @@ internal static class FigureDamage
             return figure;
 
         var suffered = CappedDamage(figure, context.Room.Package, amount);
+        if (suffered > 0 && !directDefeat && !reported)
+            context.Note(new("damage", figureId, Amount: suffered, SourceFigureId: sourceFigureId, Audience: audience));
         if (suffered > 0 && audience is null)
             BoardActions.NoteAttackChange(context.Board, figureId, steps => steps with
             {
@@ -99,8 +101,10 @@ internal static class FigureDamage
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
         var figure = RequireFigure(context.Board, figureId);
-        return AllowsDamageRecovery(context.Room, context.Board, figure, cardDefId)
+        var recovered = AllowsDamageRecovery(context.Room, context.Board, figure, cardDefId)
             ? Store(context.Board, figure with { Damage = Math.Max(0, figure.Damage - amount) }) : figure;
+        context.NoteFigure(figure, recovered);
+        return recovered;
     }
 
     internal static FigureView RestoreHeroFace(RuleBatchContext context, FigureView figure, int? remainingHealth,
@@ -169,6 +173,7 @@ internal static class FigureDamage
                 conditions = ConditionEngine.Add(conditions, new(id, RoomState.NewId()));
         figure = SetConditions(board, figure, conditions.Where(condition => !removed.Contains(condition.Id)
             || FigureConditionHooks.Retained(board, room.Package, figure, condition.Id)).ToArray());
+        context.NoteFigure(before, figure, audience);
         if (figure.Damage > before.Damage || damage > 0 && CanSufferDamage(board, figure, room.Package))
             ResolveDamage(context, before, figure, audience);
         // 按本次调整后的数值记账，避免击败翻面清零被写成恢复。
@@ -188,6 +193,7 @@ internal static class FigureDamage
         var damageCapacity = mode == StrainMode.Suffer ? SufferedDamage(context.Board, figure, context.Room.Package, int.MaxValue) : (int?)null;
         var changed = ChangeStrain(context.Room, context.Board, figure, mode, amount, damageCapacity);
         changed = ResolveStrain(context, figure, changed, audience);
+        context.NoteFigure(figure, changed, audience, sourceFigureId);
         // 负伤或击败会重置棋子的伤害，先保留本次实际承受量。
         damageSuffered = Math.Max(0, changed.Damage - figure.Damage);
         return damageSuffered > 0 ? ResolveDamage(context, figure, changed, audience, sourceFigureId) : Store(context.Board, changed);
@@ -261,8 +267,10 @@ internal static class FigureDamage
         if (figure.IsIncapacitated || figure.Conditions.Contains(conditionId)
             || ConditionBlocked(context.Room, context.Board, figure, conditionId))
             return figure;
-        return SetConditions(context.Board, figure,
+        var changed = SetConditions(context.Board, figure,
             ConditionEngine.Add(Conditions(context.Board, figure), new(conditionId, RoomState.NewId())));
+        context.NoteFigure(figure, changed);
+        return changed;
     }
 
     internal static bool ConditionBlocked(RoomState room, BoardState board, FigureView figure, string conditionId) =>
@@ -276,8 +284,10 @@ internal static class FigureDamage
         var figure = RequireFigure(context.Board, figureId);
         if (FigureConditionHooks.Retained(context.Board, context.Room.Package, figure, conditionId))
             return figure;
-        return SetConditions(context.Board, figure, Conditions(context.Board, figure)
+        var changed = SetConditions(context.Board, figure, Conditions(context.Board, figure)
             .Where(condition => condition.Id != conditionId).ToArray());
+        context.NoteFigure(figure, changed);
+        return changed;
     }
 
     private static bool HasLethalDamage(FigureView figure, PackageDef package) =>
@@ -608,7 +618,9 @@ internal static class FigureDamage
                 GroupAttachments.AfterDefeat(context.Board, before.GroupId, result.Kind);
         }
         context.Log(RuleTiming.FigureDefeated, DescribeDefeat(result),
-            StoryVisibility.Intersect(audience, Audience(context.Board, before.Id)));
+            StoryVisibility.Intersect(audience, Audience(context.Board, before.Id)),
+            changes: [new(result.Kind == FigureDefeatKind.Wounded ? "wound" : "defeat", before.Id,
+                SourceFigureId: sourceFigureId)]);
     }
 
     internal static string DescribeDefeat(FigureDefeatResult result) => result.Kind switch

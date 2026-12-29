@@ -400,6 +400,9 @@ internal sealed partial class StoryEngine
     private bool IsAtPosition(FigureView? figure, HashSet<Cell> cells) => figure is not null && IsDeployed(figure)
         && BoardActions.OccupiedCells(board, figure).Any(cells.Contains);
 
+    // 效果移动可以一次跨过整个区域。记第一次进入的格子，不能拿终点代替。
+    private int? enteredStep;
+
     private bool EnteredPosition(FigureView figure, Func<FigureView?, bool> atPosition)
     {
         if (batch?.RegionMovement is { } movement && movement.MapId == board.Map.Id && movement.FigureId == figure.Id)
@@ -414,7 +417,11 @@ internal sealed partial class StoryEngine
             {
                 var next = Contains(movement.Steps[index], movement.Footprints?[index]);
                 if (!inside && next)
+                {
+                    if (StoryVisibility.CanSeeFigure(board, figure.Id, null))
+                        enteredStep ??= index + 1;
                     return true;
+                }
                 inside = next;
             }
         }
