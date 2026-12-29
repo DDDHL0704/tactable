@@ -71,7 +71,99 @@ public sealed class StoryVisibilityTests
         var first = await hero.Connect(room, "运输队", token);
         var second = await officer.Join(room, "守卫", "p1", token);
         Assert.Equal(new[] { 4, 6, 4 }, first.Story!.Progress!.Select(p => p.Total));
+        Assert.Equal(new[] { "north", "north", "south" }, first.Story.Progress!.Select(p => p.TrackerId));
+        Assert.All(first.Story.Progress!, p => Assert.Null(p.TokenIds));
         Assert.Equal(first.Story.Progress, second.Story!.Progress);
+    }
+
+    [Theory]
+    [InlineData("public")]
+    [InlineData("covered")]
+    [InlineData("private")]
+    [InlineData("ambiguous")]
+    [InlineData("separate")]
+    public async Task OnlyRecognizableGoalTokensAreLinkedUntilRemoved(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        var markers = scenario["tokens"]!;
+        markers[0]!["faceUp"] = mode != "covered";
+        if (mode == "private")
+            markers[0]!["audience"] = "p1";
+        markers[1]!["ref"] = "second";
+        markers[1]!["faceUp"] = true;
+        var script = scenario["script"]!;
+        script["objectives"] = JsonNode.Parse("""
+            [{"id":"other","seat":"p2","audience":"all","text":"清点"},
+             {"id":"goal","seat":"p2","audience":"all","text":"清点","progressKinds":["removed"]}]
+            """);
+        if (mode == "ambiguous")
+            script["objectives"]![0]!["progressKinds"] = new JsonArray("removed");
+        script["results"] = JsonNode.Parse("""
+            [{"id":"done","winner":"p2","story":{"text":"完成"},
+              "when":{"type":"token","refs":["crate","second"],"state":"removed","reason":"claimed","minCount":2}}]
+            """);
+        if (mode == "separate")
+            script["results"]![0]!["when"] = JsonNode.Parse("""
+                {"type":"all","conditions":[
+                  {"type":"token","refs":["second"],"state":"removed"},
+                  {"type":"token","refs":["crate"],"state":"removed"}]}
+                """);
+        script["events"]![0]!["actions"] = JsonNode.Parse("""
+            [{"type":"token.remove","ref":"crate","reason":"claimed"}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        await using var spectator = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var heroes = await hero.Connect(room, "运输队", token);
+        var host = await officer.Join(room, "守卫", "p1", token);
+        var watching = await spectator.Connect(room, "看客", token);
+        if (mode == "separate")
+        {
+            // 同一目标下两项计数，条件顺序与桌面相反。
+            foreach (var view in new[] { heroes, host, watching })
+                Assert.Collection(view.Story!.Progress!,
+                    item => Assert.Equal(view.Tokens[1].Id, Assert.Single(item.TokenIds!)),
+                    item => Assert.Equal(view.Tokens[0].Id, Assert.Single(item.TokenIds!)));
+            return;
+        }
+        if (mode == "ambiguous")
+        {
+            Assert.All(new[] { heroes, host, watching }, view => Assert.Null(view.Story!.Progress));
+            return;
+        }
+        Assert.Equal(host.Tokens.Select(t => t.Id), Assert.Single(host.Story!.Progress!).TokenIds);
+        foreach (var view in new[] { heroes, watching })
+        {
+            if (mode == "private")
+            {
+                Assert.Null(view.Story!.Progress);
+                continue;
+            }
+            var item = Assert.Single(view.Story!.Progress!);
+            Assert.Equal("goal", item.ObjectiveId);
+            Assert.Null(item.TrackerId);
+            Assert.Equal(0, item.Done);
+            if (mode == "covered")
+                Assert.Null(item.TokenIds);
+            else
+                Assert.Equal(view.Tokens.Select(t => t.Id), item.TokenIds);
+        }
+        if (mode != "public")
+            return;
+        var fired = await officer.Apply(new { type = "story.trigger", eventId = "check" }, token);
+        var after = await hero.View(view => view.Seq == fired.Seq, token);
+        var progress = Assert.Single(after.Story!.Progress!);
+        Assert.Equal(1, progress.Done);
+        Assert.Equal(2, progress.Total);
+        Assert.Equal(Assert.Single(after.Tokens).Id, Assert.Single(progress.TokenIds!));
     }
 
     [Fact]
@@ -127,6 +219,8 @@ public sealed class StoryVisibilityTests
         static void Verify(TableView view)
         {
             Assert.Equal(6, view.Story!.RoundLimit);
+            Assert.Null(view.Story.Progress![0].TrackerId);
+            Assert.Equal("score", view.Story.Progress![1].TrackerId);
             Assert.Collection(view.Story.Progress!,
                 item => Assert.Equal(("p1", "英雄负伤", 0, 2), (item.Seat, item.Label.Text, item.Done, item.Total)),
                 item => Assert.Equal(("goal", "进度", 1, 3), (item.ObjectiveId, item.Label.Text, item.Done, item.Total)));

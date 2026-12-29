@@ -2450,7 +2450,9 @@ type StoryResultDef = {
 - `TableView.threatPerRound` 按当前威胁等级、增长规则、盟友追加和上限依次计算。私下改变增长规则的剧本、公开区有可改变增量的响应、增长结算中、任务已结束或无法确定时省略。
 - `story.result.reason?: "roundLimit" | "heroesWounded" | "objective"` 表示到回合上限、英雄全部负伤或退出、达成目标。双方和旁观者相同。只在自动判定时记下能明确归类的公开条件。旧结局、手动结束、私有或原因不明时省略。
 - `story.roundLimit?: number` 是当前结局条件里的轮末截止轮。多轮可满足的窗口不算。初始上限已在简报公开。随事件改期时，未公开的事件正文不给出新期限。
-- `story.progress?: { objectiveId?: string; seat: "p1" | "p2"; label: { text: string; textZh?: string }; done: number; total: number }[]`。seat 为取胜方。目标或 `objective.set` 的 `progressKinds` 明确标出这一阶段公开哪些结局计数（`removed` 含领取、`wounded`、`tracker`、`checked`、`retainedSuccesses`）。只取本席可见、唯一对应的目标。私有计数器、隐藏标记和不能确定的数量省略。任一和全部条件各项分列，不能相加推断胜负。
+- `story.progress?: { objectiveId?: string; seat: "p1" | "p2"; label: { text: string; textZh?: string }; done: number; total: number; trackerId?: string; tokenIds?: string[] }[]`。seat 为取胜方。目标或 `objective.set` 的 `progressKinds` 明确标出这一阶段公开哪些结局计数（`removed` 含领取、`wounded`、`tracker`、`checked`、`retainedSuccesses`）。只取本席可见、唯一对应的目标。私有计数器、隐藏标记和不能确定的数量省略。任一和全部条件各项分列，不能相加推断胜负。
+  - 数公开计数器时，`trackerId` 对应本席 `trackers[].id`。数移除或领取标记时，`tokenIds` 对应本席 `tokens[].id`，只列仍在地面上的实例。符合条件的已移走标记只计入 `done`。整组已知但没有在地标记时给空数组。总数读 `total`，不能从数组长度反推。
+  - 只按当前公开的目标、计数类型和结局条件关联。同席同类目标无法唯一配对时不猜。标记还没出现、或本席还不能辨认整组归属时省略整个 `tokenIds`，看到背面或公开种类不算看到正面。负伤、检定等其他进度不带这两个字段。
 - 仅指挥官方收到的 `story.script.tokens` 列出场景中有引用的标记，形如 `{ ref, defId, name, nameZh? }[]`，实例名称优先。内容包仍在场景定义标记。
 - `action.choice.waitText?: string` 只给另一席。开场选英雄及其格子时显示“摆放英雄”，双方都已看到对应事件时显示“决定剧情”，战后分配时显示“选奖励”。在公开的攻击选目标、占格、确认、重掷、用电或推开棋子时提示等待原因。缺省只显示等待对方，不推断候选。
 - `action.available` 中 `effect.activate` 的 `cardId?: string` 是来源牌实例编号。非牌来源省略，不解析选项编号。
