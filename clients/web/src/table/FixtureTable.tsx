@@ -7,7 +7,7 @@ import { answerBattle, beginBattle } from "./battleFixture";
 import { answerCheck, beginCheck, checkPreview, checkView, forcedChecks } from "./checkFixture";
 import { foePackage, foeTurn, foeView } from "./foeFixture";
 import { applyFixtureOp, fixtureCampaignView, fixtureInsertedView, fixturePackage, fixtureView } from "./fixture";
-import { landView, missionPackage, missionPurse, missionView, openGroupsView, strainOnce, undoOp, undoView, walkReach, walkView, withRoute } from "./missionFixture";
+import { landView, missionPackage, missionPurse, missionView, openGroupsView, payStrain, undoOp, undoView, walkReach, walkView, withRoute } from "./missionFixture";
 import { caughtUp, useFollow } from "./useFollow";
 
 /** 以前的服务器：不给逐步明细，等人重掷时合计也还没算出来，待选里只有文字，没写是哪颗骰、花几点；战报也只有文字，没写是哪张骰卡。 */
@@ -125,7 +125,7 @@ export function FixtureTable() {
         put({ ...back, seq: latest.current.seq + 1 });
         return { ok: true, seq: latest.current.seq };
       }
-      if (mission && raw.type === "action.strainMove") return show(strainOnce(latest.current));
+      if (mission && raw.type === "action.strainMove") return show(payStrain(latest.current));
       const talk = mission && undoOp(latest.current, raw);
       if (talk) {
         put(talk);
@@ -133,8 +133,10 @@ export function FixtureTable() {
         if (raw.type === "undo") setTimeout(() => latest.current.undoRequest && put(undoOp(latest.current, { type: "undo.answer", accept: false })!), 2500);
         return { ok: true, seq: latest.current.seq };
       }
-      const r = applyFixtureOp(latest.current, raw);
-      put(mission && r.result.ok ? withRoute(latest.current, r.view, raw) : r.view);
+      // 补疲劳走过去是一步：付完不单独占一个步骤号。
+      const from = mission && raw.type === "figure.move" && raw.strain ? { ...payStrain(latest.current, raw.strain as number), seq: latest.current.seq } : latest.current;
+      const r = applyFixtureOp(from, raw);
+      put(mission && r.result.ok ? withRoute(from, r.view, raw) : r.view);
       return r.result;
     }),
     takeSeat: async () => ({ ok: true }),

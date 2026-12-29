@@ -1202,9 +1202,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     const strain = moveCells?.find((c) => c.x === x && c.y === y)?.strain;
     if (strain && !(strainAsk?.x === x && strainAsk.y === y)) return setStrainStep({ x, y, strain, seq: view.seq });
     setStrainStep(null);
-    // 一点一点换，中途哪次没成（或者停下来等选择）就不接着走。
-    for (let i = 0; i < (strain ?? 0); i++) if (!(await run({ type: "action.strainMove" }))) return;
-    await run({ type: "figure.move", figureId, x, y });
+    // 疲劳和移动一次交上去，服务器算同一步：撤销一次就整趟退回。
+    await run({ type: "figure.move", figureId, x, y, ...(strain ? { strain } : {}) });
   };
   const movingId = moveCells ? (view.action?.figureId ?? null) : null;
   // 正在看别的棋子的移动范围（详情里点了“看移动范围”）：地图只画它的范围，点格子也不走正在行动的棋子，
