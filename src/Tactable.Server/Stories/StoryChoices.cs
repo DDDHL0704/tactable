@@ -51,11 +51,17 @@ internal sealed partial class StoryEngine
         var targets = actions.Where(a => a.Type is not ("tracker.adjust" or "tracker.set" or "event.skip")).ToArray();
         if (targets.Length == 0)
             return option;
-        if (ChoiceDoor(targets[0]) is { } doorId
-            && targets.All(a => ChoiceDoor(a) == doorId)
-            && DoorObjects.Find(board, DoorObjects.Groups(room, board), doorId) is { } door
-            && DoorObjects.Cells(board, door) is [var edgeCell, ..])
-            return option with { Cell = edgeCell };
+        if (targets.Select(ChoiceDoor).FirstOrDefault(id => id is not null) is { } doorId
+            && DoorObjects.Find(board, DoorObjects.Groups(room, board), doorId) is { } door)
+        {
+            var cells = DoorObjects.Cells(board, door);
+            if (cells.Length > 0 && targets.All(a => ChoiceDoor(a) == doorId))
+                return option with { Cell = cells[0] };
+            // 门边放标记并修改同一扇门时，指向标记落格，不任取门的一侧。
+            if (targets.Length == 2 && targets.FirstOrDefault(a => a.Type == "token.place") is { } placement
+                && ChoiceOrigin(placement, choice.Seat) is { } cell && cells.Contains(cell))
+                return option with { Cell = cell };
+        }
         // 几组共用一个部署起点时也能定位，实际落点仍由玩家选。
         if (ChoiceOrigin(targets[0], choice.Seat) is { } origin
             && targets.Skip(1).All(a => ChoiceOrigin(a, choice.Seat) == origin)
