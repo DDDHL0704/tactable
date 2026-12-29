@@ -3821,12 +3821,12 @@ function SeatPanel(p: {
             </span>
           )}
           {heroSide && p.crates && (
-            <span className="crates">
-              物资箱 {p.crates.count} 个{p.crates.credits != null && "，"}
+            <span className="purse crates">
+              物资箱 <b>{p.crates.count}</b>
               {p.crates.credits != null && (
-                <span>
+                <small>
                   任务结束 <b>+{p.crates.credits}</b>
-                </span>
+                </small>
               )}
             </span>
           )}
@@ -4152,7 +4152,8 @@ function UnitCard(p: {
       </div>
       {hero && face && <HeroWeapons face={face} pkg={p.pkg} />}
       {!hero && face && view.mode === "campaign" && <UnitBasics face={face} pkg={p.pkg} />}
-      {p.mine && !paused && (over || roster) && (
+      {/* 战役里双方的组由剧本布置，指着英雄头像不该冒出“删掉”；只有能随手摆东西的房间才给。 */}
+      {p.mine && !paused && (view.mode === "campaign" ? over && freeObjects(view) : over || roster) && (
         <button className="remove-group" title="删掉这个部署组（棋子一起拿走）" onClick={() => void p.run({ type: "group.remove", groupId: g.id })}>
           ×
         </button>

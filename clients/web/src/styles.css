@@ -1129,34 +1129,71 @@ select {
   margin-left: 0;
 }
 /*
- * 本席有英雄时：一名英雄一列，上面是状态，下面平铺他自己的牌，谁的牌不用再写。
- * 列宽够（两名英雄、宽屏）时牌挪到状态右边，整条矮一截，高度让给地图。
+ * 本席有英雄时：一名英雄一整块底板，左边立绘和状态，他自己的牌放在同一块板的凹槽里，谁的牌不用再写。
+ * 列窄（三四名英雄、小窗口）时牌槽在状态下面，列宽够了挪到右边，整条矮一截，高度让给地图。
  */
 .seat-area.near .seat-strip.campaign.slots {
-  grid-template-columns: 116px minmax(0, 1fr) auto;
+  grid-template-columns: 124px minmax(0, 1fr) fit-content(34%);
+  gap: 6px 8px;
+  padding: 8px 10px;
 }
 .seat-strip.campaign.slots > .seat-head {
   grid-row: 1;
-  width: 116px;
+  width: auto;
+  align-content: start;
+  justify-items: stretch;
+  padding: 2px 4px 0 2px;
 }
 .seat-strip.campaign.slots .seat-head strong {
   font-size: 18px;
 }
-.seat-strip.campaign.slots .seat-name .muted,
-.seat-strip.campaign.slots .purse,
-.seat-strip.campaign.slots .crates,
-.seat-strip.campaign.slots .pile {
+.seat-strip.campaign.slots .seat-name .muted {
+  font-size: 13px;
+}
+/* 家底：名目靠左，数字靠右对齐成一列。 */
+.seat-strip.campaign.slots .purse {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
   font-size: 14px;
 }
-.seat-strip.campaign.slots .purse b {
-  font-size: 21px;
+.seat-strip.campaign.slots .purse > b {
+  font-size: 22px;
 }
-.seat-strip.campaign.slots .pile b {
-  font-size: 18px;
+.seat-strip.campaign.slots .crates small {
+  flex: 1 0 100%;
+  text-align: right;
 }
 .seat-strip.campaign.slots > .piles {
   grid-area: 2 / 1;
-  flex-wrap: wrap;
+  align-self: end;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+/* 牌堆：左边一叠牌，右边数字压着名字。 */
+.seat-strip.campaign.slots .pile {
+  display: grid;
+  grid-template: "back count" auto "back name" auto / auto 1fr;
+  align-content: center;
+  justify-items: start;
+  gap: 1px 6px;
+  height: 44px;
+  padding: 4px 5px;
+  font-size: 12px;
+  line-height: 1.2;
+  color: var(--text-2);
+}
+.seat-strip.campaign.slots .pile i {
+  grid-area: back;
+}
+.seat-strip.campaign.slots .pile b {
+  grid-area: count;
+  font-size: 20px;
+  line-height: 0.95;
+  color: var(--text);
 }
 .seat-strip.campaign.slots > .unit-cards {
   grid-row: 1 / 3;
@@ -1178,34 +1215,53 @@ select {
   align-self: flex-start;
 }
 .hero-slot > div {
-  /* 一列里的字和牌多大：英雄越少列越宽，字和牌跟着放大（下面三档）；牌再看窗口多高，矮窗口不多占地图。 */
+  /* 一列里的字、立绘和牌多大：英雄越少列越宽，跟着放大（下面三档）；牌再看窗口多高，矮窗口不多占地图。 */
   --slot-name: 14px;
   --slot-num: 15px;
   --slot-text: 11.5px;
   --slot-weapon: 12px;
   --slot-gap: 3px 9px;
-  --slot-art: 32px;
+  --slot-art: 44px;
   --slot-card: 62px;
   --slot-card-name: 10px;
+  --slot-die: 15px;
+  position: relative;
   display: grid;
   /* 几位英雄的牌对齐在同一条线上：状态那格撑满，牌贴底。 */
   grid-template-rows: 1fr auto;
   height: 100%;
-  gap: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-l);
+  background: linear-gradient(180deg, #262b30, #1a1d21);
+  box-shadow: var(--plate);
 }
-.seat-strip.campaign .hero-slot .unit-card {
-  width: auto;
+/* 正在激活的英雄：整块板描座位色，连他的牌一起圈住。画在最上面，立绘和牌槽盖不掉。 */
+.hero-slot > div::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.hero-slot > div:has(> .activating)::after {
+  box-shadow: inset 0 0 0 2px var(--seat), inset 0 0 18px color-mix(in srgb, var(--seat) 45%, transparent);
 }
 .slot-cards {
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: thin;
-  padding: 3px 2px 0;
+  padding: 6px;
+  background: rgba(6, 8, 10, 0.5);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.7);
+}
+.slot-cards:not(:has(.mini-card)) {
+  display: none;
 }
 .slot-cards .card-row.play {
   padding: 0;
-  gap: 4px;
+  gap: 5px;
   background: none;
   border: 0;
 }
@@ -1214,13 +1270,14 @@ select {
   width: var(--slot-card);
   padding: 5px 4px 4px;
 }
-/* 牌图缩小后标题看不清，常常还是外文：顶上盖一条牌名。价格、经验花费在牌桌上用不着。 */
+/* 牌图缩小后标题看不清，常常还是外文：顶上盖一条牌名，底色不透明，原来的标题不从后面露出来。价格、经验花费在牌桌上用不着。 */
 .hero-slot .mini-card img ~ strong {
   display: block;
   position: absolute;
   inset: 0 0 auto;
-  padding: 3px 4px;
-  background: rgba(10, 13, 17, 0.86);
+  padding: 3px 5px;
+  background: #14171b;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
 }
 .seat-strip.campaign .hero-slot .mini-cost,
 .seat-strip.campaign .card-hero .mini-cost {
@@ -1281,24 +1338,26 @@ select {
   font: 500 11.5px/1 var(--font-ui);
   color: var(--muted);
 }
-/* 生命、疲劳下面各一条细线，长短就是剩多少、受了多少。 */
-.hero-vitals .hp,
-.hero-vitals .strain {
-  padding-bottom: 2px;
-  background: linear-gradient(var(--bar), var(--bar)) 0 100% / calc(var(--part) * 100%) 2px no-repeat, linear-gradient(rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.12)) 0 100% / 100% 2px no-repeat;
-}
-.hero-vitals .hp {
+/* 生命、疲劳各带一条，长短就是剩多少、受了多少。地方窄时条在字下面。 */
+.gauge {
   --bar: var(--hp-high);
+  display: inline-grid;
+  grid-template-columns: auto auto;
+  align-items: baseline;
 }
-.hero-vitals .hp.low {
+.gauge.strain {
+  --bar: #d98f3f;
+}
+.gauge.alert {
   --bar: var(--danger);
 }
-.hero-vitals .strain {
-  --bar: var(--accent);
-}
-.hero-vitals .hp.low b,
-.hero-vitals .strain.full b {
+.gauge.alert b {
   color: var(--danger);
+}
+.gauge i {
+  grid-column: 1 / -1;
+  height: 3px;
+  background: linear-gradient(var(--bar), var(--bar)) 0 0 / calc(var(--part) * 100%) 100% no-repeat, rgba(255, 255, 255, 0.13);
 }
 .hero-vitals .cond {
   padding: 0 6px;
@@ -1313,22 +1372,9 @@ select {
   display: grid;
   grid-template-columns: minmax(0, max-content) max-content;
   align-items: center;
-  gap: 1px 10px;
+  gap: 2px 10px;
   font: 600 12px/16px var(--font-num);
   color: var(--text-2);
-}
-.unit-basics {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1px 10px;
-  font: 600 12px/16px var(--font-num);
-  color: var(--text-2);
-}
-.unit-basics small {
-  margin-right: 4px;
-  font: 500 11.5px/1 var(--font-ui);
-  color: var(--muted);
 }
 .hero-weapons li {
   display: contents;
@@ -1341,6 +1387,25 @@ select {
   font: 500 12px/16px var(--font-ui);
   color: var(--text);
 }
+/* 攻击骰：一颗一个小方块，颜色字写在骰面上。 */
+.weapon-dice {
+  --die-size: var(--slot-die, 15px);
+  display: inline-flex;
+  gap: 3px;
+}
+.weapon-dice i {
+  width: var(--die-size);
+  height: var(--die-size);
+  border-radius: 22%;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--die, #888) 88%, #fff), color-mix(in srgb, var(--die, #888) 82%, #000));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 1px 2px rgba(0, 0, 0, 0.6);
+  font: 600 calc(var(--die-size) * 0.64) / var(--die-size) var(--font-ui);
+  text-align: center;
+  color: #fff;
+}
+.weapon-dice i.light {
+  color: #1f252d;
+}
 /* 本席英雄那一列照上面的变量放大。写在这里，盖过前面各自的字号。矮窗口里挤三四位时不放大，地图优先。 */
 @media (min-height: 701px) {
   @container (min-width: 230px) {
@@ -1350,23 +1415,25 @@ select {
       --slot-text: 13px;
       --slot-weapon: 14px;
       --slot-gap: 4px 12px;
-      --slot-art: 36px;
+      --slot-art: 62px;
       --slot-card: clamp(62px, 9vh, 80px);
       --slot-card-name: 11px;
+      --slot-die: 17px;
     }
   }
 }
 @container (min-width: 440px) {
   .hero-slot > div {
     --slot-name: 18px;
-    --slot-num: 20px;
-    --slot-text: 14px;
-    --slot-weapon: 15px;
-    --slot-gap: 4px 12px;
-    --slot-art: 46px;
-    --slot-card: clamp(72px, 12vh, 104px);
+    --slot-num: 19px;
+    --slot-text: 13px;
+    --slot-weapon: 14px;
+    --slot-gap: 4px 14px;
+    --slot-art: 84px;
+    --slot-card: clamp(72px, 13vh, 104px);
     --slot-card-name: 12px;
-    grid-template-columns: 250px minmax(0, 1fr);
+    --slot-die: 18px;
+    grid-template-columns: 276px minmax(0, 1fr);
     grid-template-rows: 1fr;
   }
 }
@@ -1374,30 +1441,84 @@ select {
   .hero-slot > div {
     --slot-name: 21px;
     --slot-num: 23px;
-    --slot-text: 16px;
-    --slot-weapon: 17px;
-    --slot-art: 60px;
+    --slot-text: 15px;
+    --slot-weapon: 16px;
+    --slot-gap: 6px 18px;
+    --slot-art: clamp(110px, 18vh, 168px);
     --slot-card: clamp(76px, 14vh, 136px);
     --slot-card-name: 13px;
-    grid-template-columns: 370px minmax(0, 1fr);
+    --slot-die: 21px;
+    grid-template-columns: clamp(360px, 52cqw, 460px) minmax(0, 1fr);
   }
 }
+/* 左边一整条立绘，右边上面是名字和状态，武器在最下面一条压深的底上。底色归整块板，这里不再画一层。 */
 .seat-strip.campaign .hero-slot .unit-card {
-  grid-template-columns: calc(var(--slot-art) + 6px) minmax(0, 1fr);
+  width: auto;
+  grid-template: 1fr auto / var(--slot-art) minmax(0, 1fr);
+  gap: 0;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.seat-strip.campaign .hero-slot .unit-card:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+.seat-strip.campaign .hero-slot .unit-card.chosen {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 20%, transparent), color-mix(in srgb, var(--accent) 8%, transparent));
+}
+.seat-strip.campaign .hero-slot .unit-card.pickable {
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 .seat-strip.campaign .hero-slot .unit-card .unit-art.s {
-  width: var(--slot-art);
-  height: calc(var(--slot-art) * 1.35);
+  grid-row: 1 / -1;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  box-shadow: none;
+  font-size: calc(var(--slot-art) * 0.42);
+  /* 立绘往右化进底板里，不留一道硬边。 */
+  mask-image: linear-gradient(90deg, #000 68%, transparent);
+  transition: filter 0.25s ease;
+}
+.hero-slot .unit-art.s img {
+  position: absolute;
+  inset: 0;
+  object-position: 42% 0;
+}
+.seat-strip.campaign .hero-slot .unit-body {
+  align-content: center;
+  gap: 5px;
+  padding: 7px 10px 6px 6px;
+}
+/* 行动过的英雄：只压暗立绘和名字，生命、疲劳照样看得清；头像不横过来，横过来会盖住名字。 */
+.seat-strip.campaign .hero-slot .unit-card.activated {
+  opacity: 1;
+  filter: none;
+}
+.seat-strip.campaign .hero-slot .unit-card.activated .unit-art.s {
+  transform: none;
+  filter: grayscale(1) brightness(0.5);
+}
+.hero-slot .unit-card.activated .unit-title strong {
+  color: var(--text-2);
 }
 .seat-strip.campaign .hero-slot .unit-card .unit-title strong {
   font-size: var(--slot-name);
 }
+/* 换到名字下一行时和名字左边对齐，间距由标题行自己留。 */
+.hero-slot .unit-title .face-tag {
+  margin-left: 0;
+}
 .hero-slot .act-dots small {
   font-size: calc(var(--slot-text) - 1px);
 }
+/* 激活标记画成竖着的小牌，用过的只剩个框。 */
 .hero-slot .activate {
   width: calc(var(--slot-text) - 3px);
-  height: calc(var(--slot-text) - 3px);
+  height: calc((var(--slot-text) - 3px) * 1.4);
+  border-radius: 2px;
 }
 .hero-slot .hero-vitals {
   gap: var(--slot-gap);
@@ -1411,27 +1532,80 @@ select {
 .hero-slot .hero-vitals :is(small, .cond) {
   font-size: var(--slot-text);
 }
+.hero-slot .hero-weapons {
+  grid-column: 2;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  padding: 5px 10px 6px 6px;
+  background: linear-gradient(90deg, transparent, rgba(6, 8, 10, 0.42) 18%);
+}
 .hero-slot .hero-weapons,
 .hero-slot .hero-weapons li > span:first-child {
   font-size: var(--slot-weapon);
   line-height: 1.35;
 }
+/* 生命和疲劳平分一行，条压在字下面，下一行是速度、经验和状态。 */
+.hero-slot .gauge {
+  flex: 1 1 40%;
+  grid-template-columns: auto minmax(0, 1fr);
+  row-gap: 2px;
+  white-space: nowrap;
+}
+.hero-slot .gauge i {
+  height: 5px;
+  border-radius: 1px;
+  /* 生命每 5 点一道刻度，疲劳一点一格。 */
+  background:
+    repeating-linear-gradient(90deg, transparent 0 calc(100% / var(--max) * var(--tick) - 2px), #1a1d21 calc(100% / var(--max) * var(--tick) - 2px) calc(100% / var(--max) * var(--tick))),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.22), transparent 45%, rgba(0, 0, 0, 0.18)),
+    linear-gradient(var(--bar), var(--bar)) 0 0 / calc(var(--part) * 100%) 100% no-repeat,
+    #0b0d0f;
+}
+.hero-slot .gauge.hp {
+  --tick: 5;
+}
+.hero-slot .gauge.strain {
+  --tick: 1;
+}
+/* 牌挪到右边以后左边高度够：生命、疲劳各占一行，名字、数字对齐，后面一条长的。 */
+@container (min-width: 440px) {
+  .hero-slot .gauge {
+    flex: 1 0 100%;
+    grid-template-columns: 2.4em 2.9em minmax(0, 1fr);
+    align-items: center;
+  }
+  .hero-slot .gauge i {
+    grid-column: auto;
+    height: calc(var(--slot-num) * 0.5);
+  }
+}
+/* 全队的牌、翻开的弃牌：也放在凹槽里，和英雄的牌一样高。 */
+.slots > .card-zone > .card-row {
+  height: 100%;
+  padding: 6px;
+  border: 0;
+  border-radius: var(--radius-l);
+  background: rgba(6, 8, 10, 0.5);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.7);
+}
+.seat-area.near .slots > .card-zone > .card-row .mini-card {
+  width: clamp(62px, 12vh, 104px);
+}
 /* 英雄方的家底：现有的信用点，和任务结束才到手的物资箱。 */
-.purse,
-.crates {
+.purse {
   font-size: 12px;
   line-height: 1.35;
   color: var(--text-2);
 }
-.purse b {
+.purse > b {
   font: 700 17px/1 var(--font-num);
   color: var(--text);
 }
-.crates span {
+.crates small {
   display: inline-block;
+  font-size: 12px;
 }
-.crates b {
-  font-family: var(--font-num);
+.crates small b {
+  font: 700 14px/1 var(--font-num);
   color: var(--supply);
 }
 /* 现在能用的牌：“使用”常驻在牌面底部，最先看到、直接点。 */
@@ -1996,6 +2170,13 @@ select {
     flex-wrap: wrap;
     align-items: baseline;
     gap: 2px 12px;
+  }
+  /* 横着排时名目挨着数字，不再撑开对齐。 */
+  .seat-strip.campaign.slots .purse {
+    gap: 0 6px;
+  }
+  .seat-strip.campaign.slots .crates small {
+    flex: none;
   }
   .seat-area:is(.near, .far) .seat-strip.campaign.heroes > .piles {
     grid-area: 1 / 2;
