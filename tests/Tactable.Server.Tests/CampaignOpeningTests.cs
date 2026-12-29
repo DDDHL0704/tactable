@@ -7,6 +7,43 @@ namespace Tactable.Server.Tests;
 
 public sealed class CampaignOpeningTests
 {
+    [Fact]
+    public async Task CommanderChoosesAvailableCopiesPrivatelyBeforeHeroPlacement()
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["chooseOpeningHeroPlacement"] = true;
+        script["setup"]!["openGroupCount"] = 2;
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var waiting = await hero.Connect(room, "英雄方", token);
+        var initial = await officer.Join(room, "指挥官方", "p1", token);
+        var choice = initial.Action.Choice!;
+        Assert.Equal("story.openGroups", choice.Kind);
+        Assert.Equal(2, choice.OpenGroups!.Count);
+        Assert.DoesNotContain(choice.OpenGroups.Candidates, c => c.UnitDefId == "p1-unit-1");
+        Assert.Null(waiting.Action.Choice!.OpenGroups);
+        Assert.Equal("选开放组", waiting.Action.Choice.WaitText);
+        object Answer(params string[] unitDefIds) => new { type = "choice.resolve", choiceId = choice.Id,
+            seq = initial.Seq, requestId = Guid.NewGuid(), optionId = "confirm", unitDefIds };
+        const string a = "p1-unit-2", b = "p1-unit-3";
+        foreach (var invalid in new[] { Answer(a), Answer(a, b, a), Answer(a, a),
+                     Answer(a, "p1-unit-1"), Answer(b, "p2-unit-1") })
+            Assert.False((await officer.Do(invalid, token)).Ok);
+        var selected = await officer.Apply(Answer(a, b), token);
+        var seen = await hero.View(v => v.Seq == selected.Seq && v.Action.Choice?.Kind == "story.chooseOpeningHero", token);
+        Assert.Equal("story.chooseOpeningHero", seen.Action.Choice!.Kind);
+        Assert.Equal(2, selected.Groups.Count(g => g.UnitDefId is a or b));
+        Assert.DoesNotContain(seen.Groups, g => g.UnitDefId is a or b);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -18,6 +55,7 @@ public sealed class CampaignOpeningTests
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
         var setup = package["scenarios"]![0]!["script"]!["setup"]!;
+        package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p1-unit-3")!["deploymentCopies"] = 2;
         setup["openGroupCount"] = 2;
         setup["sharedOpenSlotLimits"] = JsonNode.Parse("""{"p1-unit-1":2,"p1-unit-2":2}""");
         using var imported = await StoryDataTests.Import(http, package);
@@ -26,7 +64,9 @@ public sealed class CampaignOpeningTests
         await using var officer = new TableSession(app);
         var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
         await hero.Connect(room, "英雄方", token);
-        await officer.Join(room, "指挥官方", "p1", token);
+        var initial = await officer.Join(room, "指挥官方", "p1", token);
+        await officer.Apply(new { type = "choice.resolve", choiceId = initial.Action.Choice!.Id,
+            seq = initial.Seq, requestId = Guid.NewGuid(), optionId = "confirm", unitDefIds = new[] { "p1-unit-3", "p1-unit-3" } }, token);
         const string unitDefId = "p1-unit-2";
         TableView chosen;
         if (plan)

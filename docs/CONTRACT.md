@@ -2887,3 +2887,12 @@ type StorySideDeck = {
 
 - 后端三个 PR。第一个给存档写入和结算加版本与冲突响应。第二个接版本规则，实现战役页开局设置、双方并行整备、交易与手动修正、可见性和开局摆卡。第三个实现标记物及门的攻击、地图与剧本兼容，可和前两个并行。
 - 前端三块。先接版本字段和冲突恢复，再接整备选择、购买、出售及公开桌面区。攻击对象的选择、锁门、伤害和摧毁界面可并行。整备和攻击分别用原创占位内容联调，再在玩家本机验证完整战役。
+
+### 开场秘密选择开放组
+
+英雄摆放前，指挥官方收到 `action.choice.kind = "story.openGroups"`。单独画选组面板。只在本地加减，选齐后一次确认。不要自动回答唯一的确认项。
+
+- `choice.openGroups: {count: number, candidates: {unitDefId: string, cost: number, remaining: number, shared: boolean}[]}`。按单位编号取牌名和图。费用是部署费用，选牌时不付。每种可选 0 到 remaining 份。所有 shared 的份数合起来只占一个名额，其他每份占一个。count 是本次应占的名额，候选不足时已下调。没有可选组直接继续。
+- `choice.options` 只有 `{id:"confirm",label:"确认开放组"}`。照常带上 requestId、seq、choiceId，提交 `choice.resolve`，另带 `optionId:"confirm", unitDefIds:["u1","u1","u2"]`。同一种选几份就写几次。无效名单整份拒绝，仍可重选。
+- 等待席和旁观只有 `optionCount:0, waitText:"选开放组"`。不显示候选、已选内容或数量。掉线重连以当前待选为准。已有专门选组效果的任务仍按原效果回答。已开局房间不补问。
+- 单位可填 `deploymentCopies?: number`，正整数，缺省 1。页面只用本次候选里的 remaining，不自行扣初始组和预备组。

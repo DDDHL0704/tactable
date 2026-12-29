@@ -194,6 +194,8 @@ internal sealed partial class RoomService
         var batch = pending.Copy();
         var board = CopyBoard(room.Board);
         var rules = CreateRules(room, board, seat, seq, batch);
+        if (choice.OpenGroups is { } menu)
+            rules.Story!.SelectOpeningGroups(menu, input.TextArray("unitDefIds") ?? []);
         rules.Resolve(optionId!);
         ActionEngine.Drain(rules, () => batch.Choice is not null, "choice.resolve");
         FilterDeploymentChoices(room, board, batch);

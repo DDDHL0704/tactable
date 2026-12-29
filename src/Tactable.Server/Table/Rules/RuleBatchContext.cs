@@ -255,6 +255,18 @@ internal sealed partial class RuleBatchContext
         EnqueueHooks(new(RuleTiming.FigureEnterSpace, key + ":enter", data, Seat), AppendedHookIndex, regionPush: regionPush);
     }
 
+    internal void StartOpeningGroups(RuleTrigger start)
+    {
+        // 只提前结算影响选组资格的效果。沿用开场触发键，正式开场时整批去重。
+        foreach (var effect in EffectRuntime.Discover(this, start).Where(item =>
+            item.Definition.Operations.Any(op => op.Type == "setOpenDeploymentEligibility")).DistinctBy(item => item.Id))
+        {
+            Schedule(start, effect.Id);
+            batch.Queue.Add(new(effect.Id, start, OrderBy: effect.Definition.OrderBy));
+        }
+        batch.Queue.Add(new(StoryEngine.OpenGroupsKind, start, Continuation: true));
+    }
+
     private void Schedule(RuleTrigger trigger, string effectId, bool samePushPath = false)
     {
         // 清场的路线在进队前已确定。每格仍独立去重、结算，同一路线同一效果和时点只占一次防循环额度。
@@ -340,7 +352,7 @@ internal sealed partial class RuleBatchContext
     public void Ask(string seat, string kind, string prompt, ChoiceOptionView[] options,
         string handlerId, JsonElement? data = null, PlacementChoiceView? placement = null, string? resumeSeat = null,
         string? rollId = null, string? movingTokenId = null, ChoiceSource? source = null, string? figureId = null,
-        bool hideOptionCount = false, string? purpose = null)
+        bool hideOptionCount = false, string? purpose = null, OpenGroupSelection? openGroups = null)
     {
         if (batch.Choice is not null)
             throw new OperationError("当前批次已有待选");
@@ -352,6 +364,7 @@ internal sealed partial class RuleBatchContext
             prompt = $"{prompt}（{placement.FigureLabel}，第 {placement.Index}/{placement.Total} 枚）";
         batch.Choice = new(IsPreview ? "preview" : RoomState.NewId(), seat, kind, prompt, [.. options], handlerId, data?.Clone())
             {
+            OpenGroups = openGroups,
             Purpose = purpose,
             HideOptionCount = hideOptionCount,
             Placement = placement,
