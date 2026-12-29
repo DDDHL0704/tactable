@@ -136,7 +136,7 @@ internal sealed partial class BoardActions
             CardAudience = seat;
         for (var i = slots.Length - 1; i > 0; i--)
         {
-            var j = ReplayRandom.GetInt32(i + 1);
+            var j = room.Next(board, "deck:" + zone.Id, i + 1);
             var left = slots[i].index;
             var right = slots[j].index;
             (zone.Cards[left], zone.Cards[right]) = (zone.Cards[right], zone.Cards[left]);

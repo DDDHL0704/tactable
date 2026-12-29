@@ -1311,7 +1311,7 @@ internal sealed partial class BoardActions
                 throw new OperationError("当前单位面没有该属性的检定骰池");
             var pool = attributes.SelectMany(attribute => InteractionEngine.DicePool(unit, figure.IsWounded, attribute)).ToArray();
             CheckDiceCount(pool.Length);
-            var seed = context.IsPreview ? new byte[32] : ReplayRandom.GetBytes(32);
+            var seed = context.IsPreview ? new byte[32] : ReplayRandom.RollSeed();
             seedText = Convert.ToHexStringLower(seed);
             dice = pool.Select((id, index) => CastAttackDie(id, "test", seed, index)).ToArray();
         }
@@ -1473,7 +1473,7 @@ internal sealed partial class BoardActions
                 context.PreviewCheck?.Sources.AddRange(Enumerable.Repeat(replacement.Source?.For(seat)?.Label, pool.Length));
                 CheckDiceCount(pool.Length);
                 var replacementSeed = seedText is not null ? Convert.FromHexString(seedText)
-                    : context.IsPreview ? new byte[32] : ReplayRandom.GetBytes(32);
+                    : context.IsPreview ? new byte[32] : ReplayRandom.RollSeed();
                 seedText ??= Convert.ToHexStringLower(replacementSeed);
                 roll = roll with
                 {
@@ -1498,7 +1498,7 @@ internal sealed partial class BoardActions
             return seedText;
         }
         var seed = seedText is not null ? Convert.FromHexString(seedText)
-            : context.IsPreview ? new byte[32] : ReplayRandom.GetBytes(32);
+            : context.IsPreview ? new byte[32] : ReplayRandom.RollSeed();
         seedText ??= Convert.ToHexStringLower(seed);
         var dice = roll.Dice.ToList();
         var draw = dice.Count + dice.Count(die => die.Rerolled);

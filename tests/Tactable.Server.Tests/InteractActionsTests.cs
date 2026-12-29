@@ -381,7 +381,7 @@ public sealed class InteractActionsTests
         Assert.Equal(1, test.Retained);
         Assert.False(test.Passed);
         Assert.Equal("test", Assert.Single(roll.Dice).Pool);
-        Assert.Equal(64, roll.Seed?.Length);
+        Assert.Empty(roll.Seed!);
 
         var restored = Restore(room);
         var second = Apply(restored, "interact", request);

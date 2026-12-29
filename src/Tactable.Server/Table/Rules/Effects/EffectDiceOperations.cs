@@ -38,7 +38,7 @@ internal sealed partial class EffectExecution
         if (rules.IsPreview)
             throw new OperationError("费用窗口需要掷骰");
 
-        var seed = ReplayRandom.GetBytes(32);
+        var seed = ReplayRandom.RollSeed();
         var actions = new BoardActions(rules.Room, Board, Seat, default, rules);
         var rolls = dice.Select((id, index) => actions.CastAttackDie(id, "free", seed, index)).ToArray();
         var rollId = RoomState.NewId();
@@ -195,7 +195,7 @@ internal sealed partial class EffectExecution
         string? seedText = null;
         if (pool is not null)
         {
-            seed = ReplayRandom.GetBytes(32);
+            seed = ReplayRandom.RollSeed();
             seedText = Convert.ToHexStringLower(seed);
             var actions = new BoardActions(rules.Room, rules.Board, seat, default, rules);
             dice = pool
@@ -411,7 +411,7 @@ internal sealed partial class EffectExecution
         var rolls = dice.Select(id =>
         {
             var die = rules.Room.Package.Dice.Single(item => item.Id == id);
-            return new RollDie(id, "test", ReplayRandom.GetInt32(die.Faces.Length));
+            return new RollDie(id, "test", rules.Room.Next(board, "test:" + id, die.Faces.Length));
         }).ToArray();
         board.RecordRoll(new(RoomState.NewId(), rules.Sequence, Seat, "dice", "效果掷骰", null, null, null,
             rolls, new(0, 0, 0, 0, 0, 0, 0, []), null, false) { TargetAudience = RollAudience(visibility) }, rules);

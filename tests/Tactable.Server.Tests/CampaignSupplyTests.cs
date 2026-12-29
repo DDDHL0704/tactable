@@ -21,6 +21,12 @@ public sealed class CampaignSupplyTests
             type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = Hero(start, "scout").Id
         }, token);
         var kit = Assert.Single(HeroZone(claimed).Cards, card => card.Supply == true);
+        await game.Hero.Apply(new { type = "undo" }, token);
+        var again = await game.Hero.Apply(new
+        {
+            type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = Hero(start, "scout").Id
+        }, token);
+        Assert.Equal(kit.Id, Assert.Single(HeroZone(again).Cards, card => card.Supply == true).Id);
         // 旧档的补给与私有牌都有归属标记。
         var room = Assert.Single(game.Store.LoadActive());
         var zone = room.Board.Zones.Single(z => z.Id == HeroZone(claimed).Id);

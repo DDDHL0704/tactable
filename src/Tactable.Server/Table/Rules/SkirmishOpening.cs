@@ -203,7 +203,7 @@ internal static class SkirmishOpening
         var die = room.Package.Dice.SingleOrDefault(d => d.Id == id);
         if (die is not { Pool: "attack" } || die.Faces.Select(f => f.Accuracy).Distinct().Count() < 2)
             throw new OperationError("同费开场须配置距离有变化的先手骰");
-        int Roll() => die.Faces[ReplayRandom.GetInt32(die.Faces.Length)].Accuracy;
+        int Roll() => die.Faces[room.Next(rules.Board, "initiative:" + id, die.Faces.Length)].Accuracy;
         do
         {
             red = Roll();
@@ -245,7 +245,7 @@ internal static class SkirmishOpening
         if (scenario.SkirmishMissionDecks is not { } decks)
             return;
         var pool = decks[seat];
-        var id = pool[ReplayRandom.GetInt32(pool.Length)];
+        var id = pool[rules.Room.Next(rules.Board, "mission", pool.Length)];
         var package = rules.Room.Package;
         var selected = package.Scenarios.Single(s => s.Id == id);
         var board = rules.Board;
@@ -256,7 +256,7 @@ internal static class SkirmishOpening
         var map = package.Maps.Single(item => item.Id == selected.MapId);
         board.Map = map with { Edges = [.. map.Edges] };
         board.Tokens.Clear();
-        board.Tokens.AddRange(RoomState.ScenarioTokens(package, selected));
+        board.Tokens.AddRange(RoomState.ScenarioTokens(package, selected, rules));
         board.TokenPools = SkirmishTokens.Pools(selected);
         board.Interaction.Carriers.Clear();
         board.Interaction.RetainedSuccesses.Clear();

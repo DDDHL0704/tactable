@@ -625,7 +625,7 @@ internal sealed partial class StoryEngine
         if (group?.HeroId is not { } heroId)
             throw new OperationError("请选择在场的英雄");
 
-        var card = CampaignSupply.Draw(board, heroId, selectedCardId);
+        var card = CampaignSupply.Draw(room, board, heroId, selectedCardId);
         board.Tokens.Remove(token);
         board.Interaction.Carriers.Remove(tokenId);
         if (!discardCrate)

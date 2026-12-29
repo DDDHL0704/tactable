@@ -168,7 +168,7 @@ internal sealed partial class EffectExecution
         CampaignCards.Remove(Board, id);
         var change = new AgendaEffectChange(owned with { Visibility = "all" }, action);
         if (action == "shuffle")
-            change = change with { ShuffleIndex = AgendaEffectChange.InsertPosition(CurrentAgendaPool(campaign).Count, rules.IsPreview) };
+            change = change with { ShuffleIndex = rules.IsPreview ? 0 : rules.Room.Next(Board, "agenda", CurrentAgendaPool(campaign).Count + 1) };
         Board.AgendaEffects.Add(change);
         rules.Log("agenda.finish", action == "shuffle"
             ? $"将议程「{Source.Label}」洗回议程牌堆。"

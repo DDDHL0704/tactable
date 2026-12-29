@@ -34,6 +34,7 @@ internal sealed record ZoneState(string Id, string? Owner, string Kind, string N
 
 internal sealed record BoardState(MapDef Map, int Round, string Initiative)
 {
+    public Dictionary<string, long> RandomPositions { get; init; } = [];
     public const string ActivationPhase = "activation";
     public const string StatusPhase = "status";
 
@@ -113,6 +114,7 @@ internal sealed record RoomState(
     string RoomId, string Code, string Name, string Mode, PackageDef Package, string ScenarioId,
     DateTimeOffset UpdatedAt, Dictionary<string, SeatState> Seats, BoardState Board)
 {
+    public byte[] RandomKey { get; init; } = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
     public BoardState Board { get; init; } = Board.Zones.Count == 0 ? Board with { Zones = CreateZones() } : Board;
     public const string ActiveTask = "active";
     public const string SettledTask = "settled";
@@ -193,7 +195,7 @@ internal sealed record RoomState(
                 zones[hand] = zones[hand] with { BorrowedCommandIds = ids };
         }
         var rolls = Board.Rolls.Where(roll => StoryVisibility.CanSeeRoll(Board, roll, seat))
-            .Select(roll => roll with { TargetInstanceId = null, TargetAudience = null, Steps = roll.Steps?.For(seat) }).ToArray();
+            .Select(roll => roll with { Seed = null, TargetInstanceId = null, TargetAudience = null, Steps = roll.Steps?.For(seat) }).ToArray();
         var log = StoryVisibility.Log(this, seat, rolls.Select(roll => roll.Id).ToHashSet());
         var action = ActionProjection.Create(this, seat, canCompleteDeployment);
         var pending = figures.FirstOrDefault(figure => PendingBatch?.PendingDefeats.Contains(figure.Id) != true
@@ -291,7 +293,7 @@ internal sealed record RoomState(
     internal RoomState WithBoard(BoardState board) =>
         this with { Board = board, ScenarioId = board.SkirmishScenarioId ?? ScenarioId };
 
-    internal static List<TokenView> ScenarioTokens(PackageDef package, ScenarioDef scenario)
+    internal static List<TokenView> ScenarioTokens(PackageDef package, ScenarioDef scenario, RuleBatchContext? rules = null)
     {
         var definitions = package.Tokens.ToDictionary(token => token.Id);
         var placements = scenario.Tokens.Where(token => token.Audience is null or "all").ToArray();
@@ -307,7 +309,7 @@ internal sealed record RoomState(
             return AttackableOptions.Initialize(instance, AttackableOptions.Read(token.Attackable, definition.Attackable));
         }).ToList();
         LinkAttackTargets(placements, tokens);
-        tokens.AddRange(SkirmishTokens.PlaceRandom(package, scenario));
+        tokens.AddRange(SkirmishTokens.PlaceRandom(package, scenario, rules));
         return tokens;
     }
 

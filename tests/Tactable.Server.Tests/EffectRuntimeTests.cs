@@ -2212,7 +2212,7 @@ public sealed class EffectRuntimeTests
         Assert.Null(complete.Action.Choice);
         var completed = Assert.Single(complete.Rolls);
         Assert.True(completed.Applied);
-        Assert.NotNull(completed.Seed);
+        Assert.Null(completed.Seed);
         Assert.False(completed.Dice[0].Rerolled);
         Assert.True(completed.Dice[1].Rerolled);
         Assert.Equal(2, completed.Test!.SuccessModifier);
@@ -2395,7 +2395,7 @@ public sealed class EffectRuntimeTests
         Assert.Null(complete.Action.Choice);
         var result = Assert.Single(complete.Rolls);
         Assert.True(result.Applied);
-        Assert.NotNull(result.Seed);
+        Assert.Null(result.Seed);
         Assert.False(result.Dice[0].Rerolled);
         Assert.True(result.Dice[1].Rerolled);
         using var packageClient = restarted.CreateClient();

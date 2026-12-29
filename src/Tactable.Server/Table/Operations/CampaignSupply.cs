@@ -123,7 +123,7 @@ internal static class CampaignSupply
                     new(RoomState.NewId(), id, true, false) { Supply = true, HeroId = hero });
     }
 
-    public static CardView Draw(BoardState board, string heroId, string? selectedCardId = null)
+    public static CardView Draw(RoomState room, BoardState board, string heroId, string? selectedCardId = null)
     {
         var deck = board.Zones.Find(zone => zone.Id == ZoneId) ?? throw new OperationError("此任务未配置补给牌堆");
         if (deck.Cards.Count == 0)
@@ -136,7 +136,7 @@ internal static class CampaignSupply
         if (selectedCardId is not null)
         {
             var shuffled = deck.Cards.ToArray();
-            ReplayRandom.Shuffle(shuffled);
+            room.Shuffle(board, ZoneId, shuffled);
             deck.Cards.Clear();
             deck.Cards.AddRange(shuffled);
         }
