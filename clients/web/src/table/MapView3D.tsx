@@ -35,6 +35,7 @@ function seatColors(el: Element): Record<Owner, string> {
   return { p1: pick("p1"), p2: pick("p2"), neutral: pick("neutral") };
 }
 const ACCENT = 0xd8b169;
+const IN_RANGE = 0xff4f45;
 /** 地形和通行例外的提示色，和 2D 的 .map-hint 一样是淡紫。 */
 const HINT = 0xb994f0;
 /** 场景区域的点线，和 2D 的 .region-line 同色。 */
@@ -1666,7 +1667,7 @@ class Board3D {
 
   // ---- 选中、移动范围、视线、部署区、标点 ----
 
-  setMarks({ selectedId, reach, losLines: los, figures, movingTokenId }: MapViewProps) {
+  setMarks({ selectedId, inRange, reach, losLines: los, figures, movingTokenId }: MapViewProps) {
     clearGroup(this.markLayer);
     // 轮末逐枚移动危险标记（#1060）：轮到的那枚外面描一圈，和 2D 的 .token-ring 一样（ZS-031）。
     // 和棋子同格的画在小图标自己的外圈上（setPieces），这里不画，免得套住棋子底座，像是选中了棋子。
@@ -1685,15 +1686,17 @@ class Board3D {
       const b = new THREE.Vector3(x2, 0.42, y2);
       this.markLayer.add(tube(a, b, 0.022, 0xffe08a, true));
     }
-    const sel = figures.find((f) => f.id === selectedId && f.x !== null);
-    if (sel) {
-      const r = Math.min(sel.w, sel.h) * 0.5;
-      const ring = new THREE.Mesh(new THREE.RingGeometry(r * 0.98, r * 1.12, 48), new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.95, depthWrite: false }));
+    // 棋子脚下的圈：选中的一圈黄，现在打得到的敌人一圈红。
+    for (const f of figures) {
+      const color = f.id === selectedId ? ACCENT : inRange?.includes(f.id) ? IN_RANGE : null;
+      if (color === null || f.x === null) continue;
+      const r = Math.min(f.w, f.h) * 0.5;
+      const ring = new THREE.Mesh(new THREE.RingGeometry(r * 0.98, r * 1.12, 48), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, depthWrite: false }));
       ring.rotation.x = -Math.PI / 2;
-      const st = this.stack.get(sel.id);
+      const st = this.stack.get(f.id);
       const k = st?.s ?? 1;
-      ring.scale.set((k * sel.w) / Math.min(sel.w, sel.h), (k * sel.h) / Math.min(sel.w, sel.h), 1);
-      ring.position.set(sel.x! + sel.w / 2 + (st?.dx ?? 0), 0.065, sel.y! + sel.h / 2 + (st?.dy ?? 0));
+      ring.scale.set((k * f.w) / Math.min(f.w, f.h), (k * f.h) / Math.min(f.w, f.h), 1);
+      ring.position.set(f.x + f.w / 2 + (st?.dx ?? 0), 0.065, f.y! + f.h / 2 + (st?.dy ?? 0));
       this.markLayer.add(ring);
     }
   }
@@ -2559,7 +2562,7 @@ export function MapView3D(props: MapViewProps) {
 
   useEffect(() => {
     if (ready) boardRef.current?.setMarks(latest.current);
-  }, [ready, props.selectedId, props.reach, props.losLines, props.figures, props.tokens, props.movingTokenId]);
+  }, [ready, props.selectedId, props.inRange?.join(), props.reach, props.losLines, props.figures, props.tokens, props.movingTokenId]);
 
   // 待选标记按内容比较：指着状态条上的选项时只有 hot 变，推送来同样的标记时不重建。
   const marksKey = JSON.stringify(props.marks ?? null);

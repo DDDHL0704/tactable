@@ -3832,6 +3832,13 @@ button.initiative:hover {
   filter: grayscale(1) brightness(0.8);
 }
 /* 轮末逐枚移动危险标记（#1060）：正在挪的那枚外面再描一圈强调色，和棋子选中的边一个颜色。 */
+/* 现在打得到的敌人。 */
+.range-ring {
+  fill: rgba(255, 79, 69, 0.16);
+  stroke: #ff4f45;
+  stroke-width: 3;
+  pointer-events: none;
+}
 .token-ring {
   fill: none;
   stroke: var(--accent);
