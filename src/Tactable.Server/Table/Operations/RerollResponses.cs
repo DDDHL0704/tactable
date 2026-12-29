@@ -41,7 +41,7 @@ internal sealed partial class BoardActions
     {
         var roll = board.Rolls.Single(item => item.Id == data.AttackId);
         return data.Indices.Where(i => roll.Dice[i] is { Rerolled: true, ResultRemoved: false })
-            .Select(i => Option(i, $"第 {i + 1} 颗，{DiceText([roll.Dice[i]], showResult: true)}")).ToArray();
+            .Select(i => Option(i, $"第 {i + 1} 颗，{DiceText([roll.Dice[i]], showResult: true)}") with { DieIndex = i }).ToArray();
     }
 
     internal ChoiceOptionView[] ReplacementDice(RerollWindow data, string figureId)
@@ -54,7 +54,7 @@ internal sealed partial class BoardActions
                     ? !CurrentAttack.SuppressAttackerAbilities && CurrentAttack.AttackerId == figureId
                     : roll.TargetFigureId == figureId)
                 && ReplacementFaces(i).Length > 0)
-            .Select(i => Option(i, $"第 {i + 1} 颗，{DiceText([roll.Dice[i]], showResult: true)}")).ToArray();
+            .Select(i => Option(i, $"第 {i + 1} 颗，{DiceText([roll.Dice[i]], showResult: true)}") with { DieIndex = i }).ToArray();
     }
 
     internal ChoiceOptionView[] ReplacementFaces(int index)
@@ -64,7 +64,7 @@ internal sealed partial class BoardActions
         // 不同面可能有完全相同的结果。只列出与当前结果不同的选项。
         return Enumerable.Range(0, faces.Length).Where(i => faces[i] != faces[die.Face])
             .DistinctBy(i => faces[i])
-            .Select(i => Option(i, DiceText([die with { Face = i }], showResult: true))).ToArray();
+            .Select(i => Option(i, DiceText([die with { Face = i }], showResult: true)) with { DieId = die.DieId }).ToArray();
     }
 
     internal void RemoveRerolledResult(RuleBatchContext context, string rollId, int index)

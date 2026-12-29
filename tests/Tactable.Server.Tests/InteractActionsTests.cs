@@ -818,6 +818,27 @@ public sealed class InteractActionsTests
         Assert.Equal(prior, odds.Successes[0].Value);
     }
 
+    [Fact]
+    public void InteractionPreviewUsesTheSelectableOptionIds()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1), new("inspect", new("token", "controls"), null, null, null));
+        var scene = Assert.Single(room.Package.Scenarios);
+        var script = scene.Script! with { Interactions = [.. scene.Script!.Interactions!,
+            new("operate", new("token", "controls"), null, null, null)] };
+        room = room with { Package = room.Package with { Scenarios = [scene with { Script = script }] } };
+        var actor = room.Board.Figures[0];
+        var marker = Assert.Single(room.Board.Tokens);
+        room.Board.Activation = new(actor.GroupId, "p2", actor.Id, 2, []);
+        var payload = new { type = "interact", figureId = actor.Id, target = new { kind = "token", id = marker.Id } };
+        var preview = Preview(room, payload);
+        var batch = new RuleBatch("inspect");
+        Apply(room, "interact", payload, batch);
+        Assert.Equal(2, preview.Options.Length);
+        Assert.Equal(batch.Choice!.Options.Select(o => (o.Id, o.Label)),
+            preview.Options.Select(o => (o.OptionId!, o.Label)));
+        Assert.All(batch.Choice.Options, o => Assert.Equal(new Cell(marker.X, marker.Y), o.Cell));
+    }
+
     private static InteractionPreview Preview(RoomState room, object payload)
     {
         var input = new OperationInput(JsonSerializer.SerializeToElement(payload, Database.Json));

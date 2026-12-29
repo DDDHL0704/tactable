@@ -125,6 +125,7 @@ type InteractionPreview = {
   undecided?: true
   viewOrder: number; canSubmit: boolean; reason?: string | null; notes: string[]
   options: {
+    optionId?: string; // 对应真正的多项互动待选。暗面列举可能检定时不给。仅在同一 viewOrder 下有效，提交前核对收到的候选。
     label: string; result?: string | null
     check?: {
       attribute: string; dice: {dieId: string; source?: string | null}[]
@@ -1176,6 +1177,8 @@ type AttackSteps = {
 
 `attack.weapon`、`attack.target`、`attack.cell`、`attack.confirm`、`attack.dice`、`attack.powerMarker` 和 `attack.redirect` 待选的 `action.choice.attack?: {attackerFigureId, target?: {kind, id}, weaponCardId?, cell?: {x, y}}` 只给已经确定的信息。等待方也能看到，攻击者或目标不可见时省略。回答方的 `attack.target` 选项另带 `target: {kind, id}`。在这些待选中调用 `QueryAttackPreview` 时沿用当前攻击的武器、骰子和效果修正。逐颗选骰仍用待选回答。
 
+只有回答席收到选项和 `purpose`。通用待选可用它区分重掷、改骰和防御骰处理。指向格子的选项给本席可见的 `cell`。选已掷出的骰时，`dieIndex` 从 0 起，对应关联骰卡的 dice。挑骰种或骰面时 `dieId` 指骰种。选面时数字 id 为从 0 起的面号。付款、放弃、跳过、结束不带骰子字段。涌动能力给出实际 `surgeCost`，免费也给 0，结束项省略。仍按原选项 id 作答。旧待选可缺这些字段。
+
 待选沿用 `choice.resolve`。客户端按 `action.choice.kind` 展示目标（`attack.target`）、占格或攻击位置（`attack.cell`）、重掷（`attack.reroll`）、花涌动（`surge`）或顺劈（`attack.cleave`）。重连会收到当前待选和保存的骰面。整批撤销会撤回掷骰、花费、伤害和状态。自动攻击的骰面结果由服务器结算。
 
 宣告完成后、准备骰池前，持有强化标记的攻击者和防守棋子依次选择。每个参战棋子可花费一枚标记，给本次攻击结果增加一项对应数值。待选 `kind` 为 `attack.powerMarker`。提交服务器给出的选项编号。自身原样花费的选项编号仍为标记编号，`finish` 表示不花费。选择随当前攻击批次保存，可重连和整批撤销。
@@ -1365,10 +1368,12 @@ type ActionOption = {
   baseCost?: number; description?: string; cost?: string;
 };
 type ChoiceView = {
+  purpose?: "reroll" | "setFace" | "defense"; waitText?: string; rollId?: string;
   movingTokenId?: string;
   figureId?: string;   // 这次选择是替哪枚棋子做的，可在图上标出来
   optionCount: number; id?: string; kind?: string; prompt?: string;
   options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number }; w?: number; h?: number; cardId?: string;
+              tokenId?: string; dieIndex?: number; dieId?: string; surgeCost?: number;
               moveCost?: MovementCost; source?: ChoiceSource }[];
   source?: ChoiceSource;
   placement?: { figureId: string; figureLabel: string; index: number; total: number;

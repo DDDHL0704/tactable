@@ -79,7 +79,7 @@ internal sealed partial class BoardActions
         bool allowReplacement = true)
     {
         var label = $"第 {index + 1} 颗，{DiceText([die], showResult: showResult)}";
-        var original = Option(index, label);
+        var original = Option(index, label) with { DieIndex = index };
         yield return original;
         if (!allowReplacement)
             yield break;
@@ -104,7 +104,7 @@ internal sealed partial class BoardActions
         if (ActionEngine.Unit(room, owner).CanReplaceRerollDie != true)
             yield break;
         foreach (var other in room.Package.Dice.Where(d => d.Pool == die.Pool && d.Id != die.DieId))
-            yield return new($"{original.Id}:{other.Id}", $"{label}，换成{ContentName.Display(other.Name, other.NameZh)}重掷");
+            yield return new($"{original.Id}:{other.Id}", $"{label}，换成{ContentName.Display(other.Name, other.NameZh)}重掷") { DieIndex = index };
     }
 
     private (int Index, string? Replacement, int? Face) RerollSelection(string option)
@@ -289,6 +289,7 @@ internal sealed partial class BoardActions
                 var label = SurgeLabel(CurrentAttack, ChoiceIndex(ability.Id), publicOnly: false);
                 return new ChoiceOptionView(ability.Id, $"花 {ability.Cost} 点：{label}")
                 {
+                    SurgeCost = ability.Cost,
                     Preview = next?.SummaryZh,
                     Source = source is null ? null : ChoiceSource.Of(rules, source)
                 };

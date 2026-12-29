@@ -294,11 +294,11 @@ internal sealed partial class EffectExecution
     {
         var data = state.Trigger.Data!.Value.Deserialize<RerollWindow>(Database.Json)!;
         var actions = new BoardActions(rules.Room, Board, Seat, default, rules);
-        var die = Pick("replacementDie", actions.ReplacementDice(data, Source.FigureId!), "请选择换入的骰子");
+        var die = Pick("replacementDie", actions.ReplacementDice(data, Source.FigureId!), "请选择换入的骰子", purpose: "setFace");
         if (die is null)
             return;
         var index = int.Parse(die, CultureInfo.InvariantCulture);
-        var face = Pick("replacementFace", actions.ReplacementFaces(index), "请选择新的骰面", optional: true);
+        var face = Pick("replacementFace", actions.ReplacementFaces(index), "请选择新的骰面", optional: true, purpose: "setFace");
         if (face is null)
             return;
         actions.SetAttackDieFace(rules, index, int.Parse(face, CultureInfo.InvariantCulture),
@@ -326,7 +326,7 @@ internal sealed partial class EffectExecution
         var options = actions.DefenseResultOptions();
         if (options.Length == 0)
             return;
-        var die = Pick("defenseResult", options, "选择要移除结果的防御骰", always: true);
+        var die = Pick("defenseResult", options, "选择要移除结果的防御骰", always: true, purpose: "defense");
         if (die is null)
             return;
         actions.RemoveDefenseResult(rules, int.Parse(die, CultureInfo.InvariantCulture), ChoiceSource.AttackLabel(Board.Attack!));
@@ -339,12 +339,12 @@ internal sealed partial class EffectExecution
         var attackIcons = Arg("attackIcons").ValueKind == JsonValueKind.Number ? Number("attackIcons") : (int?)null;
         var setsRerollResult = state.Trigger.Timing == RuleTiming.AttackRoll;
         var die = Pick("turnDie", actions.AttackDiceToChooseFace(attackIcons, requireRerollable: setsRerollResult), "请选择要设置骰面的攻击骰",
-            optional: ArgText("choose") == "optional");
+            optional: ArgText("choose") == "optional", purpose: "setFace");
         if (die is null)
             return;
 
         var index = int.Parse(die, CultureInfo.InvariantCulture);
-        var face = Pick("turnDieFace", actions.AttackDieFaces(index, includeCurrent: setsRerollResult), "请选择这颗骰的新结果");
+        var face = Pick("turnDieFace", actions.AttackDieFaces(index, includeCurrent: setsRerollResult), "请选择这颗骰的新结果", purpose: "setFace");
         if (face is null)
             return;
         actions.SetAttackDieFace(rules, index, int.Parse(face, CultureInfo.InvariantCulture), setsRerollResult,
@@ -389,7 +389,7 @@ internal sealed partial class EffectExecution
                 var key = pool == "test" ? "rerollTestDie" : "rerollFreeDie";
                 var choice = Pick($"{key}.{selected.Count}", [.. options],
                     pool == "test" ? "请选择要重掷的检定骰" : "请选择要重掷的骰子",
-                    always: true, optional: mode == "optional", choosingSeat: choosingSeat);
+                    always: true, optional: mode == "optional", choosingSeat: choosingSeat, purpose: "reroll");
                 if (rules.IsPaused)
                     return;
                 if (choice is null)

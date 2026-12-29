@@ -13,6 +13,23 @@ namespace Tactable.Server.Tests;
 
 public sealed class AttackPipelineTests
 {
+    [Fact]
+    public void PrivateDiceOptionsStayWithTheChooserAndFreeSurgesHaveAnExplicitCost()
+    {
+        var choice = new PendingChoice("pick", "p1", "effect", "改骰",
+            [new("0", "第一颗") { DieIndex = 0 }], "pick", null) { Purpose = "reroll" };
+        var changed = choice with { Purpose = "setFace", Options = [new("1", "第二颗") { DieIndex = 1 }] };
+        foreach (var seat in new string?[] { "p2", null })
+        {
+            Assert.Equal(new ChoiceView(1), choice.View(seat));
+            Assert.Equal(choice.View(seat), changed.View(seat));
+        }
+        var old = JsonSerializer.Deserialize<ChoiceOptionView>("""{"id":"finish","label":"结束"}""", Database.Json)!;
+        Assert.Null(old.SurgeCost);
+        Assert.DoesNotContain("surgeCost", JsonSerializer.Serialize(old, Database.Json));
+        Assert.Contains("\"surgeCost\":0", JsonSerializer.Serialize(new ChoiceOptionView("0", "试用") { SurgeCost = 0 }, Database.Json));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -3654,11 +3671,16 @@ public sealed class AttackPipelineTests
             Assert.Equal(new[] { "0", "finish" }, view.Action.Choice!.Options!.Select(option => option.Id));
             var rollId = Assert.Single(view.Rolls).Id;
             Assert.Equal(rollId, view.Action.Choice.RollId);
+            Assert.Equal("reroll", view.Action.Choice.Purpose);
+            Assert.Equal(0, view.Action.Choice.Options![0].DieIndex);
+            Assert.Null(view.Action.Choice.Options[1].DieIndex);
             Assert.Equal("稳住准星", view.Action.Choice.Source?.Ability);
             Assert.Equal(patrol.Label, view.Action.Choice.Source?.Label);
             // 选占格、选重掷和花涌动沿用同一个操作序号。先等防守方看到本次掷骰。
             var waiting = await defender.View(v => v.Rolls.Any(r => r.Id == rollId), token);
             Assert.Equal(isPrivate ? null : view.Action.Choice.Source, waiting.Action.Choice!.Source);
+            Assert.Null(waiting.Action.Choice.Purpose);
+            Assert.Null(waiting.Action.Choice.Options);
             view = await attacker.Apply(Choose(view, reroll ? "0" : "finish"), token);
             var other = await defender.View(v => v.ViewOrder > waiting.ViewOrder, token);
             foreach (var result in new[] { view, other })
@@ -3743,6 +3765,8 @@ public sealed class AttackPipelineTests
         await using var restored = new TableSession(restarted, playerId);
         var current = await restored.Connect(roomId, "巡逻队", token);
         Assert.Equal(offered.Action.Choice!.Id, current.Action.Choice!.Id);
+        Assert.Equal("setFace", current.Action.Choice.Purpose);
+        Assert.All(current.Action.Choice.Options!, option => Assert.Equal("strike", option.DieId));
         var resolved = await restored.Apply(Choose(current, newFace.ToString()), token);
         Assert.Equal("surge", resolved.Action.Choice?.Kind);
         var roll = Assert.Single(resolved.Rolls);
@@ -5598,6 +5622,8 @@ public sealed class AttackPipelineTests
         var view = await player.Apply(Attack(attacker.Id, target.Id), token);
         var items = view.Action.Choice!.Options!.Where(o => o.Id != "finish").ToArray();
         Assert.Equal(2, items.Length);
+        Assert.All(items, item => Assert.Equal(1, item.SurgeCost));
+        Assert.Null(Assert.Single(view.Action.Choice.Options!, item => item.Id == "finish").SurgeCost);
         Assert.Contains("第 1 项", items[0].Label);
         Assert.Contains("第 2 项", items[1].Label);
         view = await player.Apply(Choose(view, items[first].Id), token);
