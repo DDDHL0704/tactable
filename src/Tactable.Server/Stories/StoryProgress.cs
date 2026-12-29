@@ -132,14 +132,16 @@ internal sealed partial class StoryEngine
             case { Type: "token", State: "removed", Refs: { } refs }:
                 if (!refs.All(r => VisibleToken(r, seat)))
                     return null;
-                return Item(goal, refs.Distinct().Count(key => Removed(condition, key)), condition.MinCount ?? 1);
+                return Item(goal, refs.Distinct().Count(key => Removed(condition, key)), condition.MinCount ?? 1)
+                    with { TokenIds = GoalTokens(refs, seat) };
 
             case { Type: "tracker", Id: { } id, Op: "gte" or "eq", Number: > 0 }:
                 // 私有计数器即使主持席能看到，也不列作公开进度。
                 var tracker = board.Trackers.Find(t => t.Id == id);
                 if (tracker is null || !StoryVisibility.CanSeeTracker(room, tracker, null))
                     return null;
-                return Item(new(tracker.Name, tracker.Name), EffectRuntime.TrackerValue(board, id), condition.Number.Value);
+                return Item(new(tracker.Name, tracker.Name), EffectRuntime.TrackerValue(board, id), condition.Number.Value)
+                    with { TrackerId = id };
 
             case { Type: "retainedSuccesses", Target.Ref: { } reference, Op: "gte" or "eq", Number: > 0 }
                 when VisibleToken(reference, seat) && ObjectToken(reference) is { } token:
@@ -152,6 +154,24 @@ internal sealed partial class StoryEngine
             default:
                 return null;
         }
+    }
+
+    private string[]? GoalTokens(string[] refs, string? seat)
+    {
+        // 看得到背面不代表知道它属于哪个目标。整组都能辨认才给位置，顺序沿用桌面。
+        var remaining = refs.Where(r => !state.RemovedTokens.ContainsKey(r)).ToHashSet();
+        var ids = new List<string>();
+        foreach (var token in board.Tokens)
+        {
+            if (state.Tokens.GetValueOrDefault(token.Id)?.Ref is not { } key || !remaining.Contains(key))
+                continue;
+            if (!StoryVisibility.CanSeeTokenFace(state, token, seat))
+                return null;
+            if (token.CarrierFigureId is null)
+                ids.Add(token.Id);
+            remaining.Remove(key);
+        }
+        return remaining.Count == 0 ? [.. ids] : null;
     }
 
     private bool VisibleToken(string reference, string? seat)
