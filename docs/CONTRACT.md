@@ -1178,7 +1178,7 @@ type AttackSteps = {
 
 `attack.weapon`、`attack.target`、`attack.cell`、`attack.confirm`、`attack.dice`、`attack.powerMarker` 和 `attack.redirect` 待选的 `action.choice.attack?: {attackerFigureId, target?: {kind, id}, weaponCardId?, cell?: {x, y}}` 只给已经确定的信息。等待方也能看到，攻击者或目标不可见时省略。回答方的 `attack.target` 选项另带 `target: {kind, id}`。在这些待选中调用 `QueryAttackPreview` 时沿用当前攻击的武器、骰子和效果修正。逐颗选骰仍用待选回答。
 
-只有回答席收到选项和 `purpose`。通用待选可用它区分重掷、改骰和防御骰处理。指向格子的选项给本席可见的 `cell`。互动选项指向在地标记时另带 `tokenId`，被携带的标记和棋子目标不带这个字段。选已掷出的骰时，`dieIndex` 从 0 起，对应关联骰卡的 dice。挑骰种或骰面时 `dieId` 指骰种。选面时数字 id 为从 0 起的面号。付款、放弃、跳过、结束不带骰子字段。涌动能力给出实际 `surgeCost`，免费也给 0，结束项省略。仍按原选项 id 作答。旧待选可缺这些字段。
+只有回答席收到选项和 `purpose`。通用待选可用它区分重掷、改骰和防御骰处理。指向格子的选项给本席可见的 `cell`。互动选项指向在地标记时另带 `tokenId`，被携带的标记和棋子目标不带这个字段。选已掷出的骰时，`dieIndex` 从 0 起，对应关联骰卡的 dice，横置牌改面也带这个序号。挑骰种或骰面时 `dieId` 指骰种。掷前移骰、选换出或换入的骰子时，能确定单一骰种的只给 `dieId`，不给 `dieIndex`。选面时数字 id 为从 0 起的面号。付款、放弃、跳过、结束不带骰子字段。涌动能力给出实际 `surgeCost`，免费也给 0，结束项省略。仍按原选项 id 作答。旧待选可缺这些字段。
 
 待选沿用 `choice.resolve`。客户端按 `action.choice.kind` 展示目标（`attack.target`）、占格或攻击位置（`attack.cell`）、重掷（`attack.reroll`）、花涌动（`surge`）或顺劈（`attack.cleave`）。重连会收到当前待选和保存的骰面。整批撤销会撤回掷骰、花费、伤害和状态。自动攻击的骰面结果由服务器结算。
 

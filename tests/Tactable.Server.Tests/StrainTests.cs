@@ -392,6 +392,8 @@ public sealed class StrainTests
                 Assert.Empty(view.Rolls);
                 var remove = Assert.IsType<ChoiceView>(view.Action.Choice);
                 Assert.Equal(new[] { "第 1 颗，防护骰", "第 2 颗，盾牌骰" }, remove.Options!.Select(option => option.Label));
+                Assert.Equal(new[] { "guard", "shield" }, remove.Options!.Select(option => option.DieId));
+                Assert.All(remove.Options!, option => Assert.Null(option.DieIndex));
                 view = await hero.Apply(Choose(view, remove.Options![1].Id), token);
             }
         }

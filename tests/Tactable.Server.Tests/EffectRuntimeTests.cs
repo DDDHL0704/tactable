@@ -7128,6 +7128,11 @@ public sealed class EffectRuntimeTests
         var choosingTo = await blue.Apply(Choose(choosingFrom, sourceDie), token);
         Assert.Equal("effect", choosingTo.Action.Choice?.Kind);
         Assert.Contains(choosingTo.Action.Choice!.Options!, option => option.Id == "strike");
+        Assert.All(choosingFrom.Action.Choice.Options!.Concat(choosingTo.Action.Choice.Options!), option =>
+        {
+            Assert.Equal(option.Id, option.DieId);
+            Assert.Null(option.DieIndex);
+        });
         var rolled = await blue.Apply(Choose(choosingTo, "strike"), token);
         if (rolled.Action.Choice?.Kind == "surge")
             rolled = await blue.Apply(Choose(rolled, "finish"), token);
@@ -15310,6 +15315,7 @@ public sealed class EffectRuntimeTests
         var options = view.Action.Choice!.Options!;
         Assert.DoesNotContain(options, o => o.Id.StartsWith($"face:{index}:{dice[index].Face}:"));
         var selected = options.First(o => o.Id.StartsWith($"face:{index}:"));
+        Assert.Equal(index, selected.DieIndex);
         view = await red.Apply(Choose(view, selected.Id), token);
         Assert.True(Assert.Single(view.Zones.Single(z => z.Id == "p1-play").Cards).Exhausted);
         if (fromEffect)

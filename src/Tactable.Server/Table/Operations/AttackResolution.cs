@@ -98,7 +98,7 @@ internal sealed partial class BoardActions
                     continue;
                 foreach (var face in AttackDieFaces(index, includeCurrent: false))
                     yield return new($"face:{index}:{face.Id}:{card.Id}",
-                        $"{label}，横置「{ContentName.Display(source.Name, source.NameZh)}」改为{face.Label}");
+                        $"{label}，横置「{ContentName.Display(source.Name, source.NameZh)}」改为{face.Label}") { DieIndex = index };
             }
         }
         if (ActionEngine.Unit(room, owner).CanReplaceRerollDie != true)
