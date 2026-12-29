@@ -40,6 +40,10 @@ public sealed class AttackPipelineTests
         {
             Assert.Null(preview.Odds);
             Assert.Equal(3, preview.NeedsDiceChoice?.Count);
+            var invalid = await player.Invoke<AttackPreview>("QueryAttackPreview",
+                [new { request.attackerFigureId, request.target, request.cell, attackDice = new[] { "green", "green", "green" } }], token);
+            Assert.False(invalid.CanSubmit);
+            Assert.Equal("这种攻击骰最多选 2 颗", invalid.Reason);
             preview = await player.Invoke<AttackPreview>("QueryAttackPreview",
                 [new { request.attackerFigureId, request.target, request.cell, attackDice = new[] { "green", "strike", "green" } }], token);
             Assert.True(preview.CanSubmit, preview.Reason);
@@ -3312,7 +3316,7 @@ public sealed class AttackPipelineTests
             dice.Add(secondVariant);
             var unit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
             unit["attack"]!["diceChoice"] = JsonNode.Parse("""
-                {"count":3,"limits":{"strike":2,"green":2,"training":2,"drill":2},"maxPerColor":2}
+                {"count":3,"limits":{"strike":2,"green":2,"training":2,"drill":2,"aim":2},"maxPerColor":2}
                 """);
         });
         await using var attacker = new TableSession(app);
@@ -3323,16 +3327,23 @@ public sealed class AttackPipelineTests
         var transport = await Deploy(defender, "p2-unit-1", "p2", 3, 1, token);
         await attacker.Apply(new { type = "activation.start", groupId = patrol.GroupId }, token);
 
+        var request = new { attackerFigureId = patrol.Id, target = new { kind = "figure", id = transport.Id }, cell = new { x = 3, y = 1 } };
+        var preview = await attacker.Invoke<AttackPreview>("QueryAttackPreview", [request], token);
+        var rule = Assert.IsType<DiceSelection>(preview.NeedsDiceChoice);
+        Assert.Equal(3, rule.Count);
+        Assert.Equal(limitColor ? 2 : (int?)null, rule.MaxPerColor);
+        Assert.Equal(2, rule.Limits["green"]);
         var targetCell = await attacker.Apply(Attack(patrol.Id, transport.Id), token);
         var choosing = await attacker.Apply(Choose(targetCell, "0"), token);
         Assert.Equal("attack.dice", choosing.Action.Choice!.Kind);
-        Assert.Equal(limitColor ? 4 : 2, choosing.Action.Choice.OptionCount);
+        Assert.Equal(limitColor ? 5 : 2, choosing.Action.Choice.OptionCount);
+        Assert.Equal(rule.Options, choosing.Action.Choice.Options!.Select(option => option.Id));
         Assert.Empty(choosing.Rolls);
 
         var next = await attacker.Apply(Choose(choosing, "green"), token);
         Assert.Equal("attack.dice", next.Action.Choice!.Kind);
         if (limitColor)
-            Assert.Equal(new[] { "strike", "green", "training", "drill" },
+            Assert.Equal(new[] { "strike", "green", "training", "drill", "aim" },
                 next.Action.Choice.Options!.Select(option => option.Id));
         await using var restarted = new TactableApp(app.DataPath);
         await using var restored = new TableSession(restarted, attacker.PlayerId);
@@ -3340,6 +3351,19 @@ public sealed class AttackPipelineTests
         Assert.Equal(next.Action.Choice.Id, resumed.Action.Choice!.Id);
         var secondDie = limitColor ? "training" : "green";
         var rolled = await restored.Apply(Choose(resumed, secondDie), token);
+        if (limitColor)
+        {
+            Assert.Equal(["strike", "aim"], rolled.Action.Choice!.Options!.Select(option => option.Id));
+            var invalid = await restored.Invoke<AttackPreview>("QueryAttackPreview",
+                [new { request.attackerFigureId, request.target, request.cell, attackDice = new[] { "green", "training", "drill" } }], token);
+            Assert.False(invalid.CanSubmit);
+            Assert.Equal("同一颜色最多选 2 颗", invalid.Reason);
+            Assert.Equal(invalid.Reason, (await restored.Do(Choose(rolled, "drill"), token)).Error);
+            var valid = await restored.Invoke<AttackPreview>("QueryAttackPreview",
+                [new { request.attackerFigureId, request.target, request.cell, attackDice = new[] { "green", "training", "strike" } }], token);
+            Assert.True(valid.CanSubmit, valid.Reason);
+            rolled = await restored.Apply(Choose(rolled, "strike"), token);
+        }
         Assert.Equal(new[] { "green", secondDie, "strike" },
             Assert.Single(rolled.Rolls).Dice.Where(die => die.Pool == "attack").Select(die => die.DieId));
         var undone = await restored.Apply(new { type = "undo" }, token);
@@ -3347,13 +3371,15 @@ public sealed class AttackPipelineTests
         Assert.Equal(2, undone.Action.ActionsLeft);
     }
 
-    [Fact]
-    public async Task AttackDeclarationCanReplaceTheDiceChoiceRules()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AttackDeclarationCanReplaceTheDiceChoiceRules(bool inserted)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
-        var roomId = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        var roomId = await CreateRoom(app, token, rerolls: 0, chooseDice: true, customize: package =>
         {
             package["effects"] = new JsonArray(new JsonObject
             {
@@ -3367,6 +3393,12 @@ public sealed class AttackPipelineTests
                     {"type":"setAttackDiceChoice","choice":{"count":2,"limits":{"strike":2,"green":2},"maxPerColor":1}}
                     """))
             });
+            if (inserted)
+                package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                    {"id":"early-shot","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                     "mode":"triggered","timing":["activation.start"],
+                     "operations":[{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack"}]}
+                    """));
         });
         await using var attacker = new TableSession(app);
         await using var defender = new TableSession(app);
@@ -3374,12 +3406,33 @@ public sealed class AttackPipelineTests
         await defender.Join(roomId, "运输队", "p2", token);
         var patrol = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
         var transport = await Deploy(defender, "p2-unit-1", "p2", 3, 1, token);
-        await attacker.Apply(new { type = "activation.start", groupId = patrol.GroupId }, token);
-
-        var targetCell = await attacker.Apply(Attack(patrol.Id, transport.Id), token);
-        var choosing = await attacker.Apply(Choose(targetCell, "0"), token);
+        attacker.ConfirmAttacks = false;
+        var start = await attacker.Apply(new { type = "activation.start", groupId = patrol.GroupId }, token);
+        var request = new { attackerFigureId = patrol.Id, target = new { kind = "figure", id = transport.Id }, cell = new { x = 3, y = 1 } };
+        if (inserted)
+        {
+            var cells = await attacker.Apply(Choose(start, "attack"), token);
+            start = await attacker.Apply(Choose(cells, "0"), token);
+            Assert.Equal("attack.confirm", start.Action.Choice?.Kind);
+        }
+        var preview = await attacker.Invoke<AttackPreview>("QueryAttackPreview", [request], token);
+        var rule = Assert.IsType<DiceSelection>(preview.NeedsDiceChoice);
+        Assert.Equal(2, rule.Count);
+        Assert.Equal(1, rule.MaxPerColor);
+        Assert.Equal(2, rule.Limits["strike"]);
+        Assert.Equal(2, rule.Limits["green"]);
+        var invalid = await attacker.Invoke<AttackPreview>("QueryAttackPreview",
+            [new { request.attackerFigureId, request.target, request.cell, attackDice = new[] { "strike", "strike" } }], token);
+        Assert.False(invalid.CanSubmit);
+        Assert.Equal("同一颜色最多选 1 颗", invalid.Reason);
+        var valid = await attacker.Invoke<AttackPreview>("QueryAttackPreview",
+            [new { request.attackerFigureId, request.target, request.cell, attackDice = new[] { "strike", "green" } }], token);
+        Assert.True(valid.CanSubmit, valid.Reason);
+        var choosing = await attacker.Apply(inserted ? Choose(start, "attack") :
+            new { type = "attack.declare", request.attackerFigureId, request.target, request.cell }, token);
         Assert.Equal("attack.dice", choosing.Action.Choice!.Kind);
         Assert.Equal(new[] { "strike", "green" }, choosing.Action.Choice.Options!.Select(option => option.Id));
+        Assert.Equal(rule.Options, choosing.Action.Choice.Options!.Select(option => option.Id));
 
         var next = await attacker.Apply(Choose(choosing, "strike"), token);
         Assert.Equal("surge", next.Action.Choice!.Kind);
@@ -5223,6 +5276,11 @@ public sealed class AttackPipelineTests
         {
             Assert.Equal("attack.dice", result.Action.Choice!.Kind);
             Assert.Equal(["aim", "green"], result.Action.Choice.Options!.Select(option => option.Id));
+            var replacement = await restored.Invoke<AttackPreview>("QueryAttackPreview", [declaration], token);
+            var rule = Assert.IsType<DiceSelection>(replacement.NeedsDiceChoice);
+            Assert.Equal(1, rule.Count);
+            Assert.Equal(1, rule.Limits["aim"]);
+            Assert.Equal(rule.Options, result.Action.Choice.Options!.Select(option => option.Id));
             result = await restored.Apply(Choose(result, "aim"), token);
         }
         if (result.Action.Choice is { Kind: "surge" })

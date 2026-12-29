@@ -173,7 +173,12 @@ internal sealed partial class RoomService
             return new(false, "提交待选须提供 requestId");
         var optionId = input.OptionalText("optionId");
         if (!choice.Options.Any(option => option.Id == optionId))
-            return Remember(room, player, requestId, new(false, "这个待选没有该选项", Code: "choiceOption"));
+        {
+            var reason = choice.Kind == BoardActions.AttackDiceChoiceKind
+                ? new BoardActions(room, room.Board, seat, input).InvalidAttackDie(optionId)
+                : "这个待选没有该选项";
+            return Remember(room, player, requestId, new(false, reason, Code: "choiceOption"));
+        }
 
         // 开场待选没有发起操作。首问可能直接选格，后续英雄和选格共用首问快照。
         var startsDeployment = choice.HandlerId == OpeningAllies.ChooseAlly
