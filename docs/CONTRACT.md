@@ -2903,4 +2903,6 @@ type StorySideDeck = {
 - `choice.openGroups: {count: number, candidates: {unitDefId: string, cost: number, remaining: number, shared: boolean}[]}`。按单位编号取牌名和图。费用是部署费用，选牌时不付。每种可选 0 到 remaining 份。所有 shared 的份数合起来只占一个名额，其他每份占一个。count 是本次应占的名额，候选不足时已下调。没有可选组直接继续。
 - `choice.options` 只有 `{id:"confirm",label:"确认开放组"}`。照常带上 requestId、seq、choiceId，提交 `choice.resolve`，另带 `optionId:"confirm", unitDefIds:["u1","u1","u2"]`。同一种选几份就写几次。无效名单整份拒绝，仍可重选。
 - 等待席和旁观只有 `optionCount:0, waitText:"选开放组"`。不显示候选、已选内容或数量。掉线重连以当前待选为准。已有专门选组效果的任务仍按原效果回答。已开局房间不补问。
+- 单位可填 `openGroupEligible?: boolean`。填 false 时，通用开放组和剧本指定的自选开放组都不列它，不影响剧本指定部署、预留、回手或增援。同一 `cardId` 只列一次，初始组和预备组的变体共用份数。没有牌号时按单位编号计。
+- 专门选组、秘密预留和分批预留只给选择方候选，其他人收到的 `optionCount` 为 0。暗组落位前，公开费用记录和撤销摘要不写组名。
 - 单位可填 `deploymentCopies?: number`，正整数，缺省 1。页面只用本次候选里的 remaining，不自行扣初始组和预备组。

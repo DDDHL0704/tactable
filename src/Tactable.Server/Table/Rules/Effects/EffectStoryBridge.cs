@@ -21,8 +21,12 @@ internal sealed partial class StoryEngine
         return new("deploy.reserve", $"预留部署组 {group.Label}", "p1");
     }
 
+    // 剧本变体和原单位可能共用一张牌。旧包没有牌号时仍按单位扣份。
+    private static (string? Card, string? Unit) DeploymentKey(UnitDef unit) =>
+        unit.CardId is null ? (null, unit.Id) : (unit.CardId, null);
+
     internal List<UnitDef> AvailableOpeningDeploymentUnits(string[] unitIds,
-        IReadOnlyDictionary<string, int>? remainingCopies = null)
+        IReadOnlyDictionary<string, int>? remainingCopies = null, bool openGroups = false)
     {
         var assigned = (script.Setup?.Groups ?? []).Select(group => group.UnitDefId)
             .Concat(board.Groups.Where(group => group.Owner == "p1").Select(group => group.UnitDefId)).ToHashSet();
@@ -32,30 +36,33 @@ internal sealed partial class StoryEngine
             .Where(unit => unit.Unique && (assigned.Contains(unit.Id) || excluded.Contains(unit.Id)))
             .Select(unit => unit.Name).ToHashSet();
         var units = room.Package.Units.ToDictionary(unit => unit.Id);
+        var usedCards = assigned.Select(id => DeploymentKey(units[id])).ToHashSet();
         return unitIds.Select(id => units[id]).Where(unit => !excluded.Contains(unit.Id)
+            && (!openGroups || unit.OpenGroupEligible != false && unit.HasDeploymentCard != false)
             && (remainingCopies is not null && remainingCopies.TryGetValue(unit.Id, out var copies)
-                ? copies > 0 : !assigned.Contains(unit.Id))
+                ? copies > 0 : !usedCards.Contains(DeploymentKey(unit)))
             && MeetsOpenDeploymentEligibility(unit)
-            && (!unit.Unique || !occupiedUniqueNames.Contains(unit.Name))).ToList();
+            && (!unit.Unique || !occupiedUniqueNames.Contains(unit.Name))).DistinctBy(DeploymentKey).ToList();
     }
 
     internal Dictionary<string, int> RemainingOpeningDeploymentCopies(Dictionary<string, int> limits) =>
-        RemainingOpeningDeploymentCopies(board, script.Setup, limits);
+        RemainingOpeningDeploymentCopies(board, script.Setup, room.Package, limits);
 
     internal static Dictionary<string, int> RemainingOpeningDeploymentCopies(BoardState board,
-        StorySetup? setup, Dictionary<string, int> limits)
+        StorySetup? setup, PackageDef package, Dictionary<string, int> limits)
     {
         if (limits.Count == 0)
             return [];
         var existingGroups = board.Groups.Where(group => group.Owner == "p1").ToArray();
+        var units = package.Units.ToDictionary(unit => unit.Id);
         var existingIds = existingGroups.Select(group => group.Id).ToHashSet();
         // 已建立的剧本组与只在布置中预留的组各占一份。
         var assigned = (setup?.Groups ?? [])
             .Where(group => group.Seat == "p1" && !existingIds.Contains(board.Story!.Groups.GetValueOrDefault(group.Ref) ?? ""))
             .Select(group => group.UnitDefId)
-            .Concat(existingGroups.Select(group => group.UnitDefId)).CountBy(id => id).ToDictionary();
+            .Concat(existingGroups.Select(group => group.UnitDefId)).CountBy(id => DeploymentKey(units[id])).ToDictionary();
         return limits.ToDictionary(pair => pair.Key,
-            pair => Math.Max(0, pair.Value - assigned.GetValueOrDefault(pair.Key)));
+            pair => Math.Max(0, pair.Value - assigned.GetValueOrDefault(DeploymentKey(units[pair.Key]))));
     }
 
     internal StoryLog[] ReserveDeploymentGroups(string id, IReadOnlyList<UnitDef> units, bool noReinforce, bool noRedeploy)

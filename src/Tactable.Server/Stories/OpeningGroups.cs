@@ -16,7 +16,7 @@ internal sealed partial class StoryEngine
     {
         var setup = script.Setup!;
         var shared = setup.SharedOpenSlotLimits ?? [];
-        var limits = room.Package.Units.Where(unit => unit.Side == "p1" && unit.HasDeploymentCard != false
+        var limits = room.Package.Units.Where(unit => unit.Side == "p1" && unit.HasDeploymentCard != false && unit.OpenGroupEligible != false
                 && (!unit.Unique || state.UnearnedUniqueUnits?.Contains(unit.Id) != true))
             .ToDictionary(unit => unit.Id, unit => shared.GetValueOrDefault(unit.Id, unit.DeploymentCopies ?? 1));
         var remaining = RemainingOpeningDeploymentCopies(limits);

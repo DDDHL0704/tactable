@@ -8,6 +8,34 @@ namespace Tactable.Server.Tests;
 public sealed class CampaignOpeningTests
 {
     [Fact]
+    public async Task OpeningRosterCombinesCardsAndChargesReservedVariants()
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["openGroupCount"] = 1;
+        var units = package["units"]!.AsArray().ToDictionary(u => (string)u!["id"]!, u => u!);
+        foreach (var id in new[] { "p1-unit-1", "p1-unit-2", "p1-unit-3" })
+            units[id]["cardId"] = (string)package["cards"]![0]!["id"]!;
+        units["p1-unit-1"]["openGroupEligible"] = false;
+        units["p1-unit-2"]["deploymentCopies"] = 2;
+        units["p1-unit-4"]["openGroupEligible"] = false;
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "英雄方", token);
+        var initial = await officer.Join(room, "指挥官方", "p1", token);
+        var candidate = Assert.Single(initial.Action.Choice!.OpenGroups!.Candidates);
+        Assert.Equal("p1-unit-2", candidate.UnitDefId);
+        Assert.Equal(1, candidate.Remaining);
+    }
+
+    [Fact]
     public async Task CommanderChoosesAvailableCopiesPrivatelyBeforeHeroPlacement()
     {
         await using var app = new TactableApp();
