@@ -187,7 +187,8 @@ internal sealed partial class RoomService
         }
 
         // 开场待选没有发起操作。首问可能直接选格，后续英雄和选格共用首问快照。
-        var startsDeployment = choice.HandlerId == OpeningAllies.ChooseAlly
+        var startsDeployment = seat == "p1" && choice.DeploymentCell
+            || choice.HandlerId == OpeningAllies.ChooseAlly
             || choice.HandlerId is (OpeningHeroPlacement.ChooseHero or OpeningHeroPlacement.PlaceHero)
                 && room.UndoSnapshots.LastOrDefault()?.BatchId != pending.Id;
         var seq = startsDeployment ? room.Seq + 1 : room.Seq;
@@ -200,16 +201,22 @@ internal sealed partial class RoomService
         ActionEngine.Drain(rules, () => batch.Choice is not null, "choice.resolve");
         FilterDeploymentChoices(room, board, batch);
         EffectRuntime.Expire(room, board);
-        if (batch.Choice is null && room.UndoSnapshots.LastOrDefault() is { } start && start.BatchId == batch.Id)
-            SkirmishScoring.Update(rules, start.Board);
+        if (batch.Choice is null && room.BatchStart(batch.Id) is { } start)
+            SkirmishScoring.Update(rules, start);
         var storyActions = RuleLogs(rules);
         var result = new TableResult(true, Seq: seq);
-        // 续跑共用原操作的 seq 和撤销快照，房间快照与新增日志一起保存。
+        // 一枚棋子的落位单独记步。自动落位和一次提交整组仍随原操作撤回。
         var snapshots = room.UndoSnapshots.ToList();
         if (startsDeployment)
         {
             // 撤销后重选会沿用开场批次。旧的确认须与新步骤区分。
             snapshots.Add(new(batch.Id, seq, room.Board) { PendingBatch = pending, Seat = seat, UndoId = RoomState.NewId() });
+            if (snapshots.Count > UndoLimit)
+            {
+                if (room.Mode == "skirmish" && snapshots[0].BatchId == batch.Id)
+                    snapshots[1] = snapshots[1] with { ScoreBaseline = room.BatchStart(batch.Id) };
+                snapshots.RemoveAt(0);
+            }
         }
         KeepAgendasPublic(room.Board, board, snapshots);
         var resumed = room.WithBoard(board) with { PendingBatch = batch.Choice is null ? null : batch,

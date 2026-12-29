@@ -9,6 +9,8 @@ namespace Tactable.Server.Table.Rules;
 internal sealed record PendingChoice(string Id, string Seat, string Kind, string Prompt,
     ChoiceOptionView[] Options, string HandlerId, JsonElement? Data)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DeploymentCell { get; init; }
     public PlacementChoiceView? Placement { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public OpenGroupSelection? OpenGroups { get; init; }

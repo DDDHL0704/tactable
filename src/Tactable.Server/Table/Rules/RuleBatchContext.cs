@@ -76,7 +76,7 @@ internal sealed partial class RuleBatchContext
     {
         if (Room.Mode != "skirmish" || !Board.SkirmishSetupCompleted || Board.SkirmishResult is not null)
             return;
-        var before = Room.UndoSnapshots.LastOrDefault() is { } undo && undo.BatchId == batch.Id ? undo.Board : Room.Board;
+        var before = Room.BatchStart(batch.Id) ?? Room.Board;
         SkirmishScoring.Update(this, before);
         batch.ScorePending = false;
     }
@@ -352,7 +352,7 @@ internal sealed partial class RuleBatchContext
     public void Ask(string seat, string kind, string prompt, ChoiceOptionView[] options,
         string handlerId, JsonElement? data = null, PlacementChoiceView? placement = null, string? resumeSeat = null,
         string? rollId = null, string? movingTokenId = null, ChoiceSource? source = null, string? figureId = null,
-        bool hideOptionCount = false, string? purpose = null, OpenGroupSelection? openGroups = null)
+        bool hideOptionCount = false, string? purpose = null, OpenGroupSelection? openGroups = null, bool deploymentCell = false)
     {
         if (batch.Choice is not null)
             throw new OperationError("当前批次已有待选");
@@ -365,6 +365,7 @@ internal sealed partial class RuleBatchContext
         batch.Choice = new(IsPreview ? "preview" : RoomState.NewId(), seat, kind, prompt, [.. options], handlerId, data?.Clone())
             {
             OpenGroups = openGroups,
+            DeploymentCell = deploymentCell,
             Purpose = purpose,
             HideOptionCount = hideOptionCount,
             Placement = placement,

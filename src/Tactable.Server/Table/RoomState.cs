@@ -125,6 +125,11 @@ internal sealed record RoomState(
     public string? CampaignTaskStatus { get; init; }
     public string? MissionId { get; init; }
     public long Seq { get; init; }
+    // 同批次的落点有各自的撤销点，计分始终对照整批开始前的桌面。
+    public BoardState? BatchStart(string id) =>
+        UndoSnapshots.FirstOrDefault(step => step.BatchId == id) is { } first
+            ? first.ScoreBaseline ?? first.Board : null;
+
     public List<UndoSnapshot> UndoSnapshots { get; init; } = [];
     public List<RequestReplay> RequestReplays { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -344,6 +349,8 @@ internal sealed record UndoSnapshot(
     public string? Seat { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? UndoId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BoardState? ScoreBaseline { get; init; }
 
     [JsonIgnore]
     public string TargetId => UndoId ?? (string.IsNullOrEmpty(BatchId) ? $"legacy-{Seq}" : BatchId);
