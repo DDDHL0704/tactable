@@ -12,12 +12,12 @@ internal sealed class RoomPush(HubCallerContext caller, IClientProxy proxy, ILog
     private (string Seat, long Seq, string Kind)? lastActivity;
     private long lastActivityTime;
 
-    // 动向随连接消失。只有实际转发才占用这一秒的额度。
+    // 只限流同一步的重复动向，切换和清除必须立即送到。
     public bool AcceptActivity(string seat, long seq, string kind)
     {
         var now = System.Diagnostics.Stopwatch.GetTimestamp();
-        if (lastActivity is { } last && (last == (seat, seq, kind)
-            || System.Diagnostics.Stopwatch.GetElapsedTime(lastActivityTime, now) < TimeSpan.FromSeconds(1)))
+        if (kind != "none" && lastActivity is { } last && last == (seat, seq, kind)
+            && System.Diagnostics.Stopwatch.GetElapsedTime(lastActivityTime, now) < TimeSpan.FromSeconds(1))
             return false;
         lastActivity = (seat, seq, kind);
         lastActivityTime = now;

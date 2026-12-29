@@ -40,6 +40,10 @@ public sealed class AttackPipelineTests
         await other.Invoke<object?>("Activity", ["move"], token);
         await player.Invoke<object?>("Activity", ["attack"], token);
         await player.Invoke<object?>("Activity", ["attack"], token);
+        await Task.Delay(TimeSpan.FromMilliseconds(1050), token);
+        await player.Invoke<object?>("Activity", ["attack"], token);
+        await player.Invoke<object?>("Activity", ["move"], token);
+        await player.Invoke<object?>("Activity", ["none"], token);
         var pending = await player.Apply(Attack(attacker.Id, target.Id), token);
         Assert.Equal(active.Seq + 1, pending.Seq);
         Assert.NotNull(pending.Action.Choice);
@@ -48,6 +52,9 @@ public sealed class AttackPipelineTests
         await fresh.Invoke<object?>("Activity", ["move"], token);
         await fresh.Invoke<object?>("Ping", [0, 0], token);
         Assert.Equal($"p1:{active.Seq}:attack", await messages.Reader.ReadAsync(token));
+        Assert.Equal($"p1:{active.Seq}:attack", await messages.Reader.ReadAsync(token));
+        Assert.Equal($"p1:{active.Seq}:move", await messages.Reader.ReadAsync(token));
+        Assert.Equal($"p1:{active.Seq}:none", await messages.Reader.ReadAsync(token));
         Assert.Equal("ping", await messages.Reader.ReadAsync(token));
     }
 
