@@ -195,16 +195,16 @@ export function withRoute(before: TableView, after: TableView, op: Op): TableVie
 
 /** 对方想撤掉刚走的一步，等自己答复。 */
 export function undoView(you: Seat): TableView {
-  const v = missionView(you);
-  const last = v.log.at(-1)!;
-  return { ...v, undoTarget: { id: "u1" }, undoRequest: { requestId: "ask1", requester: otherSeat(you), targetId: "u1", summary: last.text } };
+  const v = missionView(you), foe = otherSeat(you);
+  const step = { seq: v.seq, batchId: "b1", at: "2026-12-07T19:00:00+08:00", seat: foe, text: "随队医生·小满 移动到第 5 行第 3 列，花费 2 点移动", undone: false };
+  return { ...v, log: [step], undoTarget: { id: "u1", seat: foe, batchId: "b1", seq: v.seq }, undoRequest: { requestId: "ask1", requester: foe, targetId: "u1", summary: step.text } };
 }
 
 /** 撤销请求的来回：只改请求和结果，桌面不动。 */
 export function undoOp(v: TableView, op: Op): TableView | null {
   const ask = v.undoRequest;
   const next = { ...v, viewOrder: (v.viewOrder ?? v.seq) + 1, undoResult: undefined };
-  if (op.type === "undo") return { ...next, undoRequest: { requestId: `ask${next.viewOrder}`, requester: v.you!, targetId: v.undoTarget?.id ?? "", summary: v.log.at(-1)!.text } };
+  if (op.type === "undo") return { ...next, undoRequest: { requestId: `ask${next.viewOrder}`, requester: v.you!, targetId: v.undoTarget?.id ?? "", summary: v.log.at(-1)?.text ?? "上一步操作" } };
   if (!ask || (op.type !== "undo.answer" && op.type !== "undo.cancel")) return null;
   const status = op.type === "undo.cancel" ? ("cancelled" as const) : op.accept ? ("accepted" as const) : ("declined" as const);
   return { ...next, undoRequest: undefined, ...(ask.requester === v.you ? { undoResult: { requestId: ask.requestId, status } } : {}) };
