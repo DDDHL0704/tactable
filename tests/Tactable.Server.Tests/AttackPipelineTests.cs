@@ -1772,6 +1772,8 @@ public sealed class AttackPipelineTests
 
         var view = await player.Apply(Attack(attacker.Id, target.Id), token);
         Assert.Equal("attack.reroll", view.Action.Choice?.Kind);
+        Assert.NotNull(view.Action.Choice!.Options![0].MaxDamage);
+        Assert.Null(view.Action.Choice!.Options![^1].MaxDamage);
         view = await player.Apply(Choose(view, "0"), token);
         Assert.Equal(1, Assert.Single(view.Rolls).Dice[0].RerollCount);
         Assert.Equal("surge", view.Action.Choice?.Kind);
@@ -2598,6 +2600,62 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task LateAreaChoiceChecksDamageAfterPierce(bool pierce, bool extraBlast)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            var unit = package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p2-unit-1")!;
+            unit["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            unit["health"] = 10;
+            SetFaces(package["dice"]!.AsArray().Single(d => (string?)d!["id"] == "guard")!, block: 3);
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"late-pierce","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"activated","timing":["defense.resolve"],"operations":[{"type":"pierce","roll":"attack","amount":1}]},
+                 {"id":"late-area","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"activated","timing":["attack.resolve"],
+                  "conditions":{"type":"compare","ref":"attack.netDamage","operator":"gt","value":0},
+                  "operations":[{"type":"addBlast","amount":1},{"type":"addCleave","amount":1}]}]
+                """);
+            if (extraBlast)
+                package["effects"]![1]!["operations"]!.AsArray().Add(JsonNode.Parse("""{"type":"addBlast","amount":1}"""));
+        });
+        await using var player = new TableSession(app);
+        await using var other = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await other.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var primary = await Deploy(other, "p2-unit-1", "p2", 2, 1, token);
+        var nearby = await Deploy(other, "p2-unit-1", "p2", 1, 2, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var view = await player.Apply(Attack(attacker.Id, primary.Id), token);
+        Assert.Equal("surge", view.Action.Choice?.Kind);
+        view = await player.Apply(Choose(view, "finish"), token);
+        Assert.Equal("effect", view.Action.Choice?.Kind);
+        view = await player.Apply(Choose(view, pierce ? "activate" : "@skip"), token);
+        if (pierce)
+        {
+            var choice = view.Action.Choice!.Options!.Single(o => o.Id == "activate");
+            Assert.Null(choice.MaxDamage);
+            Assert.Contains(new AttackTarget("figure", nearby.Id), choice.BlastTargets!);
+            Assert.Equal(nearby.Id, Assert.Single(choice.CleaveTargets!).Id);
+            Assert.Null(view.Action.Choice.Options!.Single(o => o.Id == "@skip").BlastTargets);
+            view = await player.Apply(Choose(view, "activate"), token);
+            Assert.Equal("attack.cleave", view.Action.Choice?.Kind);
+            view = await player.Apply(Choose(view, "0"), token);
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.True(Assert.Single(view.Rolls).Applied);
+        Assert.Equal(pierce ? 1 : 0, view.Figures.Single(f => f.Id == primary.Id).Damage);
+        Assert.Equal(!pierce ? 0 : extraBlast ? 3 : 2, view.Figures.Single(f => f.Id == nearby.Id).Damage);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task BeforeSurgesCanRecordAttackFlagOnlyWhenActivated(bool activate)
@@ -2631,6 +2689,8 @@ public sealed class AttackPipelineTests
         var offered = await player.Apply(Choose(reroll, "0"), token);
         Assert.Equal("effect", offered.Action.Choice?.Kind);
         Assert.Equal(1, Assert.Single(offered.Rolls).Dice[0].RerollCount);
+        Assert.Equal(3, offered.Action.Choice!.Options!.Single(o => o.Id == "activate").MaxDamage);
+        Assert.Null(offered.Action.Choice.Options!.Single(o => o.Id == "@skip").MaxDamage);
         var surge = await player.Apply(Choose(offered, activate ? "activate" : "@skip"), token);
         Assert.Equal("surge", surge.Action.Choice?.Kind);
         Assert.Equal(activate ? 2 : 3, Assert.Single(surge.Rolls).Tally!.Damage);

@@ -336,7 +336,14 @@ internal sealed partial class BoardActions
             var options = candidates.SelectMany(item => RerollOptions(item.Index, item.Die,
                 choosingSeat, forced || args.ContainsKey("attackIcons"), allowReplacement: !forced)).ToArray();
             if (mode.GetString() == "optional" || mode.GetString() == "oneOrMore" && choice.Selected.Length > 0)
+            {
+                if (choice.Timing is RuleTiming.AttackRoll or RuleTiming.AttackBeforeModifiers or RuleTiming.AttackBeforeSurges)
+                {
+                    var maximum = CurrentMaxDamage(rules, choosingSeat, roll);
+                    options = options.Select(option => option with { MaxDamage = maximum }).ToArray();
+                }
                 options = [.. options, new(Pass, "结束重掷")];
+            }
             // 换骰、指定骰面和提前结束都算选项。只有唯一必选结果才直接重掷。
             if (options is [var only] && only.Id != Pass && choice.Output.PublicReroll
                 && StoryVisibility.CanSeeRoll(board, roll, null))

@@ -50,6 +50,11 @@ internal sealed class AttackForecast(AttackModifiers modifiers, int? need, bool 
     private int Surges(DieFace face) =>
         Math.Max(0, face.Surge + modifiers.Surge - Math.Max(0, face.Evade + modifiers.Evade));
 
+    internal static DieFace Add(DieFace sum, DieFace f, bool attacking) =>
+        attacking
+            ? sum with { Damage = sum.Damage + f.Damage, Surge = sum.Surge + f.Surge, Accuracy = sum.Accuracy + f.Accuracy }
+            : sum with { Block = sum.Block + f.Block, Evade = sum.Evade + f.Evade, Dodge = sum.Dodge + f.Dodge };
+
     internal AttackOdds Evaluate(IEnumerable<DieFace[]> attack, IEnumerable<DieFace[]> defense, int? health)
     {
         // 每加一颗骰立即合并同值结果，保留重复骰面的权重。
@@ -60,9 +65,7 @@ internal sealed class AttackForecast(AttackModifiers modifiers, int? need, bool 
             foreach (var (sum, weight) in distribution)
                 foreach (var f in faces)
                 {
-                    var key = attacking
-                        ? sum with { Damage = sum.Damage + f.Damage, Surge = sum.Surge + f.Surge, Accuracy = sum.Accuracy + f.Accuracy }
-                        : sum with { Block = sum.Block + f.Block, Evade = sum.Evade + f.Evade, Dodge = sum.Dodge + f.Dodge };
+                    var key = Add(sum, f, attacking);
                     next[key] = next.GetValueOrDefault(key) + weight;
                 }
             distribution = next;

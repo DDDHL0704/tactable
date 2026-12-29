@@ -16,7 +16,10 @@ internal sealed partial class RuleBatchContext
         var offers = PendingCommandOffers();
         if (offers.Count < 2)
             return false;
-        Ask(offers[0].State.Source.Seat, "effect", CommandOffer.Prompt, CommandOffer.List(offers.Select(o => o.Offer)),
+        var options = CommandOffer.List(offers.Select(o => o.Offer));
+        for (var i = 0; i < offers.Count; i++)
+            options[i] = BoardActions.WithAttackHint(this, offers[i].State, options[i]);
+        Ask(offers[0].State.Source.Seat, "effect", CommandOffer.Prompt, options,
             CommandOffers, rollId: offers[0].State.Window.AttackId);
         return true;
     }

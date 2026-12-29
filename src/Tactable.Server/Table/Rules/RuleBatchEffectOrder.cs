@@ -53,7 +53,8 @@ internal sealed partial class RuleBatchContext
                 continue;
             }
 
-            options.Add(OrderOption(candidate, options.Count));
+            var option = OrderOption(candidate, options.Count);
+            options.Add(candidate.Source.Seat == chooser ? BoardActions.WithAttackHint(this, candidate, option) : option);
             optional &= CanSkip(candidate);
             positions.Add(i);
         }

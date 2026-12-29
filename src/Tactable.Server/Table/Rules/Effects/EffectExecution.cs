@@ -254,7 +254,7 @@ internal static partial class EffectRuntime
         if (state.Awaiting == "$response")
         {
             rules.Ask(source.Seat, "effect", source.PromptLabel,
-                [new("activate", "发动"), new(Skip, "跳过")], ChoiceHandlerId,
+                [BoardActions.WithAttackHint(rules, state, new("activate", "发动")), new(Skip, "跳过")], ChoiceHandlerId,
                 JsonSerializer.SerializeToElement(state, Database.Json), rollId: state.Window.AttackId,
                 source: new EffectExecution(rules, state).ChoiceSource);
             return;
@@ -1265,6 +1265,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             state.Selections[key] = options[0].Id;
             return options[0].Id;
         }
+        if (optional && key is "use" or "pay" or "playCommand")
+            options = options.Select(o => BoardActions.WithAttackHint(rules, state, o)).ToArray();
         if (optional)
         {
             var skip = EffectRuntime.Skip;

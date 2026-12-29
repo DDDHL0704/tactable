@@ -9,6 +9,10 @@ namespace Tactable.Server.Table;
 
 internal sealed partial class BoardActions
 {
+    private Cell[]? BlastDoorCells(AttackTarget target) =>
+        target.Kind == "door" && DoorObjects.Find(board, DoorObjects.Groups(room, board), target.Id) is { } door
+            ? DoorObjects.Cells(board, door) : null;
+
     private void FinishAttack(RuleBatchContext rules, AttackResolution resolution)
     {
         var state = CurrentAttack;
@@ -21,8 +25,7 @@ internal sealed partial class BoardActions
         if (outcome.Damage > 0 && !harmed)
             outcome = outcome with { Blast = null, Cleave = null };
         // 主伤害可能直接拆掉门。保留完整门边，供涌动和攻击后的爆破共用。
-        var doorCells = target.Kind == "door" && DoorObjects.Find(board, DoorObjects.Groups(room, board), target.Id) is { } door
-            ? DoorObjects.Cells(board, door) : null;
+        var doorCells = BlastDoorCells(target);
         var blast = outcome.Blast is null ? [] : BlastTargets(target, state.Position.Cell, 1, doorCells: doorCells).ToArray();
         // 主伤害可能让目标离场。两个涌动时点都要保留命中格作为测距端点的资格。
         var mobileOrigin = target.Kind == "figure" && state.Position.Cell is { } hitCell

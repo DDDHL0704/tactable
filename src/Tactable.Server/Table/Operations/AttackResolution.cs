@@ -70,8 +70,10 @@ internal sealed partial class BoardActions
             return;
         }
 
+        var maximum = CurrentMaxDamage(rules, seat, roll);
         rules.Ask(seat, RerollChoice, $"还可重掷 {CurrentAttack.Rerolls} 次，请选择一颗攻击骰",
-            [.. available.SelectMany(item => RerollOptions(item.index, item.die, seat, false)),
+            [.. available.SelectMany(item => RerollOptions(item.index, item.die, seat, false))
+                .Select(option => option with { MaxDamage = maximum }),
                 new(Pass, "结束重掷")], RerollChoice);
     }
 
@@ -240,12 +242,14 @@ internal sealed partial class BoardActions
         OfferSurge(rules);
     }
 
+    private bool SurgesPrevented() => CurrentAttack.SuppressAttackerAbilities && CurrentAttack.AddedSurges is not { Length: > 0 }
+            || FigureConditionHooks.PreventsSurgeAbilities(room.Package, board.Figures.Find(f => f.Id == CurrentAttack.AttackerId));
+
     private void OfferSurge(RuleBatchContext rules)
     {
         ApplyAttackResultModifiers(rules);
         var roll = RefreshResultConditions(rules, CurrentAttackRoll);
-        var prevented = CurrentAttack.SuppressAttackerAbilities && CurrentAttack.AddedSurges is not { Length: > 0 }
-            || FigureConditionHooks.PreventsSurgeAbilities(room.Package, board.Figures.Find(f => f.Id == CurrentAttack.AttackerId));
+        var prevented = SurgesPrevented();
         if (rules.PreviewAttack is { } run)
         {
             run.Result = Forecast(rules, roll, prevented);
@@ -470,7 +474,12 @@ internal sealed partial class BoardActions
         if (PauseForAttackRerolls(rules, RuleTiming.DefenseResolve))
             return;
         ApplyAttackResultModifiers(rules);
-        EnqueueAttackWindow(rules, RuleTiming.AttackResolve);
+        // 穿透和涌动已定。只给这一轮询问算净伤害，后续效果和伤害替代仍由正式结算处理。
+        var roll = CurrentAttackRoll;
+        var outcome = ResolveAttack(roll, SurgeAbilities(roll.Target!.Kind == "figure"), CurrentAttack.Purchases).Outcome!;
+        var window = AttackWindow();
+        window.Values!["attack.netDamage"] = JsonSerializer.SerializeToElement(HarmsPrimary(outcome) ? outcome.Damage : 0);
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackResolve, CurrentAttack.Id, window);
     }
 
     private void ContinueAfterAttackResolve(RuleBatchContext rules)
