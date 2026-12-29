@@ -59,7 +59,7 @@ internal sealed partial class StoryEngine
     private string? InteractingGroupId => board.Figures.Find(figure => figure.Id == interactingFigureId)?.GroupId;
 
     public IReadOnlyList<StoryLog> Logs => logs;
-    public void RecordLog(StoryLog entry) => logs.Add(entry);
+    public void RecordLog(StoryLog entry) => logs.Add(batch?.CaptureLog(entry) ?? entry);
     public bool IsEnded => state.ResultId is not null;
     internal bool IgnoreOpenDeploymentRosterExclusions
     {
@@ -272,6 +272,9 @@ internal sealed partial class StoryEngine
             Audience = entry.Audience,
             Kind = entry.Kind,
             RollId = entry.RollId,
+            BatchId = batch.Id,
+            Order = entry.Order,
+            Changes = entry.Changes,
             Movement = entry.Movement
         }).ToList();
         return room with { Log = log, InitialStoryLogs = entries };
@@ -325,7 +328,7 @@ internal sealed partial class StoryEngine
                 board.Trackers.Add(ModePreset.WithTrackerValue(entry, entry.Value));
             }
             foreach (var group in setup.Groups.Where(group => !group.Reserve))
-                logs.Add(Deploy(group.Ref)!);
+                RecordLog(Deploy(group.Ref)!);
         }
 
         var level = story.Forced.FirstOrDefault()?.ThreatLevel ?? story.Step?.ThreatLevel;
@@ -703,17 +706,24 @@ internal sealed partial class StoryEngine
                     state.PendingRounds[item.Id] = board.Round;
         }
 
+        bool MatchesEvent(StoryEventDef item)
+        {
+            enteredStep = null;
+            return Matches(item.When, timing);
+        }
+
         while (!IsEnded && !StoryActionsPaused && !CheckResult(timing))
         {
             var match = script.Events.FirstOrDefault(item => item.Mode != "manual" && CanRun(item, timing: timing)
                 && (item.Choice is null || batch is not null)
-                && Matches(item.When, timing) && (!Matches(item.When, null, includeSignals: false) || !state.Matched.Contains(item.Id)));
+                && MatchesEvent(item) && (!Matches(item.When, null, includeSignals: false) || !state.Matched.Contains(item.Id)));
             if (match is null)
                 break;
 
             // 保留已有的持续匹配，让同批新满足的其他事件也能依次触发。
+            var step = enteredStep;
             state.Matched.IntersectWith(PersistentMatches());
-            RunEvent(match, timing: timing, offerChoice: true);
+            RunEvent(match, timing: timing, offerChoice: true, pathIndex: step);
         }
 
         if (!StoryActionsPaused)
@@ -752,7 +762,7 @@ internal sealed partial class StoryEngine
     }
 
     private void RunEvent(StoryEventDef item, JsonElement mapMoves = default, string? timing = null,
-        bool offerChoice = false, string? followUpChoiceId = null, string? reason = null, string? choiceSeat = null)
+        bool offerChoice = false, string? followUpChoiceId = null, string? reason = null, string? choiceSeat = null, int? pathIndex = null)
     {
         state.Queued.Remove(item.Id);
         // 延后确认仍归入触发轮，避免吞掉下一轮的同名提醒。
@@ -764,7 +774,7 @@ internal sealed partial class StoryEngine
             logs.Add(StoryVisibility.CanSeeEvent(item, details, "p2") ? title
                 : title with { Audience = StoryVisibility.Intersect(item.Audience, "p1") });
         RunActions(new(item.Id, 0, timing, offerChoice, followUpChoiceId,
-            mapMoves.ValueKind == JsonValueKind.Undefined ? null : mapMoves, state.Events.Count, reason, choiceSeat));
+            mapMoves.ValueKind == JsonValueKind.Undefined ? null : mapMoves, state.Events.Count, reason, choiceSeat, pathIndex));
     }
 
     private StoryLog? EventTitle(StoryEventDef item, string? timing, string? reason, string? choiceSeat)

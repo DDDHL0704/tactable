@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Tactable.Geometry;
+using Tactable.Server.Campaigns;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
 using Tactable.Server.Stories;
@@ -14,6 +15,40 @@ namespace Tactable.Server.Tests;
 
 public sealed class InteractActionsTests
 {
+    [Fact]
+    public void EventDamagePrecedesSummaryRecoveryWithoutExposingPrivateChanges()
+    {
+        var room = NewRoom(surge: 1);
+        var batch = new RuleBatch("事件");
+        var rules = Context(room, batch);
+        var id = room.Board.Figures[0].Id;
+        FigureDamage.ApplyDamage(rules, id, 2);
+        rules.Log("story.trigger", "机关造成伤害", changes: rules.TakeChanges(id));
+        rules.Note(new("token.remove", TokenId: "隐藏物件", Audience: "p1"));
+        FigureDamage.RecoverDamage(rules, id, 2);
+        room.Log.Add(new(1, DateTimeOffset.UtcNow, "p2", "完成互动", false)
+        {
+            BatchId = batch.Id, Changes = rules.TakeChanges()
+        });
+        room = CampaignSettlementRules.AppendLogs(room, rules.Logs);
+
+        foreach (var seat in new string?[] { "p2", null, "p1" })
+        {
+            var log = StoryVisibility.Log(room, seat, []);
+            var damage = Assert.Single(log[1].Changes!);
+            Assert.Equal("damage", damage.Kind);
+            Assert.Equal(1, damage.Order);
+            var summary = log[0].Changes!;
+            if (seat == "p1")
+                Assert.Equal(2, Assert.Single(summary, c => c.Kind == "token.remove").Order);
+            else
+                Assert.Single(summary);
+            var heal = Assert.Single(summary, c => c.Kind == "heal");
+            Assert.Equal(2, heal.Amount);
+            Assert.Equal(seat == "p1" ? 3 : 2, heal.Order);
+        }
+    }
+
     [Fact]
     public async Task PassiveSelfRestrictionBlocksDoorAndPickupWithoutSpendingAction()
     {

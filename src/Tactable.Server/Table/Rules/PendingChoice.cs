@@ -60,7 +60,7 @@ internal sealed record RegionMovement(string MapId, string FigureId, Cell Start,
 
 internal sealed record PendingMovement(string MapId, string? ActivationId, string FigureId, string Seat, string? Audience,
     MovementFootprint Origin, MovementFootprint[] Footprints, int NextStep = 0, int Spent = 0, bool ExitChecked = false,
-    int DifficultExtra = 0, int EnemyExtra = 0)
+    int DifficultExtra = 0, int EnemyExtra = 0, int? Order = null)
 {
     internal MovementView Report() => new(FigureId, "move",
         [MovementView.Step(Origin), .. Footprints.Take(NextStep).Select(MovementView.Step)], Spent, DifficultExtra, EnemyExtra);
@@ -68,6 +68,8 @@ internal sealed record PendingMovement(string MapId, string? ActivationId, strin
 
 internal sealed record RuleBatch(string Id)
 {
+    // 跟待选一起存，续答时沿用同一批的顺序。
+    public int LastOrder { get; set; }
     public long? StoryStartSeq { get; set; }
     public PendingChoice? Choice { get; set; }
     public List<QueuedRuleHook> Queue { get; set; } = [];

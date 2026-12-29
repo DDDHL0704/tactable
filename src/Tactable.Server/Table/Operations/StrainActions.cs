@@ -20,6 +20,7 @@ internal sealed partial class BoardActions
             _ => throw new OperationError("疲劳模式无效")
         };
         var changed = FigureDamage.AdjustStrain(room, board, rules, figure, mode, amount);
+        rules?.NoteFigure(figure, changed);
         return StrainDescription(figure, changed, $"{verb} {amount} 点疲劳");
     }
 
@@ -30,6 +31,7 @@ internal sealed partial class BoardActions
             throw new OperationError("只能让本方英雄休息");
 
         var changed = FigureDamage.Rest(room, board, figure, rules?.Story?.RestRecoversDamage ?? true);
+        rules?.NoteFigure(figure, changed);
         var description = StrainDescription(figure, changed, "休息（花费 1 个行动）");
         if (ActionEngine.RestCost(room, board) is not { } cost)
             return description;
@@ -49,7 +51,8 @@ internal sealed partial class BoardActions
     {
         var figure = ActiveRuleFigure("须在本方棋子的激活中花 1 个行动弃置状态");
         var conditionId = input.Text("conditionId");
-        FigureConditionHooks.Discard(board, room.Package, figure, conditionId);
+        var changed = FigureConditionHooks.Discard(board, room.Package, figure, conditionId);
+        rules?.NoteFigure(figure, changed);
         FigureConditionHooks.NotifyConditionChange(rules, figure, conditionId, applied: false);
         CardAudience = FigureDamage.Audience(board, figure.Id);
         return $"{GroupDisplay.Figure(board, figure)} 弃置{FigureConditionHooks.ConditionName(room.Package, conditionId)}";

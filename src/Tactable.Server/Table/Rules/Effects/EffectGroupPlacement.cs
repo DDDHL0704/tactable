@@ -80,7 +80,8 @@ internal sealed partial class EffectExecution
         Board.Groups[^1] = group;
         BoardActions.WriteStatusPlacement(Board, Board.Figures[^1], cell);
         GroupAttachments.Deployed(rules, group);
-        rules.Log("companion.place", $"放置 {label}{LogLocation.To(rules.Room, Board, cell.X, cell.Y)}。", Audience);
+        rules.Log("companion.place", $"放置 {label}{LogLocation.To(rules.Room, Board, cell.X, cell.Y)}。", Audience,
+            changes: [new("deploy", Board.Figures[^1].Id)]);
         state.Changed = true;
     }
 
@@ -103,7 +104,8 @@ internal sealed partial class EffectExecution
         BoardActions.WriteStatusPlacement(Board, figure, cell);
         BoardActions.DeploymentPush(rules, figure);
         GroupAttachments.Deployed(rules, group);
-        rules.Log("companion.deploy", $"部署 {label}{LogLocation.To(rules.Room, Board, cell.X, cell.Y)}。", Audience);
+        rules.Log("companion.deploy", $"部署 {label}{LogLocation.To(rules.Room, Board, cell.X, cell.Y)}。", Audience,
+            changes: [new("deploy", figure.Id)]);
         state.Changed = true;
     }
 
@@ -203,7 +205,8 @@ internal sealed partial class EffectExecution
             var deck = Board.Zones.Single(z => z.Id == $"{Seat}-deck");
             MoveSelectedCard(play, deck, Source.CardId!, shuffle: true);
         }
-        rules.Log("figure.reinforce", $"增援 {label}{LogLocation.To(rules.Room, Board, cell.X, cell.Y)}。", Audience);
+        rules.Log("figure.reinforce", $"增援 {label}{LogLocation.To(rules.Room, Board, cell.X, cell.Y)}。", Audience,
+            changes: [new("reinforce", figure.Id)]);
         state.Changed = true;
     }
 
@@ -248,7 +251,8 @@ internal sealed partial class EffectExecution
         BoardActions.RestoreDefeatedFigure(rules, fit.Orient(figure), cell);
         if (newlyDeployed)
             rules.Story!.CompleteGroupDeployment(figure.GroupId);
-        rules.Log("figure.redeploy", $"重新部署 {label}{LogLocation.To(rules.Room, Board, cell.X, cell.Y)}。", Audience);
+        rules.Log("figure.redeploy", $"重新部署 {label}{LogLocation.To(rules.Room, Board, cell.X, cell.Y)}。", Audience,
+            changes: [new(newlyDeployed ? "deploy" : "reinforce", figure.Id)]);
         state.Changed = true;
     }
 
@@ -309,7 +313,7 @@ internal sealed partial class EffectExecution
         var log = BoardActions.PlaceFreeDeploymentGroup(rules, group.Id, [fit.Orient(figure)], [fit.Cell]);
         if (linkedId is not null)
             log += $"，关联{plan.Links.Single(option => option.Id == linkedId).Label}";
-        rules.Log("status.deploy", log);
+        rules.Log("status.deploy", log, changes: rules.TakePlacements());
         state.Changed = true;
     }
 
@@ -360,7 +364,7 @@ internal sealed partial class EffectExecution
         }
 
         var log = BoardActions.PlaceFreeDeploymentGroup(rules, groupId, figures, selected);
-        rules.Log("status.deploy", log);
+        rules.Log("status.deploy", log, changes: rules.TakePlacements());
         state.Changed = true;
     }
 

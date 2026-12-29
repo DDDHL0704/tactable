@@ -199,8 +199,11 @@ internal sealed partial class BoardActions
         if (retain)
             damage = Math.Min(damage, health - previous);
 
+        var actual = Math.Min(damage, health - previous);
         rules.Log("attack.damage", $"{label} 受到 {damage} 点{DamageLabel(source)}伤害", audience,
-            kind: primaryAttackId is null ? null : "attack.primary", rollId: primaryAttackId);
+            kind: primaryAttackId is null ? null : "attack.primary", rollId: primaryAttackId,
+            changes: actual > 0 ? [new("damage", TokenId: token?.Id, DoorId: door?.Id, Amount: actual,
+                SourceFigureId: sourceFigureId)] : null);
         NoteObjectDamage(target, token, label, damage, SecondaryReason(source), audience, attackId);
         if (retain || previous + (long)damage < health)
         {
@@ -215,7 +218,8 @@ internal sealed partial class BoardActions
                 story.RemoveStoryToken(token, "destroyed", seat);
             else
                 RemoveBoardToken(token);
-            rules.Log("token.remove", $"摧毁标记物 {label}", audience);
+            rules.Log("token.remove", $"摧毁标记物 {label}", audience,
+                changes: [new("token.destroy", TokenId: token.Id, SourceFigureId: sourceFigureId)]);
             SkirmishHazards.AwardDefeat(rules, token, sourceFigureId);
             EffectRuntime.TokenDestroyed(rules, token, board.Figures.Find(figure => figure.Id == sourceFigureId)?.Owner ?? seat,
                 sourceFigureId, health - previous);
@@ -224,7 +228,8 @@ internal sealed partial class BoardActions
         {
             RemoveDoor(door!);
             rules.Story?.Opened(door!.Id);
-            rules.Log("door.destroy", $"摧毁{label}", audience);
+            rules.Log("door.destroy", $"摧毁{label}", audience,
+                changes: [new("door.destroy", DoorId: target.Id, SourceFigureId: sourceFigureId)]);
         }
         return damage;
     }

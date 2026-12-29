@@ -45,6 +45,8 @@ internal static class CampaignSettlementRules
             Audience = log.Audience,
             Kind = log.Kind,
             RollId = log.RollId,
+            Order = log.Order,
+            Changes = log.Changes,
             Movement = log.Movement
         });
         return room with { Log = [.. room.Log.TakeLast(200 - Math.Min(199, logs.Count)), .. details] };

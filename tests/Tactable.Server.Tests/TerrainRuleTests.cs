@@ -539,6 +539,58 @@ public sealed class TerrainRuleTests
         Assert.False(view.Map.Edges.Single(edge => edge.Id == "v:6,4").Open);
     }
 
+    [Fact]
+    public async Task MidMoveDeploymentDamageAndRecoveryKeepOrderAndStep()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var map = package["maps"]![0]!;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"] = JsonNode.Parse("""[{"id":"depot","name":"仓库","cells":[[1,1],[2,1],[3,1]]},{"id":"hall","name":"走廊","cells":[[5,3],[5,4],[5,5]]}]""");
+        script["setup"]!["groups"]![0]!["regionId"] = "depot";
+        script["setup"]!["trackers"] = JsonNode.Parse("""[{"id":"access","name":"通行许可","value":0}]""");
+        script["events"] = JsonNode.Parse("""
+            [{"id":"crossed","name":"经过走廊","story":{"text":"经过走廊"},"when":{"type":"figure","selector":{"heroes":true},"state":"entered","regionId":"hall"},
+              "actions":[{"type":"deploy","groupRef":"guard"},
+                {"type":"figure.adjust","groupRef":"guard","index":1,"damage":1},
+                {"type":"figure.adjust","groupRef":"guard","index":1,"damage":-1}]}]
+            """);
+        map["edges"] = new JsonArray();
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"march","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},"mode":"triggered","timing":["activation.start"],
+              "conditions":{"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"activation.figure"}},
+              "operations":[{"type":"move","target":{"kind":"self"},"points":2,"destination":{"x":6,"y":4}}]}]
+            """);
+        var move = package["effects"]![0]!["operations"]![0]!;
+        move["mode"] = "voluntary";
+
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var view = await hero.Connect(room, "运输队", token);
+        var mover = view.Figures.First(figure => figure.Owner == "p2");
+        await hero.Apply(new { type = "figure.move", figureId = mover.Id, x = 4, y = 4, reason = "起点" }, token);
+
+        var arrived = await hero.Apply(new { type = "activation.start", groupId = mover.GroupId, figureId = mover.Id }, token);
+        Assert.Equal(6, arrived.Figures.Single(figure => figure.Id == mover.Id).X);
+        var changes = arrived.Log.Where(entry => entry.Seq == arrived.Seq)
+            .SelectMany(entry => entry.Changes ?? []).ToArray();
+        var hurt = Assert.Single(changes, c => c.Kind == "damage");
+        var sequence = changes.Where(c => c.FigureId == hurt.FigureId).ToArray();
+        Assert.Equal(new[] { "deploy", "damage", "heal" }, sequence.Select(c => c.Kind));
+        Assert.All(sequence, c => Assert.Equal(1, c.PathIndex));
+        var route = Assert.Single(arrived.Log, entry => entry.Seq == arrived.Seq && entry.Movement is not null);
+        Assert.True(route.Order < sequence[0].Order);
+        Assert.True(sequence[0].Order < hurt.Order && hurt.Order < sequence[2].Order);
+        Assert.Equal(1, hurt.Amount);
+        Assert.Equal(1, sequence.Last().Amount);
+    }
+
     [Theory]
     [InlineData("voluntary", 6)]
     [InlineData("voluntary", 5)]

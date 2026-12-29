@@ -4202,6 +4202,9 @@ public sealed class AttackPipelineTests
         Assert.Equal(0, steps.Target.After);
         Assert.Equal("defeated", steps.TargetOutcome);
         Assert.Equal(completed.Id, Assert.Single(current.Log, line => line.Kind == "attack.result").RollId);
+        var firstRoll = rolled.Log.First(line => line.RollId == completed.Id);
+        Assert.NotNull(firstRoll.Order);
+        Assert.True(firstRoll.Order < Assert.Single(current.Log, line => line.Kind == "attack.result").Order);
         Assert.Equal(completed.Id, Assert.Single(current.Log, line => line.Kind == "attack.primary").RollId);
 
         Assert.Contains(steps.Conditions, c => c == new StepCondition(attacker, "focus", "removed"));
@@ -5110,6 +5113,11 @@ public sealed class AttackPipelineTests
         var otherSeat = await enemy.View(v => v.Seq == settled.Seq && v.Rolls.Any(r => r.Applied), token);
         foreach (var view in new[] { settled, otherSeat })
         {
+            var changes = view.Log.SelectMany(entry => entry.Changes ?? []).Where(c => c.Kind == "damage").ToArray();
+            Assert.Contains(changes, c => c.FigureId == attacker.Id && c.Amount == 2);
+            Assert.Contains(changes, c => c.DoorId != null && c.Amount == 2);
+            Assert.Contains(changes, c => c.TokenId == barrier.Id && c.Amount == 2);
+            Assert.All(changes, c => Assert.Null(c.Audience));
             var others = Assert.Single(view.Rolls).Steps!.Others;
             Assert.Equal(covered && view.You == "p2" ? 3 : 4, others.Length);
             Assert.Contains(others, o => o.FigureId == attacker.Id);

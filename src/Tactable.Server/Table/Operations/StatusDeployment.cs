@@ -37,7 +37,7 @@ internal sealed partial class BoardActions
     {
         // 效果可以让另一方选择，部署仍由发起操作的指挥官方执行。
         var actions = new BoardActions(rules.Room, rules.Board, "p1", default, rules);
-        rules.Log($"status.{order.CostKind}", actions.DeployInStatus(order, finish: true));
+        rules.Log($"status.{order.CostKind}", actions.DeployInStatus(order, finish: true), changes: rules.TakePlacements());
     }
 
     internal static string DeployUsingSurges(RuleBatchContext rules, string groupId, bool reinforce, int alreadyPaid,
@@ -202,6 +202,8 @@ internal sealed partial class BoardActions
         PlaceSelected(placing, selected);
         var log = PayForStatusPlacement(group, placing.Length, reinforce, cost, index, baseCost, price.Delta,
             payThreat: !surgeFunded, costCards: price.Cards, optionalDeployment: optionalDeployment);
+        foreach (var member in placing)
+            rules?.Note(new(reinforce ? "reinforce" : "deploy", member.Id));
         if (surgeFunded)
             board.Attack = CurrentAttack with
             {

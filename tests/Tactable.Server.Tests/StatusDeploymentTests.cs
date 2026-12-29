@@ -328,6 +328,8 @@ public sealed class StatusDeploymentTests
         var reinforce = new { type = "status.reinforce", groupId, cell = new { x = 1, y = 0 } };
         var reinforced = await commander.Apply(reinforce, token);
         Assert.Equal(1, Threat(reinforced));
+        Assert.Contains(reinforced.Log, entry => entry.Seq == reinforced.Seq &&
+            entry.Changes?.Any(c => c.Kind == "reinforce" && c.FigureId == figureId) == true);
         Assert.Contains(reinforced.Log, entry => entry.Text.Contains("基础费用 2") && entry.Text.Contains("3 → 1"));
         Assert.Empty(reinforced.StatusDeployment!.ReinforceableGroupIds);
         var returned = Assert.Single(reinforced.Figures, figure => figure.Id == figureId);

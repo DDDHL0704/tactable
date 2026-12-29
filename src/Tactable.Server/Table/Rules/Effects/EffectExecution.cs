@@ -30,7 +30,7 @@ internal sealed record EffectContinuation(ActiveEffect Source, RuleTrigger Trigg
     public bool UseRecorded { get; set; }
     public List<LiftedToken> LiftedTokens { get; init; } = [];
 }
-internal sealed record LiftedToken(string DefId, string Label, Cell From);
+internal sealed record LiftedToken(string DefId, string Label, Cell From, string? Id = null);
 
 internal static partial class EffectRuntime
 {

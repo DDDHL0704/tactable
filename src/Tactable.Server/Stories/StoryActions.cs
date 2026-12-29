@@ -349,7 +349,8 @@ internal sealed partial class StoryEngine
         group = FinishDeployment(group, !wasDeployed);
         if (!wasDeployed && batch is not null)
             GroupAttachments.Deployed(batch, group);
-        return new("deploy", $"部署 {group.Label} ×{placements.Count} 到{destination}");
+        return new("deploy", $"部署 {group.Label} ×{placements.Count} 到{destination}",
+            Changes: placements.Select(f => new LogChange(wasDeployed ? "reinforce" : "deploy", f.Id)).ToArray());
 
         StoryLog CannotPlace()
         {
@@ -367,14 +368,16 @@ internal sealed partial class StoryEngine
         var region = Regions.FirstOrDefault(item => item.Id == regionId)
             ?? throw new OperationError("当前地图找不到指定的部署区");
         var destination = ContentName.Display(region.Name, region.NameZh);
-        var publicLogs = new List<string>();
+        var publicLogs = new List<StoryLog>();
         foreach (var group in groups)
         {
             var entry = PlaceGroup(group, region.Cells, destination)!;
             if (entry.Audience is null)
-                publicLogs.Add(entry.Text);
+                publicLogs.Add(entry);
         }
-        return publicLogs.Count == 0 ? null : new("deploy.reserved", string.Join("。", publicLogs));
+        return publicLogs.Count == 0 ? null : new("deploy.reserved",
+            string.Join("。", publicLogs.Select(entry => entry.Text)),
+            Changes: publicLogs.SelectMany(entry => entry.Changes ?? []).ToArray());
     }
 
     private IEnumerable<GroupView> ReservedGroups(string id) =>
@@ -549,7 +552,8 @@ internal sealed partial class StoryEngine
             var claimant = action.ByActor && reference is null && action.Reason == "claimed"
                 ? tokenCheck?.FigureId ?? interactingFigureId : null;
             RemoveStoryToken(token, action.Reason ?? "removed", actorSeat, claimant);
-            return new(action.Type, $"{BoardActions.TokenRemovalVerb(action.Reason)}标记物 {label}", audience);
+            return new(action.Type, $"{BoardActions.TokenRemovalVerb(action.Reason)}标记物 {label}", audience,
+                Changes: [new(action.Reason == "destroyed" ? "token.destroy" : "token.remove", TokenId: token.Id, Audience: audience)]);
         }
 
         board.Tokens[index] = token with { FaceUp = !token.FaceUp };
@@ -680,7 +684,9 @@ internal sealed partial class StoryEngine
         }
 
         var verb = target switch { "open" => "打开", "closed" => "关闭", _ => "拆除" };
-        return new("door.set", $"{verb}{DoorLabel.ForLog(room, board, door)}");
+        return new("door.set", $"{verb}{DoorLabel.ForLog(room, board, door)}",
+            Changes: !replaced && target == "removed" ? [new("door.destroy", DoorId: door.Id)]
+                : !replaced && !wasOpen && target == "open" ? [new("door.open", DoorId: door.Id)] : null);
     }
 
     private StoryLog? RestoreDoors(StoryAction action, string? timing, List<string>? selected = null)
@@ -909,8 +915,8 @@ internal sealed partial class StoryEngine
             var figures = board.Figures.Where(figure => IsDeployed(figure) && SelectsFigure(selector, figure)).ToArray();
             var visibility = figures.Any(figure => !StoryVisibility.CanSeeFigure(board, figure.Id, "p2"))
                 ? "p1" : audience;
-            var changes = figures.Select(figure => AdjustFigure(action, figure, audience).Text);
-            return new(action.Type, figures.Length == 0 ? "没有符合条件的棋子" : string.Join("；", changes), visibility);
+            var changes = figures.Select(figure => AdjustFigure(action, figure, audience)).ToList();
+            return Combine(changes, visibility);
         }
 
         var group = board.Groups.Find(group => group.Id == state.Groups.GetValueOrDefault(action.GroupRef!));
@@ -918,12 +924,16 @@ internal sealed partial class StoryEngine
             return new(action.Type, "部署组当前不在桌上", "p1");
 
         var ids = action.Index is { } index ? [group.FigureIds[index - 1]] : group.FigureIds;
-        var changesByFigure = new List<string>();
+        var changesByFigure = new List<StoryLog>();
         foreach (var id in ids)
             if (board.Figures.Find(figure => figure.Id == id) is { Defeated: false, IsWithdrawn: false } figure)
-                changesByFigure.Add(AdjustFigure(action with { DamageDice = null }, figure, audience).Text);
-        return new(action.Type, changesByFigure.Count == 0 ? "没有符合条件的棋子" : string.Join("；", changesByFigure),
+                changesByFigure.Add(AdjustFigure(action with { DamageDice = null }, figure, audience));
+        return Combine(changesByFigure,
             state.UnrevealedReserveGroups.ContainsKey(group.Id) ? "p1" : null);
+
+        StoryLog Combine(List<StoryLog> entries, string? visibility) =>
+            new(action.Type, entries.Count == 0 ? "没有符合条件的棋子" : string.Join("；", entries.Select(e => e.Text)),
+                visibility, Changes: entries.SelectMany(e => e.Changes ?? []).ToArray());
     }
 
     private StoryLog? GrantRegionMovement(StoryAction action)
