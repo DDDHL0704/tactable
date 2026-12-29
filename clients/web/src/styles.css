@@ -1129,10 +1129,26 @@ select {
  * 列宽够（两名英雄、宽屏）时牌挪到状态右边，整条矮一截，高度让给地图。
  */
 .seat-area.near .seat-strip.campaign.slots {
-  grid-template-columns: 104px minmax(0, 1fr) auto;
+  grid-template-columns: 116px minmax(0, 1fr) auto;
 }
 .seat-strip.campaign.slots > .seat-head {
   grid-row: 1;
+  width: 116px;
+}
+.seat-strip.campaign.slots .seat-head strong {
+  font-size: 18px;
+}
+.seat-strip.campaign.slots .seat-name .muted,
+.seat-strip.campaign.slots .purse,
+.seat-strip.campaign.slots .crates,
+.seat-strip.campaign.slots .pile {
+  font-size: 14px;
+}
+.seat-strip.campaign.slots .purse b {
+  font-size: 21px;
+}
+.seat-strip.campaign.slots .pile b {
+  font-size: 18px;
 }
 .seat-strip.campaign.slots > .piles {
   grid-area: 2 / 1;
@@ -1158,6 +1174,15 @@ select {
   align-self: flex-start;
 }
 .hero-slot > div {
+  /* 一列里的字和牌多大：英雄越少列越宽，字和牌跟着放大（下面三档）；牌再看窗口多高，矮窗口不多占地图。 */
+  --slot-name: 14px;
+  --slot-num: 15px;
+  --slot-text: 11.5px;
+  --slot-weapon: 12px;
+  --slot-gap: 3px 9px;
+  --slot-art: 32px;
+  --slot-card: 62px;
+  --slot-card-name: 10px;
   display: grid;
   /* 几位英雄的牌对齐在同一条线上：状态那格撑满，牌贴底。 */
   grid-template-rows: 1fr auto;
@@ -1182,7 +1207,7 @@ select {
 }
 /* 带上 .hero-slot：下面通用的小卡宽度写在后面，同级会盖过这里。 */
 .hero-slot .slot-cards .mini-card {
-  width: 62px;
+  width: var(--slot-card);
   padding: 5px 4px 4px;
 }
 /* 牌图缩小后标题看不清，常常还是外文：顶上盖一条牌名。价格、经验花费在牌桌上用不着。 */
@@ -1198,24 +1223,10 @@ select {
   display: none;
 }
 .slot-cards .mini-card strong {
-  font-size: 10px;
+  font-size: var(--slot-card-name);
 }
 .slot-cards .mini-card small {
   display: none;
-}
-@container (min-width: 330px) {
-  .hero-slot .slot-cards .mini-card {
-    width: 68px;
-  }
-}
-@container (min-width: 440px) {
-  .hero-slot > div {
-    grid-template-columns: 212px minmax(0, 1fr);
-    grid-template-rows: 1fr;
-  }
-  .hero-slot .slot-cards .mini-card {
-    width: 72px;
-  }
 }
 /* 英雄卡：名字、状态占头像右边，武器在下面通栏一件一行。 */
 .seat-strip.campaign .unit-card.hero {
@@ -1325,6 +1336,81 @@ select {
   white-space: nowrap;
   font: 500 12px/16px var(--font-ui);
   color: var(--text);
+}
+/* 本席英雄那一列照上面的变量放大。写在这里，盖过前面各自的字号。矮窗口里挤三四位时不放大，地图优先。 */
+@media (min-height: 701px) {
+  @container (min-width: 230px) {
+    .hero-slot > div {
+      --slot-name: 15px;
+      --slot-num: 17px;
+      --slot-text: 13px;
+      --slot-weapon: 14px;
+      --slot-gap: 4px 12px;
+      --slot-art: 36px;
+      --slot-card: clamp(62px, 9vh, 80px);
+      --slot-card-name: 11px;
+    }
+  }
+}
+@container (min-width: 440px) {
+  .hero-slot > div {
+    --slot-name: 18px;
+    --slot-num: 20px;
+    --slot-text: 14px;
+    --slot-weapon: 15px;
+    --slot-gap: 4px 12px;
+    --slot-art: 46px;
+    --slot-card: clamp(72px, 12vh, 104px);
+    --slot-card-name: 12px;
+    grid-template-columns: 250px minmax(0, 1fr);
+    grid-template-rows: 1fr;
+  }
+}
+@container (min-width: 640px) {
+  .hero-slot > div {
+    --slot-name: 21px;
+    --slot-num: 23px;
+    --slot-text: 16px;
+    --slot-weapon: 17px;
+    --slot-art: 60px;
+    --slot-card: clamp(76px, 14vh, 136px);
+    --slot-card-name: 13px;
+    grid-template-columns: 370px minmax(0, 1fr);
+  }
+}
+.seat-strip.campaign .hero-slot .unit-card {
+  grid-template-columns: calc(var(--slot-art) + 6px) minmax(0, 1fr);
+}
+.seat-strip.campaign .hero-slot .unit-card .unit-art.s {
+  width: var(--slot-art);
+  height: calc(var(--slot-art) * 1.35);
+}
+.seat-strip.campaign .hero-slot .unit-card .unit-title strong {
+  font-size: var(--slot-name);
+}
+.hero-slot .act-dots small {
+  font-size: calc(var(--slot-text) - 1px);
+}
+.hero-slot .activate {
+  width: calc(var(--slot-text) - 3px);
+  height: calc(var(--slot-text) - 3px);
+}
+.hero-slot .hero-vitals {
+  gap: var(--slot-gap);
+  font-size: var(--slot-text);
+  line-height: 1.25;
+}
+.hero-slot .hero-vitals b {
+  font-size: var(--slot-num);
+  line-height: 1.07;
+}
+.hero-slot .hero-vitals :is(small, .cond) {
+  font-size: var(--slot-text);
+}
+.hero-slot .hero-weapons,
+.hero-slot .hero-weapons li > span:first-child {
+  font-size: var(--slot-weapon);
+  line-height: 1.35;
 }
 /* 英雄方的家底：现有的信用点，和任务结束才到手的物资箱。 */
 .purse,
