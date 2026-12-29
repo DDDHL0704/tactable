@@ -1,4 +1,4 @@
-// 还剩行动就结束了激活：不拦着再问一遍，原处留一句，马上能撤回来。
+// 还剩行动就结束了激活：不拦着再问一遍，原处留一句，马上能撤回来。只有什么都还没做就结束，才先问一句。
 
 import { useEffect, useState } from "react";
 import type { TableView } from "../api/types";
@@ -23,6 +23,29 @@ export function useSpare(view: TableView) {
   const top = view.undoTarget?.id;
   useEffect(() => setSpare((s) => onStep(s, top)), [top]);
   return [spare?.step ? spare : null, setSpare] as const;
+}
+
+/**
+ * 刚轮到这枚棋子、什么都没做就点了“结束激活”，多半是点错了：返回这一刻的标识，先问一句。
+ * 带上 seq：问完又做了别的，这次确认就作废。旧服务器没有 action，不问。
+ */
+export function untouched(view: TableView): string | null {
+  const id = view.activation?.figureId, a = view.action;
+  return id && a && a.actionsLeft > 0 && a.actionIndex === 0 && !a.movementPoints && !a.strainMoveUses ? `${id}@${view.seq}` : null;
+}
+
+export function EndAsk({ onEnd, onStay }: { onEnd: () => void; onStay: () => void }) {
+  return (
+    <span className="hud-spare" role="alert">
+      一个行动都没用
+      <button className="primary" onClick={onStay}>
+        接着行动
+      </button>
+      <button className="hud-end" onClick={onEnd}>
+        就到这里
+      </button>
+    </span>
+  );
 }
 
 export function SpareNote({ spare, onUndo }: { spare: Spare; onUndo: () => void }) {
