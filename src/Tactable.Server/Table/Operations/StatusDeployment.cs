@@ -119,7 +119,9 @@ internal sealed partial class BoardActions
         {
             DeploymentCost.Enqueue(rules, group, targetId, order.CostKind, baseCost, optionalDeployment);
             if (rules.DeferStatusDeployment(order))
-                return $"{(reinforce ? "准备增援" : "准备部署")} {group.Label}，进入费用窗口";
+                return board.Story?.UnrevealedReserveGroups.ContainsKey(group.Id) == true
+                    ? "正在选择部署费用"
+                    : $"{(reinforce ? "准备增援" : "准备部署")} {group.Label}，进入费用窗口";
         }
 
         var price = surgeFunded ? new DeploymentCost(baseCost, 0, [])

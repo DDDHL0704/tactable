@@ -101,7 +101,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         {
             // 预备和额外部署只扣模型份数。手动建组和同一方案的各组共享名额。
             if (limits.ContainsKey(unit.Id)
-                && StoryEngine.RemainingOpeningDeploymentCopies(board, setup, limits)[unit.Id] == 0)
+                && StoryEngine.RemainingOpeningDeploymentCopies(board, setup, room.Package, limits)[unit.Id] == 0)
                 throw new OperationError("该单位已无可用部署组份数");
             var roster = board.Groups.Where(g => story.ManualOpenGroups.Contains(g.Id))
                 .Select(g => g.UnitDefId).Append(unit.Id).ToArray();

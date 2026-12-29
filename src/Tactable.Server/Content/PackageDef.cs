@@ -148,6 +148,9 @@ public sealed record UnitDef(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? HasDeploymentCard { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? OpenGroupEligible { get; init; }
 }
 
 public sealed record WoundedUnitDef(
