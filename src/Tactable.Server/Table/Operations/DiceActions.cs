@@ -238,7 +238,7 @@ internal sealed partial class BoardActions
             else
             {
                 var before = damage;
-                damage = ApplyObjectAttackDamage(rules, target, damage, "攻击", roll.TargetAudience, roll.AttackerFigureId);
+                damage = ApplyObjectAttackDamage(rules, target, damage, "attack", roll.TargetAudience, roll.AttackerFigureId);
                 deferred = before > 0 && damage == 0 && (token?.AttackRules ?? state?.AttackRules)?.Defense?.AdjacentHeroTest is not null;
             }
         }

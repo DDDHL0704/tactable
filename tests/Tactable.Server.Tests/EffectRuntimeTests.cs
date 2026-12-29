@@ -13640,6 +13640,8 @@ public sealed class EffectRuntimeTests
 
         Assert.True(room.Board.Figures.Single(item => item.Id == "nearby").Damage == 1,
             string.Join(" | ", rules.Logs.Select(item => item.Text)));
+        Assert.Empty(room.Board.Rolls);
+        Assert.Equal(3, rules.Logs.Count(item => item.Type == "attack.damage" && item.Text.Contains("点爆炸伤害")));
         if (retain)
         {
             Assert.True(Assert.Single(room.Board.Tokens).IsIncapacitated);

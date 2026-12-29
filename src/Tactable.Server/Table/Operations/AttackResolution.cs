@@ -510,7 +510,7 @@ internal sealed partial class BoardActions
             var door = target.Kind == "door" ? DoorObjects.Find(board, DoorObjects.Groups(room, board), target.Id) : null;
             var defense = (token?.AttackRules ?? board.DoorObjects.GetValueOrDefault(target.Id)?.AttackRules)?.Defense;
             if (defense?.AdjacentHeroTest is { } attribute
-                && QueueObjectGuard(rules, token, door, target, resolution.Outcome.Damage, "攻击",
+                && QueueObjectGuard(rules, token, door, target, resolution.Outcome.Damage, "attack",
                     StoryVisibility.Intersect(roll.TargetAudience, AttackAudience(state.AttackerId, target)),
                     state.AttackerId, state.Id, attribute))
                 return;

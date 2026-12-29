@@ -1459,7 +1459,7 @@ internal sealed partial class EffectExecution
 
         new BoardActions(rules.Room, Board, Seat, default, rules).ApplyEffectBlast(
             new(targetKind, targetId), cell, Number("radius", 1), Number("amount"), Audience,
-            excludedId: null, includeCenter: true, sourceFigureId: Source.FigureId, damageLabel: "范围");
+            excludedId: null, includeCenter: true, sourceFigureId: Source.FigureId, kind: "area", attackId: state.Window.AttackId);
         state.Changed = true;
     }
 
@@ -1524,7 +1524,7 @@ internal sealed partial class EffectExecution
             if (Target(legal: candidate => candidate.Figure is not null && ids.Contains(candidate.Id)) is not { } secondary)
                 return;
             new BoardActions(rules.Room, Board, Seat, default, rules).ApplyEffectFigureDamage(
-                secondary.Id, Number("amount"), Audience, state.Window.FigureId, "顺劈");
+                secondary.Id, Number("amount"), Audience, state.Window.FigureId, "cleave", state.Window.AttackId);
             state.Changed = true;
             return;
         }
@@ -1545,7 +1545,8 @@ internal sealed partial class EffectExecution
                 return;
             new BoardActions(rules.Room, Board, Seat, default, rules).ApplyEffectBlast(
                 center, blastCell, Number("radius", 1), Number("amount"), Audience, null, false, state.Window.FigureId,
-                mobileOrigin: centerOnTarget && Value("attack.mobileBlastOrigin").ValueKind == JsonValueKind.True, doorCells: doorCells);
+                mobileOrigin: centerOnTarget && Value("attack.mobileBlastOrigin").ValueKind == JsonValueKind.True,
+                doorCells: doorCells, attackId: state.Window.AttackId);
             state.Changed = true;
             return;
         }
@@ -1568,7 +1569,8 @@ internal sealed partial class EffectExecution
             new BoardActions(rules.Room, Board, Seat, default, rules).ApplyEffectBlast(
                 center, centerCell, Number("radius", 1), Number("amount"), Audience, excludedId,
                 includeCenter: Arg("includeCenter").ValueKind == JsonValueKind.True, sourceFigureId: Source.FigureId,
-                footprint: Arg("wholeFootprint").ValueKind == JsonValueKind.True ? target.Figure : null);
+                footprint: Arg("wholeFootprint").ValueKind == JsonValueKind.True ? target.Figure : null,
+                attackId: state.Window.AttackId);
             state.Changed = true;
             return;
         }

@@ -36,7 +36,7 @@
 - `wall` 墙、`blocking` 阻挡边和关闭的 `door` 门都挡移动、数格和视线。`door` 的 `open` 为 `true` 时放行。`impassable` 不可通行边只挡移动和推动，数格、相邻和视线可跨过。
 - 地图可加 `tileCells?: Record<string, [number, number][]>`。每个键是地图上一个板块实例的显示名，重名板块须各自编号。每块至少有一个有效格，同一格不能重复归属。选项同时标明该板块第一个格子的位置。
 - 地图可加 `interiorCells: [[x,y], ...]` 标出室内格。坐标必须是图内有效格。战役中巨型棋子的完整底座不得进入这些格，遭遇战不受此限制。没标的格按室外处理。
-- 地图可加 `lookoutCells: [[x,y], ...]` 标出瞭望格。视线或数格的任一端在瞭望格上时，忽略墙和沿途棋子。门、阻挡边和阻挡地形照常。只影响视线和距离，隔着墙的格仍不相邻，也走不过去。普通近战、默认互动、爆破、标记控制，以及内容里写 1 格的距离，都按“同格或相邻”判，不能隔墙。延伸近战、远程和写 2 格以上的按数格。
+- 地图可加 `lookoutCells: [[x,y], ...]` 标出瞭望格。视线或数格的任一端在瞭望格上时，忽略墙和沿途棋子。门、阻挡边和阻挡地形照常。只影响视线和距离，隔着墙的格仍不相邻，也走不过去。普通近战、默认互动、爆炸、标记控制，以及内容里写 1 格的距离，都按“同格或相邻”判，不能隔墙。延伸近战、远程和写 2 格以上的按数格。
 - 地图可加 `terrainOverrides: [{cells, terrain, seat?, unitDefIds?, trackerId?, minValue?, movementOnly?}]`。每格写 `[x,y]`，须在地图内且原地形可用。覆盖值可用 `.`、`~`、`x`、`#`。同格有多个匹配项时取最后一项。开启 `movementOnly` 时只影响移动。后续阶段地图同样支持。
 - 边可加 `passThrough: [{seat?, unitDefIds?, trackerId?, minValue?, adjacent?, adjacentGroup?, tokenDefIds?, movementOnly?}]`。任一条匹配时可穿过该边，门的开关状态仍按原字段记录。`trackerId` 指双方各一份的计数器时，看发起棋子那一方的数值。`adjacent: true` 要求发起棋子占据该边任一侧的格子。移动按每一步出发前的占格检查，数格和视线按发起棋子当前占格检查。
 - 多段门可在各段的 `passThrough` 中填写相同的 `adjacentGroup`（本图内非空分组名），仅限 `kind: "door"` 且 `adjacent: true`。发起棋子贴着组内任一段，即满足相邻要求。阵营、标记物等其他限制仍按所穿过的门段判定。省略时只看本段。
@@ -552,7 +552,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `effect.activate` 在棋子激活期间提供 `activation.figure`、`activation.seat`、`activation.groupId`、`activation.hero`、`activation.damage` 和 `activation.tokens`。后两个分别读取棋子累计承受的伤害和组的激活标记总数。场景、任务和故事书的主动效果只能由当前激活棋子的所属方发动。以这些来源配置时，`target.kind: "self"` 指当前激活棋子。 棋子激活期间，单位来源的能力只列当前行动棋子自己的。
 - 场景、任务和故事书来源在单独的 `effect.activate` 时点可用 `source.activationActor: true`。当前激活且未失能的棋子成为 `source.figure`，由其所属座位发动，棋子费用和使用次数按该实例结算。效果保留任务规则的优先级。
 - `context` 目标的 `selector` 是执行上下文中的对象引用。 `marker.figure` 指花费或移除标记的棋子。 `defeat.figure` 指待击败棋子，`iteration.target` 指当前遍历对象，也可在 `compare` 中按编号与已选数组比较。`choice.<id>` 引用同一效果中已完成的 `choose`，`attack.attacker` 和 `attack.target` 引用当前攻击对象。距离和相邻筛选的 `anchor` 可以指定同类引用，省略时以来源棋子为中心。关系以来源所属方判定。执行器确认引用有效且对象类型符合操作要求。
-- `attack.damage` 和 `attack.after` 时点可用 `attack.hit`、`attack.damage`、`attack.netDamage`、`attack.surge`、`attack.netSurge`、`attack.accuracy`、`attack.block`、`attack.evade` 和 `attack.dodge` 读取本次攻防结果。`attack.damage` 引用是总伤害图标数，`attack.netDamage` 是替代前的净伤害。`attack.after` 另提供 `attack.damageSuffered`，读取主目标实际承受的伤害，`attack.damagedFigures` 列出本次攻击实际造成伤害的棋子 ID，包含爆破、顺劈和疲劳溢出，同一棋子只列一次，未造成伤害时为空数组。`attack.target.conditionsApplied` 列出本次攻击对主目标新施加的状态 ID。`attack.target.conditionApplied.<状态编号>` 可用于 `compare`，返回该状态是否在本次攻击中新施加到主目标。`attack.damagedFigures` 可用作 `forEachTarget` 的 `context` 选择器。数值可作为参数的 `{"ref":"..."}`，这些引用也可用于 `compare`。
+- `attack.damage` 和 `attack.after` 时点可用 `attack.hit`、`attack.damage`、`attack.netDamage`、`attack.surge`、`attack.netSurge`、`attack.accuracy`、`attack.block`、`attack.evade` 和 `attack.dodge` 读取本次攻防结果。`attack.damage` 引用是总伤害图标数，`attack.netDamage` 是替代前的净伤害。`attack.after` 另提供 `attack.damageSuffered`，读取主目标实际承受的伤害，`attack.damagedFigures` 列出本次攻击实际造成伤害的棋子 ID，包含爆炸、顺劈和疲劳溢出，同一棋子只列一次，未造成伤害时为空数组。`attack.target.conditionsApplied` 列出本次攻击对主目标新施加的状态 ID。`attack.target.conditionApplied.<状态编号>` 可用于 `compare`，返回该状态是否在本次攻击中新施加到主目标。`attack.damagedFigures` 可用作 `forEachTarget` 的 `context` 选择器。数值可作为参数的 `{"ref":"..."}`，这些引用也可用于 `compare`。
 - 自动效果可用 `completion` 在实际生效并完成全部操作后发出 `effect.after`。该窗口可读取 `effect.id`、`effect.figure`、`effect.seat` 及原窗口上下文。设置 `completion.targetRef` 可把 `choice.<id>` 等引用传给响应作为 `effect.target`。该引用没有实际值时不发窗口。窗口沿用原效果的可见范围。
 - 攻击效果的顶层 `conditions`（含嵌套逻辑）可用 `compare.ref` 读取 `attack.targetSawAttackerAtActivationStart`。它按目标看向攻击者的方向，记录本次棋子激活开始、任何开始效果执行前的视线。插入行动沿用外层激活。目标是物件、任一棋子当时不在场或没有快照时不返回布尔值。仅当前内容有该条件时记录，卡牌来源还须已在场上正面启用。快照随激活保存和撤销。
 - `recordAttackFlag` 用 `key` 在本次攻击记一项标记。后续攻击窗口可用 `attack.flag.<key>` 比较布尔值。同一个来源实例的不同效果定义可以读写同一项。卡牌按牌实例区分，组附属牌还按棋子区分。跳过主动响应或涌动购买的情况下不会登记，子攻击从空标记开始。后置窗口和攻击内的待选随存档恢复。
@@ -569,7 +569,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 标记物互动可用 `interact.targetRef` 读取目标的剧本引用。通过检定的互动可用 `interact.testSuccesses` 读取判定时的成功数，含累计并已扣除本次罚点。
 - 在场棋子和英雄可用 `minRange` 限定最短距离，边界包含在内。可以只设下限。与 `range` 同用时下限不能超过上限，两个界限都按完整底座到中心的最短距离判断。
 - `kind: "playerChoice"` 和 `objectKind: "damageable"` 或 `"figure"` 可配正整数 `attackTargetRadius`。填 `"figure"` 仅列棋子，不含门和标记。以本次指定的目标格为中心，沿用范围伤害测距，含中心格、可选棋子、正面可受伤标记和关闭的可受伤门。无需命中。缺少攻击目标格时无候选。不能同时指定 selector、anchor、range 或视线筛选。可配 `excludeRef: "attack.target"` 排除原目标，用相同筛选的 `hasTargets` 检查候选。配合 `damage` 只对选中的一项结算伤害和摧毁。
-- `objectKind: "damageable"` 默认包含棋子和可受伤的物件，物件是正面、有生命值的标记物，以及关闭、有生命值、没被打坏的门。填 `tokensOnly: true` 时只选物件，不含棋子。门在边上，只有与门共边的格算相邻，数距离时数到共边的格后再加一步，和爆破一致。`damage`、`extraAttack`、`forEachTarget` 都能对门生效，例如 `{"type":"forEachTarget","limit":8,"target":{"kind":"range","range":1,"anchor":"choice.target","objectKind":"damageable"},"operations":[{"type":"damage","amount":2}]}`。
+- `objectKind: "damageable"` 默认包含棋子和可受伤的物件，物件是正面、有生命值的标记物，以及关闭、有生命值、没被打坏的门。填 `tokensOnly: true` 时只选物件，不含棋子。门在边上，只有与门共边的格算相邻，数距离时数到共边的格后再加一步，和爆炸一致。`damage`、`extraAttack`、`forEachTarget` 都能对门生效，例如 `{"type":"forEachTarget","limit":8,"target":{"kind":"range","range":1,"anchor":"choice.target","objectKind":"damageable"},"operations":[{"type":"damage","amount":2}]}`。
 - `context` 的 `selector` 可填 `mission.token.<ref>`、`mission.door.<id>` 或 `mission.group.<ref>`，分别查当前可见的标记物、门和组内在场棋子。用 `mission.role.<id>` 可选当前担任该岗位的可见英雄，未分配时没有候选。单个门或标记物可直接用作中心。组里只有一枚在场棋子时也可直接用作中心。组里有多枚时，用 `choose` 选一枚，再用选择结果作为中心。 `objectKind: "token"` 或 `"door"` 可列出当前对象供筛选和待选。
 - 棋子离场时，它的单位效果在本次 `figure.defeated` 仍能匹配。用 `{"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"defeat.figure"}}` 限定为来源棋子自身。等于和不等于支持用 `{"ref":"..."}` 引用第二个值。引用缺失时条件不成立。
 - 规则击败窗口提供 `defeat.activationTokens`，取受影响棋子所在组在处理本次击败前的激活标记总数。 `figure.defeated` 的 `defeat.kind` 区分 `wounded`（负伤）、`withdrawn`（退出）和 `defeated`（普通击败）。 `defeat.figure.owner` 是被击败时的所属座位，可与 `source.seat`（效果所属座位）比较。`tag` 可用 `ref: "defeat.figure"` 检查离场棋子的特性。用 `hasTargets` 筛选 `kind: "self"` 并指定 `anchor: "defeat.origin"`，可判断效果来源与击败前位置是否相邻或在范围内。`defeat.lastInGroup` 在该组最后一枚棋子被击败时为真。 `defeat.groupId` 是被击败棋子所在组的实例编号，开放组也提供。`setDeploymentGroupRestrictions.groupRef` 可直接引用它。若该部署组由剧本引用，`defeat.groupRef` 是该实例的剧本组编号，可用 `compare` 筛选。同单位定义的其他部署组各有自己的编号。击败响应结束后，若全组仍然被击败，其余附属牌留在持有方场上区并解除附属。
@@ -790,7 +790,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `chooseCampaignCreditPayment` | 用于启用整备的战役的 `mission.start`，效果须对英雄方可见。填写 `amount`（正整数或数值表达式）、`prompt` 和 `onDeclined`（操作列表），可选 `onPaid`。英雄方确认后从战役扣团队信用点，再执行 `onPaid`。选择跳过或余额不足时执行 `onDeclined`。扣款与房间进度一起保存。 |
 | `grantCampaignResource` | 用于启用整备的战役。填写 `resource` 和 `amount`（非负整数或数值表达式）。在 `mission.end`，`influence` 和 `xp` 给指挥官方，`credits` 给英雄方，经结算预览确认后入账。持续议程可在 `figure.defeated` 配置 `influence`，随触发的桌面批次写入战役存档，撤销批次会一并恢复余额。 |
 
-`blast` 在攻击相关效果中沿用攻击结算，在其他效果时点立即结算。非攻击爆破从中心格计算半径，伤害范围内可受攻击的棋子、标记物和关闭的门。非攻击爆破填 `includeCenter: true` 时也伤害占据中心格的棋子和标记物。`excludeRef` 可引用来源或上下文棋子，使该棋子不受此次非攻击爆破影响。标记物达到生命值时移除，门达到生命值时摧毁并触发开门事件。
+`blast` 在攻击相关效果中沿用攻击结算，在其他效果时点立即结算。非攻击爆炸从中心格计算半径，伤害范围内可受攻击的棋子、标记物和关闭的门。非攻击爆炸填 `includeCenter: true` 时也伤害占据中心格的棋子和标记物。`excludeRef` 可引用来源或上下文棋子，使该棋子不受此次非攻击爆炸影响。标记物达到生命值时移除，门达到生命值时摧毁并触发开门事件。
 
 `pool` 可填 `attack`、`defense` 或 `test`。`visibility` 可填 `owner`、`all`、`p1` 或 `p2`。引用、选择器和未列出枚举的名称使用非空字符串。每个操作数组最多 32 项，最多嵌套 8 层。骰子、选项数组最多 32 项，坐标路线最多 256 格。
 
@@ -846,7 +846,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `replaceDefeat` | 非空 `operations`。取消本次击败，按顺序执行替代操作 |
 | `forceAttackMiss` | 无参数。用于 `attack.declare`、`attack.surgeSpend` 或 `attack.surgeResolve`，使本次攻击失手。骰池、掷骰、花费涌动和独立于命中的效果照常结算，主目标攻击伤害为零，伤害附带的状态、爆炸、顺劈均不触发。攻击骰卡的 `tally.hit` 为 `false`，`missReason` 为 `"effect"` |
 | `requireAttackAccuracy` | `amount`（正整数或数值引用）。在 `attack.resolve` 提高本次攻击的命中精度门槛。多项取最高值。远程攻击同时满足测得距离，近战攻击可因这项效果检查精度。用最终精度判定，包括骰面、修正和已购买的涌动。 |
-| `replaceDamage` | 只用于 `attack.damage`。填 `resource: "zero"` 把主目标净伤害置零，填 `resource: "strain"` 把棋子主目标的净伤害等量改成疲劳，溢出按疲劳规则转成伤害。替代后主目标没有受伤时，爆破和顺劈不触发。按时点顺序采用第一笔伤害替代 |
+| `replaceDamage` | 只用于 `attack.damage`。填 `resource: "zero"` 把主目标净伤害置零，填 `resource: "strain"` 把棋子主目标的净伤害等量改成疲劳，溢出按疲劳规则转成伤害。替代后主目标没有受伤时，爆炸和顺劈不触发。按时点顺序采用第一笔伤害替代 |
 | `chooseTargets` | `target`、`maxCount`（1–256，或仅在 `attack.after` 填 `"printedAttackDice"`，按在场攻击者当前面的基础攻击骰数，选骰池取可选数量，不算临时增减）、`storeAs`、`prompt`。默认所属座位逐个选择。棋子选项的 `cell` 为底座锚点。用 `<storeAs>.count` 读取选择时的数量，后续目标离场不扣减。若目标为棋子（`objectKind: "figure"`），可用 `chooseSeat: "opponent"` 让对手从双方都可见的候选中选择。敌友关系仍按效果所属座位计算。已选项不再出现，可以随时跳过剩余选择。将选中编号存为数组，可用于 `context` 选择器。无选择时存空数组 |
 | `forEachTarget` | `target`、`limit`（1–256）、非空 `operations`、`order?`（`selection` 或方向）。默认按实例编号处理。`order` 填 `north`、`south`、`east` 或 `west` 时，从最靠这一边的目标开始，占多格的看最靠边的一格。用 `order: "selection"` 时，`target` 必须是带 `selector` 的 `context`，按引用数组的顺序处理仍符合筛选的目标。 |
 | `forEachSeat` | 非空 `operations`、`order?`（`initiative` 默认，先手在前；`reverse` 后手在前）、`limit?`（1 或 2，默认 2）。只用于任务来源。双方依次把 `operations` 完整做一遍，前一方的待选结清后才轮到后一方。其中的 `owner`、`ally`、`enemy`、`controlledBy` 和待选都按轮到的一方算。填 `limit: 1` 时只由排在前面的一方做。遭遇战任务汇总按实际执行席署名，双方共同执行时只写任务名。填 `repeatWhile`（条件）时，双方都做完一遍后条件还成立就再来一遍，例如还有标记没移动过。每一遍都要让条件更接近不成立，否则会报错中止。一方跳过待选时不会沿用另一方的选择。`choose.oncePerOption` 在双方之间共用，可表示同一个对象只能被选一次。 |
@@ -1148,6 +1148,8 @@ type AttackSteps = {
 };
 ```
 
+`steps.others` 按结算顺序列出本次攻击中因爆炸、顺劈或效果实际受伤的其他棋子、标记物和门。主目标和实际伤害为 0 的对象不列。只有棋子带 `figureId`。名称和伤害与当时的战报一致，看不到该条战报、物件或标记正面的席位收不到该条明细。预览不预记伤害，旧骰卡不补写。独立于攻击的效果只写战报。
+
 `damage.net` 是结算伤害，可能被后续效果替换。主目标实际承伤读 `damageSuffered`，生命读 `target`。确认涌动花费后，后续重掷不改变已结算的涌动。
 
 场景可填 `attackOverrides: [{unitDefId, seat?, tracker?: {id, value}, attack, surges?}]`。按单位编号、可选阵营和公开计数器的当前值匹配，同一棋子命中多条时用最后一条。合法目标和宣告使用临时攻击定义，并在本次攻击内保存该定义。 `surges` 省略时沿用单位当前面的能力，空数组可清空单位面自带能力。
@@ -1164,7 +1166,7 @@ type AttackSteps = {
 
 攻击骰取自本次使用的武器或攻击定义，棋子的防御骰取自当前面。攻击物件时按物件的 `attackable` 校验阵营，掷防御骰并加上固定格挡（见第 12 节）。服务器保存骰面和种子。专注加一颗指定绿骰并消费。重掷时由攻击者选择骰子，每颗骰最多重掷一次。涌动待选展示每个能力的花费、预计结果和剩余涌动。攻击者可结束重掷或涌动花费。
 
-精度不足或完全闪避时未命中。服务器先从格挡中扣掉穿透，再计算净伤害。同一击购买多项爆破或顺劈时，各自加总。爆破按指定格查相邻棋子和有生命的可攻击物件；棋子与同格标记物视为相邻，门只与其共边的格相邻。顺劈有合法的其他目标时，攻击者可选择一个或跳过，即使只有一个候选。爆破、顺劈和涌动附带状态都要求主目标实际受到至少 1 点伤害，按伤害替代以后的结果算。伤害被改成 0，或改成疲劳后没有溢出成伤害，都不触发，也不再问顺劈目标。牌面单独写明的效果照常。战役英雄每次攻击可花 1 个涌动使用一次通用恢复，恢复 1 点疲劳。恢复伤害和疲劳可以在未命中时结算。 门为主目标且实际受伤时，爆破只影响与门共边格内的棋子和可受伤物件，包括攻击者自己。门被摧毁时沿用命中前的门边。跨格目标只结算一次。
+精度不足或完全闪避时未命中。服务器先从格挡中扣掉穿透，再计算净伤害。同一击购买多项爆炸或顺劈时，各自加总。爆炸按指定格查相邻棋子和有生命的可攻击物件；棋子与同格标记物视为相邻，门只与其共边的格相邻。顺劈有合法的其他目标时，攻击者可选择一个或跳过，即使只有一个候选。爆炸、顺劈和涌动附带状态都要求主目标实际受到至少 1 点伤害，按伤害替代以后的结果算。伤害被改成 0，或改成疲劳后没有溢出成伤害，都不触发，也不再问顺劈目标。牌面单独写明的效果照常。战役英雄每次攻击可花 1 个涌动使用一次通用恢复，恢复 1 点疲劳。恢复伤害和疲劳可以在未命中时结算。 门为主目标且实际受伤时，爆炸只影响与门共边格内的棋子和可受伤物件，包括攻击者自己。门被摧毁时沿用命中前的门边。跨格目标只结算一次。
 
 `attack.declare.cell` 指定目标的合法占格。同格有多种攻击位置时仍须选择。直接宣告已经在页面确认，服务端不再问。插入行动、追加攻击和指令牌引出的攻击，在武器、目标和位置选定后先停在 `attack.confirm`。选 `attack` 才继续扣行动和攻击额度、处理响应及强化标记。有其他武器、目标或位置可选时可用 `back` 重选。原有的放弃入口不变。中断后重新选格不再确认。
 
@@ -1178,7 +1180,7 @@ type AttackSteps = {
 
 `convertPowerMarker` 为符合条件的强化添加一种支付方式，借来的强化也可以转换。省略 `markerId` 时适用于所有强化种类。可同时提供多种转换方式。确认后从选中的棋子扣除一枚实际标记，只将选中的图标加入本次攻击。
 
-攻击宣告后至结算伤害前，原目标棋子移位或原目标格失效时，只从同一棋子当前合法占格中重选。唯一合法格自动选定，多格沿用 `attack.cell`。测距和爆破中心随之更新，已付费用、骰面和重掷记录保留，不重复宣告。无合法格时不对目标造成伤害。
+攻击宣告后至结算伤害前，原目标棋子移位或原目标格失效时，只从同一棋子当前合法占格中重选。唯一合法格自动选定，多格沿用 `attack.cell`。测距和爆炸中心随之更新，已付费用、骰面和重掷记录保留，不重复宣告。无合法格时不对目标造成伤害。
 
 自动攻击按 `attack.beforeDeclare`、`attack.declare`、`attack.dicePool`、`attack.roll`、重掷、`attack.beforeSurges`、涌动、`defense.resolve`、`attack.resolve`、`attack.damage`、`attack.after` 结算。同一时点按任务、攻击方、防守方处理效果。`attack.declare` 可以用 `setAttackDiceChoice` 覆盖本次攻击的基本骰选择规则。`attack.dicePool` 可以增删或替换攻击骰、防御骰，也可用攻击者当前面的指定属性骰池替换攻击骰。`attack.roll` 之后可以重掷或修正结果，每颗骰最多重掷一次。
 
@@ -1230,7 +1232,7 @@ type AttackSteps = {
 
 `attack.attacker.groupId` 和 `attack.target.groupId` 引用效果座位可见的攻击者和目标棋子所属部署组，可用作 `markerCount.ref` 或 `objectKind: "deploymentGroup"` 的上下文选择器。物件目标没有部署组。
 
-效果可以用 `attack.attacker`、`attack.target`、`attack.targetKind`、`attack.targetCell`、`attack.seat`、`attack.attacker.owner`、`attack.target.owner`、`attack.distance`、`attack.weaponType` 读取本次攻击。`attack.attacker.owner` 和棋子目标的 `attack.target.owner` 是双方座位 ID。攻击物件时没有 `attack.target.owner`。`attack.target.unitDefId` 是目标棋子的单位编号，用来写“除某个单位以外”，例如 `{"type":"not","not":{"type":"compare","ref":"attack.target.unitDefId","operator":"eq","value":"infantry"}}`。攻击物件时同样没有。 `attack.attacker.faction` 读取攻击者单位定义的 `faction`，适用于目标预检和正式攻击窗口。单位没有配置阵营时，该引用缺失。主目标实际承受伤害后，涌动附带的状态在伤害和击败结算后、`attack.after` 效果前施加。结构化爆破和顺劈在主目标承伤后结算。爆破按指定中心和半径查找对象。 `attack.after` 提供 `attack.hit`、`attack.netDamage`、`attack.damageSuffered` 和棋子目标的 `attack.defeated`。棋子实际承受的伤害封顶于其剩余生命，超出的部分只记在 `attack.netDamage`，`attack.damageSuffered` 记实际承受量。如果宣告或掷骰前的效果让目标棋子离场，先处理击败替代和离场，再结束本次攻击。服务器跳过剩余的攻防掷骰流程，直接触发 `attack.after`，此时 `attack.hit` 为 false，`attack.netDamage` 和 `attack.damageSuffered` 为 0。攻击待选与攻击后钩子处理完才触发 `action.after`。整批撤销会退回攻击结果及宣告消耗的行动。
+效果可以用 `attack.attacker`、`attack.target`、`attack.targetKind`、`attack.targetCell`、`attack.seat`、`attack.attacker.owner`、`attack.target.owner`、`attack.distance`、`attack.weaponType` 读取本次攻击。`attack.attacker.owner` 和棋子目标的 `attack.target.owner` 是双方座位 ID。攻击物件时没有 `attack.target.owner`。`attack.target.unitDefId` 是目标棋子的单位编号，用来写“除某个单位以外”，例如 `{"type":"not","not":{"type":"compare","ref":"attack.target.unitDefId","operator":"eq","value":"infantry"}}`。攻击物件时同样没有。 `attack.attacker.faction` 读取攻击者单位定义的 `faction`，适用于目标预检和正式攻击窗口。单位没有配置阵营时，该引用缺失。主目标实际承受伤害后，涌动附带的状态在伤害和击败结算后、`attack.after` 效果前施加。结构化爆炸和顺劈在主目标承伤后结算。爆炸按指定中心和半径查找对象。 `attack.after` 提供 `attack.hit`、`attack.netDamage`、`attack.damageSuffered` 和棋子目标的 `attack.defeated`。棋子实际承受的伤害封顶于其剩余生命，超出的部分只记在 `attack.netDamage`，`attack.damageSuffered` 记实际承受量。如果宣告或掷骰前的效果让目标棋子离场，先处理击败替代和离场，再结束本次攻击。服务器跳过剩余的攻防掷骰流程，直接触发 `attack.after`，此时 `attack.hit` 为 false，`attack.netDamage` 和 `attack.damageSuffered` 为 0。攻击待选与攻击后钩子处理完才触发 `action.after`。整批撤销会退回攻击结果及宣告消耗的行动。
 
 从目标预检到结算，`attack.weaponType` 始终表示这次攻击的类型。`attack.printedWeaponType` 表示所用武器牌原有的攻击类型，没用武器牌时为空。`attack.unitAttackType` 只看攻击者当前单位面的攻击类型，没有骰池和选骰规则时为空。临时改变攻击类型不会改变后两项。`attack.targetHasMelee` 和 `attack.targetHasRanged` 计入目标携带的武器，忽略空骰池的占位类型。
 
@@ -2324,7 +2326,7 @@ type StoryResultDef = {
 
 中立棋子默认免受伤害，攻击、能力和效果的操作目标会过滤它。剧情组 `stats.allowNeutralTargeting: true` 可明确允许它作为目标，`stats.allowNeutralDamage: true` 可明确允许它承受伤害。两项独立配置，默认 `false`，随组实例保存、恢复和撤销。承伤例外仍执行已有的伤害免疫及互动检定限定。攻击候选与提交共用目标保护，剧情伤害、范围伤害、互动检定伤害及疲劳溢出共用承伤保护。
 
-中立组可另设 `stats.neutralAttackSeat`（`p1` 或 `p2`），只允许这一方选它为攻击主目标并结算主伤害。与上面两个宽泛开关互斥。爆破、顺劈和能力仍受保护，相邻健康英雄的免伤照常生效。省略时沿用原规则。
+中立组可另设 `stats.neutralAttackSeat`（`p1` 或 `p2`），只允许这一方选它为攻击主目标并结算主伤害。与上面两个宽泛开关互斥。爆炸、顺劈和能力仍受保护，相邻健康英雄的免伤照常生效。省略时沿用原规则。
 
 任务组可设 `stats.preventMoveAndAttackUntilEventId`，值为本任务的事件 ID。该事件首次触发前，组内棋子不能主动移动或攻击，包括其他效果给予的插入行动。仍可被攻击或被推动，其他限制照常检查。事件内给予的行动已解除此限制。省略时不限制。
 
@@ -2827,21 +2829,21 @@ type StorySideDeck = {
 依据《规则参考手册》第 6、11、20 页，任务规则指定哪类物件能受攻击、生命值和防御。标记物和同格棋子是两个目标。关闭的门仍挡移动、数格和视线。锁门是否打开由任务规则决定。
 
 - 第 6 节标记物定义及第 2 节门边可加 `attackable: {health, attackerSeats?, heroAttackersOnly?, defense?, ignoreFigureBlockers?, ignoreFigureBlockerSeat?}`，`health` 为正整数。场景初始标记、剧本 `token.place` 与 `script.doors[]` 可覆盖为同一结构或用 `null` 关闭攻击能力。门边、门组可加 `locked?: boolean`，默认未锁。一个门组以整扇门记录状态。组有配置时优先用组配置，组未配置时各引用边须使用一致的初值。初始伤害为零。
-- `attackerSeats` 列出可攻击该物件的棋子阵营，值用 `p1`、`p2`。省略或填 `null` 时双方都可攻击，空数组禁止双方选作目标。可另设 `heroAttackersOnly: true` 限定攻击者为战役英雄。两项同时配置时必须都满足。自动攻击和手动攻击都检查这些限制。物件能否承受爆破或由玩家手动记伤，仍按该物件是否有生命判定。
+- `attackerSeats` 列出可攻击该物件的棋子阵营，值用 `p1`、`p2`。省略或填 `null` 时双方都可攻击，空数组禁止双方选作目标。可另设 `heroAttackersOnly: true` 限定攻击者为战役英雄。两项同时配置时必须都满足。自动攻击和手动攻击都检查这些限制。物件能否承受爆炸或由玩家手动记伤，仍按该物件是否有生命判定。
 - `ignoreFigureBlockerSeat` 可填 `p1` 或 `p2`。对该物件的攻击预览、自动攻击和自由掷骰仅忽略指定阵营的棋子遮挡，与攻击方已有的视线例外合并。剧情中不参与阵营判定的棋子仍会挡线。不会腾空门边落点，也不会绕过墙。若同时设 `ignoreFigureBlockers: true`，仍忽略全部棋子。剧本动作 `object.set` 省略此字段时沿用原值，显式填 `null` 时清除阵营例外。
 - `ignoreFigureBlockers: true` 使对该物件的攻击候选预览、目标确认和实际视线检查忽略挡线棋子。墙、关门、阻挡边和地图仍照常遮挡。省略或填 `false` 时按普通视线规则检查。
 - 场景初始标记物可用 `attackTargetRef` 把自己的格作为另一枚标记的附加目标格。填写唯一公开主标记的 `ref`。两者都须公开且正面朝上，附加标记不能自带生命或串联引用。主标记可由剧本稍后设置生命。公开剧本包省略引用名。
-- 桌面附加标记的 `attackTargetId` 是当前主标记的实例编号。主标记移除、不可见、未设生命或翻到背面时省略。点附加格攻击时传主标记编号。攻击列表中同一物件只出现一次，`attack.cell` 通过 `options[].cell` 选择可瞄准的格。只有一个合法格时直接使用。每格独立判距离和视线，忽略该格自身标记的阻挡，保留其他格阻挡。自由掷骰优先采用可见且最近的格，等距时主格优先。多格攻击记录 `targetCell`，伤害、防御和击毁归主标记。爆破从命中格计算，波及同一物件多格只伤一次。其他标记的清理仍由剧本决定。
-- 以格为中心的爆破也伤及与该格相邻的可攻击物件。棋子与同格标记物视为相邻。门的相邻格是与门共边的格，扩大爆破半径时从中心数到其中任一格，再数一步到门。同一对象每次爆破只受一次伤害。
+- 桌面附加标记的 `attackTargetId` 是当前主标记的实例编号。主标记移除、不可见、未设生命或翻到背面时省略。点附加格攻击时传主标记编号。攻击列表中同一物件只出现一次，`attack.cell` 通过 `options[].cell` 选择可瞄准的格。只有一个合法格时直接使用。每格独立判距离和视线，忽略该格自身标记的阻挡，保留其他格阻挡。自由掷骰优先采用可见且最近的格，等距时主格优先。多格攻击记录 `targetCell`，伤害、防御和击毁归主标记。爆炸从命中格计算，波及同一物件多格只伤一次。其他标记的清理仍由剧本决定。
+- 以格为中心的爆炸也伤及与该格相邻的可攻击物件。棋子与同格标记物视为相邻。门的相邻格是与门共边的格，扩大爆炸半径时从中心数到其中任一格，再数一步到门。同一对象每次爆炸只受一次伤害。
 - `defense` 可填 `{block?, dice?, adjacentBlock?: {seat, block, perFigure?, includeSameSpace?}, adjacentHeroTest?}`。固定 `block` 为非负整数，`dice` 填防御骰编号。自动攻击掷骰时，指定阵营若至少有一枚在场且对攻击者可见的棋子相邻，就把 `adjacentBlock.block`（正整数）加一次。设置 `perFigure: true` 后，每枚符合条件的棋子各加一次。标记物按所在格判断相邻。设 `includeSameSpace: true` 时，站在标记物上的棋子也算，默认仍只加一次。门只按棋子是否占用与门共边的格判断。所有格挡一起扣穿透。省略防御时用零格挡和空骰池，现有房间存档也使用此默认值。
-- 战役物件的 `defense.adjacentHeroTest` 可指定 `strength`、`insight` 或 `tech`。物件将受到正伤害时，所有相邻、在场、公开、健康且有该检定能力的英雄各检定一次，要求 1 个成功。每位通过者按自身激活标记总数减伤（含已用），最低减至 0。多格物件只算每位英雄一次。门以占据门边格为准。检定走常规三个时点，`test.kind` 为 `effect`，`test.source` 为 `object.guard`。检定记录属于英雄方。自动攻击的 `damageSuffered` 记录主目标减伤后的实伤，骰面合计不变。爆破和顺劈逐个物件结算。间接伤害全免时不会因承伤揭示暗面标记。手动修正数值不触发。
+- 战役物件的 `defense.adjacentHeroTest` 可指定 `strength`、`insight` 或 `tech`。物件将受到正伤害时，所有相邻、在场、公开、健康且有该检定能力的英雄各检定一次，要求 1 个成功。每位通过者按自身激活标记总数减伤（含已用），最低减至 0。多格物件只算每位英雄一次。门以占据门边格为准。检定走常规三个时点，`test.kind` 为 `effect`，`test.source` 为 `object.guard`。检定记录属于英雄方。自动攻击的 `damageSuffered` 记录主目标减伤后的实伤，骰面合计不变。爆炸和顺劈逐个物件结算。间接伤害全免时不会因承伤揭示暗面标记。手动修正数值不触发。
 - 第 11 节加剧本动作 `object.set {target, attackable?, locked?}`，`target` 用 `{kind: "token", ref}` 或 `{kind: "door", doorId}`，`locked` 只用于门。它可在事件中改变物件生命、攻击规则或锁定，保留已有伤害。只写 `attackable.health` 时沿用当前阵营、防御和忽略棋子遮挡设置。写 `attackerSeats` 或 `defense` 时替换该字段，填 `null` 可恢复默认值。写 `ignoreFigureBlockers` 时替换该字段，填 `false` 恢复普通视线。剧本 `door.set` 仍按任务规则开门、关门或拆除。玩家 `door.toggle` 开普通锁门时返回“门已锁”，走旧 `edgeId` 也判整扇门的设置。配置了 `openSeats` 的门通过 `interact` 花一个行动打开，照常触发开门事件。有效的 `openSeats` 随桌面的门边或 `story.doors` 返回。前端给开门和攻击各自入口。切换地图沿用第 11 节的门状态保留条件，保留同一扇门时一并保留锁定和伤害，重置或换成新门时按新初值布置。
 - `attack.roll` 可提交 `target: {kind: "figure" | "token" | "door", id}`，一次只传 `target` 或旧的 `targetFigureId`。门用第 11 节组 ID，无组的门用边 ID。`Roll` 加可选 `target`，非棋子目标的旧 `targetFigureId` 为 null。服务器只接受在场、可见且可攻击的对象。已打开或已拆除的门不能攻击。防御骰和固定格挡继续由玩家按任务规则填入骰池和修正值，无防御骰可传空数组。
 - 标记物测量用所在格，目标格内的棋子与标记物可分别选择。门的测量候选为所占边相邻的有效格。攻击者站在候选格上时，距离按 1、视线按有。远程攻门只从有视线的门边空格取最近距离，沿途棋子照常挡线。普通近战须与门共边，延伸近战从攻击者数至可见的门边格再加一步。现有骰池、修正和命中判定继续适用。相关规则见《规则参考手册》第 6 页。
 - `attack.apply` 把净伤害加到本次记录的目标实例。目标已离场或被替换时拒绝结算。`Do({type: "object.adjust", target, damage})` 可手动增减标记物或门的伤害，伤害下限为零。攻击和调整日志用对象的可见名称，未揭示的标记物用公开标签。当前可攻击物件在 `TableView.tokens[]`、`story.doors[]` 或无组的 `map.edges[]` 返回 `health`、`damage`。所有门均可返回 `locked`，缺省为未锁。沿用第 8、11 节的暗面投影。
 - 剧本条件 `{type: "retainedSuccesses", id, target: {kind: "token", ref}, op: "eq" | "gte" | "lte", value}` 比较指定互动在当前标记实例上保留的成功数。`id` 指向按引用指定该标记、单独累计成功的互动，`value` 为非负整数。标记不存在时条件不成立。尚未检定或进度已清空时按 0 算。结局奖励按结算当时的进度判断。
 - 攻击使物件伤害达到生命值时，服务器在同一批次中立即摧毁。标记物按 `token.remove` 的 `reason: "destroyed"` 记录并移除，门移除其边并产生开门信号。手动伤害调整仍只修改伤害，不自动摧毁。剧本可用 `{type: "objectDamage", target, op: "eq" | "gte" | "lte", value}` 读取在场物件当前伤害，`target` 用上述剧本引用。还可用 `{type: "objectDamage", target, op: "gte", value: "health"}` 判断达到生命值。任务事件可用标记物 `removed` 且 `reason: "destroyed"`，或门 `opened`、`removed` 条件响应自动摧毁。攻击写入、摧毁与触发的事件沿用第 11 节批次和撤销。
-- `attackable.retainOnDefeat: true` 使物件达到生命值时留在原位，保留实例、引用和互动。攻击和爆破的实得伤害最多为该物件的剩余生命。伤害达到生命值时，物件从攻击和爆破目标中排除，桌面投影返回 `incapacitated: true`，剧本可用 `objectDamage` 判断。手动调伤或剧本改生命后，服务器根据当前值重新判定是否失能。`object.set` 省略该字段时保留当前设置，显式填 `false` 时恢复默认行为。
+- `attackable.retainOnDefeat: true` 使物件达到生命值时留在原位，保留实例、引用和互动。攻击和爆炸的实得伤害最多为该物件的剩余生命。伤害达到生命值时，物件从攻击和爆炸目标中排除，桌面投影返回 `incapacitated: true`，剧本可用 `objectDamage` 判断。手动调伤或剧本改生命后，服务器根据当前值重新判定是否失能。`object.set` 省略该字段时保留当前设置，显式填 `false` 时恢复默认行为。
 - 标记物或门的 `attackable.defense.threatResponse: {cost, block}` 可在 p2 自动宣告攻击后、掷骰前由 p1 响应。两项均为正整数。威胁充足时，p1 收到通用待选 `attack.objectDefense`，可选 `pay` 或 `skip`。付款扣除 `cost` 点威胁并为本次防御加 `block` 点格挡。余额不足时直接继续。待选可重连，费用和伤害随攻击整批撤销。手动掷骰仍由玩家调整费用和结果。
 
 ### 存档版本与冲突

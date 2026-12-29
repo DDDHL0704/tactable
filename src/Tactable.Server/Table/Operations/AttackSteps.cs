@@ -12,6 +12,11 @@ public sealed record AttackSteps(DieSource[] AttackSources, AttackBonus[] Modifi
     public PreviewDie[]? RemovedAttackDice { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PreviewDie[]? RemovedDefenseDice { get; init; }
+
+    internal AttackSteps For(string? seat) => Others.Any(o => o.Audience is not null)
+        ? this with { Others = [.. Others.Where(o => StoryVisibility.Allows(o.Audience, seat))
+            .Select(o => o with { Audience = null })] }
+        : this;
 }
 public sealed record DieSource(int DieIndex, string Source);
 public sealed record StepAccuracy(int Dice, int Modifiers, int Surge, int Total, int? Need);
@@ -20,7 +25,12 @@ public sealed record SpentSurge(string Label, int Cost, int Damage, int Pierce, 
 public sealed record StepDamage(int Dice, int Modifiers, int Surge, int Block, int Pierce, int Net);
 public sealed record StepReroll(int DieIndex, string Seat, string Source, int FromFace, int ToFace);
 public sealed record StepHealth(int Before, int After, int Max, bool Defeated);
-public sealed record StepOther(string FigureId, string Label, int Damage, string Reason);
+public sealed record StepOther([property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FigureId,
+    string Label, int Damage, string Reason)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Audience { get; init; }
+}
 public sealed record StepCondition(string FigureId, string ConditionId, string Change);
 
 internal sealed partial class BoardActions
@@ -35,6 +45,31 @@ internal sealed partial class BoardActions
         var index = board.Rolls.FindIndex(r => r.Id == attackId && (!secondaryOnly || r.TargetFigureId != figureId));
         if (index >= 0 && board.Rolls[index] is { Steps: { } steps } roll)
             board.Rolls[index] = roll with { Steps = change(steps) };
+    }
+
+    private void NoteObjectDamage(AttackTarget target, TokenView? token, string label, int damage, string reason,
+        string? audience, string? attackId)
+    {
+        if (damage <= 0 || attackId is null)
+            return;
+        var index = board.Rolls.FindIndex(r => r.Id == attackId && r.Target != target);
+        if (index < 0 || board.Rolls[index] is not { Steps: { } steps } roll)
+            return;
+
+        // 受伤后标记可能翻面或离场。按受伤时的正面可见范围保存，重连时不再查当前桌面。
+        if (token is not null && !TokenFaces.CanSee(room, board, token, null))
+        {
+            var faces = (TokenFaces.CanSee(room, board, token, "p1"), TokenFaces.CanSee(room, board, token, "p2"));
+            audience = StoryVisibility.Intersect(audience, faces switch
+            {
+                (true, true) => "p2", // 双方可见，旁观者不可见
+                (true, false) => StoryVisibility.Only("p1"),
+                (false, true) => StoryVisibility.Only("p2"),
+                _ => "none"
+            });
+        }
+        var entry = new StepOther(null, label, damage, reason) { Audience = audience };
+        board.Rolls[index] = roll with { Steps = steps with { Others = [.. steps.Others, entry] } };
     }
 
     private AttackBonus[] ResultSources(string attackerId, string? defenderId, AttackPosition position, int fixedBlock,
