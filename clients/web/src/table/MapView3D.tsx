@@ -61,6 +61,8 @@ const FLOOR = 0.03;
 // ---------- 贴图和模型缓存（跨挂载复用，切回 2D 再切回来不用重下） ----------
 
 const imgLoader = new THREE.ImageLoader();
+// 图都在本站。three 默认按跨域取图，会多带一个请求头，浏览器就不认平面地图刚下好的那份，每张板块都要再下一遍。
+delete (imgLoader as { crossOrigin?: string }).crossOrigin;
 const texCache = new Map<string, THREE.Texture>();
 /** 图下载完要做的事：换掉先顶着的地板、顶面。 */
 const texWaiters = new Map<THREE.Texture, (() => void)[]>();
