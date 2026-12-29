@@ -1678,7 +1678,7 @@ class Board3D {
       ring.position.copy(moving.userData.at as THREE.Vector3).setY(0.065);
       this.markLayer.add(ring);
     }
-    for (const c of reach ?? []) this.markLayer.add(flatSquare(c.x + 0.06, c.y + 0.06, 0.88, 0.88, c.canEnd ? REACH : 0xe8b14a, 0.3, 0.05));
+    for (const c of reach ?? []) this.markLayer.add(flatSquare(c.x + 0.06, c.y + 0.06, 0.88, 0.88, c.strain ? 0xff8a3d : c.canEnd ? REACH : 0xe8b14a, 0.3, 0.05));
     for (const c of reach ?? []) if (c.cost >= 0) this.markLayer.add(cellNote(c.x, c.y, String(c.cost), extraTags(c)));
     for (const [x1, y1, x2, y2] of los ?? []) {
       const a = new THREE.Vector3(x1, 0.42, y1);

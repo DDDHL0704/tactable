@@ -140,8 +140,8 @@ export type MapViewProps = {
 
 /** tag：直接写在这片格子角上的短字（困难地形），有它的用琥珀色实线描边。 */
 export type MapHint = { key: string; text: string; cells?: [number, number][]; edgeId?: string; tag?: string };
-/** pick：点一下就走过去或选中的格子，画得比只看范围的醒目。cost 小于 0 是服务器没给花费，不写数字。 */
-export type MapCell = ReachCell & { pick?: boolean };
+/** pick：点一下就走过去或选中的格子，画得比只看范围的醒目。cost 小于 0 是服务器没给花费，不写数字。strain：要补几点疲劳才走得到。 */
+export type MapCell = ReachCell & { pick?: boolean; strain?: number };
 
 type Drag =
   | { kind: "pan"; startX: number; startY: number; tx: number; ty: number; moved: boolean; token?: string; door?: string; rotate?: string; slot?: string }
@@ -1567,7 +1567,7 @@ export function Reach({ cells }: { cells: MapCell[] }) {
       {cells.map((c) => (
         <g key={`${c.x},${c.y}`}>
           {/* 点一下就生效的格子画得比移动范围醒目：在偏蓝的地块上浅色框几乎看不见。 */}
-          <rect className={c.pick ? "reach pick" : c.canEnd ? "reach" : "reach pass"} x={c.x * CELL + 3} y={c.y * CELL + 3} width={CELL - 6} height={CELL - 6} rx={7} />
+          <rect className={c.strain ? "reach pick far" : c.pick ? "reach pick" : c.canEnd ? "reach" : "reach pass"} x={c.x * CELL + 3} y={c.y * CELL + 3} width={CELL - 6} height={CELL - 6} rx={7} />
           {c.cost >= 0 && (
             <text className="reach-cost" x={(c.x + 1) * CELL - 7} y={(c.y + 1) * CELL - 7}>
               {c.cost}
