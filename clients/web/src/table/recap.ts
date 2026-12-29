@@ -58,6 +58,12 @@ const calm = (v: TableView) => v.phase !== "status" && !v.statusStarting && !v.s
 
 type Said = { view: TableView; base: TableView; recap: Recap | null; /** 简报关了，开局还没摆完：摆完再报第几回合。 */ due?: boolean };
 
+/** 刚打开页面。简报读过就不再弹，刷新回来时开局还没摆完、也没人激活过，照样欠着一声先手。 */
+export function firstLook(view: TableView): Said {
+  const opening = view.mode === "campaign" && view.round === 1 && !view.activation && !view.groups.some((g) => g.activated || g.activationsUsed);
+  return { view, base: view, recap: null, due: opening && settingUp(view) };
+}
+
 /** 拿新的一份桌面和说过的比：要说就给出 recap。撤销了连没说完的也不说，从恢复后的桌面重新记；断线补上来的只报第几回合。 */
 export function nextRecap(was: Said, view: TableView): Said {
   const next = turned(was, view);
@@ -79,8 +85,9 @@ function turned({ view: prev, base, recap }: Said, view: TableView): Said {
 
 /** open 是开局关了简报，报一声第几回合，还在摆就等摆完再报；cut 是正说着被攻击、检定打断。 */
 export function useRecap(view: TableView): { recap: Recap | null; open: () => void; done: () => void; cut: () => void } {
-  const ref = useRef<Said>({ view, base: view, recap: null });
+  const ref = useRef<Said>(null!);
   const [, redraw] = useState(0);
+  ref.current ??= firstLook(view);
   // 在渲染里算：它盖着地图时，这一步的变化要从第一次画出来就攒着。
   if (ref.current.view !== view) ref.current = nextRecap(ref.current, view);
   const set = (recap: Recap | null) => {

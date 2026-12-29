@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { isPlain, nextRecap } = await vite.ssrLoadModule("/src/table/recap.ts");
+const { firstLook, isPlain, nextRecap } = await vite.ssrLoadModule("/src/table/recap.ts");
 const { foeTurn, foeView } = await vite.ssrLoadModule("/src/table/foeFixture.ts");
 
 /** 一步步放过去，每一步说了什么。 */
@@ -106,4 +106,15 @@ test("开局还没摆完就关了简报：摆完才报第几回合，只报一�
   const done = nextRecap(still, asking(2, null));
   assert.deepEqual([done.recap.at, done.recap.round, Boolean(done.due)], ["start", first.round, false]);
   assert.equal(nextRecap({ ...done, recap: null }, asking(3, null)).recap, null);
+});
+
+test("开局没摆完时刷新：摆完照样报一次；有人激活过、换过轮再进来就不报", () => {
+  const first = { ...foeView("p2", "round"), mode: "campaign", round: 1, activation: null };
+  const fresh = { ...first, groups: first.groups.map((g) => ({ ...g, activated: false, activationsUsed: 0 })) };
+  const asking = (v, choice) => ({ ...v, action: { ...v.action, choice } });
+  const start = firstLook(asking(fresh, { kind: "x" }));
+  assert.deepEqual([start.recap, start.due], [null, true]);
+  assert.equal(nextRecap(start, { ...asking(fresh, null), seq: fresh.seq + 1 }).recap.round, 1);
+  const used = { ...fresh, groups: fresh.groups.map((g, i) => (i ? g : { ...g, activationsUsed: 1 })) };
+  for (const v of [asking(fresh, null), asking(used, { kind: "x" }), asking({ ...fresh, round: 2 }, { kind: "x" })]) assert.equal(firstLook(v).due, false);
 });
