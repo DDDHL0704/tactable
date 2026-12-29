@@ -1,7 +1,7 @@
 // 战斗过程面板的样例：攻击样例里点了“攻击”以后怎么打，每种打法的骰面都写死，画面每次一样。
 // 重掷、涌动照着点的来，加减在这里算好，和服务器推送的一份桌面同样的形状。
 
-import type { AttackSteps, AttackTarget, ChoiceView, Roll, RollDie, Seat, TableView } from "../api/types";
+import type { AttackSteps, AttackTarget, ChoiceView, LogEntry, Roll, RollDie, Seat, TableView } from "../api/types";
 import { attackPackage, attackPreview } from "./attackFixture";
 
 type Mod = AttackSteps["modifiers"][number];
@@ -139,9 +139,10 @@ function settle(v: TableView, roll: Roll, st: State, log: string): TableView {
   const gone = r.steps!.target?.defeated;
   // 英雄第一次打满是负伤：换一面，伤害清零，人还在原地。
   const hero = v.groups.some((g) => g.heroId && g.figureIds.includes(r.targetFigureId ?? "")) && !v.figures.find((f) => f.id === r.targetFigureId)?.flags.wounded;
+  if (gone) r.steps!.targetOutcome = hero ? "wounded" : "defeated";
   const next: TableView = {
     ...v, seq, rolls,
-    log: [...v.log, { seq, at: new Date().toISOString(), seat: r.seat, text: log, undone: false }],
+    log: [...v.log, { seq, batchId: `b${seq}`, at: new Date().toISOString(), seat: r.seat, text: log, undone: false }],
     action: v.action && { ...v.action, waitingFor: ask?.seat ?? null, choice: ask?.choice },
   };
   if (ask) {
@@ -152,10 +153,18 @@ function settle(v: TableView, roll: Roll, st: State, log: string): TableView {
     const f = v.figures.find((x) => x.id === id);
     return f && `${attackPackage.units.find((u) => u.id === f.unitDefId)?.name} ${f.label}`;
   };
-  const result = r.tally!.hit ? `命中，造成 ${hurt} 点伤害。` : "未命中。";
+  const target = name(r.targetFigureId) ?? r.targetLabel;
+  const net = r.tally!.netDamage;
+  const result = r.tally!.hit ? `命中，造成 ${net} 点伤害。涌动 ${r.tally!.surge}。结算 ${net} 点伤害。 主目标实际受到 ${hurt} 点伤害。` : "未命中。";
+  const line = (text: string, kind?: LogEntry["kind"]): LogEntry => ({ seq, batchId: `b${seq}`, at: next.log.at(-1)!.at, seat: r.seat, text, undone: false, ...(kind ? { kind, rollId: r.id } : {}) });
   return {
     ...next,
-    log: [...next.log, { seq, at: next.log.at(-1)!.at, seat: r.seat, text: `${name(r.attackerFigureId)} 攻击 ${name(r.targetFigureId) ?? r.targetLabel}，${result}`, undone: false }],
+    log: [
+      ...next.log,
+      ...(hurt ? [line(`${target} 受到 ${hurt} 点攻击伤害`, "attack.primary")] : []),
+      ...(gone && r.targetFigureId ? [line(hero ? `${target} 负伤` : `击败 ${target}，移出地图`)] : []),
+      line(`${name(r.attackerFigureId)} 攻击 ${target}，${result}`, "attack.result"),
+    ],
     figures: next.figures.map((f) => {
       const gains = r.steps!.conditions.filter((c) => c.figureId === f.id).map((c) => c.conditionId);
       const extra = r.steps!.others.find((o) => o.figureId === f.id)?.damage ?? 0;

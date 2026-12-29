@@ -1,31 +1,32 @@
-import type { Figure } from "../api/types";
+import type { Figure, Movement } from "../api/types";
 import { combatant, type Lookup } from "./attackPlan";
 import type { Follower } from "./follow";
 import { figureName } from "./labels";
 import type { LogBatch } from "./logBatches";
+import { isKind } from "./logKind";
 import { Portrait } from "./stageParts";
 
 /** 这一步是哪枚棋子做的：走路的、掷骰的，再不然是战报开头写着名字的；部署、出指挥牌这类没有棋子的就没有。 */
 export function actorOf(step: LogBatch, { view, units }: Pick<Lookup, "view" | "units">): Figure | undefined {
   const [first, last] = [step.lines[0].seq, step.lines.at(-1)!.seq];
   const walked = step.lines.find((l) => l.movement?.mode === "move")?.movement!.figureId;
-  const rolled = view.rolls.find((r) => r.seq >= first && r.seq <= last && r.seat === step.seat)?.attackerFigureId;
+  // 战报写着是哪张骰卡的先认它，再按序号找。
+  const theirs = view.rolls.filter((r) => r.seat === step.seat);
+  const rolled = (theirs.find((r) => step.lines.some((l) => l.rollId === r.id)) ?? theirs.find((r) => r.seq >= first && r.seq <= last))?.attackerFigureId;
   const id = walked ?? rolled;
   return view.figures.find((f) => (id ? f.id === id : f.owner === step.seat && step.summary[0].startsWith(`${figureName(f, units)} `)));
 }
 
 /** 走路写走了几格，路线地图上画着，不写坐标；别的照战报。 */
 export function beatLines(step: LogBatch, { view, units }: Pick<Lookup, "view" | "units">): string[] {
-  const walks = new Map(
-    step.lines.flatMap(({ text, movement: m }) => {
-      const f = m?.mode === "move" && view.figures.find((x) => x.id === m.figureId);
-      const cells = new Set(m?.path.map((p) => `${p.x},${p.y}`)).size - 1;
-      return f && cells > 0 ? [[text, `${figureName(f, units)} 移动 ${cells} 格`]] : [];
-    }) as [string, string][],
-  );
+  const walk = (m: Movement | undefined) => {
+    const f = m?.mode === "move" && view.figures.find((x) => x.id === m.figureId);
+    const cells = new Set(m?.path.map((p) => `${p.x},${p.y}`)).size - 1;
+    return f && cells > 0 ? `${figureName(f, units)} 移动 ${cells} 格` : null;
+  };
   // 触发了剧情的，剧情窗口会把带来的变化逐条说，这里只留引出它的那几句。
-  const story = step.summary.findIndex((s) => s.includes("触发剧情「"));
-  return step.summary.slice(0, Math.max(1, story < 0 ? step.summary.length : story)).map((s) => walks.get(s) ?? s);
+  const story = step.from.findIndex((l) => isKind(l, "story.trigger"));
+  return step.summary.slice(0, Math.max(1, story < 0 ? step.summary.length : story)).map((s, i) => walk(step.from[i].movement) ?? s);
 }
 
 const MOST = 3;

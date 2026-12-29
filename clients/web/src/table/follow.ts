@@ -15,7 +15,7 @@ const undoneNow = (prev: LogEntry[], next: LogEntry[]) => next.filter((l) => l.u
 /** prev 到 next 是不是对方走的一步；自己走的、看不出动静的、不止一步的都是 null。me 是空就是旁观，也不排。 */
 export function beatOf(prev: TableView, next: TableView, me: Seat | null): Beat | null {
   if (!me || next.seq === prev.seq || jumped(prev, next)) return null;
-  const step = lastFoeStep(next.log.filter((l) => l.seq > prev.seq), me);
+  const step = lastFoeStep({ log: next.log.filter((l) => l.seq > prev.seq), rolls: next.rolls }, me);
   if (!step) return null;
   const m = diffMoments(prev, next, 0);
   // 攻击和检定有过程面板慢慢演，这里不再等。

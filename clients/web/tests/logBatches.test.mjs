@@ -45,7 +45,7 @@ const hit = (said, net, real) =>
 test("实际扣的和结算的不一样：两个数都写，展开后第一句也一样", () => {
   const said = "重装兵 1 用「长杖」攻击 步兵 1，命中，结算 3，实际扣 2。";
   assert.deepEqual(batch(hit(3, 3, 2)).summary, [said]);
-  const lines = sentences(hit(3, 3, 2));
+  const lines = sentences({ text: hit(3, 3, 2) });
   assert.equal(lines[0], said);
   // 明细照服务器原文，不改。
   assert.deepEqual(lines.slice(-2), ["结算 3 点伤害。", "主目标实际受到 2 点伤害。"]);
@@ -58,4 +58,41 @@ test("伤害被效果改成 0：结论里已经是 0，结算量从明细里取"
 test("两个数相同照旧只写一个", () => {
   assert.deepEqual(batch(hit(3, 3, 3)).summary, ["重装兵 1 用「长杖」攻击 步兵 1，命中，造成 3 点伤害。"]);
   assert.deepEqual(batch(hit(0, 0, 0)).summary, ["重装兵 1 用「长杖」攻击 步兵 1，命中，造成 0 点伤害。"]);
+});
+
+/** 服务器标了种类和骰卡的几行，同一批。 */
+const marked = (...lines) => lines.map((l) => ({ seq: 1, batchId: "b1", at, seat: "p2", undone: false, ...l }));
+const card = (id, net, damageSuffered) => ({ id, steps: { damage: { net } }, damageSuffered });
+
+test("标了骰卡的结论：数从那张骰卡取，措辞变了也认得出", () => {
+  const log = marked(
+    { text: "步兵 1 少了 2 点生命", kind: "attack.primary", rollId: "r1" },
+    { text: "重装兵 1 打中 步兵 1，造成 3 点伤害。涌动 0。", kind: "attack.result", rollId: "r1" },
+  );
+  const [b] = logBatches(log, [card("r2", 9, 1), card("r1", 3, 2)]);
+  assert.deepEqual(b.summary, ["重装兵 1 打中 步兵 1，结算 3，实际扣 2。"]);
+  assert.deepEqual(b.from, [log[1]]);
+  // 骰卡上还没写实际扣了多少，不拿结算的数顶上。
+  assert.deepEqual(logBatches(log, [card("r1", 3, undefined)])[0].summary, ["重装兵 1 打中 步兵 1，造成 3 点伤害。"]);
+});
+
+test("骰卡滚出列表后，同一条战报还是原来的说法", () => {
+  const log = (rollId) => marked({ text: "步兵 1 受到 2 点攻击伤害", kind: "attack.primary", rollId }, { text: hit(3, 3, 2), kind: "attack.result", rollId });
+  const before = logBatches(log("r1"), [card("r1", 3, 2)])[0].summary;
+  assert.deepEqual(before, ["重装兵 1 用「长杖」攻击 步兵 1，命中，结算 3，实际扣 2。"]);
+  assert.deepEqual(logBatches(log(undefined), [])[0].summary, before);
+});
+
+test("一批里打了两次：只藏看得到结论的那一次", () => {
+  const log = marked(
+    { text: "步兵 1 受到 1 点攻击伤害", kind: "attack.primary", rollId: "r2" },
+    { text: "步兵 1 受到 2 点攻击伤害", kind: "attack.primary", rollId: "r1" },
+    { text: hit(2, 2, 2), kind: "attack.result", rollId: "r1" },
+  );
+  assert.deepEqual(logBatches(log, [card("r1", 2, 2), card("r2", 1, 1)])[0].summary, ["步兵 1 受到 1 点攻击伤害", "重装兵 1 用「长杖」攻击 步兵 1，命中，造成 2 点伤害。"]);
+});
+
+test("标了别的种类的行，不因为措辞像就当成攻击结论", () => {
+  const log = marked({ text: "步兵 1 受到 2 点攻击伤害" }, { text: "触发剧情「甲 攻击 乙，命中」。", kind: "story.trigger" });
+  assert.deepEqual(logBatches(log)[0].summary, ["步兵 1 受到 2 点攻击伤害", "触发剧情「甲 攻击 乙，命中」。"]);
 });

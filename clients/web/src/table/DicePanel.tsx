@@ -7,6 +7,7 @@ import { figureFace } from "./activation";
 import { fallOf, isBattle, isStaged, shortResult } from "./battle";
 import { hintsFor } from "./conditionHints";
 import { attributeName, figureName, surgeText, zhName } from "./labels";
+import { roundTurned } from "./logKind";
 import { landTimes, reducedMotion } from "./moments";
 import { scrollOffset } from "./scroll";
 import { targetName } from "./objects";
@@ -347,13 +348,10 @@ export function DicePanel({ view, pkg, units, run, compact, onExpand, fold, slot
   useEffect(() => {
     if (movedOn && latest) setDoneRoll(latest.id);
   }, [movedOn, latest]);
-  // 换了回合或进了状态阶段（这次掷骰之后日志里有“进入第 N 回合”“进入状态阶段”），或者分出了胜负，上一轮的战果也收起：
-  // 新回合开头、状态阶段摆增援、结局画面都不再被旧骰卡挡住。
-  // 日志的 seq 和掷骰的 seq 是同一个操作序号；这里认的是服务器写的回合切换那句话，措辞改了这条就退回到原来的收法。
-  // 用 >=：最后一次攻击用完行动时，服务器在同一个操作里结束激活、进状态阶段，两边序号相同。
-  const roundTurned = Boolean(latest && view.log.some((l) => l.seq >= latest.seq && !l.undone && /进入第 \d+ 回合|进入状态阶段/.test(l.text)));
+  // 换了回合或进了状态阶段，或者分出了胜负，上一轮的战果也收起：新回合开头、状态阶段摆增援、结局画面都不再被旧骰卡挡住。
+  const turned = Boolean(latest && roundTurned(latest, view.log));
   const over = view.action?.phase === "ended";
-  const stale = !choiceRoll && latest && (movedOn || doneRoll === latest.id || roundTurned || over) && !open;
+  const stale = !choiceRoll && latest && (movedOn || doneRoll === latest.id || turned || over) && !open;
   // 地图窄时自己收起的那张骰卡：记下是哪张，来了新的掷骰就换成新卡照常展开。
   const [folded, setFolded] = useState<string | null>(null);
   useLayoutEffect(() => {

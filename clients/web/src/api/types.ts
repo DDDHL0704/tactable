@@ -565,6 +565,8 @@ export type Roll = {
 };
 /** 攻击步骤。dieIndex 是 Roll.dice 的下标。 */
 export type AttackSteps = {
+  /** 主目标真的负伤、退出、被击败或摧毁了才有；可能在反击之后才补上。被放在一旁时没有，旧记录也没有。 */
+  targetOutcome?: "wounded" | "withdrawn" | "defeated";
   /** 额外骰子的来源。 */
   attackSources: { dieIndex: number; source: string }[];
   /** 规则或玩家拿掉、没掷的骰子，和预览里的一样。 */
@@ -581,7 +583,21 @@ export type AttackSteps = {
   conditions: { figureId: string; conditionId: string; change: "gained" | "removed" }[];
 };
 /** batchId：一次操作和它引出的剧本连锁共用（契约第 7 节），日志按它折叠成一批。旧日志没有。 */
-export type LogEntry = { seq: number; batchId?: string; at: string; seat: Seat | null; text: string; undone: boolean; movement?: Movement };
+export type LogEntry = {
+  seq: number;
+  batchId?: string;
+  at: string;
+  seat: Seat | null;
+  text: string;
+  undone: boolean;
+  movement?: Movement;
+  /** 只有这几种行带，别的行和旧记录都没有（看 logKind.ts）。 */
+  kind?: "attack.result" | "attack.primary" | "check.result" | "undo" | "round.start" | "round.status" | "story.trigger" | "agenda.reveal" | "score.tie";
+  /** 这条结论说的是哪张骰卡。骰卡只留最近 20 张，自己看不到那张时也没有。 */
+  rollId?: string;
+  /** 撤销那一行撤掉的是第几步。被撤的行看 undone。 */
+  undoneSeq?: number;
+};
 /** 移动点花费：cost 是总数，已经含困难地形和穿过敌方占格多花的。 */
 export type MovementCost = { cost: number; difficultExtra: number; enemyExtra: number };
 /** 一次位移的路线：从起点开始每步一项，坐标是底座左上格。place（直接放置）只有起点和终点，备战区坐标为 null。 */

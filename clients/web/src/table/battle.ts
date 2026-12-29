@@ -92,14 +92,20 @@ export function suffered(r: Roll): number | null {
   return r.damageSuffered ?? (r.tally?.hit === false ? 0 : (r.tally?.netDamage ?? null));
 }
 
+const OUTCOME = { wounded: "负伤", withdrawn: "退出", defeated: "击败" } as const;
+
 /**
- * 这一下把目标打成了什么样，服务器写进日志：“某某 负伤”“某某 退出”“击败 某某，移出地图”。措辞对不上就不写。
+ * 这一下把目标打成了什么样。骰卡上写着就照骰卡；战报里有这张骰卡的结论、骰卡上却没写，就是没倒下（或者还没定）。
+ * 旧记录两样都没有，从日志里认：“某某 负伤”“某某 退出”“击败 某某，移出地图”，措辞对不上就不写。
  * 中间停下来重掷、花涌动时，结算比掷骰晚几步：认写着“主目标实际受到”的那一步。
  */
-export function fallOf(r: Roll, view: TableView): "负伤" | "退出" | "击败" | null {
+export function fallOf(r: Roll, view: TableView): "负伤" | "退出" | "击败" | "摧毁" | null {
+  const outcome = r.steps?.targetOutcome;
+  if (outcome) return outcome === "defeated" && r.target && r.target.kind !== "figure" ? "摧毁" : OUTCOME[outcome];
+  if (view.log.some((l) => !l.undone && l.kind === "attack.result" && l.rollId === r.id)) return null;
   const name = (r.targetFigureId && view.figures.find((f) => f.id === r.targetFigureId)?.label) || r.targetLabel;
   if (!name) return null;
-  const done = view.log.find((l) => l.seq >= r.seq && !l.undone && l.text.includes("主目标实际受到"))?.seq ?? r.seq;
+  const done = view.log.find((l) => l.seq >= r.seq && !l.undone && !l.kind && l.text.includes("主目标实际受到"))?.seq ?? r.seq;
   for (const l of view.log) {
     if (l.seq !== done || l.undone) continue;
     if (l.text === `${name} 负伤`) return "负伤";
