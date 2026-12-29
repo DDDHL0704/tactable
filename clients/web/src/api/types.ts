@@ -638,6 +638,10 @@ export type TableView = {
    * 看得到的一步带发起座位、批次号和序号，用它们在本席日志里找那一步；对方的私有操作和旧操作只有确认用的 id。
    */
   undoTarget?: { id: string; seat?: Seat; batchId?: string; seq?: number };
+  /** 正等着另一席答复的撤销请求，两席都看得到。答复、收回都不动 seq。旧服务器没有，点撤销就直接撤。 */
+  undoRequest?: { requestId: string; requester: Seat; targetId: string; summary: string };
+  /** 上一次请求的结局，只给发起的一席，下一步操作后清掉。 */
+  undoResult?: { requestId: string; status: "accepted" | "declined" | "cancelled" | "expired" };
   /** 战役这一轮进状态阶段威胁会涨多少，已算上等级、盟友追加和上限。0 是确定不涨；服务器算不准就不给。 */
   threatPerRound?: number | null;
   /**
