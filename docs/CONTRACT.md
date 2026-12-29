@@ -557,7 +557,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `effect.activate` 在棋子激活期间提供 `activation.figure`、`activation.seat`、`activation.groupId`、`activation.hero`、`activation.damage` 和 `activation.tokens`。后两个分别读取棋子累计承受的伤害和组的激活标记总数。场景、任务和故事书的主动效果只能由当前激活棋子的所属方发动。以这些来源配置时，`target.kind: "self"` 指当前激活棋子。 棋子激活期间，单位来源的能力只列当前行动棋子自己的。
 - 场景、任务和故事书来源在单独的 `effect.activate` 时点可用 `source.activationActor: true`。当前激活且未失能的棋子成为 `source.figure`，由其所属座位发动，棋子费用和使用次数按该实例结算。效果保留任务规则的优先级。
 - `context` 目标的 `selector` 是执行上下文中的对象引用。 `marker.figure` 指花费或移除标记的棋子。 `defeat.figure` 指待击败棋子，`iteration.target` 指当前遍历对象，也可在 `compare` 中按编号与已选数组比较。`choice.<id>` 引用同一效果中已完成的 `choose`，`attack.attacker` 和 `attack.target` 引用当前攻击对象。距离和相邻筛选的 `anchor` 可以指定同类引用，省略时以来源棋子为中心。关系以来源所属方判定。执行器确认引用有效且对象类型符合操作要求。
-- 进入 `attack.resolve` 时，`attack.netDamage` 是花完电和处理完防御效果后，按当前骰面算出的主目标净伤害。失手或避开为 0。这个数只用于判断此时是否询问，之后的修正和伤害替代仍照常结算。
+- 进入 `attack.resolve` 时，`attack.netDamage` 是花完电、处理完防御效果和无需付费或选择的最低命中距离限制后，按当前骰面算出的主目标净伤害。失手或避开为 0。这个数只用于判断此时是否询问，之后的修正和伤害替代仍照常结算。
 - `attack.damage` 和 `attack.after` 时点可用 `attack.hit`、`attack.damage`、`attack.netDamage`、`attack.surge`、`attack.netSurge`、`attack.accuracy`、`attack.block`、`attack.evade` 和 `attack.dodge` 读取本次攻防结果。`attack.damage` 引用是总伤害图标数，`attack.netDamage` 是替代前的净伤害。`attack.after` 另提供 `attack.damageSuffered`，读取主目标实际承受的伤害，`attack.damagedFigures` 列出本次攻击实际造成伤害的棋子 ID，包含爆炸、顺劈和疲劳溢出，同一棋子只列一次，未造成伤害时为空数组。`attack.target.conditionsApplied` 列出本次攻击对主目标新施加的状态 ID。`attack.target.conditionApplied.<状态编号>` 可用于 `compare`，返回该状态是否在本次攻击中新施加到主目标。`attack.damagedFigures` 可用作 `forEachTarget` 的 `context` 选择器。数值可作为参数的 `{"ref":"..."}`，这些引用也可用于 `compare`。
 - 自动效果可用 `completion` 在实际生效并完成全部操作后发出 `effect.after`。该窗口可读取 `effect.id`、`effect.figure`、`effect.seat` 及原窗口上下文。设置 `completion.targetRef` 可把 `choice.<id>` 等引用传给响应作为 `effect.target`。该引用没有实际值时不发窗口。窗口沿用原效果的可见范围。
 - 攻击效果的顶层 `conditions`（含嵌套逻辑）可用 `compare.ref` 读取 `attack.targetSawAttackerAtActivationStart`。它按目标看向攻击者的方向，记录本次棋子激活开始、任何开始效果执行前的视线。插入行动沿用外层激活。目标是物件、任一棋子当时不在场或没有快照时不返回布尔值。仅当前内容有该条件时记录，卡牌来源还须已在场上正面启用。快照随激活保存和撤销。
@@ -1183,7 +1183,7 @@ type AttackSteps = {
 
 `attack.weapon`、`attack.target`、`attack.cell`、`attack.confirm`、`attack.dice`、`attack.powerMarker` 和 `attack.redirect` 待选的 `action.choice.attack?: {attackerFigureId, target?: {kind, id}, weaponCardId?, cell?: {x, y}}` 只给已经确定的信息。等待方也能看到，攻击者或目标不可见时省略。回答方的 `attack.target` 选项另带 `target: {kind, id}`。在这些待选中调用 `QueryAttackPreview` 时沿用当前攻击的武器、骰子和效果修正。逐颗选骰仍用待选回答。
 
-攻击中的能力选项可带三项提示，只发给回答席。掷骰后、花电前的 `maxDamage` 按当前骰面和可见的电能力取最大净伤害，未计入这次尚未选择的能力、后续重掷和伤害替代。攻击方选择附加爆炸或顺劈时，`blastTargets` 列出当前可能波及的可见目标，`cleaveTargets` 列出当前可选的可见目标。空数组表示当前没有目标，省略表示未给提示。最终范围按实际结算。
+攻击中的能力选项可带三项提示，只发给回答席。可跳过的直接选择也给每个实际选项附上可见的最高伤害，跳过项不带。掷骰后、花电前的 `maxDamage` 按当前骰面和可见的电能力取最大净伤害，未计入这次尚未选择的能力、后续重掷和伤害替代。攻击方选择附加爆炸或顺劈时，`blastTargets` 列出当前可能波及的可见目标，`cleaveTargets` 列出当前可选的可见目标。空数组表示当前没有目标，省略表示未给提示。最终范围按实际结算。
 
 只有回答席收到选项和 `purpose`。通用待选可用它区分重掷、改骰和防御骰处理。指向格子的选项给本席可见的 `cell`。互动选项指向在地标记时另带 `tokenId`，被携带的标记和棋子目标不带这个字段。选已掷出的骰时，`dieIndex` 从 0 起，对应关联骰卡的 dice，横置牌改面也带这个序号。挑骰种或骰面时 `dieId` 指骰种。掷前移骰、选换出或换入的骰子时，能确定单一骰种的只给 `dieId`，不给 `dieIndex`。选面时数字 id 为从 0 起的面号。付款、放弃、跳过、结束不带骰子字段。电能力给出实际 `surgeCost`，免费也给 0，结束项省略。仍按原选项 id 作答。旧待选可缺这些字段。
 

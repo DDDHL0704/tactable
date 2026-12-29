@@ -2382,7 +2382,11 @@ public sealed class AttackPipelineTests
                 package["effects"] = JsonNode.Parse("""
                     [{"id":"accuracy-floor","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
                       "mode":"triggered","timing":["attack.resolve"],
-                      "operations":[{"type":"requireAttackAccuracy","amount":1}]}]
+                      "operations":[{"type":"requireAttackAccuracy","amount":1}]},
+                     {"id":"on-positive","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                      "mode":"activated","timing":["attack.resolve"],
+                      "conditions":{"type":"compare","ref":"attack.netDamage","operator":"gt","value":0},
+                      "operations":[{"type":"addBlast","amount":1}]}]
                     """);
         });
         await using var attacker = new TableSession(app);
@@ -2400,6 +2404,12 @@ public sealed class AttackPipelineTests
         if (resolved.Action.Choice?.Kind == "surge")
             resolved = await attacker.Apply(Choose(resolved, "finish"), token);
 
+        if (useEffect && hit)
+        {
+            Assert.Equal("effect", resolved.Action.Choice?.Kind);
+            resolved = await attacker.Apply(Choose(resolved, "@skip"), token);
+        }
+        Assert.Null(resolved.Action.Choice);
         var roll = Assert.Single(resolved.Rolls);
         Assert.True(roll.Applied);
         Assert.Equal(requiredAccuracy, roll.RequiredAccuracy);
@@ -2622,6 +2632,9 @@ public sealed class AttackPipelineTests
             Assert.Equal("p2", afterReroll.Action.WaitingFor);
             var conversion = await defender.View(view => view.Seq == afterReroll.Seq
                 && view.Action.Choice?.Kind == "effect", token);
+            var options = conversion.Action.Choice!.Options!;
+            Assert.NotNull(options.Single(o => o.Id == "1").MaxDamage);
+            Assert.Null(options.Single(o => o.Id == "@skip").MaxDamage);
             await defender.Apply(Choose(conversion, "1"), token);
             surge = await attacker.View(view => view.Action.Choice?.Kind == "surge", token);
         }

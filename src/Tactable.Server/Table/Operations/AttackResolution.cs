@@ -474,10 +474,12 @@ internal sealed partial class BoardActions
         if (PauseForAttackRerolls(rules, RuleTiming.DefenseResolve))
             return;
         ApplyAttackResultModifiers(rules);
+        var window = AttackWindow();
+        rules.ApplyAccuracyRequirements(new(RuleTiming.AttackResolve, CurrentAttack.Id,
+            JsonSerializer.SerializeToElement(window, Database.Json), rules.Seat));
         // 穿透和电已定。只给这一轮询问算净伤害，后续效果和伤害替代仍由正式结算处理。
         var roll = CurrentAttackRoll;
         var outcome = ResolveAttack(roll, SurgeAbilities(roll.Target!.Kind == "figure"), CurrentAttack.Purchases).Outcome!;
-        var window = AttackWindow();
         window.Values!["attack.netDamage"] = JsonSerializer.SerializeToElement(HarmsPrimary(outcome) ? outcome.Damage : 0);
         EffectRuntime.Enqueue(rules, RuleTiming.AttackResolve, CurrentAttack.Id, window);
     }
