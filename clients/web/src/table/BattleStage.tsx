@@ -4,12 +4,12 @@ import { IconMelee, IconRanged } from "../ui/icons";
 import { playCue } from "../ui/sound";
 import { Side } from "./AttackConfirm";
 import { combatant, nobody, removedDice, roller, unquoted, type Lookup } from "./attackPlan";
-import { conclusion, currentBattle, damageTerms, fallOf, fateNote, hitLine, isCounted, isStaged, LAST_STEP, lifeChange, surgeLine, trackSeen, type ChoiceOption } from "./battle";
+import { conclusion, currentBattle, damageTerms, fallOf, fateNote, hitLine, isCounted, isStaged, LAST_STEP, lifeChange, surgeLine, trackSeen } from "./battle";
 import { CheckStage } from "./CheckStage";
-import { optionLabel, optionParts, surgeResult } from "./choiceText";
+import { optionParts, surgeCostOf, surgeEnd, surgeResult } from "./choiceText";
 import { faceText, useRollAnimation, weaponName, type RollAnim } from "./DicePanel";
 import { attributeName, figureName, zhName } from "./labels";
-import { asking, RerollRow, StageDice, StageShell, useStage } from "./StageShell";
+import { asking, RerollRow, StageDice, StageShell, usePickedDie, useStage } from "./StageShell";
 import { Extras, LifeBar, StageRow, Sum } from "./stageParts";
 import { SurgeIcon } from "./UnitStats";
 import { weaponLabel } from "./weapons";
@@ -149,6 +149,7 @@ function Stage({ look, battle, choice, panel, sending, onResolve, name, still, r
   // 轮到我：重掷直接点骰子，涌动在涌动那一行，别的用平常的待选区。没结算完才归这个面板管。
   const ask = asking(choice, r, [me.name, foe.name], view, name);
   const surging = ask.mine?.kind === "surge";
+  const pick = usePickedDie(ask);
 
   const weapon = weaponName(r, view, pkg);
   const armed = weapon && weaponLabel(weapon, view.zones, pkg.cards, r.weaponCardId!);
@@ -156,7 +157,7 @@ function Stage({ look, battle, choice, panel, sending, onResolve, name, still, r
   const distance = r.measure?.distance ?? null;
   const pool = (side: "attack" | "defense") => (
     <div className={side === "defense" ? "duel-pool foe" : "duel-pool"}>
-      <StageDice roll={r} pool={side} dice={pkg.dice} rolling={rolling} reroll={step > 0 ? ask.reroll : undefined} sending={sending} onResolve={onResolve} empty={side === "defense" ? "没有防御骰" : "没有骰子"} />
+      <StageDice roll={r} pool={side} dice={pkg.dice} rolling={rolling} reroll={step > 0 ? ask.reroll : undefined} pick={pick} sending={sending} onResolve={onResolve} empty={side === "defense" ? "没有防御骰" : "没有骰子"} />
       {step > 0 && <Extras items={diceNotes(r, side, look)} dice={pkg.dice} />}
     </div>
   );
@@ -177,7 +178,7 @@ function Stage({ look, battle, choice, panel, sending, onResolve, name, still, r
       </div>
 
       <div className="duel-rows battle">
-        {step > 0 && ask.reroll.size > 0 && <RerollRow ask={ask} options={ask.others} sending={sending} onResolve={onResolve} />}
+        {step > 0 && ask.reroll.size > 0 && <RerollRow ask={ask} options={ask.others} ways={pick.ways} sending={sending} onResolve={onResolve} />}
         <StageRow name="命中" shown={step >= 1} value={step >= 1 && hit.hit !== null && (hit.hit ? "命中" : "未命中")} tone={hit.hit === false ? "bad" : "good"}>
           {step >= 1 && hit.text}
           {step >= 1 && hit.why && <p className="duel-why">{hit.why}</p>}
@@ -194,7 +195,7 @@ function Stage({ look, battle, choice, panel, sending, onResolve, name, still, r
               ))}
             </ul>
           )}
-          {step >= 2 && surging && <SurgeButtons choice={ask.mine!} sending={sending} onResolve={onResolve} />}
+          {step >= 2 && surging && <SurgeButtons choice={ask.mine!} left={r.steps?.surge.left} sending={sending} onResolve={onResolve} />}
         </StageRow>
         <StageRow name="伤害" shown={step >= 3 && counted} value={step >= 3 && counted && <>{damage.net}<small className="unit">点</small></>}>
           {step >= 3 && counted &&
@@ -250,16 +251,16 @@ const Cost = ({ n }: { n: number }) => (
 );
 
 /** 花涌动的按钮：花几点、换什么，下面写选了以后会怎样。 */
-function SurgeButtons({ choice, sending, onResolve }: { choice: ChoiceView; sending: boolean; onResolve: (id: string) => void }) {
+function SurgeButtons({ choice, left, sending, onResolve }: { choice: ChoiceView; left: number | undefined; sending: boolean; onResolve: (id: string) => void }) {
   return (
     <span className="duel-options surge">
-      {(choice.options ?? []).map((o: ChoiceOption) => {
-        const cost = Number(/^花 (\d+) 点：/.exec(o.label)?.[1] ?? 0);
+      {(choice.options ?? []).map((o) => {
+        const cost = surgeCostOf(o);
         return (
-          <button key={o.id} type="button" className={cost ? undefined : "pass"} disabled={sending} onClick={() => onResolve(o.id)}>
+          <button key={o.id} type="button" className={cost === null ? "pass" : undefined} disabled={sending} onClick={() => onResolve(o.id)}>
             <span>
-              {cost > 0 && <Cost n={cost} />}
-              {cost > 0 ? unquoted(optionParts(o.label, false)[1]) : optionLabel(o.label, choice.prompt)}
+              {cost === 0 ? <em>免费</em> : cost !== null && <Cost n={cost} />}
+              {cost === null ? surgeEnd(o.label, left) : unquoted(optionParts(o.label, false)[1])}
             </span>
             {o.preview && <small>{surgeResult(o.preview)}</small>}
           </button>

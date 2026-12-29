@@ -93,7 +93,7 @@ export function checkView(scene: string | undefined, you: Seat): TableView {
 
 export const checkPreview = (v: TableView, r: InteractionPreviewRequest): InteractionPreview | null => {
   const found = DEEDS[r.target.id];
-  return found ? { viewOrder: v.viewOrder ?? 0, canSubmit: true, options: found.deeds.map(({ script: _, ...o }) => o), notes: found.notes, ...(found.truth !== undefined ? { undecided: true as const } : {}) } : null;
+  return found ? { viewOrder: v.viewOrder ?? v.seq, canSubmit: true, options: found.deeds.map(({ script: _, ...o }, i) => (found.deeds.length > 1 && found.truth === undefined ? { ...o, optionId: String(i) } : o)), notes: found.notes, ...(found.truth !== undefined ? { undecided: true as const } : {}) } : null;
 };
 
 const surge = (dieId: string, face: number) => attackPackage.dice.find((d) => d.id === dieId)?.faces[face]?.surge ?? 0;
@@ -119,11 +119,11 @@ function settle(v: TableView, roll: Roll, st: State, note: string): TableView {
   const test = tested(roll, st.deed);
   const ask = !st.deed.script.reroll ? null : st.reroll ? "die" : roll.dice.some((d) => d.rerolled) ? null : "pay";
   const id = `${roll.id}:${seq}`;
-  const base = { id, kind: "interact.check", rollId: roll.id };
-  const open = roll.dice.flatMap((d, i) => (d.rerolled ? [] : [{ id: String(i), label: `重掷第 ${i + 1} 颗骰` }]));
+  const base = { id, rollId: roll.id };
+  const open = roll.dice.flatMap((d, i) => (d.rerolled ? [] : [{ id: String(i), label: `重掷第 ${i + 1} 颗骰`, dieIndex: i }]));
   const choice: ChoiceView | undefined =
-    ask === "pay" ? { ...base, prompt: "是否承受 1 点疲劳并重掷任意数量的骰？", optionCount: 2, options: [{ id: "skip", label: "不重掷" }, { id: "pay", label: "承受 1 点疲劳并重掷" }] }
-    : ask === "die" && open.length ? { ...base, prompt: "请选择一颗尚未重掷的检定骰，或结束重掷", optionCount: open.length + 1, options: [...open, { id: "finish", label: "结束重掷" }] }
+    ask === "pay" ? { ...base, kind: "interact.checkStrainReroll", prompt: "是否承受 1 点疲劳并重掷任意数量的骰？", optionCount: 2, options: [{ id: "skip", label: "不重掷" }, { id: "pay", label: "承受 1 点疲劳并重掷" }] }
+    : ask === "die" && open.length ? { ...base, kind: "interact.checkRerollDie", prompt: "请选择一颗尚未重掷的检定骰，或结束重掷", optionCount: open.length + 1, options: [...open, { id: "finish", label: "结束重掷" }] }
     : undefined;
   if (choice) going.set(id, st);
   const r = { ...roll, test, applied: !choice };

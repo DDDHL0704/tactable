@@ -15,7 +15,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { optionLabel, optionParts, surgeResult } = await vite.ssrLoadModule("/src/table/choiceText.ts");
+const { optionParts, surgeCostOf, surgeEnd, surgeResult } = await vite.ssrLoadModule("/src/table/choiceText.ts");
 const { scrollOffset } = await vite.ssrLoadModule("/src/table/scroll.ts");
 const { LayerMenu } = await vite.ssrLoadModule("/src/table/LayerMenu.tsx");
 
@@ -35,10 +35,19 @@ test("过程面板里花涌动的按钮只写结果，不重复掷出、抵掉�
 });
 
 test("还有涌动没花，结束按钮写明放弃几点", () => {
-  assert.equal(optionLabel("结束花费", "剩余 2 点涌动，请选择花法"), "放弃剩余 2 点");
-  assert.equal(optionLabel("结束花费", "剩余 0 点涌动，请选择花法"), "结束花费");
-  assert.equal(optionLabel("结束花费", undefined), "结束花费");
-  assert.equal(optionLabel("不使用", "剩余 2 点涌动，请选择花法"), "不使用");
+  assert.equal(surgeEnd("结束花费", 2), "放弃剩余 2 点");
+  assert.equal(surgeEnd("结束花费", 0), "结束花费");
+  // 旧骰卡没有逐步明细：不知道剩几点，不当成没有剩。
+  assert.equal(surgeEnd("结束花费", undefined), "结束花费");
+});
+
+test("花几点涌动看服务器给的数，免费的和结束那一项分得开", () => {
+  assert.equal(surgeCostOf({ id: "0", label: "花 2 点：流血", surgeCost: 2 }), 2);
+  assert.equal(surgeCostOf({ id: "1", label: "花 0 点：穿透 1", surgeCost: 0 }), 0);
+  assert.equal(surgeCostOf({ id: "finish", label: "结束花费" }), null);
+  // 旧待选没带费用，从文字里认。
+  assert.equal(surgeCostOf({ id: "0", label: "花 2 点：流血" }), 2);
+  assert.equal(surgeCostOf({ id: "1", label: "花 0 点：穿透 1" }), 0);
 });
 
 test("结论在骰卡外面才滚，滚到刚好露全", () => {

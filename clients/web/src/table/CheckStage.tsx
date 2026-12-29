@@ -3,9 +3,10 @@ import { playCue } from "../ui/sound";
 import { Side } from "./AttackConfirm";
 import { nobody, roller, checkTarget } from "./attackPlan";
 import type { BattleStageProps } from "./BattleStage";
+import { diceUse } from "./choiceDice";
 import { CHECK_STEPS, checkConclusion, checkResults, checkTerms, keptText } from "./checkPlan";
 import { attributeName } from "./labels";
-import { asking, RerollRow, StageDice, StageShell, useStage } from "./StageShell";
+import { asking, RerollRow, StageDice, StageShell, usePickedDie, useStage } from "./StageShell";
 import { Pips, StageRow, Sum } from "./stageParts";
 import { SurgeIcon } from "./UnitStats";
 
@@ -21,7 +22,8 @@ export function CheckStage({ look, battle, choice, panel, sending, onResolve, na
   const ask = asking(choice, r, [me.name, foe?.name ?? ""], view, name);
   const what = `${attributeName(r.label)}检定`;
   // 问要不要付疲劳重掷时还没轮到点骰子，两个选项也摆在这一行，挨着“差几个”好判断。
-  const paying = ask.mine && !ask.reroll.size && ask.mine.prompt?.includes("重掷") ? (ask.mine.options ?? []) : null;
+  const paying = ask.mine && diceUse(ask.mine) === "askReroll" ? (ask.mine.options ?? []) : null;
+  const pick = usePickedDie(ask);
   const results = checkResults(r, view);
   const kept = keptText(t);
   const short = t.required - t.total;
@@ -38,12 +40,12 @@ export function CheckStage({ look, battle, choice, panel, sending, onResolve, na
         </span>
         {foe && <Side who={foe} foe />}
         <div className="duel-pool wide">
-          <StageDice roll={r} pool="test" dice={pkg.dice} rolling={rolling} reroll={step > 0 ? ask.reroll : undefined} sending={sending} onResolve={onResolve} empty={t.automaticSuccesses === undefined ? "没有骰子" : "没有这项属性的骰子，按固定成功数算"} />
+          <StageDice roll={r} pool="test" dice={pkg.dice} rolling={rolling} reroll={step > 0 ? ask.reroll : undefined} pick={pick} sending={sending} onResolve={onResolve} empty={t.automaticSuccesses === undefined ? "没有骰子" : "没有这项属性的骰子，按固定成功数算"} />
         </div>
       </div>
 
       <div className="duel-rows battle">
-        {step > 0 && (ask.reroll.size > 0 || paying) && <RerollRow ask={ask} options={paying ?? ask.others} sending={sending} onResolve={onResolve} />}
+        {step > 0 && (ask.reroll.size > 0 || paying) && <RerollRow ask={ask} options={paying ?? ask.others} ways={pick.ways} sending={sending} onResolve={onResolve} />}
         <StageRow name="成功" shown={step >= 1} value={step >= 1 && <>{t.total}<small className="unit">个</small></>}>
           {step >= 1 && <Sum terms={checkTerms(t)} />}
         </StageRow>

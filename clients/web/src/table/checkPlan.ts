@@ -1,6 +1,6 @@
 // 检定面板写的字：成功数怎么加出来的，差几个，过了带来什么。数字都来自服务器，这里只组织文字，不推算规则。
 
-import type { InteractionOptionPreview, InteractionPreview, Roll, RollTest, TableView } from "../api/types";
+import type { ChoiceView, InteractionOptionPreview, InteractionPreview, Roll, RollTest, TableView } from "../api/types";
 import type { Term } from "./battle";
 import { attributeName } from "./labels";
 import { logBatches } from "./logBatches";
@@ -68,8 +68,30 @@ export const deedOf = (o: Pick<InteractionOptionPreview, "label">) => o.label.re
 /** 标记还盖着时可能考的几项，只作说明。能定下来的是空的。 */
 export const possibleChecks = (p: InteractionPreview) => (p.undecided ? p.options.flatMap((o) => o.check ?? []) : []);
 
-/** 提交时带上选中的那一项；只有一种做法，或者由正面决定的，不带。 */
-export const answerOf = (p: InteractionPreview, picked: Pick<InteractionOptionPreview, "label">) => (p.options.length > 1 && !p.undecided ? picked.label : null);
+/** 确认面板里挑好的做法。编号是候选的先后，只对 viewOrder 那一份桌面作数，所以全部候选的编号也记着。旧服务器没有编号，只有文字。 */
+export type PickedDeed = { viewOrder: number; label: string; optionId: string | null; optionIds: string[] };
+
+/** 提交时带上挑好的那一项；只有一种做法，或者由正面决定的，不带。 */
+export const answerOf = (p: InteractionPreview, picked: InteractionOptionPreview): PickedDeed | null =>
+  p.options.length > 1 && !p.undecided
+    ? { viewOrder: p.viewOrder, label: picked.label, optionId: picked.optionId ?? null, optionIds: p.options.map((o) => o.optionId ?? "") }
+    : null;
+
+/** 提交时桌面已经不是预览的那一份，编号可能指到别的做法，作废；seq 记下提交时在第几步。 */
+export const sentDeed = (d: PickedDeed | null, view: Pick<TableView, "viewOrder" | "seq">): (PickedDeed & { seq: number }) | null =>
+  d && (d.optionId === null || d.viewOrder === (view.viewOrder ?? view.seq)) ? { ...d, seq: view.seq } : null;
+
+/**
+ * 服务器接着问选哪种做法时，照挑好的答哪一项；不能确定是同一批候选就是 null，由玩家自己点。
+ * 编号要正好是提交后的那一步、候选一项不差才认；没有编号的旧服务器按文字对，重名的不猜。
+ */
+export function deedAnswer(d: PickedDeed & { seq: number }, c: ChoiceView, seq: number): string | null {
+  if (c.kind !== "interact.choose") return null;
+  const options = c.options ?? [];
+  if (d.optionId !== null) return seq === d.seq + 1 && options.length === d.optionIds.length && options.every((o, i) => o.id === d.optionIds[i]) ? d.optionId : null;
+  const same = options.filter((o) => o.label === d.label);
+  return same.length === 1 ? same[0].id : null;
+}
 
 /** 成功数的分布，补齐中间没有的点数；太长时后面并成一根。 */
 export function successBars(list: { value: number; p: number }[], need: number): { from: number; p: number; more: boolean; pass: boolean }[] {

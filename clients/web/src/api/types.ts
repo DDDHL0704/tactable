@@ -791,6 +791,8 @@ export type InteractionPreviewRequest = { figureId: string; target: AttackTarget
  * odds 里的成功数都是加上留下的和修正以后、拿去和 required 比的那个数。keeps 是没过时留不留到下次。
  */
 export type InteractionOptionPreview = {
+  /** 真要多选时才有，就是随后 interact.choose 的选项编号。只在同一个 viewOrder 下有效，用之前核对收到的候选。旧服务器没有。 */
+  optionId?: string | null;
   label: string;
   result?: string | null;
   check?: {
@@ -887,6 +889,8 @@ export type ChoiceView = {
   waitText?: string | null;
   id?: string;
   kind?: string;
+  /** 通用待选（kind 是 effect）在骰子上选来做什么，别的 kind 自己就说明了。只发给选择方，旧待选没有。 */
+  purpose?: "reroll" | "setFace" | "defense" | null;
   prompt?: string;
   /** preview：涌动待选里按当前骰面估算选这一项后的结果（#267），可缺省。 */
   /** w、h：棋子放在 cell（左上格）时占几列几行（#1414）；同一格可能横竖两项，按 id 提交。旧待选没有。 */
@@ -894,7 +898,9 @@ export type ChoiceView = {
   /** cardId：要打的指令牌（#1125）的手牌实例编号，借来的牌是对手公开弃牌区里的编号；“都不打”“重新选牌”不带。 */
   /** region：选项对应一块区域（#1147 区域互动的多项待选），地图上整块标出来，点任一格都回这个选项编号。 */
   /** source：这一项自己的来源（#1169），先结算哪个效果、打哪张牌这类逐项不同的待选才有。 */
-  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null; w?: number; h?: number; moveCost?: MovementCost | null; tokenId?: string | null; cardId?: string | null; region?: TargetRegion | null; source?: ChoiceSource | null }[];
+  /** dieIndex：rollId 那张骰卡里的第几颗，从 0 数；同一颗可能有几种重掷法。dieId：骰子种类，骰子还没掷或选的是骰面时给。旧待选没有。 */
+  /** surgeCost：花几点涌动，0 是免费；结束花费那一项没有。旧待选没有。 */
+  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null; w?: number; h?: number; moveCost?: MovementCost | null; tokenId?: string | null; cardId?: string | null; region?: TargetRegion | null; source?: ChoiceSource | null; dieIndex?: number | null; dieId?: string | null; surgeCost?: number | null }[];
   /** 整个待选的来源（#1169）。等待方只在来源公开时收到；规则本身的询问（选武器、选攻击格）和旧存档没有。 */
   source?: ChoiceSource | null;
   placement?: { figureId: string; figureLabel: string; index: number; total: number; selectedCells: { x: number; y: number }[] } | null;
