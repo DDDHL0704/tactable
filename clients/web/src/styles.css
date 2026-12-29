@@ -3575,6 +3575,13 @@ button.initiative:hover {
   stroke-width: 3;
   animation: reach-pick 1.6s ease-in-out infinite;
 }
+/* 要补疲劳才走得到的格子：橙色虚线，和困难地形的黄框分得开。 */
+.reach.pick.far {
+  fill: rgba(255, 138, 61, 0.24);
+  stroke: #ff8a3d;
+  stroke-dasharray: 7 5;
+  animation: none;
+}
 @keyframes reach-pick {
   50% {
     fill: rgba(var(--reach), 0.12);
@@ -6713,6 +6720,48 @@ button:disabled .deploy-cost {
 }
 .undo-pop .undo-changed {
   color: var(--danger);
+}
+/* 撤销请求：横在顶栏下面，压过战斗舞台和待选面板，对方正忙着选也看得见。 */
+.undo-ask {
+  position: fixed;
+  top: 56px;
+  left: 50%;
+  z-index: 60;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: min(640px, calc(100vw - 24px));
+  padding: 10px 12px 10px 16px;
+  border-radius: var(--radius-l);
+  background: var(--float-bg);
+  border: 1px solid var(--float-line);
+  border-left: 4px solid var(--accent);
+  box-shadow: var(--float-shadow);
+}
+.undo-ask.p1 {
+  border-left-color: var(--p1);
+}
+.undo-ask.p2 {
+  border-left-color: var(--p2);
+}
+.undo-ask p {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin: 0 8px 0 0;
+}
+.undo-ask p span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--muted);
+  font-size: 13px;
+}
+.undo-ask button {
+  flex: none;
 }
 .undo-actions {
   display: flex;

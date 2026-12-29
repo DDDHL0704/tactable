@@ -1,7 +1,8 @@
 // 有剧本的战役任务样例（#/fixture/mission，加 /p2 坐英雄方）：四名英雄各带武器和几张牌，看常驻状态、平铺的牌和指挥官方的剧本。
 // 内容全部是原创占位，不对应任何现成游戏。
 
-import type { ActionOption, CardDef, CardInstance, ContentPackage, Figure, Group, MovementCost, Op, ReachCell, Roll, TableView, Token, UnitDef, Zone } from "../api/types";
+import type { ActionOption, CardDef, CardInstance, ContentPackage, Figure, Group, MovementCost, Op, ReachCell, Roll, Seat, TableView, Token, UnitDef, Zone } from "../api/types";
+import { otherSeat } from "../api/types";
 import { storybooks, storyPackage, storyView } from "../campaign/storyFixture";
 import type { MissionScript } from "../campaign/story";
 import type { Purse } from "./purse";
@@ -167,14 +168,30 @@ export const walkReach = (mp: number): ReachCell[] =>
   });
 
 /** 斥候手里有 7 点移动，一名重装兵堵在半路：看可走格上的花费、困难地形的描边，点一格看它沿路走过去。 */
-export function walkView(): TableView {
+export function walkView(mp = 7): TableView {
   const v = missionView("p2");
-  const move: ActionOption = { id: "walk", type: "figure.move", label: "花费移动点", enabled: true, cellOptions: walks.map((w) => w.path.at(-1)!), moveCosts: walks.map((w) => w.spent), moveLinks: walkLinks };
+  const near = walks.filter((w) => w.spent.cost <= mp);
+  const move: ActionOption = { id: "walk", type: "figure.move", label: "花费移动点", enabled: true, cellOptions: near.map((w) => w.path.at(-1)!), moveCosts: near.map((w) => w.spent), moveLinks: walkLinks };
   return {
     ...v,
     rolls: [],
     figures: v.figures.map((f) => (f.id === "f4" ? { ...f, x: 5, y: 5 } : f)),
-    action: { ...v.action!, movementPoints: 7, available: [...v.action!.available, move] },
+    action: { ...v.action!, movementPoints: mp, available: [...v.action!.available, move, ...(mp < 7 ? [{ id: "strain", type: "action.strainMove", label: "疲劳换移动点", enabled: true }] : [])] },
+  };
+}
+
+/** 受 1 点疲劳换 1 点移动，远一格的跟着能走。 */
+export function strainOnce(v: TableView): TableView {
+  const mp = v.action!.movementPoints + 1;
+  const next = walkView(mp).action!;
+  // 记录要写上是自己做的，页面才当成自己这一步、不排队播放，紧跟着的移动才发得出去。
+  const line = { seq: v.seq + 1, batchId: `b${v.seq + 1}`, at: "2026-12-07T19:00:00+08:00", seat: v.you, text: "受 1 点疲劳，多 1 点移动", undone: false };
+  return {
+    ...v,
+    seq: v.seq + 1,
+    log: [...v.log, line],
+    figures: v.figures.map((f) => (f.id === v.action!.figureId ? { ...f, strain: f.strain + 1 } : f)),
+    action: { ...next, strainMoveUses: v.action!.strainMoveUses + 1 },
   };
 }
 
@@ -190,6 +207,23 @@ export function withRoute(before: TableView, after: TableView, op: Op): TableVie
     log: after.log.map((l, i) => (i === after.log.length - 1 ? { ...l, movement: { figureId: from.id, mode: "move" as const, path, ...walk.spent } } : l)),
     action: { ...after.action!, movementPoints: after.action!.movementPoints - walk.spent.cost, available: after.action!.available.filter((o) => o.type !== "figure.move") },
   };
+}
+
+/** 对方想撤掉刚走的一步，等自己答复。 */
+export function undoView(you: Seat): TableView {
+  const v = missionView(you), foe = otherSeat(you);
+  const step = { seq: v.seq, batchId: "b1", at: "2026-12-07T19:00:00+08:00", seat: foe, text: "随队医生·小满 移动到第 5 行第 3 列，花费 2 点移动", undone: false };
+  return { ...v, log: [step], undoTarget: { id: "u1", seat: foe, batchId: "b1", seq: v.seq }, undoRequest: { requestId: "ask1", requester: foe, targetId: "u1", summary: step.text } };
+}
+
+/** 撤销请求的来回：只改请求和结果，桌面不动。 */
+export function undoOp(v: TableView, op: Op): TableView | null {
+  const ask = v.undoRequest;
+  const next = { ...v, viewOrder: (v.viewOrder ?? v.seq) + 1, undoResult: undefined };
+  if (op.type === "undo") return { ...next, undoRequest: { requestId: `ask${next.viewOrder}`, requester: v.you!, targetId: v.undoTarget?.id ?? "", summary: v.log.at(-1)?.text ?? "上一步操作" } };
+  if (!ask || (op.type !== "undo.answer" && op.type !== "undo.cancel")) return null;
+  const status = op.type === "undo.cancel" ? ("cancelled" as const) : op.accept ? ("accepted" as const) : ("declined" as const);
+  return { ...next, undoRequest: undefined, ...(ask.requester === v.you ? { undoResult: { requestId: ask.requestId, status } } : {}) };
 }
 
 /** 指挥官方正要放一架占两格的机枪：同一格可能横竖都放得下，看整个底座的预览和换朝向。 */
