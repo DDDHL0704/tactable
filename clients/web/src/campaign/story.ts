@@ -410,8 +410,11 @@ export type StoryState = {
   objectives: Objective[];
   /** 这一关最晚打到第几轮结束；本席按目标可见范围不该知道时没有。 */
   roundLimit?: number | null;
-  /** 各方离赢还差多少，服务器按结局条件算；算不成数量的、本席看不到的不发。 */
-  progress?: { objectiveId?: string | null; seat: Seat; label: StoryText; done: number; total: number }[] | null;
+  /**
+   * 各方离赢还差多少，服务器按结局条件算；算不成数量的、本席看不到的不发。
+   * 数计数器的带 trackerId。数标记的带 tokenIds，只有还在地上的几个，全没了是空的；还认不出是哪几个时不带。
+   */
+  progress?: { objectiveId?: string | null; seat: Seat; label: StoryText; done: number; total: number; trackerId?: string; tokenIds?: string[] }[] | null;
   events: StoryEvent[];
   /** 指挥官方用效果提前公开的事件（#705）：text 是写给双方的触发条件和规则，事件本身照常等自己的触发条件。 */
   revealedEvents?: { id: string; seq: number; title: StoryText; text: StoryText }[] | null;

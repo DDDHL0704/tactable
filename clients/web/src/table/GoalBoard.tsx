@@ -1,5 +1,6 @@
 // 常驻的任务目标：双方各自怎么赢、还差多少，加上地图上打得坏的物件各剩多少生命。
 
+import type { MouseEvent, PointerEvent } from "react";
 import { otherSeat, type Seat, type TableView, type Token, type TokenDef } from "../api/types";
 import { storyZh } from "../campaign/story";
 import { breakables, countedBy, woundedHeroes } from "./goals";
@@ -39,6 +40,15 @@ export function GoalBoard({ view, me, name, tokenDefs, isHero, onSeek }: { view:
   const things = breakables(view, tokenDefs);
   // 指挥官方的进度服务器给了就以它为准；没给时把“几位英雄负伤”这个大家都看得见的数写出来。
   const wounded = progress.some((p) => p.seat === "p1") ? null : woundedHeroes(view, isHero);
+  const seeking = (ids: string[]) => ({
+    onPointerEnter: (e: PointerEvent) => e.pointerType === "mouse" && onSeek(ids),
+    onPointerLeave: (e: PointerEvent) => e.pointerType === "mouse" && onSeek(null),
+    onClick: (e: MouseEvent) => {
+      onSeek(ids, true);
+      // 手机上地图在目标下面，可能只露出一截。
+      e.currentTarget.closest(".table")?.querySelector(".board")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    },
+  });
   return (
     <section className="goals" aria-label="任务目标">
       {sides.map((s) => {
@@ -55,17 +65,30 @@ export function GoalBoard({ view, me, name, tokenDefs, isHero, onSeek }: { view:
                 .map((o) => (
                   <p key={o.id}>{storyZh(o)}</p>
                 ))}
-              {counts.map((p, i) => (
-                <p key={i} className={same(storyZh(p.label), goals) ? "goal-count main" : "goal-count"}>
-                  {storyZh(p.label)}
-                  <b>
-                    {p.done}/{p.total}
-                  </b>
-                  <span className="goal-bar">
-                    <i style={{ width: `${p.total > 0 ? Math.min(100, (p.done / p.total) * 100) : 0}%` }} />
-                  </span>
-                </p>
-              ))}
+              {counts.map((p, i) => {
+                const main = same(storyZh(p.label), goals) ? "goal-count main" : "goal-count";
+                const line = (
+                  <>
+                    <span>{storyZh(p.label)}</span>
+                    <b>
+                      {p.done}/{p.total}
+                    </b>
+                    <span className="goal-bar">
+                      <i style={{ width: `${p.total > 0 ? Math.min(100, (p.done / p.total) * 100) : 0}%` }} />
+                    </span>
+                  </>
+                );
+                // 数的东西还在地图上就能点着找；没写是哪几个、或者全没了，就是一行字。
+                return p.tokenIds?.length ? (
+                  <button key={i} className={`goal-seek ${main}`} {...seeking(p.tokenIds)}>
+                    {line}
+                  </button>
+                ) : (
+                  <p key={i} className={main}>
+                    {line}
+                  </p>
+                );
+              })}
             </div>
           </div>
         );
@@ -76,16 +99,7 @@ export function GoalBoard({ view, me, name, tokenDefs, isHero, onSeek }: { view:
             const token = view.tokens.find((t) => t.id === g.ids[0]);
             return (
               <li key={g.name}>
-                <button
-                  className="goal-seek"
-                  onPointerEnter={(e) => e.pointerType === "mouse" && onSeek(g.ids)}
-                  onPointerLeave={(e) => e.pointerType === "mouse" && onSeek(null)}
-                  onClick={(e) => {
-                    onSeek(g.ids, true);
-                    // 手机上地图在目标下面，可能只露出一截。
-                    e.currentTarget.closest(".table")?.querySelector(".board")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-                  }}
-                >
+                <button className="goal-seek" {...seeking(g.ids)}>
                   <Glyph token={token} def={token?.defId ? tokenDefs.get(token.defId) : undefined} />
                   <span>
                     {g.name}

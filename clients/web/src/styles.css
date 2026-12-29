@@ -6451,6 +6451,9 @@ a.button.primary {
   white-space: normal;
   color: inherit;
 }
+.goal-seek.goal-count {
+  display: grid;
+}
 .goal-hp {
   display: inline-flex;
   flex-wrap: wrap;

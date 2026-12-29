@@ -1242,8 +1242,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     lastTokens.current = view.tokens;
     if (ids.length) setSeek({ ids, hold: true, still: true });
   }, [view.tokens]);
-  // 占好几格的物件，附加的几格也一起框。
-  const seekMarks = seek ? view.tokens.filter((t) => seek.ids.includes(t.attackTargetId ?? t.id)).map((t) => ({ x: t.x, y: t.y, key: `seek:${t.id}`, tokenId: t.id, seek: true })) : [];
+  // 占好几格的物件，附加的几格也一起框；目标直接点名附加的那一格时也认。
+  const seekMarks = seek ? view.tokens.filter((t) => seek.ids.includes(t.attackTargetId ?? t.id) || seek.ids.includes(t.id)).map((t) => ({ x: t.x, y: t.y, key: `seek:${t.id}`, tokenId: t.id, seek: true })) : [];
   const seekFocus = Boolean(seek?.hold && !seek.still && seekMarks.length);
   // 要打谁用红色准星，别的等我挑的都用“轮到你选”的黄色框；门都是框住整扇。
   const aiming = myChoice ? Boolean(myChoice.kind?.startsWith("attack.")) : targeting !== null;
