@@ -15,7 +15,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { aimCells, canPickDie, combatant, damageBars, defenseIds, extras, hitOdds, hitText, leftAfter, mean, nearestCell, percent, printedDice, removedDice, spelled, surgeHurts, uncounted, unquoted } = await vite.ssrLoadModule("/src/table/attackPlan.ts");
+const { aimCells, attackIds, canPickDie, combatant, damageBars, defenseIds, diceRule, extras, hitOdds, hitText, keptPicks, leftAfter, mean, nearestCell, percent, printedDice, removedDice, spelled, surgeHurts, uncounted, unquoted } = await vite.ssrLoadModule("/src/table/attackPlan.ts");
 const { attackPackage, attackPreview, attackView } = await vite.ssrLoadModule("/src/table/attackFixture.ts");
 const { Extras } = await vite.ssrLoadModule("/src/table/stageParts.tsx");
 
@@ -79,12 +79,14 @@ test("服务器拒绝时只有原因，不当成“近战、没有骰子”摆�
   const no = { canSubmit: false, reason: "看不见", weapon: { cardId: null, type: "melee" }, attackDice: [] };
   assert.equal(spelled(no), null);
   assert.equal(spelled(null), null);
-  for (const more of [{ needsDiceChoice: { count: 2, options: ["a"] } }, { canSubmit: true }, { attackDice: [{ dieId: "a" }] }]) assert.ok(spelled({ ...no, ...more }));
+  for (const more of [{ needsDiceChoice: { count: 2, options: ["a"], limits: { a: 2 } } }, { canSubmit: true }, { attackDice: [{ dieId: "a" }] }]) assert.ok(spelled({ ...no, ...more }));
 });
 
-test("自己的骰子没挑够时服务器给的防御骰是空的：先照牌面印的摆，挑够了照服务器的", () => {
-  const printed = { defense: ["d", "d"] };
-  const needs = { needsDiceChoice: { count: 2, options: ["a"] }, defenseDice: [] };
+test("自己的骰子没挑够时服务器给的骰子是空的：先照牌面印的摆，挑够了照服务器的", () => {
+  const printed = { attack: ["a"], defense: ["d", "d"] };
+  const needs = { needsDiceChoice: { count: 2, options: ["a"], limits: { a: 2 } }, attackDice: [], defenseDice: [] };
+  assert.deepEqual([attackIds(needs, printed), attackIds(null, printed), attackIds(needs, null)], [["a"], ["a"], []]);
+  assert.deepEqual(attackIds({ attackDice: [{ dieId: "b" }] }, printed), ["b"]);
   assert.deepEqual(defenseIds(needs, printed), ["d", "d"]);
   assert.deepEqual(defenseIds(null, printed), ["d", "d"]);
   // 挑够以后，被拿掉几颗、一颗不剩都照服务器说的。
@@ -135,6 +137,63 @@ test("自己挑骰子：总数、每种、同一颜色的上限都不能超", ()
   assert.equal(canPickDie("c", ["c"], rule, pkg), false);
   assert.equal(canPickDie("c", ["a", "a"], rule, pkg), true);
   assert.equal(canPickDie("a", ["a", "b", "c"], rule, pkg), false);
+  // 规则里没有的那种不能挑。
+  assert.equal(canPickDie("d", [], rule, pkg), false);
+});
+
+// 多管炮手在样例里的三种局面。asked 是没带骰子问来的那份预览，printed 是牌面印的规则。
+const gunner = (id) => {
+  const view = attackView("dice", "p1");
+  const target = { kind: id === "k2" ? "token" : "figure", id };
+  const printed = printedDice(view.figures.find((f) => f.id === "f11"), target, null, look(view));
+  const ask = (attackDice) => attackPreview(view, { attackerFigureId: "f11", target, ...(attackDice ? { attackDice } : {}) });
+  const rule = diceRule(ask(), printed.diceChoice);
+  return { printed, ask, rule, can: (picked) => ["atk-heavy", "atk-precise"].map((id) => canPickDie(id, picked, rule, attackPackage)) };
+};
+
+test("挑骰规则是单位自己印的：照着挑，挑满才有命中率", () => {
+  const { printed, ask, rule, can } = gunner("f9");
+  assert.deepEqual([rule.count, rule.limits], [printed.diceChoice.count, printed.diceChoice.limits]);
+  assert.deepEqual([can([]), can(["atk-heavy"]), can(["atk-heavy", "atk-precise"])], [[true, true], [true, true], [false, false]]);
+  assert.equal(ask().odds, null);
+  assert.ok(ask(["atk-heavy", "atk-precise"]).odds);
+});
+
+test("效果临时另给挑骰规则：听服务器的，不听牌面印的；挑到上限那种就不能点", () => {
+  const { printed, ask, rule, can } = gunner("f7");
+  assert.deepEqual([printed.diceChoice.count, rule.count, rule.maxPerColor], [2, 3, 2]);
+  // 两颗重击以后只剩精准能点，挑不出三颗一样的。
+  assert.deepEqual([can([]), can(["atk-heavy"]), can(["atk-heavy", "atk-heavy"])], [[true, true], [true, true], [false, true]]);
+  assert.ok(ask(["atk-heavy", "atk-heavy", "atk-precise"]).odds);
+  // 牌面上没印规则的单位，一样按服务器说的挑。
+  assert.equal(diceRule(ask(), null).count, 3);
+});
+
+test("同一颜色的上限管着不同的骰子，颜色大小写不同也算一种", () => {
+  const pkg = { dice: [{ id: "a", color: "#F00" }, { id: "b", color: "#f00" }, { id: "c", color: "#00f" }] };
+  const rule = diceRule({ canSubmit: true, needsDiceChoice: { count: 3, options: ["a", "b", "c"], limits: { a: 2, b: 2, c: 2 }, maxPerColor: 2 } }, null);
+  assert.deepEqual(["a", "b", "c"].map((id) => canPickDie(id, ["a", "b"], rule, pkg)), [false, false, true]);
+});
+
+test("效果换成固定骰子：单位印着挑骰规则也不用挑，直接摆服务器给的那几颗", () => {
+  const { printed, ask, rule } = gunner("k2");
+  assert.ok(printed.diceChoice);
+  assert.equal(rule, null);
+  assert.deepEqual(attackIds(ask(), printed), ["atk-heavy", "atk-heavy", "atk-precise"]);
+  assert.ok(ask().odds);
+});
+
+test("第一份预览没回来、问不到、打不了时，先按牌面印的规则摆", () => {
+  const printed = { count: 2, limits: { a: 2 } };
+  assert.equal(diceRule(null, printed), printed);
+  assert.equal(diceRule({ canSubmit: false, reason: "看不见" }, printed), printed);
+  assert.equal(diceRule(null, null), null);
+});
+
+test("规则变紧了，挑过的只留下还合规的", () => {
+  const { rule } = gunner("f7");
+  assert.deepEqual(keptPicks(["atk-heavy", "atk-heavy", "atk-heavy", "atk-precise"], rule, attackPackage), ["atk-heavy", "atk-heavy", "atk-precise"]);
+  assert.deepEqual(keptPicks(["atk-heavy", "atk-precise"], { count: 2, limits: { "atk-precise": 2 } }, attackPackage), ["atk-precise"]);
 });
 
 test("打满了会怎样：没负伤的英雄是负伤，其他棋子是击败，物件是摧毁", () => {

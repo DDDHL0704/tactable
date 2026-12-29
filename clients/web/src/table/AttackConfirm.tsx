@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AttackPreview, AttackPreviewRequest, AttackTarget, Measure, MeasureTarget } from "../api/types";
 import { IconMelee, IconRanged } from "../ui/icons";
-import { aimCells, canPickDie, cellKey, type Combatant, combatant, damageBars, defenseIds, extras, hitOdds, hitText, leftAfter, type Lookup, mean, nearestCell, percent, printedDice, spelled, surgeHurts, uncounted, unquoted } from "./attackPlan";
+import { aimCells, attackIds, canPickDie, cellKey, type Combatant, combatant, damageBars, defenseIds, diceRule, extras, hitOdds, hitText, keptPicks, leftAfter, type Lookup, mean, nearestCell, percent, printedDice, spelled, surgeHurts, uncounted, unquoted } from "./attackPlan";
 import { zhName } from "./labels";
 import { covered, Extras, LifeBar, PickDie, PoolDie, Portrait, StageRow, useDuelKeys } from "./stageParts";
 import { SurgeIcon } from "./UnitStats";
@@ -58,35 +58,39 @@ export function AttackConfirm(p: AttackConfirmProps) {
   const [chosen, setChosen] = useState<Cell | null>(null);
   const cell = cells.length ? (chosen ?? nearestCell(cells, measured, p.clicked)) : (p.settled ?? undefined);
 
-  // 自己挑骰子的单位：挑满了才问期望。规则在内容包里；效果另给的（包里没有）按预览说的来。
   const printed = attacker ? printedDice(attacker, target, p.weaponId, look) : null;
-  const [picked, setPicked] = useState<string[]>([]);
-  useEffect(() => setPicked([]), [p.weaponId]);
   const base: AttackPreviewRequest = {
     attackerFigureId: p.attackerId,
     target: { kind: target.kind, id: target.id },
     ...(p.weaponId ? { weaponCardId: p.weaponId } : {}),
     ...(cell ? { cell } : {}),
   };
-  const [asked, setAsked] = useState<AttackPreview["needsDiceChoice"]>(null);
-  const rule = printed?.diceChoice ?? (asked ? { count: asked.count, limits: Object.fromEntries(asked.options.map((id) => [id, asked.count])) } : null);
+  // 先不带骰子问一次：要不要自己挑、按什么上限挑，都听这一份的。桌面变了会重问，规则跟着换。
+  const first = usePreview(p.queryPreview, base, order);
+  const rule = diceRule(first.same ? first.preview : null, printed?.diceChoice ?? null);
+  // 挑过的只对这件武器、这一格算数，换了就从头挑。
+  const asking = JSON.stringify(base);
+  const [mine, setMine] = useState<{ asking: string; dice: string[] }>({ asking, dice: [] });
+  const picked = rule && mine.asking === asking ? keptPicks(mine.dice, rule, pkg) : [];
+  const setPicked = (dice: string[]) => setMine({ asking, dice });
   const ready = !rule || picked.length === rule.count;
-  const { preview: reply, stale } = usePreview(p.queryPreview, rule && ready ? { ...base, attackDice: picked } : base, order);
+  // 挑满了再带着骰子问命中和伤害。
+  const full = usePreview(p.queryPreview, rule && ready ? { ...base, attackDice: picked } : null, order);
+  const { preview: reply, stale } = rule && ready ? full : first;
   const preview = spelled(reply);
-  // 第一份预览还在路上：四行先占好位置，数字来了面板不跳。
+  // 还没有数字：四行先占好位置，数字来了面板不跳。
   const waiting = stale && !preview;
-  useEffect(() => {
-    if (preview?.needsDiceChoice) setAsked(preview.needsDiceChoice);
-    setLost(!preview && !stale);
-  }, [preview, stale]);
+  // 距离、武器、生命第一份里就有，等第二份时不用空着。
+  const known = preview ?? spelled(first.preview);
+  useEffect(() => setLost(!known && !stale), [known, stale]);
 
   const spot = cell ?? spots[0];
-  const distance = preview ? preview.distance : ((spot && measured.get(cellKey(spot))?.distance) ?? null);
-  const melee = (preview?.weapon.type ?? printed?.type) === "melee";
-  const attackDice = rule ? [] : (preview?.attackDice.map((d) => d.dieId) ?? printed?.attack ?? []);
-  const defenseDice = defenseIds(preview, printed);
+  const distance = known ? known.distance : ((spot && measured.get(cellKey(spot))?.distance) ?? null);
+  const melee = (known?.weapon.type ?? printed?.type) === "melee";
+  const attackDice = rule ? [] : attackIds(known, printed);
+  const defenseDice = defenseIds(known, printed);
   const odds = ready ? preview?.odds : null;
-  const refused = reply && !stale && !reply.canSubmit && ready ? (reply.reason ?? "现在不能这样攻击") : null;
+  const refused = reply && !stale && !reply.canSubmit ? (reply.reason ?? "现在不能这样攻击") : null;
   const blocked = Boolean(refused) || !ready;
 
   const opened = useRef(performance.now());
@@ -114,8 +118,8 @@ export function AttackConfirm(p: AttackConfirmProps) {
   useDuelKeys(panel, go, { enter: () => void attack(), escape: back });
 
   if (!attacker || !me || !foe) return null;
-  const only = p.weapons.length > 1 ? null : (preview?.weapon.name ?? p.weapons[0]?.label ?? null);
-  const health = preview?.targetHealth ?? foe;
+  const only = p.weapons.length > 1 ? null : (known?.weapon.name ?? p.weapons[0]?.label ?? null);
+  const health = known?.targetHealth ?? foe;
   const bars = odds ? damageBars(odds.damage, health.left) : [];
   const tallest = Math.max(...bars.map((b) => b.p), 0.01);
 
@@ -356,17 +360,20 @@ function useCells(cells: Cell[], from: string, query: AttackConfirmProps["queryM
 /**
  * 问服务器这一下打得怎么样。桌面变了、换了武器或瞄准的格就重问，等的时候旧数字压暗留着，免得整块闪。
  * 问不到（旧服务器没有这个接口、断线）时 preview 是 null，面板照样能攻击。
+ * request 是 null 就先不问。same 是手上这份问的还是同一件事，只是桌面可能变过。
  */
-function usePreview(query: AttackConfirmProps["queryPreview"], request: AttackPreviewRequest, order: number) {
-  const key = `${order} ${JSON.stringify(request)}`;
-  const [got, setGot] = useState<{ key: string; preview: AttackPreview | null } | null>(null);
+function usePreview(query: AttackConfirmProps["queryPreview"], request: AttackPreviewRequest | null, order: number) {
+  const asking = JSON.stringify(request);
+  const key = `${order} ${asking}`;
+  const [got, setGot] = useState<{ asking: string; key: string; preview: AttackPreview | null } | null>(null);
   useEffect(() => {
+    if (!request) return;
     let live = true;
     query(request).then(
-      (preview) => live && setGot({ key, preview }),
+      (preview) => live && setGot({ asking, key, preview }),
       (e) => {
         console.info(`[tactable] 攻击预览没有拿到，面板只列骰子和距离：${e instanceof Error ? e.message : String(e)}`);
-        if (live) setGot({ key, preview: null });
+        if (live) setGot({ asking, key, preview: null });
       },
     );
     return () => {
@@ -374,5 +381,5 @@ function usePreview(query: AttackConfirmProps["queryPreview"], request: AttackPr
     };
     // key 就是这次提问的全部内容。
   }, [key]);
-  return { preview: got?.preview ?? null, stale: got?.key !== key };
+  return { preview: got?.preview ?? null, same: got?.asking === asking, stale: got?.key !== key };
 }
