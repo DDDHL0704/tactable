@@ -9,6 +9,14 @@ namespace Tactable.Server.Table;
 
 internal sealed partial class BoardActions
 {
+    private static bool BeforeSurges(EffectContinuation state) =>
+        state.Trigger.Timing is RuleTiming.AttackRoll or RuleTiming.AttackBeforeModifiers or RuleTiming.AttackBeforeSurges;
+
+    internal static int? ChoiceMaxDamage(RuleBatchContext rules, EffectContinuation state, string chooser) =>
+        BeforeSurges(state) && state.Window.AttackId is { } id && rules.Board.Attack?.Id == id
+            && rules.Board.Rolls.Find(r => r.Id == id) is { } roll
+                ? CurrentMaxDamage(rules, chooser, roll) : null;
+
     internal static ChoiceOptionView WithAttackHint(RuleBatchContext rules, EffectContinuation state, ChoiceOptionView option)
     {
         if (rules.PreviewAttack is not null || rules.Board.Attack is not { Position: { } position } attack
@@ -16,7 +24,7 @@ internal sealed partial class BoardActions
             || !StoryVisibility.CanSeeRoll(rules.Board, roll, state.Source.Seat))
             return option;
 
-        var early = state.Trigger.Timing is RuleTiming.AttackRoll or RuleTiming.AttackBeforeModifiers or RuleTiming.AttackBeforeSurges;
+        var early = BeforeSurges(state);
         if (!early && state.Trigger.Timing is not (RuleTiming.AttackResolve or RuleTiming.DefenseResolve))
             return option;
 

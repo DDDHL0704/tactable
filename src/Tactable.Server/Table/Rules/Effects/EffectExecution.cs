@@ -1267,6 +1267,9 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         }
         if (optional && key is "use" or "pay" or "playCommand")
             options = options.Select(o => BoardActions.WithAttackHint(rules, state, o)).ToArray();
+        else if (optional && key == "choose"
+            && BoardActions.ChoiceMaxDamage(rules, state, choosingSeat ?? Seat) is { } maxDamage)
+            options = options.Select(o => o with { MaxDamage = maxDamage }).ToArray();
         if (optional)
         {
             var skip = EffectRuntime.Skip;

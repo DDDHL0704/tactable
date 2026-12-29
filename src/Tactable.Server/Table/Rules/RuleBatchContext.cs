@@ -260,6 +260,18 @@ internal sealed partial class RuleBatchContext
         EnqueueHooks(new(RuleTiming.FigureEnterSpace, key + ":enter", data, Seat), AppendedHookIndex, regionPush: regionPush);
     }
 
+    internal void ApplyAccuracyRequirements(RuleTrigger trigger)
+    {
+        // 先执行无代价、无需选择的距离限制。沿用原触发键，完整窗口不会重复执行。
+        foreach (var effect in EffectRuntime.Discover(this, trigger).Where(e => e.Definition is
+            { Mode: "triggered", Cost: null, Choices: null or [], Fallback: not "manual",
+              Operations: [{ Type: "requireAttackAccuracy" }] }).DistinctBy(e => e.Id))
+        {
+            Schedule(trigger, effect.Id);
+            EffectRuntime.Run(this, new(effect.Id, trigger));
+        }
+    }
+
     internal void StartOpeningGroups(RuleTrigger start)
     {
         // 只提前结算影响选组资格的效果。沿用开场触发键，正式开场时整批去重。
