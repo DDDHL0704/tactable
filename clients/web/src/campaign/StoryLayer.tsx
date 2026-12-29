@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, assetUrl } from "../api/rest";
 import type { ContentPackage, Seat, TableView } from "../api/types";
 import type { TableActions } from "../table/Table";
@@ -29,6 +29,7 @@ export function StoryLayer({
   news,
   busy,
   onStart,
+  onBrief,
   onSettle,
   onConfirm,
   onResolveChoice,
@@ -44,6 +45,8 @@ export function StoryLayer({
   busy?: boolean;
   /** 第一次关了简报，开局。 */
   onStart: () => void;
+  /** 简报开着没有：要对着任务挑的东西等它关了再问。 */
+  onBrief?: (open: boolean) => void;
   onSettle: () => void;
   /** 服务器自动结束的任务：按最新预填直接结算（见 MissionEnd）。 */
   onConfirm?: () => Promise<string | null>;
@@ -69,6 +72,9 @@ export function StoryLayer({
     lastKey.current = key;
     setBrief(!settled && !localStorage.getItem(`story-brief:${key}`));
   }, [key, settled]);
+
+  // 在画出来之前就报，免得别的面板先闪一下。
+  useLayoutEffect(() => onBrief?.(brief), [brief]);
 
   const closeBrief = () => {
     // 第一次关简报就是开局，报一声第几回合、谁先手；之后从顶栏重开简报再关，不再出。

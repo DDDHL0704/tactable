@@ -159,6 +159,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const [settling, setSettling] = useState(false);
   // 按故事书打的任务：顶栏可以重新打开简报；有结局时“结算任务”先看结局，再从结局里结算（奖励预填）。
   const [storyAsk, setStoryAsk] = useState<StoryAsk | null>(null);
+  const [briefOpen, setBriefOpen] = useState(false);
   const storyBook = live.story ? (pkg.storybooks?.find((b) => b.id === live.story!.storybookId) ?? null) : null;
   const crates = cratesOwed(live, storyBook);
   const scenario = pkg.scenarios.find((s) => s.id === live.scenarioId);
@@ -1823,6 +1824,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
           news={news}
           busy={stageOn}
           onStart={openRound}
+          onBrief={setBriefOpen}
           onSettle={() => setSettling(true)}
           onResolveChoice={resolveChoice}
           choiceSending={choiceSending !== null}
@@ -1908,7 +1910,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
         <Log view={live} online={connection === "online"} onChat={actions.chat} />
       </aside>
       {armiesShown && <ArmyReveal view={live} pkg={pkg} units={units} onClose={closeArmies} />}
-      {myChoice?.openGroups && <OpenGroups key={myChoice.id} ask={myChoice.openGroups} units={units} pkg={pkg} sending={choiceSending !== null} onConfirm={(unitDefIds) => void resolveChoice("confirm", { unitDefIds })} />}
+      {myChoice?.openGroups && !briefOpen && <OpenGroups key={myChoice.id} ask={myChoice.openGroups} units={units} pkg={pkg} sending={choiceSending !== null} onConfirm={(unitDefIds) => void resolveChoice("confirm", { unitDefIds })} />}
       {stageOn && (
         <BattleStage
           battle={battle}
