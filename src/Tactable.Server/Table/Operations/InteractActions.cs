@@ -265,18 +265,22 @@ internal sealed partial class BoardActions
     private string InteractionChoiceLabel(InteractionCandidate candidate) => candidate.Target.Kind == "token"
         ? TokenFaces.ChoiceLabel(board, seat, candidate.Target.Id, candidate.Label) : candidate.Label;
 
-    private ChoiceOptionView InteractionOptionView(InteractionCandidate candidate, int index) =>
-        new(index.ToString(System.Globalization.CultureInfo.InvariantCulture), InteractionChoiceLabel(candidate))
+    private ChoiceOptionView InteractionOptionView(InteractionCandidate candidate, int index)
+    {
+        var token = candidate.Target.Kind == "token" && !IsCarriedToken(candidate.Target.Id)
+            ? board.Tokens.Find(t => t.Id == candidate.Target.Id) : null;
+        return new(index.ToString(System.Globalization.CultureInfo.InvariantCulture), InteractionChoiceLabel(candidate))
         {
             Region = candidate.Region,
+            TokenId = token?.Id,
             Cell = candidate.Target.Kind switch
             {
-                "token" when !IsCarriedToken(candidate.Target.Id)
-                    && board.Tokens.Find(t => t.Id == candidate.Target.Id) is { } token => new(token.X, token.Y),
+                "token" when token is not null => new(token.X, token.Y),
                 "figure" when board.Figures.Find(f => f.Id == candidate.Target.Id) is { X: { } x, Y: { } y } => new(x, y),
                 _ => null
             }
         };
+    }
 
     internal string[] InteractionTargetIds(FigureView figure) => InteractionTargetIds(figure, out _);
 

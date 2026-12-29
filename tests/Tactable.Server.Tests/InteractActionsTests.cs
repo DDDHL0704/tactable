@@ -876,6 +876,7 @@ public sealed class InteractActionsTests
         Assert.Equal(batch.Choice!.Options.Select(o => (o.Id, o.Label)),
             preview.Options.Select(o => (o.OptionId!, o.Label)));
         Assert.All(batch.Choice.Options, o => Assert.Equal(new Cell(marker.X, marker.Y), o.Cell));
+        Assert.All(batch.Choice.Options, o => Assert.Equal(marker.Id, o.TokenId));
     }
 
     private static InteractionPreview Preview(RoomState room, object payload)
