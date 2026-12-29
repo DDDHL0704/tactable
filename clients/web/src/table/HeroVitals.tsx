@@ -2,9 +2,23 @@
 
 import type { ContentPackage, Figure } from "../api/types";
 import { maxHealth } from "./activation";
+import { isLight } from "./DicePanel";
 import { conditionTip, markerText, zhName } from "./labels";
 import { DiceRow } from "./UnitStats";
 import type { Face } from "./weapons";
+
+/** 有上限的一项：名字、现在多少、上限，和一条按比例的条；怎么排（条在字下面还是右边）由样式按地方大小定。 */
+function Gauge({ kind, label, now, max, alert, title }: { kind: "hp" | "strain"; label: string; now: number; max: number; alert: boolean; title?: string }) {
+  return (
+    <span className={alert ? `gauge ${kind} alert` : `gauge ${kind}`} style={{ ["--part" as string]: max > 0 ? Math.min(1, now / max) : 0, ["--max" as string]: max }} title={title}>
+      <small>{label}</small>
+      <span>
+        <b>{now}</b>/{max}
+      </span>
+      <i />
+    </span>
+  );
+}
 
 export function HeroVitals({ figure: f, face, pkg, xp }: { figure: Figure; face: Face; pkg: ContentPackage; xp?: number }) {
   const max = maxHealth(f, face);
@@ -12,16 +26,8 @@ export function HeroVitals({ figure: f, face, pkg, xp }: { figure: Figure; face:
   const speed = f.speed ?? face.speed;
   return (
     <div className="hero-vitals">
-      <span className={hp * 3 <= max ? "hp low" : "hp"} style={{ ["--part" as string]: max > 0 ? hp / max : 0 }}>
-        <small>生命</small>
-        <b>{hp}</b>/{max}
-      </span>
-      {face.strain != null && (
-        <span className={f.strain >= face.strain ? "strain full" : "strain"} style={{ ["--part" as string]: Math.min(1, f.strain / face.strain) }} title={`已受 ${f.strain} 点疲劳，耐力 ${face.strain}`}>
-          <small>疲劳</small>
-          <b>{f.strain}</b>/{face.strain}
-        </span>
-      )}
+      <Gauge kind="hp" label="生命" now={hp} max={max} alert={hp * 3 <= max} />
+      {face.strain != null && <Gauge kind="strain" label="疲劳" now={f.strain} max={face.strain} alert={f.strain >= face.strain} title={`已受 ${f.strain} 点疲劳，耐力 ${face.strain}`} />}
       <span title={speed === face.speed ? undefined : `牌面 ${face.speed}，已算上当前加成`}>
         <small>速度</small>
         <b>{speed}</b>
@@ -67,7 +73,7 @@ export function UnitBasics({ face, pkg }: { face: Face; pkg: ContentPackage }) {
   );
 }
 
-/** 手上能用的武器，一件一行；没有武器牌时写单位自己的攻击。 */
+/** 手上能用的武器，一件一行，攻击骰画成带颜色字的小方块；没有武器牌时写单位自己的攻击。 */
 export function HeroWeapons({ face, pkg }: { face: Face; pkg: ContentPackage }) {
   const held = face.weapons?.length ? face.weapons : [{ id: face.id, name: face.attack.type === "melee" ? "近战" : "远程", attack: face.attack }];
   return (
@@ -75,7 +81,16 @@ export function HeroWeapons({ face, pkg }: { face: Face; pkg: ContentPackage }) 
       {held.map((w) => (
         <li key={w.id}>
           <span title={w.name}>{w.name}</span>
-          <DiceRow pkg={pkg} ids={w.attack.dice} />
+          <span className="weapon-dice">
+            {w.attack.dice.map((id, i) => {
+              const d = pkg.dice.find((x) => x.id === id);
+              return (
+                <i key={i} className={isLight(d?.color) ? "light" : undefined} style={{ ["--die" as string]: d?.color }} title={d ? zhName(d) : id}>
+                  {d ? zhName(d).replace(/骰$/, "") : id}
+                </i>
+              );
+            })}
+          </span>
         </li>
       ))}
     </ul>
