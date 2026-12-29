@@ -49,6 +49,10 @@ public sealed record TableView(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public UndoTargetView? UndoTarget { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public UndoRequestView? UndoRequest { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public UndoResultView? UndoResult { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TokenPoolView[]? TokenPools { get; init; }
@@ -61,6 +65,8 @@ public sealed record TableView(
 // 暗面只给枚数，不给编号和次序，翻回去后也认不出是哪一枚。
 public sealed record TokenPoolView(string Id, string Name, string[] FaceUp, int FaceDown);
 
+public sealed record UndoRequestView(string RequestId, string Requester, string TargetId, string Summary);
+public sealed record UndoResultView(string RequestId, string Status);
 public sealed record UndoTargetView(string Id,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Seat = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BatchId = null,
@@ -431,4 +437,5 @@ public sealed record LogEntry(long Seq, DateTimeOffset At, string? Seat, string 
 public sealed record ChatEntry(DateTimeOffset At, string? Seat, string Nickname, string Text);
 internal sealed record TableResult(bool Ok, string? Error = null, long? Seq = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Code = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CampaignView? Campaign = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CampaignView? Campaign = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? UndoStatus = null);

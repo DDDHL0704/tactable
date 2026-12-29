@@ -899,6 +899,15 @@ public sealed class StoryPlacementTests
         Assert.Equal(second.Trackers.Single(t => t.Id == "threat").Value, twoBack.Trackers.Single(t => t.Id == "threat").Value);
         Assert.Equal(second.Figures.Select(f => (f.Id, f.X, f.Y)), twoBack.Figures.Select(f => (f.Id, f.X, f.Y)));
         Assert.Single(twoBack.Figures, f => f.Owner == "p1" && f.X is not null);
+
+        Assert.Equal("requested", (await hero.Do(new { type = "undo" }, token)).UndoStatus);
+        var request = (await guard.View(v => v.UndoRequest != null && v.Seq == twoBack.Seq, token)).UndoRequest!;
+        var next = await guard.Apply(new { type = "choice.resolve", choiceId = twoBack.Action.Choice!.Id,
+            optionId = twoBack.Action.Choice.Options![0].Id, seq = twoBack.Seq, requestId = "place-again" }, token);
+        Assert.Null(next.UndoRequest);
+        var expired = await hero.View(v => v.UndoResult?.RequestId == request.RequestId, token);
+        Assert.Equal("expired", expired.UndoResult!.Status);
+        Assert.False((await guard.Do(new { type = "undo.answer", undoRequestId = request.RequestId, accept = true }, token)).Ok);
     }
 
     private static object Resolve(TableView view, string option) => new

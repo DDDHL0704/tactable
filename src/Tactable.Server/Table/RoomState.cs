@@ -130,6 +130,9 @@ internal sealed record RoomState(
         UndoSnapshots.FirstOrDefault(step => step.BatchId == id) is { } first
             ? first.ScoreBaseline ?? first.Board : null;
 
+    public UndoRequestView? UndoRequest { get; init; }
+    public UndoResultView? UndoResult { get; init; }
+    public string? UndoResultSeat { get; init; }
     public List<UndoSnapshot> UndoSnapshots { get; init; } = [];
     public List<RequestReplay> RequestReplays { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -138,6 +141,13 @@ internal sealed record RoomState(
     public StoryLog[] InitialStoryLogs { get; init; } = [];
     public List<LogEntry> Log { get; init; } = [];
     public List<ChatEntry> Chat { get; init; } = [];
+
+    public RoomState FinishUndoRequest(string status = "expired") => this with
+    {
+        UndoRequest = null,
+        UndoResultSeat = UndoRequest?.Requester,
+        UndoResult = UndoRequest is { } request ? new(request.RequestId, status) : null
+    };
 
     public string? SeatOf(Guid player) => Seats.FirstOrDefault(entry => entry.Value.PlayerId == player).Key;
 
@@ -250,6 +260,8 @@ internal sealed record RoomState(
                     .Select(notice => new ActionNoticeView(notice.Id, notice.Text)).ToArray()
             },
             MovementLinks = StoryMovementLinks.View(this),
+            UndoRequest = seat is null ? null : UndoRequest,
+            UndoResult = seat is not null && seat == UndoResultSeat ? UndoResult : null,
             UndoTarget = seat is not null && CampaignTaskStatus != SettledTask && UndoSnapshots.LastOrDefault() is { } undo
                 ? undo.ViewFor(seat)
                 : null,

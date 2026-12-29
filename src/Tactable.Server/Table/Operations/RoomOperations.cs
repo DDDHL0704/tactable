@@ -53,7 +53,7 @@ internal sealed partial class RoomService
             type = input.Text("type");
             if (type == "choice.resolve")
                 return ResolveChoice(room, seat, client.PlayerId, input, requestId);
-            if (room.PendingBatch is not null && type != "undo")
+            if (room.PendingBatch is not null && type is not ("undo" or "undo.answer" or "undo.cancel"))
                 return Remember(room, client.PlayerId, requestId,
                     new TableResult(false, "还有待选，请先完成选择或撤销", Code: "choicePending"));
             if (input.OptionalLong("seq") is { } expectedSeq && expectedSeq != room.Seq)
@@ -63,7 +63,7 @@ internal sealed partial class RoomService
                 return ExecuteSettle(room, seat, client.PlayerId, input, requestId);
             if (room.CampaignTaskStatus == RoomState.SettledTask)
                 return Remember(room, client.PlayerId, requestId, new TableResult(false, "任务已结算"));
-            if (type == "undo")
+            if (type is "undo" or "undo.answer" or "undo.cancel")
             {
                 var step = room.UndoSnapshots.LastOrDefault();
                 if (input.OptionalText("undoTargetId") is { } expected && expected != step?.TargetId)
@@ -71,12 +71,44 @@ internal sealed partial class RoomService
                         new TableResult(false, "撤销目标已变化，请重新确认", Code: "staleUndoTarget"));
                 if (step is null || previous.SkirmishReadySeats is not null && step.Seat != seat)
                     throw new OperationError("没有可撤销的操作");
+                if (type == "undo")
+                {
+                    if (room.UndoRequest is not null)
+                        throw new OperationError("已有撤销请求，请先处理");
+                    // 看席位绑定，不能把断线当作离座。私有开场仍由本席自行撤回。
+                    if (previous.SkirmishReadySeats is null && room.Seats.Values.All(s => s.PlayerId is not null))
+                    {
+                        var summary = room.Log.FirstOrDefault(l => l.Seq == step.Seq && !l.Undone && l.BatchId == step.BatchId);
+                        var textForBoth = summary is { Audience: null } && step.Audience is null
+                            ? summary.Text : "上一步操作";
+                        var request = new UndoRequestView(RoomState.NewId(), seat, step.TargetId, textForBoth);
+                        return NotifyUndo(room with { UndoRequest = request, UndoResult = null, UndoResultSeat = null },
+                            client.PlayerId, requestId, "requested");
+                    }
+                }
+                else
+                {
+                    var request = room.UndoRequest;
+                    if (request is null || request.RequestId != input.Text("undoRequestId") || request.TargetId != step.TargetId)
+                        throw new OperationError("撤销请求已失效");
+                    if (type == "undo.cancel")
+                    {
+                        if (seat != request.Requester)
+                            throw new OperationError("只有发起方可以收回请求");
+                        return NotifyUndo(room.FinishUndoRequest("cancelled"), client.PlayerId, requestId, "cancelled");
+                    }
+                    if (seat == request.Requester)
+                        throw new OperationError("请等对方答复");
+                    if (!input.Bool("accept"))
+                        return NotifyUndo(room.FinishUndoRequest("declined"), client.PlayerId, requestId, "declined");
+                    seat = request.Requester;
+                }
                 undoneSeq = step.Seq;
                 board = step.Board;
                 pending = step.PendingBatch;
                 audience = step.Audience;
                 if (step.DiscardedAgenda is { } card)
-                    agenda = new(client.PlayerId, card, "restore", null);
+                    agenda = new(room.Seats[seat].PlayerId!.Value, card, "restore", null);
                 text = $"撤销第 {step.Seq} 步";
             }
             else
@@ -141,7 +173,7 @@ internal sealed partial class RoomService
                     snapshots.RemoveAt(0);
                 KeepAgendasPublic(previous, board, snapshots, agenda);
             }
-            var result = new TableResult(true, Seq: recorded.Seq);
+            var result = new TableResult(true, Seq: recorded.Seq, UndoStatus: undoneSeq is null ? null : "undone");
             recorded = WithReplay(recorded with { UndoSnapshots = snapshots }, requestId, client.PlayerId, result);
             room = Save(recorded, type, undoneSeq, storyActions: storyActions, agenda: agenda);
         }
@@ -164,8 +196,16 @@ internal sealed partial class RoomService
         if (storyActions?.Any(action => action.Type == "map.switch") == true)
             Log(room, seat, "map.switch");
         Broadcast(room);
-        return new TableResult(true, Seq: room.Seq);
+        return new TableResult(true, Seq: room.Seq, UndoStatus: undoneSeq is null ? null : "undone");
     });
+
+    private TableResult NotifyUndo(RoomState room, Guid player, string? requestId, string status)
+    {
+        var result = new TableResult(true, Seq: room.Seq, UndoStatus: status);
+        room = Save(WithReplay(room, requestId, player, result), updateTime: false);
+        Broadcast(room);
+        return result;
+    }
 
     private TableResult ResolveChoice(RoomState room, string seat, Guid player, OperationInput input, string? requestId)
     {
@@ -593,7 +633,7 @@ internal sealed partial class RoomService
             RollId = detail.RollId,
             Movement = detail.Movement
         }));
-        return room with { Seq = seq, Log = log };
+        return room.FinishUndoRequest(undoneSeq is null ? "expired" : "accepted") with { Seq = seq, Log = log };
     }
 
     private TableResult Settle(RoomState room, string seat, Guid player, OperationInput input, string? requestId)

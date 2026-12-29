@@ -5,6 +5,66 @@ namespace Tactable.Server.Tests;
 
 public sealed class OperationTests(TactableApp app) : IClassFixture<TactableApp>
 {
+    [Fact]
+    public async Task UndoRequiresTheOtherSeatEvenAcrossReconnect()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        var room = await TableSession.Create(app.CreateClient(), token);
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var playerId = Guid.NewGuid().ToString();
+        await using (var blue = new TableSession(app, playerId))
+            await blue.Join(room, "蓝方", "p2", token);
+        var start = await red.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        Assert.Equal("requested", (await red.Do(new { type = "undo" }, token)).UndoStatus);
+        var pending = await red.View(v => v.UndoRequest != null, token);
+        var request = pending.UndoRequest!;
+        Assert.Single(pending.Groups);
+        Assert.Equal(start.UndoTarget!.Id, request.TargetId);
+        var yes = new { type = "undo.answer", undoRequestId = request.RequestId, accept = true };
+        Assert.False((await red.Do(yes, token)).Ok);
+        await using var blueAgain = new TableSession(app, playerId);
+        Assert.Equal(request, (await blueAgain.Connect(room, "蓝方", token)).UndoRequest);
+        Assert.False((await blueAgain.Do(new { type = "undo" }, token)).Ok);
+        Assert.Equal("undone", (await blueAgain.Do(yes, token)).UndoStatus);
+        var back = await red.View(v => v.UndoResult?.Status == "accepted", token);
+        Assert.Empty(back.Groups);
+        Assert.Null((await blueAgain.View(v => v.Seq == back.Seq, token)).UndoResult);
+        Assert.False((await blueAgain.Do(yes, token)).Ok);
+    }
+
+    [Theory]
+    [InlineData("declined")]
+    [InlineData("cancelled")]
+    [InlineData("expired")]
+    public async Task UnacceptedRequestLeavesTheStepIntact(string outcome)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        var room = await TableSession.Create(app.CreateClient(), token);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var create = new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" };
+        await red.Apply(create, token);
+        Assert.Equal("requested", (await red.Do(new { type = "undo" }, token)).UndoStatus);
+        var request = (await blue.View(v => v.UndoRequest != null, token)).UndoRequest!;
+        var undoRequestId = request.RequestId;
+        if (outcome == "declined")
+            Assert.Equal(outcome, (await blue.Do(new { type = "undo.answer", undoRequestId, accept = false }, token)).UndoStatus);
+        else if (outcome == "cancelled")
+            Assert.Equal(outcome, (await red.Do(new { type = "undo.cancel", undoRequestId }, token)).UndoStatus);
+        else
+            Assert.True((await red.Do(create, token)).Ok);
+        var kept = await red.View(v => v.UndoResult?.Status == outcome, token);
+        Assert.Null(kept.UndoRequest);
+        Assert.NotEmpty(kept.Groups);
+        Assert.False((await blue.Do(new { type = "undo.answer", undoRequestId, accept = true }, token)).Ok);
+        Assert.Null((await red.Apply(create, token)).UndoResult);
+    }
+
     [Theory]
     [InlineData("  巡线队\t", "  急救箱\t", "巡线队", "急救箱")]
     [InlineData(null, null, "Patrol", "Crate")]

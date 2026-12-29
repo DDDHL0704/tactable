@@ -132,6 +132,8 @@ internal sealed partial class RoomService(
             {
                 [seat] = new(room.Seats[seat].Label, player, nickname)
             };
+            if (room.Seats[seat].PlayerId != player)
+                room = room.FinishUndoRequest();
             room = Save(room with { Seats = seats });
         }
 
@@ -191,6 +193,8 @@ internal sealed partial class RoomService(
 
         try
         {
+            if (current != requestedSeat)
+                room = room.FinishUndoRequest();
             room = Save(room with { Seats = seats }, binding: binding);
         }
         catch (CampaignException exception)
