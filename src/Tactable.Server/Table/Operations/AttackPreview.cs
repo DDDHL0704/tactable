@@ -183,13 +183,16 @@ internal sealed partial class BoardActions
         return new(point.Int("x"), point.Int("y"));
     }
 
+    private static int? RequiredDistance(AttackState state, string type) =>
+        type == "ranged" ? Math.Max(state.FixedAccuracy ?? state.Position!.Distance, state.MinimumAccuracy)
+            : state.MinimumAccuracy > 0 ? state.MinimumAccuracy : (int?)null;
+
     private AttackPreview PreviewBase(PreviewRun run)
     {
         var state = CurrentAttack;
         var position = state.Position!;
         var definition = CurrentAttackDefinition(RequireAttacker(state.AttackerId, true));
-        var need = definition.Type == "ranged" ? Math.Max(state.FixedAccuracy ?? position.Distance, state.MinimumAccuracy)
-            : state.MinimumAccuracy > 0 ? state.MinimumAccuracy : (int?)null;
+        var need = RequiredDistance(state, definition.Type);
         return new(run.Order, true, null, new(state.Weapon?.CardId, state.Weapon?.Label, definition.Type, definition.Reach),
             position.Distance, need, [], [], [], [], HealthOf(position.Target), null,
             ["未计入可选重掷、强化标记和双方可选的响应。"]);
@@ -208,18 +211,14 @@ internal sealed partial class BoardActions
         return null;
     }
 
-    private AttackPreview Forecast(RuleBatchContext context, RollView roll, bool prevented)
+    private AttackForecast BuildForecast(RuleBatchContext context, RollView roll, bool prevented, int limit,
+        int? need, bool publicOnly, out SurgeAbility[] abilities)
     {
-        var preview = PreviewBase(context.PreviewAttack!);
         var m = roll.Modifiers;
         var modifiers = new AttackModifiers(m.Damage, m.Surge, m.Accuracy, m.Block, m.Evade, EffectivePierce(m), m.Dodge);
-        var attack = roll.Dice.Where(d => d.Pool == "attack").ToArray();
-        var defense = roll.Dice.Where(d => d.Pool == "defense").ToArray();
-        DieFace[] Faces(RollDie die) => Definition(die.DieId).Faces;
-        var limit = Math.Max(0, m.Surge + attack.Sum(d => Faces(d).Max(f => f.Surge)));
         var sources = FindContentSurges(context, limit, []);
-        RegisterContentSurges(sources.Values, limit);
-        var abilities = prevented ? [] : SurgeAbilities(roll.Target!.Kind == "figure");
+        RegisterContentSurges(sources.Values.Where(s => !publicOnly || !s.Hidden && s.Definition.Visibility is null or "all"), limit);
+        abilities = prevented ? [] : SurgeAbilities(roll.Target!.Kind == "figure");
         for (var i = 0; i < abilities.Length; i++)
         {
             var a = abilities[i];
@@ -228,8 +227,18 @@ internal sealed partial class BoardActions
                 abilities[i] = a with { Effects = WithoutSuppressedKeywords(new(next.Damage - m.Damage,
                     next.Pierce - m.Pierce, next.Accuracy - m.Accuracy)) };
         }
-        var forecast = new AttackForecast(modifiers, preview.RequiredAccuracy,
+        return new AttackForecast(modifiers, need,
             CurrentAttack.ForcedMiss || !CurrentAttack.TargetStillLegal, abilities);
+    }
+
+    private AttackPreview Forecast(RuleBatchContext context, RollView roll, bool prevented)
+    {
+        var preview = PreviewBase(context.PreviewAttack!);
+        var attack = roll.Dice.Where(d => d.Pool == "attack").ToArray();
+        var defense = roll.Dice.Where(d => d.Pool == "defense").ToArray();
+        DieFace[] Faces(RollDie die) => Definition(die.DieId).Faces;
+        var limit = Math.Max(0, roll.Modifiers.Surge + attack.Sum(d => Faces(d).Max(f => f.Surge)));
+        var forecast = BuildForecast(context, roll, prevented, limit, preview.RequiredAccuracy, false, out var abilities);
         PreviewDie DescribeDie(RollDie die, int index) =>
             new(die.DieId, CurrentAttack.DieSources.FirstOrDefault(s => s.DieIndex == index)?.Source);
         return preview with
