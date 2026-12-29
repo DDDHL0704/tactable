@@ -77,6 +77,8 @@ public sealed class FigureDefeatTests
         var active = await heroes.Apply(new { type = "activation.start", groupId, figureId }, token);
         Assert.Equal(figureId, active.Activation?.FigureId);
         var full = await officer.Apply(new { type = "figure.adjust", figureId, damage = bonus ? 18 : 8, strain = 5 }, token);
+        Assert.Contains(full.Log, entry => entry.Changes?.Any(c =>
+            c.Kind == "strain" && c.FigureId == figureId && c.Amount == 5) == true);
         Assert.False(full.Figures.Single(figure => figure.Id == figureId).IsWounded);
         Assert.Equal(figureId, full.PendingDefeat?.FigureId);
         Assert.Equal(full.PendingDefeat, (await heroes.View(view => view.Seq == full.Seq, token)).PendingDefeat);

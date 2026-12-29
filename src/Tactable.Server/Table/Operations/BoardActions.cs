@@ -329,6 +329,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         var adjusted = ApplyFigureAdjustment(room, board, figure, input.OptionalInt("damage") ?? 0,
             input.OptionalInt("strain") ?? 0, added, removed, flags);
         board.Figures[index] = adjusted;
+        rules?.NoteFigure(figure, adjusted);
         FigureConditionHooks.NotifyConditionChanges(rules, adjusted, figure.Conditions, adjusted.Conditions);
         if (FigureDamage.IsHero(room, board, figure))
         {

@@ -362,7 +362,8 @@ internal static class FigureConditionHooks
             {
                 NotifyConditionChange(context, figure, condition.Id, applied: false);
                 context.Log("figure.conditionDiscard",
-                    $"{GroupDisplay.Figure(context.Board, figure)} 弃置{ConditionName(context.Room.Package, condition.Id)}", audience);
+                    $"{GroupDisplay.Figure(context.Board, figure)} 弃置{ConditionName(context.Room.Package, condition.Id)}", audience,
+                    changes: [new("condition.remove", figure.Id, ConditionId: condition.Id)]);
             }
         }
         if (result.SufferStrain != 0)

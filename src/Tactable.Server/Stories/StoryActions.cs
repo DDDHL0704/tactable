@@ -368,14 +368,16 @@ internal sealed partial class StoryEngine
         var region = Regions.FirstOrDefault(item => item.Id == regionId)
             ?? throw new OperationError("当前地图找不到指定的部署区");
         var destination = ContentName.Display(region.Name, region.NameZh);
-        var publicLogs = new List<string>();
+        var publicLogs = new List<StoryLog>();
         foreach (var group in groups)
         {
             var entry = PlaceGroup(group, region.Cells, destination)!;
             if (entry.Audience is null)
-                publicLogs.Add(entry.Text);
+                publicLogs.Add(entry);
         }
-        return publicLogs.Count == 0 ? null : new("deploy.reserved", string.Join("。", publicLogs));
+        return publicLogs.Count == 0 ? null : new("deploy.reserved",
+            string.Join("。", publicLogs.Select(entry => entry.Text)),
+            Changes: publicLogs.SelectMany(entry => entry.Changes ?? []).ToArray());
     }
 
     private IEnumerable<GroupView> ReservedGroups(string id) =>
