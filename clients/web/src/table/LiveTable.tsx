@@ -64,19 +64,16 @@ export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: str
     location.replace(`#/campaign/${encodeURIComponent(reviewOf)}`);
   }, [reviewOf, view, refused, roomId]);
 
-  // 进房成功（拿到第一份桌面）再读快照：进不去的房间快照也是 404，先让上面的拒绝原因显示出来。
-  // 读失败（多半是网络）不算死局（#904）：重连回来自动再读一次，也能手动点重试；读到了就把错误清掉。
+  // 内容包和进房同时开始，不等第一份桌面：两边各要一会儿，一前一后就白等一段。
+  // 进不去的房间快照也是 404，下面先看拒绝原因，进了房才把读包失败当回事。
+  // 读失败（多半是网络）不算死局（#904）：进了房、重连回来自动再读一次，也能手动点重试。
   const entered = view !== null;
   const [pkgTry, setPkgTry] = useState(0);
   useEffect(() => {
-    if (!entered || pkg) return;
     let live = true;
+    setFailure(null);
     api.roomPackage(roomId).then(
-      (p) => {
-        if (!live) return;
-        setPkg(p);
-        setFailure(null);
-      },
+      (p) => live && setPkg(p),
       (e) => {
         if (!live) return;
         console.warn(`[tactable] 房间 ${roomId} 内容包读取失败（第 ${pkgTry + 1} 次）：${e.message}`);
@@ -86,15 +83,16 @@ export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: str
     return () => {
       live = false;
     };
-    // pkg 读到后不再读；pkgTry 变了才重读。
-  }, [entered, roomId, pkgTry]);
+  }, [roomId, pkgTry]);
   const online = connection === "online";
   useEffect(() => {
-    if (online && failure) setPkgTry((n) => n + 1);
-    // 只在重新连上时触发，失败本身不触发，免得断网时连着重试。
-  }, [online]);
+    if (entered && online && failure) setPkgTry((n) => n + 1);
+    // 只在进了房、重新连上时触发，失败本身不触发，免得断网时连着重试。
+  }, [entered, online]);
 
-  if (failure)
+  if (!view && refused) return <div className="center-note"><Refused reason={refused} /></div>;
+  // 第一次还没连稳时先不报：连稳了上面会自己再读一次。
+  if (view && failure && connection !== "connecting")
     return (
       <div className="center-note">
         <span className="load-fail">
@@ -105,7 +103,6 @@ export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: str
         </span>
       </div>
     );
-  if (!view && refused) return <div className="center-note"><Refused reason={refused} /></div>;
   if (!view || !pkg) return <div className="center-note muted">{connection === "reconnecting" ? "连不上服务器，正在重试…" : "连接中…"}</div>;
 
   const client = clientRef.current!;
