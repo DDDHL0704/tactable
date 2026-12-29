@@ -1,4 +1,4 @@
-// 手机上花涌动的按钮文字、骰卡结论滚多少。写法同 weapons.test.mjs。
+// 手机上花电的按钮文字、骰卡结论滚多少。写法同 weapons.test.mjs。
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
@@ -19,7 +19,7 @@ const { optionParts, surgeCostOf, surgeEnd, surgeResult } = await vite.ssrLoadMo
 const { scrollOffset } = await vite.ssrLoadModule("/src/table/scroll.ts");
 const { LayerMenu } = await vite.ssrLoadModule("/src/table/LayerMenu.tsx");
 
-test("点过一次的涌动写“再点确认”，得到什么不变", () => {
+test("点过一次的电写“再点确认”，得到什么不变", () => {
   assert.deepEqual(optionParts("花 1 点：+1 伤害", false), ["花 1 点：", "+1 伤害"]);
   assert.deepEqual(optionParts("花 1 点：+1 伤害", true), ["再点确认", "+1 伤害"]);
   // 说明里自己带冒号、换行的只切最前面那一处。
@@ -28,20 +28,21 @@ test("点过一次的涌动写“再点确认”，得到什么不变", () => {
   assert.deepEqual(optionParts("重掷第 1 颗骰", true), ["再点确认", "重掷第 1 颗骰"]);
 });
 
-test("过程面板里花涌动的按钮只写结果，不重复掷出、抵掉、剩下几点", () => {
+test("过程面板里花电的按钮只写结果，不重复掷出、抵掉、剩下几点", () => {
+  assert.equal(surgeResult("命中，造成 2 点伤害。电 2，抵消 0，使用 1，剩余 1。"), "造成 2 点伤害");
   assert.equal(surgeResult("命中，造成 2 点伤害。涌动 2，抵消 0，使用 1，剩余 1。"), "造成 2 点伤害");
-  assert.equal(surgeResult("命中，造成 2 点伤害。涌动 2，抵消 0，使用 1，剩余 1。攻击者恢复 1 点疲劳。"), "造成 2 点伤害。攻击者恢复 1 点疲劳");
-  assert.equal(surgeResult("未命中（掷出距离 3，需要 4）。涌动 1，抵消 0，使用 1，剩余 0。"), "未命中（掷出距离 3，需要 4）");
+  assert.equal(surgeResult("命中，造成 2 点伤害。电 2，抵消 0，使用 1，剩余 1。攻击者恢复 1 点疲劳。"), "造成 2 点伤害。攻击者恢复 1 点疲劳");
+  assert.equal(surgeResult("未命中（掷出距离 3，需要 4）。电 1，抵消 0，使用 1，剩余 0。"), "未命中（掷出距离 3，需要 4）");
 });
 
-test("还有涌动没花，结束按钮写明放弃几点", () => {
+test("还有电没花，结束按钮写明放弃几点", () => {
   assert.equal(surgeEnd("结束花费", 2), "放弃剩余 2 点");
   assert.equal(surgeEnd("结束花费", 0), "结束花费");
   // 旧骰卡没有逐步明细：不知道剩几点，不当成没有剩。
   assert.equal(surgeEnd("结束花费", undefined), "结束花费");
 });
 
-test("花几点涌动看服务器给的数，免费的和结束那一项分得开", () => {
+test("花几点电看服务器给的数，免费的和结束那一项分得开", () => {
   assert.equal(surgeCostOf({ id: "0", label: "花 2 点：流血", surgeCost: 2 }), 2);
   assert.equal(surgeCostOf({ id: "1", label: "花 0 点：穿透 1", surgeCost: 0 }), 0);
   assert.equal(surgeCostOf({ id: "finish", label: "结束花费" }), null);

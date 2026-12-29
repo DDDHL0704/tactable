@@ -73,10 +73,10 @@ test("问要不要用能力时写最多几点伤害、会波及谁；没给就�
   const yes = { id: "activate", label: "发动" };
   const no = { id: "skip", label: "跳过" };
   assert.deepEqual(attackHints([yes, no], name), []);
-  assert.deepEqual(attackHints([{ ...yes, maxDamage: 0 }, no], name), ["照现在的骰面，花完涌动也打不出伤害"]);
+  assert.deepEqual(attackHints([{ ...yes, maxDamage: 0 }, no], name), ["照现在的骰面，花完电也打不出伤害"]);
   assert.deepEqual(attackHints([{ ...yes, blastTargets: [at("f1"), at("f2")] }, no], name), ["爆炸会波及突击兵 1、突击兵 2"]);
   assert.deepEqual(attackHints([{ ...yes, cleaveTargets: [] }, no], name), ["没有能顺劈到的"]);
   // 几颗骰子说的一样只写一句；几个能力一起问，各写各的。
-  assert.deepEqual(attackHints([{ id: "0", label: "第 1 颗", maxDamage: 3 }, { id: "1", label: "第 2 颗", maxDamage: 3 }], name), ["照现在的骰面，花完涌动最多造成 3 点伤害"]);
+  assert.deepEqual(attackHints([{ id: "0", label: "第 1 颗", maxDamage: 3 }, { id: "1", label: "第 2 颗", maxDamage: 3 }], name), ["照现在的骰面，花完电最多造成 3 点伤害"]);
   assert.deepEqual(attackHints([{ id: "a", label: "碎片弹", blastTargets: [at("f1")] }, { id: "b", label: "横扫", cleaveTargets: [at("f9")] }], name), ["碎片弹：爆炸会波及突击兵 1", "横扫：能顺劈到目标"]);
 });

@@ -289,7 +289,7 @@ button.duel-die.empty {
   box-shadow: none;
 }
 
-/* 四行：命中、涌动、伤害、目标 */
+/* 四行：命中、电、伤害、目标 */
 .duel-rows {
   padding: 0 20px;
 }
@@ -690,7 +690,7 @@ button.duel-die.empty {
   height: 22px;
   color: var(--accent);
 }
-/* 检定只数涌动，骰面上的距离和伤害压暗，免得把“2⚡”看成两个成功。 */
+/* 检定只数电，骰面上的距离和伤害压暗，免得把“2⚡”看成两个成功。 */
 .duel-pool.wide .die-symbols > :not(.s-surge),
 .duel-rows.maybe .die-symbols > :not(.s-surge) {
   opacity: 0.22;

@@ -186,7 +186,7 @@ export function useDuelKeys(panel: RefObject<HTMLElement | null>, main: RefObjec
       if (e.key !== "Enter") return;
       // 用键盘点目标时手指还按着回车，连发的不算。
       if (e.repeat) return e.preventDefault();
-      // 停在别的按钮上（换武器、挑骰子、花涌动）时，回车就是点那个按钮。
+      // 停在别的按钮上（换武器、挑骰子、花电）时，回车就是点那个按钮。
       if (focused instanceof HTMLElement && focused !== main.current && focused !== box && box.contains(focused)) return;
       e.preventDefault();
       keys.current.enter();

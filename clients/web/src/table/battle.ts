@@ -1,4 +1,4 @@
-// 战斗过程面板写的字：一次自动攻击的命中、涌动、伤害、目标各怎么来的。
+// 战斗过程面板写的字：一次自动攻击的命中、电、伤害、目标各怎么来的。
 // 数字都来自服务器：有逐步明细（Roll.steps）就逐项写，旧记录没有时按骰卡的汇总写个大概。这里只组织文字，不推算规则。
 
 import type { Roll, TableView } from "../api/types";
@@ -31,7 +31,7 @@ function gains(r: Roll, field: string, sum: number): string[] {
 
 /**
  * 命中那一行。还能重掷的时候服务器不下结论（hit 是 null），这时按现在的骰面写打不打得中，让人决定值不值得重掷。
- * dodged 是防御骰现在有没有闪避面，骰面在内容包里，由画面传进来。
+ * dodged 是防御骰现在有没有大防御面，骰面在内容包里，由画面传进来。
  */
 export function hitLine(r: Roll, dodged = false): { text: string; hit: boolean | null; why?: string } {
   const need = needOf(r);
@@ -39,25 +39,25 @@ export function hitLine(r: Roll, dodged = false): { text: string; hit: boolean |
   const total = r.steps?.accuracy.total ?? r.tally?.accuracy ?? 0;
   const hit = r.tally?.hit ?? null;
   const a = r.steps?.accuracy;
-  const added = a ? [...gains(r, "accuracy", a.modifiers), ...(a.surge ? [`涌动 +${a.surge}`] : [])] : [];
+  const added = a ? [...gains(r, "accuracy", a.modifiers), ...(a.surge ? [`电 +${a.surge}`] : [])] : [];
   const rolled = need === null ? "近战，不用比距离" : `掷出距离 ${[a?.dice ?? total, ...added].join("，")}${added.length ? `，共 ${total}` : ""}，要 ${need}`;
   const why =
-    hit === null ? (dodged ? "对方闪避成功，现在打不中" : need !== null && need > total ? `距离还差 ${need - total}，现在打不中` : undefined)
+    hit === null ? (dodged ? "对方掷出大防御，现在打不中" : need !== null && need > total ? `距离还差 ${need - total}，现在打不中` : undefined)
     : hit ? undefined
     : r.missReason === "effect" ? "效果让这一下打空了"
-    : (r.tally?.dodge ?? 0) > 0 ? "对方闪避成功，完全避开"
+    : (r.tally?.dodge ?? 0) > 0 ? "对方掷出大防御，完全避开"
     : need !== null && need > total ? `距离差 ${need - total}，够不到`
     : undefined;
   return { text: rolled, hit, why };
 }
 
-/** 涌动那一行：掷出几点、被抵掉几点、花了几点、还剩几点。 */
+/** 电那一行：掷出几点、被抵掉几点、花了几点、还剩几点。 */
 export function surgeLine(r: Roll): { text: string; left: number; spent: { label: string; cost: number }[] } {
   const s = r.steps?.surge;
   const dice = s?.dice ?? r.tally?.surge ?? 0;
   const evaded = s?.evaded ?? Math.min(dice, r.tally?.evade ?? 0);
   const spent = s?.spent ?? r.modifiers.surgeSpent;
-  const parts = [`掷出 ${dice}`, ...(s ? gains(r, "surge", s.modifiers) : []), ...(evaded ? [`被闪避抵掉 ${evaded}`] : []), ...(spent ? [`花掉 ${spent}`] : [])];
+  const parts = [`掷出 ${dice}`, ...(s ? gains(r, "surge", s.modifiers) : []), ...(evaded ? [`被抗电抵掉 ${evaded}`] : []), ...(spent ? [`花掉 ${spent}`] : [])];
   return { text: parts.join("，"), left: s?.left ?? r.tally?.netSurge ?? 0, spent: r.steps?.surgesSpent ?? [] };
 }
 
@@ -71,7 +71,7 @@ export function damageTerms(r: Roll, off = false): { terms: Term[]; net: number 
   const rolled = d?.dice ?? r.tally?.damage ?? 0;
   const block = Math.max(0, d?.block ?? r.tally?.block ?? 0);
   const net = d?.net ?? r.tally?.netDamage ?? 0;
-  // 没有明细时，花涌动买来的穿透服务器没单独写，从结果倒回去：格挡没拦满的就是被穿透的。
+  // 没有明细时，花电买来的穿透服务器没单独写，从结果倒回去：格挡没拦满的就是被穿透的。
   const pierce = d ? d.pierce : Math.max(r.modifiers.pierce, net > 0 ? block - (rolled - net) : 0);
   const stopped = Math.max(0, block - pierce);
   const listed = d ? (r.steps!.modifiers.filter((m) => m.field === "damage" && m.amount !== 0)) : [];
@@ -79,7 +79,7 @@ export function damageTerms(r: Roll, off = false): { terms: Term[]; net: number 
   const term = (n: number, text: string): Term => ({ sign: n < 0 ? "−" : "+", n: Math.abs(n), text });
   const terms: Term[] = [{ n: rolled, text: d ? "掷出" : "掷出和加成" }, ...listed.map((m) => term(m.amount, m.source ?? "加成"))];
   if (rest !== 0) terms.push(term(rest, "加成"));
-  if (d?.surge) terms.push(term(d.surge, "涌动"));
+  if (d?.surge) terms.push(term(d.surge, "电"));
   if (block > 0) terms.push({ sign: "−", n: stopped, text: pierce > 0 ? `格挡 ${block}，被穿透 ${Math.min(block, pierce)}` : "格挡" });
   // 还没定命中时服务器的净伤害一直是 0，写出来和前面的算式对不上：这时就写算式自己的得数。
   if (d && r.tally?.hit == null) return { terms, net: Math.max(0, terms.reduce((n, t) => n + (t.sign === "−" ? -t.n : t.n), 0)) };
@@ -97,7 +97,7 @@ const OUTCOME = { wounded: "负伤", withdrawn: "退出", defeated: "击败" } a
 /**
  * 这一下把目标打成了什么样。骰卡上写着就照骰卡；战报里有这张骰卡的结论、骰卡上却没写，就是没倒下（或者还没定）。
  * 旧记录两样都没有，从日志里认：“某某 负伤”“某某 退出”“击败 某某，移出地图”，措辞对不上就不写。
- * 中间停下来重掷、花涌动时，结算比掷骰晚几步：认写着“主目标实际受到”的那一步。
+ * 中间停下来重掷、花电时，结算比掷骰晚几步：认写着“主目标实际受到”的那一步。
  */
 export function fallOf(r: Roll, view: TableView): "负伤" | "退出" | "击败" | "摧毁" | null {
   const outcome = r.steps?.targetOutcome;
@@ -154,7 +154,7 @@ export function shortResult(r: Roll): string | null {
   return real === net ? `${net} 伤害` : `实际扣 ${real}`;
 }
 
-/** 攻击停在第几步：骰子、命中、涌动、伤害、目标。 */
+/** 攻击停在第几步：骰子、命中、电、伤害、目标。 */
 export const LAST_STEP = 4;
 
 /**

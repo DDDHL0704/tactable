@@ -105,7 +105,7 @@ function summarize(lines: LogEntry[], rolls: Roll[]): Pick<LogBatch, "summary" |
   const noise = (l: LogEntry) => NOISE.some((p) => p.test(l.text)) || stepped.has(BARE_EFFECT.exec(l.text)?.[1]);
   const detail = (l: LogEntry) => DETAIL.some((p) => p.test(l.text)) || told(l);
   const keep = lines.filter((l) => !noise(l) && !detail(l));
-  // 整批都藏了（比如攻击还在等选涌动），显示最新一行，不让这批空着。
+  // 整批都藏了（比如攻击还在等选电），显示最新一行，不让这批空着。
   const shown = keep.length ? keep : lines.slice(-1);
   let folded = lines.some((l) => detail(l) && !shown.includes(l));
   const summary = shown.map((l) => {

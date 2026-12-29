@@ -105,7 +105,7 @@ export type BattleStageProps = {
   battle: Battle;
   /** 这一次里停下来等人选的；轮到自己时带选项。 */
   choice: ChoiceView | null;
-  /** 不在骰子和涌动那一行上选的待选，用平常的待选区画。 */
+  /** 不在骰子和电那一行上选的待选，用平常的待选区画。 */
   panel: ReactNode;
   /** 问要不要用能力时的提示：最多几点伤害、会波及谁。 */
   hints: string[];
@@ -116,7 +116,7 @@ export type BattleStageProps = {
   still: boolean;
 };
 
-/** 攻击和检定的过程：骰子落定后，命中、涌动、伤害、目标一行行出来，停在结论上，点“继续”才收起。双方看到的是同一份。 */
+/** 攻击和检定的过程：骰子落定后，命中、电、伤害、目标一行行出来，停在结论上，点“继续”才收起。双方看到的是同一份。 */
 export function BattleStage(p: BattleStageProps) {
   const r = p.battle.roll;
   if (!r) return null;
@@ -128,7 +128,7 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
   const me = roller(r, look);
   const foe = foeOf(r, look, battle.before);
   const fell = fallOf(r, view);
-  // 还没定命中：防御骰现在有没有闪避面。
+  // 还没定命中：防御骰现在有没有大防御面。
   const dodges = r.dice.reduce((n, d) => n + (d.pool === "defense" ? (pkg.dice.find((x) => x.id === d.dieId)?.faces[d.face]?.dodge ?? 0) : 0), 0)
     + (r.steps?.modifiers ?? []).reduce((n, m) => n + (m.field === "dodge" ? m.amount : 0), 0);
   const hit = hitLine(r, dodges > 0);
@@ -145,10 +145,10 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
       else if (life ? life.after < life.before : damage.net > 0) playCue("hit");
     },
   });
-  // 等人重掷时合计还没算出来，涌动和伤害两行先空着。
+  // 等人重掷时合计还没算出来，电和伤害两行先空着。
   const counted = isCounted(r);
 
-  // 轮到我：重掷直接点骰子，涌动在涌动那一行，别的用平常的待选区。没结算完才归这个面板管。
+  // 轮到我：重掷直接点骰子，电在电那一行，别的用平常的待选区。没结算完才归这个面板管。
   const ask = asking(choice, r, [me.name, foe.name], view, name);
   const surging = ask.mine?.kind === "surge";
   const pick = usePickedDie(ask);
@@ -185,7 +185,7 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
           {step >= 1 && hit.text}
           {step >= 1 && hit.why && <p className="duel-why">{hit.why}</p>}
         </StageRow>
-        <StageRow name="涌动" shown={step >= 2 && counted} value={step >= 2 && counted && <Left n={surge.left} />}>
+        <StageRow name="电" shown={step >= 2 && counted} value={step >= 2 && counted && <Left n={surge.left} />}>
           {step >= 2 && counted && surge.text}
           {step >= 2 && surge.spent.length > 0 && (
             <ul className="duel-surges">
@@ -245,14 +245,14 @@ const Left = ({ n }: { n: number }) => (
 );
 
 const Cost = ({ n }: { n: number }) => (
-  <i className="s-surge" title={`花 ${n} 点涌动`}>
+  <i className="s-surge" title={`花 ${n} 点电`}>
     {Array.from({ length: n }, (_, i) => (
       <SurgeIcon key={i} />
     ))}
   </i>
 );
 
-/** 花涌动的按钮：花几点、换什么，下面写选了以后会怎样。 */
+/** 花电的按钮：花几点、换什么，下面写选了以后会怎样。 */
 function SurgeButtons({ choice, left, sending, onResolve }: { choice: ChoiceView; left: number | undefined; sending: boolean; onResolve: (id: string) => void }) {
   return (
     <span className="duel-options surge">

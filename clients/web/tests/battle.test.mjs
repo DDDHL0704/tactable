@@ -24,8 +24,8 @@ const view = (rolls, more = {}) => ({ seq: rolls.at(-1)?.seq ?? 0, rolls, log: [
 test("命中：写清掷出多少、要多少，没中写为什么", () => {
   assert.deepEqual(b.hitLine(roll({ steps: steps() })), { text: "掷出距离 6，要 4", hit: true, why: undefined });
   const more = steps({ accuracy: { dice: 3, modifiers: -2, surge: 2, total: 3, need: 5 }, modifiers: [{ field: "accuracy", amount: -2, source: "隐匿" }] });
-  assert.deepEqual(b.hitLine(roll({ steps: more, tally: { ...TALLY, accuracy: 3, hit: false } })), { text: "掷出距离 3，隐匿 −2，涌动 +2，共 3，要 5", hit: false, why: "距离差 2，够不到" });
-  assert.equal(b.hitLine(roll({ tally: { ...TALLY, dodge: 1, hit: false } })).why, "对方闪避成功，完全避开");
+  assert.deepEqual(b.hitLine(roll({ steps: more, tally: { ...TALLY, accuracy: 3, hit: false } })), { text: "掷出距离 3，隐匿 −2，电 +2，共 3，要 5", hit: false, why: "距离差 2，够不到" });
+  assert.equal(b.hitLine(roll({ tally: { ...TALLY, dodge: 1, hit: false } })).why, "对方掷出大防御，完全避开");
   assert.equal(b.hitLine(roll({ missReason: "effect", tally: { ...TALLY, hit: false } })).why, "效果让这一下打空了");
   assert.equal(b.hitLine(roll({ measure: { distance: 1, los: true, ranged: false } })).text, "近战，不用比距离");
 });
@@ -44,29 +44,29 @@ test("还能重掷时按现在的骰面写打不打得中、有几点，不写�
   assert.equal(b.damageTerms(r).net, 2);
   // 挡得比掷出的多，写 0，不写负数。
   assert.equal(b.damageTerms({ ...r, steps: steps({ damage: { dice: 1, modifiers: 0, surge: 0, block: 3, pierce: 0, net: 0 } }) }).net, 0);
-  // 够不到、对方闪避成功：说明现在打不中，伤害不列算式。
+  // 够不到、对方大防御：说明现在打不中，伤害不列算式。
   const short = { ...r, steps: steps({ accuracy: { dice: 2, modifiers: 0, surge: 0, total: 2, need: 4 } }) };
   assert.deepEqual([b.hitLine(short).hit, b.hitLine(short).why], [null, "距离还差 2，现在打不中"]);
-  assert.equal(b.hitLine(r, true).why, "对方闪避成功，现在打不中");
+  assert.equal(b.hitLine(r, true).why, "对方掷出大防御，现在打不中");
   assert.deepEqual(b.damageTerms(r, true), { terms: [], net: 0 });
 });
 
-test("涌动：掷出、抵掉、花掉、剩下", () => {
-  assert.deepEqual(b.surgeLine(roll()), { text: "掷出 2，被闪避抵掉 1", left: 1, spent: [] });
+test("电：掷出、抵掉、花掉、剩下", () => {
+  assert.deepEqual(b.surgeLine(roll()), { text: "掷出 2，被抗电抵掉 1", left: 1, spent: [] });
   const s = steps({ surge: { dice: 2, modifiers: 1, evaded: 1, spent: 2, left: 0 }, surgesSpent: [{ label: "+1 伤害", cost: 1 }, { label: "穿透 1", cost: 1 }] });
   const line = b.surgeLine(roll({ steps: s }));
-  assert.equal(line.text, "掷出 2，加成 +1，被闪避抵掉 1，花掉 2");
+  assert.equal(line.text, "掷出 2，加成 +1，被抗电抵掉 1，花掉 2");
   assert.equal(line.spent.length, 2);
 });
 
 test("伤害算式：每一项带来源，加起来等于净伤害", () => {
   const s = steps({ modifiers: [{ field: "damage", amount: 1, source: "加固枪托" }], damage: { dice: 4, modifiers: 2, surge: 1, block: 3, pierce: 1, net: 5 } });
   const { terms, net } = b.damageTerms(roll({ steps: s }));
-  assert.deepEqual(terms.map((t) => `${t.sign ?? ""}${t.n} ${t.text}`), ["4 掷出", "+1 加固枪托", "+1 加成", "+1 涌动", "−2 格挡 3，被穿透 1"]);
+  assert.deepEqual(terms.map((t) => `${t.sign ?? ""}${t.n} ${t.text}`), ["4 掷出", "+1 加固枪托", "+1 加成", "+1 电", "−2 格挡 3，被穿透 1"]);
   assert.equal(terms.reduce((n, t) => n + (t.sign === "−" ? -t.n : t.n), 0), net);
   assert.deepEqual(b.damageTerms(roll({ tally: { ...TALLY, hit: false } })), { terms: [], net: 0 });
   assert.deepEqual(b.damageTerms(roll()).terms.map((t) => t.text), ["掷出和加成", "格挡"]);
-  // 没有明细时，花涌动买的穿透要补出来，算式才对得上。
+  // 没有明细时，花电买的穿透要补出来，算式才对得上。
   const bought = b.damageTerms(roll({ tally: { ...TALLY, damage: 4, block: 2, netDamage: 3 } }));
   assert.deepEqual(bought.terms.map((t) => `${t.sign ?? ""}${t.n} ${t.text}`), ["4 掷出和加成", "−1 格挡 2，被穿透 1"]);
   // 格挡被减到 0 以下，不倒加伤害。

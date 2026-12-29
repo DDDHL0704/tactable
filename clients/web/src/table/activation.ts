@@ -133,9 +133,9 @@ export function faceOf(unit: UnitDef | undefined, f: Figure | undefined): UnitDe
 /**
  * 棋子现在用的单位数据：先按 faceOf 取负伤面。战役英雄带上手里的武器（起始武器会卖掉、换掉，单位定义里那份不会跟着变），
  * 剧情收走了装备就换成徒手那份；
- * 遭遇战换上附属专属升级牌给的涌动（#1056）。
- * 遭遇战里本组附的升级牌是这个单位的专属牌、牌上填了 attachment.surges，就整份替换单位涌动，空数组即没有涌动。
- * 服务器认组上第一张附属升级牌，这里同样只看第一张。武器和临时攻击自带的涌动不受影响，结算以服务器为准。
+ * 遭遇战换上附属专属升级牌给的电（#1056）。
+ * 遭遇战里本组附的升级牌是这个单位的专属牌、牌上填了 attachment.surges，就整份替换单位电，空数组即没有电。
+ * 服务器认组上第一张附属升级牌，这里同样只看第一张。武器和临时攻击自带的电不受影响，结算以服务器为准。
  */
 export function figureFace(unit: UnitDef | undefined, f: Figure | undefined, view: TableView, pkg: ContentPackage): Face | undefined {
   const face = faceOf(unit, f);

@@ -14,9 +14,9 @@ export type HintMoment = "action" | "activationEnd" | "attack" | "defend" | "aft
 
 const HINTS: Record<string, Partial<Record<HintMoment, string>>> = {
   bleeding: { action: "这个行动结算后受 1 点疲劳（用特殊行动弃置流血的那次不算）" },
-  weakened: { attack: "攻击结果 −1 涌动", defend: "防御结果 −1 闪避", activationEnd: "激活结束，弃置" },
+  weakened: { attack: "攻击结果 −1 电", defend: "防御结果 −1 抗电", activationEnd: "激活结束，弃置" },
   focused: { attack: "攻击骰池要加 1 颗绿骰", afterAttack: "这次攻击用过了，弃置" },
-  hidden: { attack: "攻击结果 +1 涌动", defend: "来袭攻击的结果 −2 距离", afterAttack: "攻击结算完，弃置" },
+  hidden: { attack: "攻击结果 +1 电", defend: "来袭攻击的结果 −2 距离", afterAttack: "攻击结算完，弃置" },
   stunned: { attack: "眩晕时不能攻击", declare: "不能攻击，也不能主动离开所在格；花特殊行动弃置" },
 };
 

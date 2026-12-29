@@ -137,7 +137,7 @@ export function Peek({ rect, width, wide, pinned = false, onClose, children }: {
   );
 }
 
-/** 放大层下面的中文译文：中文名（原名小字）和中文说明，extra 接在说明后面（单位的涌动）。都没有就不画。 */
+/** 放大层下面的中文译文：中文名（原名小字）和中文说明，extra 接在说明后面（单位的电）。都没有就不画。 */
 export function ZhNote({ name, nameZh, text, extra }: { name: string; nameZh?: string | null; text?: string | null; extra?: ReactNode }) {
   const zh = nameZh?.trim();
   const body = text?.trim();
@@ -156,7 +156,7 @@ export function ZhNote({ name, nameZh, text, extra }: { name: string; nameZh?: s
   );
 }
 
-/** 单位放大层：有卡面牌（部署卡）用它的图，没有用单位图；下面是中文译文和涌动，手机横屏时排到右边。什么都没有时不弹。 */
+/** 单位放大层：有卡面牌（部署卡）用它的图，没有用单位图；下面是中文译文和电，手机横屏时排到右边。什么都没有时不弹。 */
 export function UnitPeek({ unit, seat, rect, art, pinned, onClose }: { unit: Face; seat: Owner; rect: DOMRect; art?: string | null; pinned?: boolean; onClose?: () => void }) {
   const img = art ?? unit.image;
   const surges = surgeSets(unit).length > 0;
@@ -177,7 +177,7 @@ export function UnitPeek({ unit, seat, rect, art, pinned, onClose }: { unit: Fac
   );
 }
 
-/** 放大层画出来的几项（卡图、名字、中文说明、涌动）一样，就算同一面。武器每次渲染都新拼一份，按内容比。 */
+/** 放大层画出来的几项（卡图、名字、中文说明、电）一样，就算同一面。武器每次渲染都新拼一份，按内容比。 */
 const sameFace = (a: Face, b: Face) =>
   a.image === b.image &&
   a.cardId === b.cardId &&

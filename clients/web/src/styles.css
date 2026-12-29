@@ -3905,7 +3905,7 @@ button.initiative:hover {
   width: 100%;
   height: auto;
 }
-/* 单位牌上的能力和涌动，详情里一直列着。 */
+/* 单位牌上的能力和电，详情里一直列着。 */
 .unit-text {
   display: grid;
   gap: 4px;
@@ -4596,7 +4596,7 @@ button.initiative:hover {
 .mod small {
   color: var(--muted);
 }
-/* “闪避成功”四个字，三列里放不下，占两列免得折行。 */
+/* “大防御”三个字带加减按钮，三列里放不下，占两列免得折行。 */
 .mod.wide {
   grid-column: span 2;
 }
@@ -6919,7 +6919,7 @@ button:disabled .deploy-cost {
   font-size: 0.85em;
   color: var(--text-2);
 }
-/* 有涌动估算时，按钮下面多一行估算，整行常驻占位。 */
+/* 有电估算时，按钮下面多一行估算，整行常驻占位。 */
 .choice-preview {
   flex-basis: 100%;
   margin: 0;
@@ -6937,7 +6937,7 @@ button:disabled .deploy-cost {
 .choice-options.ahead {
   margin-left: 0;
 }
-/* 涌动花法这类选项文字很长：允许折行、不超过状态条宽度，否则会伸出地图右沿被截掉。 */
+/* 电花法这类选项文字很长：允许折行、不超过状态条宽度，否则会伸出地图右沿被截掉。 */
 .choice-options button {
   min-width: 96px;
   max-width: 100%;
@@ -7389,7 +7389,7 @@ button:disabled .deploy-cost {
   gap: 6px;
   min-width: 0;
 }
-/* 行动的棋子有哪些能力和涌动：只占一行，放不下的省略，点开详情看全文。 */
+/* 行动的棋子有哪些能力和电：只占一行，放不下的省略，点开详情看全文。 */
 .hud-kit {
   max-width: 100%;
   padding: 2px 0;

@@ -88,7 +88,7 @@ export function cardImage(unit: UnitDef, pkg: ContentPackage): string | null {
   return (unit.cardId ? pkg.cards.find((c) => c.id === unit.cardId)?.image : null) ?? null;
 }
 
-/** 涌动符号，骰卡和单位能力共用。 */
+/** 电符号，骰卡和单位能力共用。 */
 export function SurgeIcon() {
   return (
     <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden>
@@ -97,7 +97,7 @@ export function SurgeIcon() {
   );
 }
 
-/** 单位的涌动一项项排开：花几个涌动、做什么；有中文时原文放悬停提示。有两件武器时各排一行，前面写武器名。 */
+/** 单位的电一项项排开：花几个电、做什么；有中文时原文放悬停提示。有两件武器时各排一行，前面写武器名。 */
 export function UnitSurges({ unit }: { unit: Face }) {
   return surgeSets(unit).map((set) => <SurgeRow key={set.id} from={set.from} surges={set.surges} />);
 }
@@ -119,7 +119,7 @@ function SurgeRow({ from, surges }: { from?: string; surges: SurgeOption[] }) {
   );
 }
 
-/** 单位牌上的能力（按行分段）和涌动：棋子详情里一直列着，不用等掷骰才看到涌动。 */
+/** 单位牌上的能力（按行分段）和电：棋子详情里一直列着，不用等掷骰才看到电。 */
 export function UnitAbilities({ unit }: { unit: Face }) {
   const text = unit.textZh?.trim();
   if (!text && surgeSets(unit).length === 0) return null;

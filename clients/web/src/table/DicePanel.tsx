@@ -55,8 +55,8 @@ const sym = {
   ),
 };
 
-/** 符号的中文名，和术语表、日志里的叫法一致。dodge 是整次攻击落空，叫“闪避成功”，和 evade（闪避，抵涌动）分开。 */
-const symName = { damage: "伤害", surge: "涌动", accuracy: "距离", block: "格挡", evade: "闪避", dodge: "闪避成功" } as const;
+/** 符号的中文名，和术语表、日志里的叫法一致。dodge 是整次攻击落空，叫“大防御”，和 evade（抗电，抵电）分开。 */
+const symName = { damage: "伤害", surge: "电", accuracy: "距离", block: "格挡", evade: "抗电", dodge: "大防御" } as const;
 
 /** 一个骰面写成一句话，放在骰子的悬停提示里，比如“距离 3、伤害 2”。 */
 export function faceText(face: DieFace | undefined) {
@@ -544,7 +544,7 @@ function accuracyNote(r: Roll, accuracy: number) {
 function verdictText(r: Roll) {
   const t = r.tally!;
   const need = neededAccuracy(r);
-  if (t.hit === false && t.dodge > 0) return "未命中：防御方闪避成功";
+  if (t.hit === false && t.dodge > 0) return "未命中：防御方掷出大防御";
   if (t.hit === false) return need != null ? `未命中：掷出的距离差 ${need - t.accuracy}` : "未命中";
   if (t.netDamage > 0) return `命中，${t.netDamage} 点伤害`;
   return t.damage > 0 ? "命中，但伤害被格挡完了" : "命中，没有伤害";
@@ -569,7 +569,7 @@ function RollCard(p: {
   const locked = !p.seated || r.applied || Boolean(p.view.action?.choice);
   const op = (o: Omit<Op, "type"> & { type: string }) => void p.run({ rollId: r.id, ...o });
   const attacker = p.view.figures.find((f) => f.id === r.attackerFigureId);
-  // 英雄用手上武器的涌动，没有武器的按当前这一面；遭遇战附了专属升级牌的用牌上换的涌动（#1056）。
+  // 英雄用手上武器的电，没有武器的按当前这一面；遭遇战附了专属升级牌的用牌上换的电（#1056）。
   const unit = attacker ? figureFace(units.get(attacker.unitDefId), attacker, p.view, p.pkg) : undefined;
   const surges = unit ? surgeSets(unit, r.weaponCardId) : [];
   const t = r.tally;
@@ -668,7 +668,7 @@ function RollCard(p: {
           <div className="tally">
             {/* 减值超过掷出的数时按 0 算，和服务器结算一致；减了多少在结算明细里。 */}
             <Stat k="block" n={Math.max(0, t.block)} note={r.modifiers.pierce > 0 ? `穿透后 ${Math.max(0, t.block - r.modifiers.pierce)}` : undefined} />
-            {t.evade > 0 && <Stat k="evade" n={t.evade} note="抵掉涌动" />}
+            {t.evade > 0 && <Stat k="evade" n={t.evade} note="抵掉电" />}
             {t.dodge > 0 && <Stat k="dodge" />}
           </div>
           <div className={t.hit === false ? "verdict miss" : "verdict"}>
@@ -678,10 +678,10 @@ function RollCard(p: {
           </div>
         </Reveal>
       )}
-      {/* 花涌动和结算按钮带着结果（够不够花、伤害几点），也跟汇总一起落定后淡入。 */}
+      {/* 花电和结算按钮带着结果（够不够花、伤害几点），也跟汇总一起落定后淡入。 */}
       {t && !locked && surges.length > 0 && (
         <Reveal after={settled} token={anim?.token} className="surge-buttons">
-          <span className="surge-lead">花涌动：</span>
+          <span className="surge-lead">花电：</span>
           {/* 掷骰记录里没写用的是哪件武器时，手上有两件就都列出来，按武器名分开。 */}
           {surges.map((set) => (
             <Fragment key={set.id}>
@@ -736,7 +736,7 @@ function RollCard(p: {
       {r.applied && r.kind === "attack" && <div className="applied">已结算：伤害已记到目标身上</div>}
       {adjusting && !locked && (
         <div className="modifiers">
-          {/* 闪避成功（#324）能增能减；旧存档的修正里没有这项，按 0 算。 */}
+          {/* 大防御（#324）能增能减；旧存档的修正里没有这项，按 0 算。 */}
           {(r.kind === "attack" ? (["damage", "surge", "accuracy", "pierce", "block", "evade", "dodge"] as const) : (["damage", "surge", "accuracy", "block", "evade", "dodge"] as const)).map((k) => {
             const n = r.modifiers[k] ?? 0;
             return (
@@ -798,10 +798,10 @@ function FreeTotal({ roll, dice }: { roll: Roll; dice: Map<string, DieDef> }) {
   sum.block += m.block;
   sum.evade += m.evade;
   sum.dodge += m.dodge ?? 0;
-  // 闪避成功只表示“有”，减到 0 以下也不显示。
+  // 大防御只表示“有”，减到 0 以下也不显示。
   const shown = keys.filter((k) => (k === "dodge" ? sum[k] > 0 : sum[k]));
   if (!shown.length) return null;
   return <div className="tally">{shown.map((k) => (k === "dodge" ? <Stat key={k} k={k} /> : <Stat key={k} k={k} n={sum[k]} />))}</div>;
 }
 
-const modName = { damage: "伤害", surge: "涌动", accuracy: "距离", pierce: "穿透", block: "格挡", evade: "闪避", dodge: "闪避成功" };
+const modName = { damage: "伤害", surge: "电", accuracy: "距离", pierce: "穿透", block: "格挡", evade: "抗电", dodge: "大防御" };

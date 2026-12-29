@@ -47,7 +47,7 @@ test("改装牌说得出装在哪件武器上", () => {
   assert.equal(weaponOf(row.slice(2), defs, row[2]), null);
 });
 
-// 下面几条：换了武器以后，详情的攻击骰和涌动跟着手上的武器走。巡逻兵的单位定义照起始的旧步枪写（蓝蓝，+1 伤害）。
+// 下面几条：换了武器以后，详情的攻击骰和电跟着手上的武器走。巡逻兵的单位定义照起始的旧步枪写（蓝蓝，+1 伤害）。
 const pkg = {
   dice: [
     { id: "blue", name: "蓝骰", color: "#00f" },
@@ -74,7 +74,7 @@ const ranger = {
   speed: 4,
   attack: { type: "ranged", dice: ["blue", "blue"] },
   defense: [],
-  surges: [{ cost: 1, damage: 1, textZh: "单位自己的涌动。" }],
+  surges: [{ cost: 1, damage: 1, textZh: "单位自己的电。" }],
 };
 const hero = { id: "f1", owner: "p2", groupId: "g1", unitDefId: "ranger", flags: {} };
 const held = (defId, more = {}) => ({ id: `c-${defId}`, defId, faceUp: true, exhausted: false, ownedCardId: `o-${defId}`, ...more });
@@ -91,13 +91,13 @@ const show = (view, from = pkg) => {
   return (renderToStaticMarkup(h(UnitStats, { unit, pkg, health: false })) + renderToStaticMarkup(h(UnitAbilities, { unit }))).replace(/<svg.*?<\/svg>/g, "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 };
 
-test("换了武器，详情写新武器的攻击骰和涌动，不再写起始武器的", () => {
+test("换了武器，详情写新武器的攻击骰和电，不再写起始武器的", () => {
   assert.equal(show(table([held("new"), held("kit")])), "速度 4 远程攻击骰 绿 黄 防御骰 无 机警。 1 +2 距离 1 +1 伤害，穿透 1");
   // 对方看同一个英雄，牌区是公开的，结果一样。
   assert.equal(show(table([held("new")], { you: "p1" })), show(table([held("new")])));
 });
 
-test("两件武器分开写并标武器名，没有涌动的那件只写骰子", () => {
+test("两件武器分开写并标武器名，没有电的那件只写骰子", () => {
   assert.equal(show(table([held("new"), held("knife")])), "速度 4 新步枪 远程 绿 黄 短刀 近战 红 防御骰 无 机警。 新步枪 1 +2 距离 1 +1 伤害，穿透 1 短刀 2 目标获得迟缓");
   assert.equal(show(table([held("club"), held("knife")])), "速度 4 木棍 近战 黄 短刀 近战 红 防御骰 无 机警。 短刀 2 目标获得迟缓");
   // 装着的改装跟在武器名后面，两把同名的也分得清。
@@ -106,7 +106,7 @@ test("两件武器分开写并标武器名，没有涌动的那件只写骰子",
 });
 
 test("没有能用的武器、场景也没写徒手：照单位自己的写", () => {
-  const own = "速度 4 远程攻击骰 蓝 蓝 防御骰 无 机警。 1 单位自己的涌动。";
+  const own = "速度 4 远程攻击骰 蓝 蓝 防御骰 无 机警。 1 单位自己的电。";
   assert.equal(show(table([held("kit")])), own);
   // 被收走（翻面）、停用、整个区停用的都不算；横置的照样能用。
   assert.equal(show(table([held("new", { faceUp: false })])), own);
@@ -115,15 +115,15 @@ test("没有能用的武器、场景也没写徒手：照单位自己的写", ()
   assert.match(show(table([held("new", { exhausted: true })])), /绿 黄/);
 });
 
-test("剧情收走装备：没轮到他行动也写徒手的骰子，不列起始武器的涌动；拿回武器就换回来", () => {
+test("剧情收走装备：没轮到他行动也写徒手的骰子，不列起始武器的电；拿回武器就换回来", () => {
   const fist = { unitDefId: "ranger", unarmed: true, attack: { type: "melee", dice: ["green", "yellow"] } };
   const scene = (...attackOverrides) => ({ ...pkg, scenarios: [{ id: "cell", attackOverrides }] });
   const at = (cards, more) => table(cards, { scenarioId: "cell", trackers: [], ...more });
-  const own = "速度 4 远程攻击骰 蓝 蓝 防御骰 无 机警。 1 单位自己的涌动。";
+  const own = "速度 4 远程攻击骰 蓝 蓝 防御骰 无 机警。 1 单位自己的电。";
   const bare = "速度 4 近战攻击骰 绿 黄 防御骰 无 机警。";
   assert.equal(show(at([held("new", { faceUp: false })]), scene(fist)), bare);
   assert.match(show(at([held("new")]), scene(fist)), /远程攻击骰 绿 黄 .* 1 \+2 距离/);
-  // 场景给了徒手的涌动就照它列。
+  // 场景给了徒手的电就照它列。
   assert.equal(show(at([]), scene({ ...fist, surges: [{ cost: 1, textZh: "推开。" }] })), `${bare} 1 推开。`);
   // 写给别的单位、另一方、别的场景的不算。
   assert.equal(show(at([]), scene({ ...fist, unitDefId: "guard" })), own);
@@ -144,18 +144,18 @@ test("不是战役英雄的单位不看武器", () => {
   assert.deepEqual(surgeSets(ranger).map((s) => [s.from, s.surges.length]), [[undefined, 1]]);
 });
 
-test("涌动有文字用文字，没有就按数值拼", () => {
+test("电有文字用文字，没有就按数值拼", () => {
   assert.equal(surgeText({ cost: 1, damage: 1, text: "Push" }), "Push");
   assert.equal(surgeText({ cost: 1, pierce: 2, blast: 1, cleave: 1 }), "穿透 2，爆炸 1，顺劈 1");
   assert.equal(surgeText({ cost: 1, recoverDamage: 1, recoverStrain: 2 }), "恢复 1 点伤害，恢复 2 点疲劳");
   assert.equal(surgeText({ cost: 1, condition: "slow", conditionOnAttacker: true }, pkg.conditions), "自身获得迟缓");
 });
 
-test("掷骰记了用的武器，只列那一件的涌动", () => {
+test("掷骰记了用的武器，只列那一件的电", () => {
   const face = figureFace(ranger, hero, table([held("new"), held("knife"), held("club")]), pkg);
   const list = (id) => surgeSets(face, id).map((s) => [s.from, s.surges.length]);
   assert.deepEqual(list("c-knife"), [[undefined, 1]]);
-  // 用的那件没有涌动，就没有可花的，不拿别的武器的来凑。
+  // 用的那件没有电，就没有可花的，不拿别的武器的来凑。
   assert.deepEqual(list("c-club"), []);
   // 没记，或者那件已经不在手上：都列出来。
   assert.deepEqual(list(undefined), [["新步枪", 2], ["短刀", 1]]);

@@ -1,4 +1,4 @@
-// 状态条上常驻的能力和涌动。
+// 状态条上常驻的能力和电。
 // 跑法：cd clients/web && npm test
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -41,7 +41,7 @@ test("能力只取名字和自己付的代价", () => {
   assert.deepEqual(abilitiesOf({}), []);
 });
 
-test("英雄行动时写出能力和涌动；服务器已经给了按钮的不重复；部署卡单位另写速度和攻击骰", () => {
+test("英雄行动时写出能力和电；服务器已经给了按钮的不重复；部署卡单位另写速度和攻击骰", () => {
   const view = missionView("p2");
   const f = view.figures.find((x) => x.id === "mf0");
   const face = figureFace(pkg.units.find((u) => u.id === f.unitDefId), f, view, pkg);
