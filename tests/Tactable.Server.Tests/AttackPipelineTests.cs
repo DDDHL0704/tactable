@@ -4157,6 +4157,9 @@ public sealed class AttackPipelineTests
         Assert.Equal(0, steps.Target.After);
         Assert.Equal("defeated", steps.TargetOutcome);
         Assert.Equal(completed.Id, Assert.Single(current.Log, line => line.Kind == "attack.result").RollId);
+        var firstRoll = rolled.Log.First(line => line.RollId == completed.Id);
+        Assert.NotNull(firstRoll.Order);
+        Assert.True(firstRoll.Order < Assert.Single(current.Log, line => line.Kind == "attack.result").Order);
         Assert.Equal(completed.Id, Assert.Single(current.Log, line => line.Kind == "attack.primary").RollId);
 
         Assert.Contains(steps.Conditions, c => c == new StepCondition(attacker, "focus", "removed"));

@@ -12,10 +12,19 @@ internal sealed partial class RuleBatchContext
         : RegionMovement is { Steps.Length: > 0 } region && StoryVisibility.CanSeeFigure(Board, region.FigureId, null)
             ? region.Steps.Length : null;
 
-    internal LogChange[]? Capture(LogChange[]? changes, int? step = null) =>
-        changes?.Select(change => change.Capture(Board, step ?? change.PathIndex ?? PathIndex)).ToArray();
+    private int NextOrder() => ++batch.LastOrder;
 
-    internal void Note(LogChange change) => pendingChanges.Add(change.Capture(Board, PathIndex));
+    // 取走的变化可能晚几条明细才写入战报，保留实际发生时的序号。
+    private LogChange Stamp(LogChange change, int? step) =>
+        change.Capture(Board, step ?? change.PathIndex ?? PathIndex) with { Order = change.Order ?? NextOrder() };
+
+    internal StoryLog CaptureLog(StoryLog entry, int? step = null) => entry with
+    {
+        Order = entry.Movement is not null || entry.RollId is not null ? entry.Order ?? NextOrder() : null,
+        Changes = entry.Changes?.Select(change => Stamp(change, step)).ToArray()
+    };
+
+    internal void Note(LogChange change) => pendingChanges.Add(Stamp(change, null));
 
     internal void NoteFigure(FigureView before, FigureView after, string? audience = null, string? source = null)
     {

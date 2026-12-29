@@ -59,7 +59,7 @@ internal sealed partial class StoryEngine
     private string? InteractingGroupId => board.Figures.Find(figure => figure.Id == interactingFigureId)?.GroupId;
 
     public IReadOnlyList<StoryLog> Logs => logs;
-    public void RecordLog(StoryLog entry) => logs.Add(entry);
+    public void RecordLog(StoryLog entry) => logs.Add(batch?.CaptureLog(entry) ?? entry);
     public bool IsEnded => state.ResultId is not null;
     internal bool IgnoreOpenDeploymentRosterExclusions
     {
@@ -272,6 +272,9 @@ internal sealed partial class StoryEngine
             Audience = entry.Audience,
             Kind = entry.Kind,
             RollId = entry.RollId,
+            BatchId = batch.Id,
+            Order = entry.Order,
+            Changes = entry.Changes,
             Movement = entry.Movement
         }).ToList();
         return room with { Log = log, InitialStoryLogs = entries };
@@ -325,7 +328,7 @@ internal sealed partial class StoryEngine
                 board.Trackers.Add(ModePreset.WithTrackerValue(entry, entry.Value));
             }
             foreach (var group in setup.Groups.Where(group => !group.Reserve))
-                logs.Add(Deploy(group.Ref)!);
+                RecordLog(Deploy(group.Ref)!);
         }
 
         var level = story.Forced.FirstOrDefault()?.ThreatLevel ?? story.Step?.ThreatLevel;

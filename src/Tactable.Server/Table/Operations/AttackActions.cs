@@ -750,7 +750,7 @@ internal sealed partial class BoardActions
         roll = roll with { Steps = steps };
         RecordAttackRoll(roll, rules);
         rules.Log(RuleTiming.AttackRoll, $"{label}，攻击骰 {DiceText(dice.Where(die => die.Pool == "attack").ToArray(), showResult: true)}，"
-            + $"防御骰 {DiceText(dice.Where(die => die.Pool == "defense").ToArray(), showResult: true)}", audience);
+            + $"防御骰 {DiceText(dice.Where(die => die.Pool == "defense").ToArray(), showResult: true)}", audience, rollId: roll.Id);
         EnqueueAttackWindow(rules, RuleTiming.AttackRoll);
     }
 

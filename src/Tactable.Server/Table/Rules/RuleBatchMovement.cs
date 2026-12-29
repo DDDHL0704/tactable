@@ -34,7 +34,7 @@ internal sealed partial class RuleBatchContext
         {
             RestoreLegalStop(movement, previousStep);
             var partial = movement.NextStep > 0 ? movement.Report() : null;
-            Log("figure.move", $"移动中止，保留未走步骤的移动点{partial?.CostText()}", movement.Audience, partial);
+            Log("figure.move", $"移动中止，保留未走步骤的移动点{partial?.CostText()}", movement.Audience, partial, order: movement.Order);
             return false;
         }
 
@@ -121,6 +121,8 @@ internal sealed partial class RuleBatchContext
         var entry = ActionEngine.Movement(Room, Board, figure).Entry(MovementFootprint.Of(figure), next);
         var advanced = movement with
         {
+            // 路线可能要等中断答完才出战报，从迈出第一步时开始排。
+            Order = movement.Order ?? NextOrder(),
             NextStep = step + 1, Spent = movement.Spent + cost, ExitChecked = false,
             DifficultExtra = movement.DifficultExtra + entry.DifficultExtra,
             EnemyExtra = movement.EnemyExtra + entry.EnemyExtra
@@ -153,10 +155,10 @@ internal sealed partial class RuleBatchContext
         {
             var report = advanced.Report();
             Log("figure.move", $"移动 {GroupDisplay.Figure(Board, figure)}{LogLocation.To(Room, Board, cell.X, cell.Y)}，花费 {report.Cost} 点{report.ExtraText()}",
-                movement.Audience, report);
+                movement.Audience, report, order: advanced.Order);
         }
         else
-            OperationMovement = advanced.Report();
+            RecordMovement(advanced.Report(), advanced.Order);
         return batch.Movement is not null;
     }
 }

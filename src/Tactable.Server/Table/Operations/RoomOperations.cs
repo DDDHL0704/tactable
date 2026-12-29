@@ -45,6 +45,7 @@ internal sealed partial class RoomService
         string? audience = null;
         AgendaChange? agenda = null;
         MovementView? movement = null;
+        int? order = null;
         LogChange[]? changes = null;
         IReadOnlyList<StoryLog>? storyActions = null;
         var batchId = RoomState.NewId();
@@ -151,13 +152,14 @@ internal sealed partial class RoomService
                         SkirmishScoring.Update(rules, previous);
                     storyActions = RuleLogs(rules);
                     movement = rules.OperationMovement;
+                    order = rules.OperationOrder;
                     changes = rules.TakeChanges();
                 }
             }
             if (board.SkirmishReadySeats is not null)
                 audience = StoryVisibility.Only(seat);
             var recorded = RecordOperation(room.WithBoard(board) with { PendingBatch = pending }, seat,
-                text, undoneSeq, storyActions, audience, batchId, movement: movement, kind: kind, changes: changes);
+                text, undoneSeq, storyActions, audience, batchId, movement: movement, kind: kind, changes: changes, order: order);
             var snapshots = room.UndoSnapshots.ToList();
             if (undoneSeq is not null)
                 snapshots.RemoveAt(snapshots.Count - 1);
@@ -264,7 +266,8 @@ internal sealed partial class RoomService
         var resumed = room.WithBoard(board) with { PendingBatch = batch.Choice is null ? null : batch,
             UndoSnapshots = snapshots };
         resumed = RecordOperation(resumed, seat, "完成规则选择", storyActions: storyActions,
-            batchId: batch.Id, continuing: !startsDeployment, changes: rules.TakeChanges());
+            batchId: batch.Id, continuing: !startsDeployment, changes: rules.TakeChanges(),
+            movement: rules.OperationMovement, order: rules.OperationOrder);
         room = Save(WithReplay(resumed, requestId, player, result),
             startsDeployment ? choice.HandlerId : null, storyActions: storyActions);
         Log(room, seat, "choice.resolve");
@@ -608,7 +611,8 @@ internal sealed partial class RoomService
 
     private static RoomState RecordOperation(RoomState room, string seat, string text, long? undoneSeq = null,
         IReadOnlyList<StoryLog>? storyActions = null, string? audience = null, string? batchId = null,
-        bool continuing = false, MovementView? movement = null, string? kind = null, LogChange[]? changes = null)
+        bool continuing = false, MovementView? movement = null, string? kind = null, LogChange[]? changes = null,
+        int? order = null)
     {
         var seq = continuing ? room.Seq : room.Seq + 1;
         batchId ??= RoomState.NewId();
@@ -618,6 +622,7 @@ internal sealed partial class RoomService
             Audience = audience,
             Kind = undoneSeq.HasValue ? "undo" : kind,
             UndoneSeq = undoneSeq,
+            Order = order,
             Changes = changes,
             Movement = movement
         };
@@ -638,6 +643,7 @@ internal sealed partial class RoomService
             Audience = detail.Audience,
             Kind = detail.Kind,
             RollId = detail.RollId,
+            Order = detail.Order,
             Changes = detail.Changes,
             Movement = detail.Movement
         }));

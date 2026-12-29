@@ -12,7 +12,8 @@ public sealed record LogChange(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ConditionId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceFigureId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? PathIndex = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Audience = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Audience = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Order = null)
 {
     // 离场或翻开后不能再从当前桌面还原当时的可见范围。
     internal LogChange Capture(BoardState board, int? pathIndex)

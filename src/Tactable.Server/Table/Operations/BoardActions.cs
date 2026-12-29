@@ -292,7 +292,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         }
         board.Figures[index] = figure with { X = x, Y = y };
         if (rules is not null)
-            rules.OperationMovement = MovementView.Place(figure, board.Figures[index]);
+            rules.RecordMovement(MovementView.Place(figure, board.Figures[index]));
         if (massiveDeployment)
             DeploymentPush(rules, figure);
         if (x is null && GroupAttachments.OffMap(board, figure.GroupId))

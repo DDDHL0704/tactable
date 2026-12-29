@@ -584,6 +584,9 @@ public sealed class TerrainRuleTests
         var sequence = changes.Where(c => c.FigureId == hurt.FigureId).ToArray();
         Assert.Equal(new[] { "deploy", "damage", "heal" }, sequence.Select(c => c.Kind));
         Assert.All(sequence, c => Assert.Equal(1, c.PathIndex));
+        var route = Assert.Single(arrived.Log, entry => entry.Seq == arrived.Seq && entry.Movement is not null);
+        Assert.True(route.Order < sequence[0].Order);
+        Assert.True(sequence[0].Order < hurt.Order && hurt.Order < sequence[2].Order);
         Assert.Equal(1, hurt.Amount);
         Assert.Equal(1, sequence.Last().Amount);
     }

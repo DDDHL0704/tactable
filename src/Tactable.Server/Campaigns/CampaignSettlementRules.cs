@@ -45,6 +45,7 @@ internal static class CampaignSettlementRules
             Audience = log.Audience,
             Kind = log.Kind,
             RollId = log.RollId,
+            Order = log.Order,
             Changes = log.Changes,
             Movement = log.Movement
         });

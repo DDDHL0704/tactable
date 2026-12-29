@@ -88,14 +88,52 @@ internal static class StoryVisibility
         return token;
     }
 
-    public static IReadOnlyList<LogEntry> Log(RoomState room, string? seat, HashSet<string> visibleRolls) => room.Log
-        .Where(entry => Allows(entry.Audience, seat)).Select(entry => entry with
+    public static IReadOnlyList<LogEntry> Log(RoomState room, string? seat, HashSet<string> visibleRolls)
+    {
+        var visible = room.Log.Where(entry => Allows(entry.Audience, seat)).Select(entry =>
         {
-            Audience = null,
-            Changes = LogChange.ForSeat(entry.Changes, seat),
-            RollId = entry.RollId is { } id && visibleRolls.Contains(id) ? id : null,
-            Movement = entry.Movement is { } move && CanSeeFigure(room.Board, move.FigureId, seat) ? move : null
+            var roll = entry.RollId is { } id && visibleRolls.Contains(id) ? id : null;
+            var movement = entry.Movement is { } move && CanSeeFigure(room.Board, move.FigureId, seat) ? move : null;
+            return entry with
+            {
+                Audience = null,
+                Changes = LogChange.ForSeat(entry.Changes, seat),
+                RollId = roll,
+                Movement = movement,
+                Order = roll is null && movement is null ? null : entry.Order
+            };
         }).ToArray();
+
+        // 只给本席留下的项重新排号。摘要仍在最前面，缺号不会暴露私有变化。
+        foreach (var batch in Enumerable.Range(0, visible.Length).GroupBy(i => visible[i].BatchId))
+        {
+            var next = 0;
+            foreach (var (order, line, index) in batch.SelectMany(Items).OrderBy(item => item.Order))
+            {
+                ++next;
+                if (order == next)
+                    continue;
+                if (index is null)
+                    visible[line] = visible[line] with { Order = next };
+                else
+                {
+                    var changes = visible[line].Changes!;
+                    changes[index.Value] = changes[index.Value] with { Order = next };
+                }
+            }
+        }
+        return visible;
+
+        IEnumerable<(int Order, int Line, int? Index)> Items(int line)
+        {
+            if (visible[line].Order is int order)
+                yield return (order, line, null);
+            if (visible[line].Changes is { } changes)
+                for (var i = 0; i < changes.Length; i++)
+                    if (changes[i].Order is int n)
+                        yield return (n, line, i);
+        }
+    }
 
     private static StoryPending PendingView(BoardState board, StoryState story, StoryEventDef item)
     {

@@ -394,17 +394,24 @@ internal sealed partial class RuleBatchContext
         };
     }
 
-    internal MovementView? OperationMovement { get; set; }
+    internal MovementView? OperationMovement { get; private set; }
+    internal int? OperationOrder { get; private set; }
+
+    internal void RecordMovement(MovementView movement, int? order = null)
+    {
+        OperationMovement = movement;
+        OperationOrder = order ?? NextOrder();
+    }
 
     public void Log(string type, string text, string? audience = null, MovementView? movement = null,
-        string? kind = null, string? rollId = null, LogChange[]? changes = null)
+        string? kind = null, string? rollId = null, LogChange[]? changes = null, int? order = null)
     {
-        var entry = new StoryLog(type, text, audience, movement, kind, rollId, Capture(changes));
+        var entry = new StoryLog(type, text, audience, movement, kind, rollId, changes, order);
         // 房间入口会合并两种日志。剧本房间统一使用一份列表，保留实际执行顺序。
         if (Story is { } story)
             story.RecordLog(entry);
         else
-            logs.Add(entry);
+            logs.Add(CaptureLog(entry));
     }
 
     internal void ResumeAs(string? seat) => Seat = seat ?? Seat;

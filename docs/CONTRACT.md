@@ -1347,12 +1347,12 @@ type TableView = {
     seq: number; batchId?: string; at: string; seat: Seat | null; text: string; undone: boolean; movement?: Movement;
     kind?: "attack.result" | "attack.primary" | "check.result" | "undo" | "round.start" | "round.status"
          | "story.trigger" | "agenda.reveal" | "score.tie";
-    rollId?: string; undoneSeq?: number;
+    rollId?: string; undoneSeq?: number; order?: number;
     changes?: {
       kind: "damage" | "heal" | "strain" | "condition.add" | "condition.remove" | "defeat" | "wound"
           | "deploy" | "reinforce" | "token.remove" | "token.destroy" | "door.open" | "door.destroy" | "interact";
       figureId?: string; tokenId?: string; doorId?: string;
-      amount?: number; conditionId?: string; sourceFigureId?: string; pathIndex?: number;
+      amount?: number; conditionId?: string; sourceFigureId?: string; pathIndex?: number; order?: number;
     }[];
   }[];
   chat: { at: string; seat: Seat | null; nickname: string; text: string }[];             // 最近 50 条
@@ -1444,7 +1444,9 @@ type Roll = {
 
 检定记录的 `test.rolled` 是骰面取得的成功数。固定检定的 `dice` 为空，`test.rolled` 为 0，固定成功数放在 `test.automaticSuccesses`，包括 0。互动检定的 `test.priorRetained` 是本次计入的上次累计，`test.successModifier` 是效果修正的净值，可正可负。结算后的 `test.total` 按 `max(0, max(0, rolled + automaticSuccesses - penalty) + priorRetained + successModifier)` 计算。公式中缺省的数值按 0 计算。`test.retained` 是本次失败后留给下次的累计。通过或规则关闭累计时为 0。旧记录可能缺少这两个新增字段，显示旧记录时以保存的 `total` 为准。
 
-战报的 `changes` 按发生顺序列出本条的变化。有对应明细的挂在明细上，其余挂在操作摘要上。摘要仍排在明细前。对象用棋子、标记或门的实例编号。伤害、治疗的 `amount` 是实际点数（正数），疲劳增减带正负号。状态得失给 `conditionId`。先受伤后治疗分两项。仅在有公开来源棋子时给 `sourceFigureId`。途中触发的变化用 `pathIndex` 指明走到第几步，离开起点的第一步为 1。路径仍读 `movement`，骰卡仍读 `rollId`。
+同一 `batchId` 内，把每个 `changes[].order` 和带 `movement` 或 `rollId` 的条目自身的 `order` 放在一起，按升序播放。按发生时刻取号，续答沿用同一批，路线从迈出第一步算起。掷骰、主目标扣血和攻击结论可以指向同一张骰卡，按 `rollId` 识别同一次掷骰。每次投影先过滤，再把本席可见的序号从 1 连续排起。序号只用于这份视图内排序，旧记录缺号时沿用战报顺序。
+
+战报的 `changes` 列出本条的变化。有对应明细的挂在明细上，其余挂在操作摘要上。摘要仍排在明细前。对象用棋子、标记或门的实例编号。伤害、治疗的 `amount` 是实际点数（正数），疲劳增减带正负号。状态得失给 `conditionId`。先受伤后治疗分两项。仅在有公开来源棋子时给 `sourceFigureId`。途中触发的变化用 `pathIndex` 指明走到第几步，离开起点的第一步为 1。路径仍读 `movement`，骰卡仍读 `rollId`。
 
 每席先按战报可见范围过滤，再去掉当时看不到的对象，离场看离场前。没有可见变化就省略数组。旧记录可以缺省。撤销沿用原条目的 `undone`，重连不重复播放。显示最终数值以桌面视图为准。
 

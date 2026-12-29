@@ -125,4 +125,4 @@ internal sealed record StoryTokenRemoval(string Reason, string? Seat,
 internal sealed record StoryClaim(int Sequence, string StageId, int X, int Y);
 internal sealed record StoryReveal(string Id, long Seq, List<StoryLog> Actions);
 internal sealed record StoryLog(string Type, string Text, string? Audience = null, Table.MovementView? Movement = null,
-    string? Kind = null, string? RollId = null, Table.LogChange[]? Changes = null);
+    string? Kind = null, string? RollId = null, Table.LogChange[]? Changes = null, int? Order = null);

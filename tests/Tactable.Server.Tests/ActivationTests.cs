@@ -329,12 +329,16 @@ public sealed class ActivationTests
         var paused = await hero.Apply(new { type = "figure.move", figureId, x = 2, y = 1, strain = 1 }, token);
         Assert.Equal(3, paused.Figures.Single(f => f.Id == figureId).X);
         Assert.Equal(1, paused.Action.MovementPoints);
+        var payment = Assert.Single(paused.Log.Where(l => l.Seq == paused.Seq)
+            .SelectMany(l => l.Changes ?? []), c => c.Kind == "strain");
+        Assert.Equal(1, payment.Order);
         var moved = await hero.Apply(new
         {
             type = "choice.resolve", choiceId = paused.Action.Choice!.Id, optionId = "yes", requestId = "walk", seq = paused.Seq
         }, token);
         Assert.Equal(2, moved.Figures.Single(f => f.Id == figureId).X);
         Assert.Equal(0, moved.Action.MovementPoints);
+        Assert.Equal(2, Assert.Single(moved.Log, l => l.Seq == moved.Seq && l.Movement is not null).Order);
         var undone = await hero.Apply(new { type = "undo" }, token);
         Assert.Equal(0, undone.Figures.Single(f => f.Id == figureId).Strain);
     }

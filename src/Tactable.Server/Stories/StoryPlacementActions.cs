@@ -112,8 +112,8 @@ internal sealed partial class StoryEngine
 
     private void RecordAction(PlacementFrame frame, StoryLog entry)
     {
-        if (entry.Changes is not null && batch is not null)
-            entry = entry with { Changes = batch.Capture(entry.Changes, frame.PathIndex) };
+        if (batch is not null)
+            entry = batch.CaptureLog(entry, frame.PathIndex);
         if (frame.EventId is not { } id)
         {
             logs.Add(entry);
