@@ -361,7 +361,7 @@ export function PrepRound(props: {
           )}
           {buyable && heroes.length > 1 && (
             <p className={receiver ? "prep-to" : "prep-to ask"}>
-              给
+              {receiver ? "给" : "先选给谁，再买"}
               {heroes.map((h) => (
                 <button key={h.id} className="prep-hero" aria-pressed={receiver === h.id} onClick={() => setReceiver(h.id)}>
                   {heroName(h)}

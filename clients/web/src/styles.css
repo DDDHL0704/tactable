@@ -5438,13 +5438,16 @@ a.button.primary {
   color: var(--muted);
 }
 .prep-hero {
-  padding: 1px 9px;
+  padding: 4px 11px;
   border-radius: 999px;
   font-size: 12px;
   border: 1px solid var(--line-2);
   background: transparent;
 }
-/* 还没选给谁：几个名字描一圈信号黄，下面的“买”都灰着。 */
+/* 还没选给谁：几个名字描一圈信号黄，下面的“买”都灰着，这一句要看得见。 */
+.prep-to.ask {
+  color: var(--text);
+}
 .prep-to.ask .prep-hero {
   border-color: var(--accent);
   color: var(--text);
