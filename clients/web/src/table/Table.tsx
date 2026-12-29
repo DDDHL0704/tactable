@@ -102,6 +102,7 @@ import { WhyButton } from "./WhyButton";
 import { cratesOwed, type Purse } from "./purse";
 import { terrainNow } from "./terrain";
 import { TOKEN_ICONS, iconInk, tokenDefMap, tokenIconKind } from "./tokenIcons";
+import { walkRoute, type MoveLink } from "./walkRoute";
 import { heldWeapons, weaponLabel, type Face } from "./weapons";
 
 // 3D 桌面（样机）按需加载，three.js 不进 2D 的首屏包。
@@ -200,6 +201,9 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   // 最近选过的自己的棋子：点标记物互动时默认用它。
   const lastFigure = useRef<string | null>(null);
   const [reach, setReach] = useState<ReachCell[] | null>(null);
+  /** 鼠标指着状态条上的“移动”时，先看花掉这个行动能走到哪；鼠标离开就收起。 */
+  const [ahead, setAhead] = useState<ReachCell[] | null>(null);
+  const aheadAsk = useRef(0);
   const [measure, setMeasure] = useState<{ to: string; result: Measure } | null>(null);
   const [failed, setFailed] = useState<{ text: string; code?: string } | null>(null);
   const setError = (text: string | null, code?: string) => setFailed(text === null ? null : { text, code });
@@ -364,6 +368,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     if (desk !== lastDesk.current) {
       lastDesk.current = desk;
       setReach(null);
+      previewMove(null);
       setMeasure(null);
     }
   }, [desk]);
@@ -664,8 +669,15 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     asked.current.reach++;
     setReach(null);
   };
-  const askReach = (f: Figure) =>
-    query("reach", f.id, () => actions.queryReach(f.id, f.speed ?? faceOf(units.get(f.unitDefId), f)?.speed ?? 0), (r) => setReach(r.cells));
+  /** 花一个移动行动后有多少点：正在行动的把手里剩的也算上。 */
+  const movePoints = (f: Figure) => (f.speed ?? faceOf(units.get(f.unitDefId), f)?.speed ?? 0) + (view.action?.figureId === f.id ? view.action.movementPoints : 0);
+  const askReach = (f: Figure) => query("reach", f.id, () => actions.queryReach(f.id, movePoints(f)), (r) => setReach(r.cells));
+  /** 只是顺手看一眼，查不到就不画，不报错；没指着了、桌面变了，晚到的结果也不要。 */
+  const previewMove = (f: Figure | null) => {
+    const n = ++aheadAsk.current;
+    setAhead(null);
+    if (f) actions.queryReach(f.id, movePoints(f)).then((r) => n === aheadAsk.current && r.cells.length > 0 && setAhead(r.cells), () => {});
+  };
 
   const measureTo = (to: MeasureTarget, label: string) => {
     if (!selected) return;
@@ -677,6 +689,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     // 从攻击、互动改主意走路：先退出选目标，不然底部还写着点目标，第一下点格子只会退出选目标（审计 TAU-018）。
     setTargeting(null);
     setInteracting(null);
+    previewMove(null);
     select(f.id, true);
     // 服务器管行动（A 包）：花 1 个行动换移动点，可落格随后由 figure.move 的 cellOptions 标出。
     if (view.action) {
@@ -1147,6 +1160,18 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   // 正在看别的棋子的移动范围（详情里点了“看移动范围”）：地图只画它的范围，点格子也不走正在行动的棋子，
   // 收起预览或换选中就恢复（审计 TAU-081）。
   const walkCells = reach !== null && selectedId !== movingId ? null : moveCells;
+  // 鼠标指着能走到的格子就画出会走的路线，绕开谁、从哪边过一眼看得到。正在行动的用服务器随落点给的连线，预览范围用查询里的上一步。
+  const mapReach = ahead ?? (walkCells ? null : reach);
+  const routeSize = view.figures.find((f) => f.id === (mapReach && !ahead ? selectedId : view.action?.figureId));
+  const routeTo = useMemo(() => {
+    const links: MoveLink[] = mapReach ? mapReach.flatMap((c) => (c.previous ? [[c.x, c.y, c.previous.x, c.previous.y] as MoveLink] : [])) : (moveOption?.moveLinks ?? []);
+    const ends = new Set((mapReach ? mapReach.filter((c) => c.canEnd) : (moveCells ?? [])).map((c) => `${c.x},${c.y}`));
+    if (!links.length || !ends.size) return undefined;
+    // 占好几格的棋子按底座左上格记路，线从底座中间画。
+    const [dx, dy] = routeSize ? [(routeSize.w - 1) / 2, (routeSize.h - 1) / 2] : [0, 0];
+    return (x: number, y: number) => (ends.has(`${x},${y}`) ? walkRoute(links, x, y)?.map(([a, b]): [number, number] => [a + dx, b + dy]) : undefined);
+    // 桌面每动一次 view 都换新的，范围和落点跟着它变。
+  }, [view, mapReach, walkCells === null]);
   // 大棋子挪一格，新位置和自己的底座重叠，那格的高亮压在棋子底下；能停进去的别的棋子的格子也一样。都在棋子上面框一下。
   const occupiedWalk = myChoice || targeting || interacting || doorMode ? [] : (walkCells ?? []).filter(occupied);
   // 右栏目标里指着（或点了）“终端还剩 4 个”：地图上把这几个框出来。点的没有“离开”，过几秒自己收。
@@ -1374,6 +1399,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
               pkg={pkg}
               unit={figureFace(units.get(selected.unitDefId), selected, view, pkg)}
               reachOn={reach !== null}
+              canMoveAhead={!moveCells && Boolean(option(view, "move")?.enabled)}
               measure={measure}
               onReach={() => showReach(selected)}
               onPlace={
@@ -1506,7 +1532,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
               ? choiceCells.map((c) => ({ x: c.x, y: c.y, canEnd: true, pick: true, ...(c.moveCost?.cost ? c.moveCost : { cost: -1 }) }))
               : targeting || interacting || doorMode || tokenOn
                 ? null
-                : (walkCells ?? reach),
+                : (ahead ?? walkCells ?? reach),
+            routeTo: choiceCells.length || targeting || interacting || doorMode || tokenOn ? undefined : routeTo,
             marks,
             // 待选要点的格子（落点、准星）、挑先动棋子时的候选，都没有时是正在交战的双方：被状态条、骰卡或详情盖住时地图让开，免得要先拖地图才看得见。
             // 都没有时是自己正在行动的棋子：缩放过地图的，刚激活时状态条多一行会压住它。
@@ -1739,6 +1766,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
           regions={p1Regions}
           onHoverRegion={setHotRegion}
           onMove={(f) => nowMove(f)}
+          onMovePeek={previewMove}
           onAttack={nowAttack}
           onInteract={nowInteract}
           doorPick={doorMode}
@@ -2332,6 +2360,7 @@ function StatusHud({
   regions,
   onHoverRegion,
   onMove,
+  onMovePeek,
   onAttack,
   onInteract,
   doorPick,
@@ -2368,6 +2397,8 @@ function StatusHud({
   regions: StoryRegion[];
   onHoverRegion: (regionId: string | null) => void;
   onMove: (f: Figure) => void;
+  /** 鼠标指到、离开“移动”按钮：先看能走到哪。 */
+  onMovePeek: (f: Figure | null) => void;
   onAttack: (f: Figure) => void;
   onInteract: (f: Figure) => void;
   /** 英雄放门、开门（#768）：正在点哪一种；按钮点了调 onDoor。 */
@@ -2593,7 +2624,7 @@ function StatusHud({
         </button>
       )}
       {view.activation && !ended ? (
-        <ActivationStatus view={view} pkg={pkg} units={units} run={run} onMove={onMove} onAttack={onAttack} onInteract={onInteract} doorPick={doorPick} onDoor={onDoor} onSwitchNext={onSwitchNext} />
+        <ActivationStatus view={view} pkg={pkg} units={units} run={run} onMove={onMove} onMovePeek={onMovePeek} onAttack={onAttack} onInteract={onInteract} doorPick={doorPick} onDoor={onDoor} onSwitchNext={onSwitchNext} />
       ) : (
         // 有结局就以结局为准，不再说轮到谁；状态阶段由上面的阶段说明代替；有待选时看下面的待选区。
         !status &&
@@ -3411,6 +3442,7 @@ function ActivationStatus({
   units,
   run,
   onMove,
+  onMovePeek,
   onAttack,
   onInteract,
   doorPick,
@@ -3422,6 +3454,7 @@ function ActivationStatus({
   units: Map<string, UnitDef>;
   run: Run;
   onMove: (f: Figure) => void;
+  onMovePeek: (f: Figure | null) => void;
   onAttack: (f: Figure) => void;
   onInteract: (f: Figure) => void;
   doorPick: "place" | "open" | null;
@@ -3566,7 +3599,7 @@ function ActivationStatus({
       <span className="hud-btns">
         {showButtons &&
           actions.map((b) => (
-            <WhyButton key={b.type} className="hud-act" on={b.enabled} reason={b.enabled ? null : b.title} title={b.title} onClick={handlers[b.type]}>
+            <WhyButton key={b.type} className="hud-act" on={b.enabled} reason={b.enabled ? null : b.title} title={b.title} onClick={handlers[b.type]} onPeek={b.type === "move" && current ? (on) => onMovePeek(on ? current : null) : undefined}>
               {b.label}
               {b.note && <small>{b.note}</small>}
             </WhyButton>
@@ -4587,6 +4620,8 @@ function Inspector(p: {
   pkg: ContentPackage;
   unit: Face | undefined;
   reachOn: boolean;
+  /** 正在行动、手里还没有移动点：也能先看花一个移动行动能走到哪。 */
+  canMoveAhead?: boolean;
   measure: { to: string; result: Measure } | null;
   onReach: () => void;
   /** 在备战区、现在能放上地图时才有：点了再到地图上点格子（审计 TAU-029）；战役状态阶段是点整组的落点（#669）。 */
@@ -4892,7 +4927,7 @@ function Inspector(p: {
             </button>
           )}
           {/* 备战区的棋子没有移动范围可看，能放上地图时这个位置换成“放到地图”。战役状态阶段平时放整组，手动修正里只放这一枚（#669）。 */}
-          {!acting && !roster &&
+          {(!acting || (p.canMoveAhead && figure.w * figure.h === 1)) && !roster &&
             (manual && p.onPlaceOne ? (
               <button className={p.placeOneOn ? "on" : ""} aria-pressed={p.placeOneOn} title="只放这一枚，点格子后写理由" onClick={p.onPlaceOne}>
                 放到地图

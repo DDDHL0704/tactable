@@ -1,4 +1,4 @@
-// 走之前就写明花几点、多花在哪；困难地形连成一片描一圈。写法同 moments.test.mjs。
+// 走之前就写明花几点、多花在哪，画出会走的路线；困难地形连成一片描一圈。写法同 moments.test.mjs。
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
@@ -17,6 +17,7 @@ const vite = await createServer({
 after(() => vite.close());
 const { costText, extraTags } = await vite.ssrLoadModule("/src/table/moveCost.ts");
 const { roughHints } = await vite.ssrLoadModule("/src/table/hints.ts");
+const { walkRoute } = await vite.ssrLoadModule("/src/table/walkRoute.ts");
 const { CellHints, Reach } = await vite.ssrLoadModule("/src/table/MapView.tsx");
 
 const svg = (el) => renderToStaticMarkup(createElement("svg", null, el));
@@ -44,4 +45,27 @@ test("困难地形连成一片的只标一处，隔开的各标各的", () => {
   // 标着可走格的时候，多花几点写在每一格上，这里只留描边。
   assert.doesNotMatch(svg(createElement(CellHints, { hints, tags: false })), /<text/);
   assert.deepEqual(roughHints({ terrain: ["..", ".."], edges: [] }), []);
+});
+
+// 从 (0,0) 走：绕过 (1,0) 上的敌人，中间那格只能路过。
+const walkLinks = [
+  [0, 1, 0, 0],
+  [1, 1, 0, 0],
+  [2, 0, 1, 1],
+  [3, 0, 2, 0],
+];
+
+test("路线：从落点倒着连回起点，经过的格子按走的顺序给", () => {
+  assert.deepEqual(walkRoute(walkLinks, 3, 0), [[0, 0], [1, 1], [2, 0], [3, 0]]);
+  assert.deepEqual(walkRoute(walkLinks, 0, 1), [[0, 0], [0, 1]]);
+});
+
+test("路线：起点、走不到的格子、旧服务器没给连线，都没有路线", () => {
+  assert.equal(walkRoute(walkLinks, 0, 0), undefined);
+  assert.equal(walkRoute(walkLinks, 9, 9), undefined);
+  assert.equal(walkRoute([], 3, 0), undefined);
+});
+
+test("路线：连线有环也停得下来", () => {
+  assert.ok(walkRoute([[0, 0, 1, 0], [1, 0, 0, 0]], 1, 0).length <= 4);
 });

@@ -1,7 +1,7 @@
 // 有剧本的战役任务样例（#/fixture/mission，加 /p2 坐英雄方）：四名英雄各带武器和几张牌，看常驻状态、平铺的牌和指挥官方的剧本。
 // 内容全部是原创占位，不对应任何现成游戏。
 
-import type { ActionOption, CardDef, CardInstance, ContentPackage, Figure, Group, MovementCost, Op, Roll, TableView, Token, UnitDef, Zone } from "../api/types";
+import type { ActionOption, CardDef, CardInstance, ContentPackage, Figure, Group, MovementCost, Op, ReachCell, Roll, TableView, Token, UnitDef, Zone } from "../api/types";
 import { storybooks, storyPackage, storyView } from "../campaign/storyFixture";
 import type { MissionScript } from "../campaign/story";
 import type { Purse } from "./purse";
@@ -125,7 +125,7 @@ export function missionView(you: "p1" | "p2"): TableView {
     action: {
       phase: "activation", activeSeat: "p2", activationId: "a1", groupId: "mg0", figureId: "mf0", actionIndex: 0,
       actionsLeft: 2, movementPoints: 0, strainMoveUses: 0, waitingFor: null,
-      available: you === "p2" ? [use("mc0-1:mf0", "投出震荡手雷", "1 个行动"), use("mc0-2", "恢复疲劳")] : [],
+      available: you === "p2" ? [{ id: "move", type: "move", label: "移动", enabled: true }, use("mc0-1:mf0", "投出震荡手雷", "1 个行动"), use("mc0-2", "恢复疲劳")] : [],
     },
     rolls: [shot],
     tokens: [...base.tokens.filter((t) => t.id !== "k1"), ...terminals],
@@ -155,10 +155,21 @@ const walks: { path: [number, number][]; spent: MovementCost }[] = [
   { path: [[4, 4], [5, 5], [5, 6], [5, 7], [5, 8]], spent: { cost: 7, difficultExtra: 1, enemyExtra: 1 } },
 ];
 
+/** 上面几条路里每格的上一步，和服务器给的 moveLinks 一个写法。 */
+const walkLinks = [...new Map(walks.flatMap((w) => w.path.map(([x, y], i) => [`${x},${y}`, [x, y, ...(w.path[i - 1] ?? [3, 4])] as [number, number, number, number]]))).values()];
+
+/** 还没花移动行动时先看能走到哪：照着 mp 点数给上面那几格。 */
+export const walkReach = (mp: number): ReachCell[] =>
+  walks.filter((w) => w.spent.cost <= mp).map(({ path, spent }) => {
+    const [x, y] = path.at(-1)!;
+    const [, , px, py] = walkLinks.find((l) => l[0] === x && l[1] === y)!;
+    return { x, y, canEnd: true, ...spent, previous: { x: px, y: py } };
+  });
+
 /** 斥候手里有 7 点移动，一名重装兵堵在半路：看可走格上的花费、困难地形的描边，点一格看它沿路走过去。 */
 export function walkView(): TableView {
   const v = missionView("p2");
-  const move: ActionOption = { id: "walk", type: "figure.move", label: "花费移动点", enabled: true, cellOptions: walks.map((w) => w.path.at(-1)!), moveCosts: walks.map((w) => w.spent) };
+  const move: ActionOption = { id: "walk", type: "figure.move", label: "花费移动点", enabled: true, cellOptions: walks.map((w) => w.path.at(-1)!), moveCosts: walks.map((w) => w.spent), moveLinks: walkLinks };
   return {
     ...v,
     rolls: [],

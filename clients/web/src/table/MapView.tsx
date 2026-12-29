@@ -84,6 +84,8 @@ export type MapViewProps = {
   /** 正在挑占好几格的棋子放哪：给一格，返回放下去占的整个底座。鼠标指着就画出来；landed 是已经看好、等确认的。 */
   landing?: (x: number, y: number) => Base | undefined;
   landed?: Base;
+  /** 鼠标指着能走到的格子时画出会走的路线（含起点，按棋子中心给，占几格的可以带小数）；没有路线的格子返回 undefined。 */
+  routeTo?: (x: number, y: number) => [number, number][] | undefined;
   /** 棋子头上冒的字，倒下的另在原来的格子上画一会儿红叉和名字（见 bursts.ts，只画，不接点击）。 */
   bursts?: (Burst & { name?: string })[];
   /** 这一步的变化：棋子滑过来、门打开、掉血的数字，各播一次短动画（见 moments.ts）。 */
@@ -447,6 +449,8 @@ export function MapView(props: MapViewProps) {
   const base = (over && props.landing?.(...over)) ?? props.landed;
   // 拖着正在行动的棋子时走过的路线（含起点），松手就清掉。
   const [trail, setTrail] = useState<[number, number][] | null>(null);
+  // 拖着棋子时画拖过的路，没拖就画指着那格会走的路。
+  const route = trail ?? (over && !drag.current ? props.routeTo?.(...over) : undefined);
   const artMode = Boolean(map.images?.length || map.background);
 
   // 玩家手动拖动或缩放过之后，就不再自动适配，免得窗口一变视角就跳。
@@ -807,7 +811,7 @@ export function MapView(props: MapViewProps) {
   const onPointerMove = (e: React.PointerEvent) => {
     const d = drag.current;
     if (!d) pointAt(e);
-    if (props.landing && e.pointerType === "mouse") {
+    if ((props.landing || props.routeTo) && e.pointerType === "mouse") {
       const c = cellAt(e.clientX, e.clientY);
       setOver((o) => (o?.[0] === c?.[0] && o?.[1] === c?.[1] ? o : c));
     }
@@ -1043,8 +1047,8 @@ export function MapView(props: MapViewProps) {
           {props.losLines?.map(([x1, y1, x2, y2], i) => (
             <line key={i} className="los" x1={x1 * CELL} y1={y1 * CELL} x2={x2 * CELL} y2={y2 * CELL} />
           ))}
-          {trail && trail.length > 1 && (
-            <polyline className="move-trail" points={trail.map(([x, y]) => `${(x + 0.5) * CELL},${(y + 0.5) * CELL}`).join(" ")} pointerEvents="none" />
+          {route && route.length > 1 && (
+            <polyline className="move-trail" points={route.map(([x, y]) => `${(x + 0.5) * CELL},${(y + 0.5) * CELL}`).join(" ")} pointerEvents="none" />
           )}
           {ghost && <rect className="drop-ghost" x={ghost[0] * CELL + 2} y={ghost[1] * CELL + 2} width={CELL - 4} height={CELL - 4} rx={8} />}
           {base && <rect className="drop-ghost base" x={base.x * CELL + 2} y={base.y * CELL + 2} width={base.w * CELL - 4} height={base.h * CELL - 4} rx={8} />}

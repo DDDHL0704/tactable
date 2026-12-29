@@ -7,7 +7,7 @@ import { answerBattle, beginBattle } from "./battleFixture";
 import { answerCheck, beginCheck, checkPreview, checkView, forcedChecks } from "./checkFixture";
 import { foePackage, foeTurn, foeView } from "./foeFixture";
 import { applyFixtureOp, fixtureCampaignView, fixtureInsertedView, fixturePackage, fixtureView } from "./fixture";
-import { landView, missionPackage, missionPurse, missionView, walkView, withRoute } from "./missionFixture";
+import { landView, missionPackage, missionPurse, missionView, walkReach, walkView, withRoute } from "./missionFixture";
 import { caughtUp, useFollow } from "./useFollow";
 
 /** 以前的服务器：不给逐步明细，等人重掷时合计也还没算出来，待选里只有文字，没写是哪颗骰、花几点；战报也只有文字，没写是哪张骰卡。 */
@@ -30,7 +30,7 @@ function asSeen(v: TableView): TableView {
 }
 
 /**
- * 不连服务器的本地样例，只用来调界面。移动范围和测量没有几何库，返回空结果。
+ * 不连服务器的本地样例，只用来调界面。测量没有几何库，返回空结果；移动范围只有任务样例写死了几格。
  * 默认坐红方；#/fixture/p2 坐蓝方，看英雄方才有的操作（比如领补给箱）。
  * #/fixture/campaign 是战役版（分激活和状态阶段、英雄疲劳），同样可以加 /p2。
  * #/fixture/inserted 是插入行动（移动后接着攻击，#323）；加 /p2 看另一方只剩“等红方选择”。
@@ -124,7 +124,7 @@ export function FixtureTable() {
       return r.result;
     }),
     takeSeat: async () => ({ ok: true }),
-    queryReach: async () => ({ cells: [] }),
+    queryReach: async (_, mp) => ({ cells: mission ? walkReach(mp) : [] }),
     queryMeasure: async (from, to) => (scene ? attackMeasure(latest.current, from, to) : { distance: null, adjacent: false, los: false, losLines: null }),
     queryCommandPlays: async () => ({ viewOrder: 0, canSubmit: false, cards: [] }),
     queryAttackPreview: async (request) => (scene && scene[1] !== "old" ? attackPreview(latest.current, request) : null),

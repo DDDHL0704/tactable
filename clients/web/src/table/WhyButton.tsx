@@ -3,14 +3,15 @@
 import { useState, type ReactNode } from "react";
 import { useDismiss } from "../ui/dismiss";
 
-export function WhyButton({ on, reason, title, className, onClick, children }: { on: boolean; reason?: string | null; title?: string; className?: string; onClick: () => void; children: ReactNode }) {
+/** onPeek：鼠标指到（true）、离开（false）能用的按钮，先看一眼点下去会怎样；触屏没有悬停，不触发。 */
+export function WhyButton({ on, reason, title, className, onClick, onPeek, children }: { on: boolean; reason?: string | null; title?: string; className?: string; onClick: () => void; onPeek?: (on: boolean) => void; children: ReactNode }) {
   // 往哪边展开：屏幕右半边的按钮往左展开，字不会被挤出屏幕。
   const [open, setOpen] = useState<"" | "left" | "right">("");
   const box = useDismiss<HTMLSpanElement>(open !== "", () => setOpen(""));
   // 能用、或者没有原因可写的，就是普通按钮。
   if (on || !reason)
     return (
-      <button className={className} disabled={!on} title={title} onClick={onClick}>
+      <button className={className} disabled={!on} title={title} onClick={onClick} onPointerEnter={onPeek && ((e) => e.pointerType === "mouse" && onPeek(true))} onPointerLeave={onPeek && (() => onPeek(false))}>
         {children}
       </button>
     );

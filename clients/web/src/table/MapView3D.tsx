@@ -2109,7 +2109,7 @@ class Board3D {
     for (let i = 1; i < cells.length; i++) {
       const [ax, ay] = cells[i - 1];
       const [bx, by] = cells[i];
-      dashes(this.trailLayer, ax + 0.5, ay + 0.5, bx + 0.5, by + 0.5, 0.06, 0.08, 0.16, 0.07, false, ACCENT);
+      dashes(this.trailLayer, ax + 0.5, ay + 0.5, bx + 0.5, by + 0.5, 0.11, 0.14, 0.11, 0.07, false, ACCENT);
     }
   }
 
@@ -2391,10 +2391,29 @@ class Board3D {
     this.showGhost(b ? [b.x, b.y] : null, b?.w, b?.h);
   }
 
+  /** 鼠标指着能走到的格子：画出会走的路线（和 2D 一样），换了一格才重画。 */
+  showRoute(over = this.over) {
+    this.over = over;
+    const key = over && this.latest.current.routeTo ? over.join() : "";
+    if (key === this.routeKey) return;
+    this.routeKey = key;
+    this.showTrail((over && this.latest.current.routeTo?.(...over)) ?? null);
+  }
+  private routeKey = "";
+
   private onLeave = () => {
     this.showLanding(null);
+    this.showRoute(null);
     this.point(null);
   };
+
+  /** 能走的路变了：丢掉画着的，重新按指着的格子画。 */
+  resetRoute() {
+    if (this.down) return;
+    this.showTrail(null);
+    this.routeKey = "";
+    this.showRoute();
+  }
 
   /** 滚轮一缩放，指着的东西就挪了位置：名字先收起，鼠标再动按新位置写。 */
   private onZoom = () => this.point(null);
@@ -2420,6 +2439,7 @@ class Board3D {
       this.hoverQueued = false;
       if (this.down) return;
       if (mouse && this.latest.current.landing) this.showLanding(this.cellAt(at));
+      if (mouse && this.latest.current.routeTo) this.showRoute(this.cellAt(at));
       const pick = this.pick(at);
       this.box.style.cursor = pick ? (pick.kind === "door" || pick.kind === "rotate" || pick.kind === "slot" || this.fixedToken(pick) ? "pointer" : "grab") : "";
       this.hoverRotate(pick?.kind === "rotate" ? pick.id : null);
@@ -2436,6 +2456,7 @@ class Board3D {
     this.controls.enabled = true;
     this.showLanding();
     this.showTrail(null);
+    this.routeKey = "";
     this.updateZones();
     if (!d) return;
     const p = this.latest.current;
@@ -2632,6 +2653,11 @@ export function MapView3D(props: MapViewProps) {
   useEffect(() => {
     if (ready) boardRef.current?.showLanding();
   }, [ready, props.landing, props.landed]);
+
+  // 走了一步、换了要看的范围：原来那条路线不作数，按现在指着的格子重画。
+  useEffect(() => {
+    if (ready) boardRef.current?.resetRoute();
+  }, [ready, props.routeTo]);
 
   // 提示按内容比较，推送来同样的提示时不重建。
   const hintKey = JSON.stringify(props.hints ?? null);
