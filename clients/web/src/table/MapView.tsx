@@ -33,10 +33,11 @@ export type MapViewProps = {
    * 待选或选攻击目标时要点的格子（准星）：hot 是待选区里鼠标正指着的那一项。只画不接点击，点击照常落到格子或棋子上。
    * 带 tokenId 的（剧情检定选目标标记，#666）同格叠着几枚时，准星只框那一枚。
    * 带 cell 的是站着棋子的待选落点（#833、#851），框成可落格的颜色，不是攻击准星。
-   * 带 pick 的是等我挑的候选，用“轮到你选”的黄色实线画；不带的是攻击准星。带 edges 的框住这几条门边，不框格子。
+   * 带 pick 的是等我挑的候选，用“轮到你选”的黄色实线画；带 target 的是能打的目标，红色准星，四角加粗。带 edges 的框住这几条门边，不框格子。
+   * 都不带的是指着的那块板块、区域，逐格描亮。
    * 带 seek 的只是告诉人“目标说的是这几个”，不能点选，用强调色画。
    */
-  marks?: { x: number; y: number; key: string; hot?: boolean; tokenId?: string; cell?: boolean; seek?: boolean; pick?: boolean; edges?: string[] }[];
+  marks?: { x: number; y: number; key: string; hot?: boolean; tokenId?: string; cell?: boolean; seek?: boolean; pick?: boolean; target?: boolean; edges?: string[] }[];
   /** 轮末逐枚移动危险标记时正在挪的那枚（#1060）：单独描一圈，和它能去的可落格对上。 */
   movingTokenId?: string | null;
   /** 现在必须看得见的格子（待选的落点、准星）：出了可视区或被状态条盖住时，地图挪最少的距离把它们露出来。 */
@@ -407,6 +408,21 @@ export function doorFrame(edgeIds: string[]): { x: number; y: number; w: number;
   const [xs, ys] = [segs.flatMap((s) => [s[0], s[2]]), segs.flatMap((s) => [s[1], s[3]])];
   const [x, y] = [Math.min(...xs) - DOOR_PAD, Math.min(...ys) - DOOR_PAD];
   return { x, y, w: Math.max(...xs) + DOOR_PAD - x, h: Math.max(...ys) + DOOR_PAD - y };
+}
+
+type Bar = { x: number; y: number; w: number; h: number };
+/** 准星四角加粗的八小条：外沿和线宽 line 的边框对齐，只往里加粗，挨着的两个目标不会连成一片。门框窄，跟着变细。2D、3D 共用。 */
+export function cornerBars({ x, y, w, h }: Bar, line: number): Bar[] {
+  const short = Math.min(w, h) + line;
+  // 再粗再长就把棋子的脸盖住了，看不清打的是谁。
+  const [t, n] = [Math.min(line * 1.7, short * 0.22), short * 0.27];
+  const [x0, y0, x1, y1] = [x - line / 2, y - line / 2, x + w + line / 2, y + h + line / 2];
+  return [y0, y1 - t].flatMap((top, i) =>
+    [x0, x1].flatMap((side, j) => [
+      { x: j ? side - n : side, y: top, w: n, h: t },
+      { x: j ? side - t : side, y: i ? y1 - n : y0, w: t, h: n },
+    ]),
+  );
 }
 
 /** 没量到状态条时按一行估的高度（Table 的 .status-hud）。 */
@@ -967,16 +983,23 @@ export function MapView(props: MapViewProps) {
             <g className="choice-marks" pointerEvents="none">
               {props.marks.map((m) => {
                 // 候选的框粗细按屏幕像素保底：手机上一格只有十来像素，照格子比例画就细得看不见。外面压一道深色边，草地、亮地板上都分得清。
-                const line = m.pick ? Math.max(m.hot ? 6 : 4, (m.hot ? 3 : 2.2) / view.k) : 0;
-                const drawn = (x: number, y: number, w: number, h: number, rx: number) =>
-                  m.pick ? (
+                // 能打的目标也一样，另把四角加粗成准星：红色部署区、红边房间里不靠颜色也认得出。
+                const line = m.pick || m.target ? Math.max(m.hot ? 6 : 4, (m.hot ? 3 : 2.2) / view.k) : 0;
+                const drawn = (x: number, y: number, w: number, h: number, rx: number) => {
+                  const rim = Math.max(3, 1.8 / view.k);
+                  const corners = m.target && cornerBars({ x, y, w, h }, line).map((b) => `M${b.x} ${b.y}h${b.w}v${b.h}h${-b.w}z`).join("");
+                  const kind = `${m.target ? " target" : " pick"}${m.hot ? " hot" : ""}`;
+                  return line ? (
                     <g key={`${m.key}@${m.x},${m.y}`}>
-                      <rect className="choice-rim" x={x} y={y} width={w} height={h} rx={rx} style={{ strokeWidth: line + Math.max(3, 1.8 / view.k) }} />
-                      <rect className={`choice-mark pick${m.hot ? " hot" : ""}`} x={x} y={y} width={w} height={h} rx={rx} style={{ strokeWidth: line }} />
+                      <rect className="choice-rim" x={x} y={y} width={w} height={h} rx={m.target ? 0 : rx} style={{ strokeWidth: line + rim }} />
+                      {corners && <path className="choice-rim" d={corners} style={{ strokeWidth: rim }} />}
+                      <rect className={`choice-mark${kind}`} x={x} y={y} width={w} height={h} rx={m.target ? 0 : rx} style={{ strokeWidth: line }} />
+                      {corners && <path className={`choice-corners${kind}`} d={corners} />}
                     </g>
                   ) : (
                     <rect key={`${m.key}@${m.x},${m.y}`} className={`choice-mark${m.cell ? " cell" : ""}${m.seek ? " seek" : ""}${m.hot ? " hot" : ""}`} x={x} y={y} width={w} height={h} rx={rx} />
                   );
+                };
                 const door = m.edges && doorFrame(m.edges);
                 if (door) return drawn(door.x * CELL, door.y * CELL, door.w * CELL, door.h * CELL, 6);
                 // 同格叠放的标记按 tokenLayout 缩小、挪到格里的一角，准星跟着框那一小格；格里只有它一枚时照常框整格。

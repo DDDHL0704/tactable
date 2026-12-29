@@ -1,4 +1,4 @@
-// 待选的候选在地图上怎么框：剧情选项指着门时框哪扇、门框多大、为露候选看整张图时从哪往下摆。写法同 weapons.test.mjs。
+// 待选的候选和能打的目标在地图上怎么框：剧情选项指着门时框哪扇、门框多大、准星的四角、为露候选看整张图时从哪往下摆。写法同 weapons.test.mjs。
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
@@ -14,7 +14,7 @@ const vite = await createServer({
 });
 after(() => vite.close());
 const { doorAt, doorCells } = await vite.ssrLoadModule("/src/table/objects.ts");
-const { doorFrame } = await vite.ssrLoadModule("/src/table/MapView.tsx");
+const { cornerBars, doorFrame } = await vite.ssrLoadModule("/src/table/MapView.tsx");
 const { spreadTop } = await vite.ssrLoadModule("/src/table/frameMap.ts");
 
 const west = { id: "west", name: "仓库西门", edgeIds: ["v:3,2", "v:3,3"] };
@@ -44,6 +44,22 @@ test("门框围住整扇门，四周各多一点", () => {
   assert.ok(f.x < 3 && f.x + f.w > 3 && f.y < 2 && f.y + f.h > 4);
   assert.ok(f.w < 1 && f.h < 3);
   assert.equal(doorFrame(["坏的"]), null);
+});
+
+test("准星四角往里加粗：不超出边框外沿，挨着的两个目标不相碰", () => {
+  const bars = cornerBars({ x: 2, y: 2, w: 44, h: 44 }, 4);
+  assert.equal(bars.length, 8);
+  for (const b of bars) assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.w <= 48 && b.y + b.h <= 48);
+  // 四个角各有一横一竖，都比边框粗。
+  for (const [x, y] of [[0, 0], [48, 0], [0, 48], [48, 48]])
+    assert.equal(bars.filter((b) => (b.x === x || b.x + b.w === x) && (b.y === y || b.y + b.h === y) && Math.min(b.w, b.h) > 4).length, 2);
+});
+
+test("窄的门框上，四角不会把框填满", () => {
+  const f = doorFrame(["v:3,2", "v:3,3"]);
+  const across = cornerBars(f, 0.09).filter((b) => Math.abs(b.y - Math.min(f.y)) < 0.1 && b.h > b.w);
+  assert.equal(across.length, 2);
+  assert.ok(across[0].w + across[1].w < f.w * 0.7);
 });
 
 test("为露候选看整张图：摆在待选区下面；剩不到 120 像素就不让", () => {

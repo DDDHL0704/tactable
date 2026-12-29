@@ -8,7 +8,7 @@ import { maxHealth } from "./activation";
 import { barSpots, pickSpots, type BarSpot, type Box } from "./hudSpots";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { clearShift, cornerMark, doorFrame, doorSpan, edgeSegment, extendRoute, fitTop, FOLLOW_CELL, followShift, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type Cover, type Frame, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
+import { clearShift, cornerBars, cornerMark, doorFrame, doorSpan, edgeSegment, extendRoute, fitTop, FOLLOW_CELL, followShift, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type Cover, type Frame, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import { BELOW, lifeOf, LINE, linesAbove, linesOver, rowAt } from "./bursts";
 import { around, closeUp, frameMap, READ_CELL, roomAt, shortTop, spreads, spreadTop, TILT, TINY_CELL, within } from "./frameMap";
 import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
@@ -39,8 +39,11 @@ const ACCENT = 0xd8b169;
 const HINT = 0xb994f0;
 /** 场景区域的点线，和 2D 的 .region-line 同色。 */
 const REGION = 0xf3ead8;
-/** 攻击准星的红，和 2D 的 .choice-mark 同色。 */
+/** 指着的那块板块、区域，和 2D 的 .choice-mark 同色。 */
 const CHOICE = 0xff4f45;
+/** 能打的目标：亮一点的红，指着的那个再亮一档。和 2D 的 .choice-mark.target 同色。 */
+const TARGET = 0xff5546;
+const TARGET_HOT = 0xffb4a8;
 /** 等我挑的候选：和“轮到你选”同一个黄，指着的那个再亮一档。和 2D 的 .choice-mark.pick 同色。 */
 const PICK = 0xf2c230;
 const PICK_HOT = 0xffe58a;
@@ -1641,32 +1644,40 @@ class Board3D {
   }
 
   /**
-   * 待选里带坐标的格子和攻击目标（Table 给的 marks）：和 2D 一样，候选画黄色粗实线，外面压一道深色边；攻击目标画红色虚线，指着的那项改成实线、底色加深。
-   * 框比底座顶面略高，棋子格上的框露在底座外圈，模型照常挡在前面。门的框画在门板上面，立着的门板挡不住它。
+   * 待选里带坐标的格子和攻击目标（Table 给的 marks）：和 2D 一样，候选画黄色粗实线，攻击目标画红色准星、四角加粗，外面都压一道深色边，指着的那项更粗更亮。
+   * 候选的框比底座顶面略高，露在底座外圈，模型照常挡在前面；准星和门的框画在最上面。
    */
   setChoiceMarks(marks: MapViewProps["marks"]) {
     clearGroup(this.choiceLayer);
     const lift = 0.07;
     for (const m of marks ?? []) {
-      if (m.pick) {
+      if (m.pick || m.target) {
         const door = m.edges && doorFrame(m.edges);
-        const { x, y, w, h } = door || { x: m.x + 0.06, y: m.y + 0.06, w: 0.88, h: 0.88 };
-        const color = m.hot ? PICK_HOT : PICK;
-        // 几层叠在同一个高度，按先后画：淡底、深色边、黄线。
+        const box = door || { x: m.x + 0.06, y: m.y + 0.06, w: 0.88, h: 0.88 };
+        const color = m.target ? (m.hot ? TARGET_HOT : TARGET) : m.hot ? PICK_HOT : PICK;
+        // 准星和门框画在最上面：棋子的底座、立着的门板都不挡它，整圈看得见；血条、编号照旧在它上面。
+        const onTop = Boolean(door || m.target);
+        // 几层叠在同一个高度，按先后画：淡底、浅边、深色边、亮线。
         const put = (order: number, tint: THREE.ColorRepresentation, opacity: number, px: number, py: number, pw: number, ph: number) => {
           const q = flatSquare(px, py, pw, ph, tint, opacity, lift);
-          q.renderOrder = (door ? 8 : 1) + order;
-          if (door) (q.material as THREE.MeshBasicMaterial).depthTest = false;
+          q.renderOrder = (onTop ? 8 : 1) + order / 4;
+          if (onTop) (q.material as THREE.MeshBasicMaterial).depthTest = false;
           this.choiceLayer.add(q);
         };
-        const frame = (order: number, tint: THREE.ColorRepresentation, t: number) => {
-          for (const at of [y, y + h]) put(order, tint, 1, x - t / 2, at - t / 2, w + t, t);
-          for (const at of [x, x + w]) put(order, tint, 1, at - t / 2, y - t / 2, t, h + t);
-        };
-        put(0, color, m.hot ? 0.45 : 0.2, x, y, w, h);
+        const { x, y, w, h } = box;
         const t = m.hot ? 0.13 : 0.09;
-        frame(1, 0x0b0c0f, t + 0.06);
-        frame(2, color, t);
+        /** 往外退 out、宽 t 的一圈边。 */
+        const ring = (out: number, t: number) => [
+          ...[y - out, y + h + out].map((at) => ({ x: x - out - t / 2, y: at - t / 2, w: w + 2 * out + t, h: t })),
+          ...[x - out, x + w + out].map((at) => ({ x: at - t / 2, y: y - out - t / 2, w: t, h: h + 2 * out + t })),
+        ];
+        const bars = [...ring(0, t), ...(m.target ? cornerBars(box, t) : [])];
+        // 准星的底压在棋子上面，淡一点，免得看不清是谁。
+        put(0, color, m.target ? (m.hot ? 0.28 : 0.12) : m.hot ? 0.45 : 0.2, x, y, w, h);
+        // 目标站在红色部署区、红边房间里时，靠最外面这道浅边和底色分开。
+        if (m.target) for (const b of ring(t / 2 + 0.045, 0.03)) put(1, 0xffe3df, 1, b.x, b.y, b.w, b.h);
+        for (const b of bars) put(2, 0x0b0c0f, 1, b.x - 0.03, b.y - 0.03, b.w + 0.06, b.h + 0.06);
+        for (const b of bars) put(3, color, 1, b.x, b.y, b.w, b.h);
         continue;
       }
       const [x, y, s] = [m.x + 0.04, m.y + 0.04, 0.92];

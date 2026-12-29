@@ -6874,7 +6874,7 @@ button:disabled .deploy-cost {
   color: var(--text);
 }
 
-/* 攻击目标的准星格：警示红描边，鼠标指着待选区里的那一项时填色加粗。 */
+/* 指着的那块板块、区域：逐格描亮。 */
 .choice-mark {
   fill: rgba(255, 79, 69, 0.1);
   stroke: rgba(255, 79, 69, 0.85);
@@ -6895,6 +6895,22 @@ button:disabled .deploy-cost {
 .choice-mark.pick.hot {
   fill: rgba(255, 229, 138, 0.5);
   stroke: #ffe58a;
+}
+/* 能打的目标：亮一点的红，四角加粗成准星。指着的那个再亮一档。 */
+.choice-mark.target {
+  fill: rgba(255, 85, 70, 0.12);
+  stroke: #ff5546;
+  stroke-dasharray: none;
+}
+.choice-mark.target.hot {
+  fill: rgba(255, 180, 168, 0.28);
+  stroke: #ffb4a8;
+}
+.choice-corners.target {
+  fill: #ff5546;
+}
+.choice-corners.target.hot {
+  fill: #ffb4a8;
 }
 .choice-rim {
   fill: none;

@@ -852,7 +852,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
         if (o.cell) {
           const tokenId = o.tokenId ?? view.tokens.find((x) => x.id === o.id && !x.carrierFigureId)?.id;
           // 说的是一扇门的，框住整扇门；点门、点服务器给的门边那一格都是选它。
-          const door = tokenId ? undefined : doorAt(doors, o.cell, o.label)?.id;
+          const door = tokenId ? undefined : (doors.find((d) => d.id === o.id) ?? doorAt(doors, o.cell, o.label))?.id;
           return [{ x: o.cell.x, y: o.cell.y, key: o.id, ...(tokenId ? { tokenId } : {}), ...(door ? { door } : {}) }];
         }
         const target = targetCell(myChoice?.kind, o.id);
@@ -1092,7 +1092,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     // 区域用可落格的框色逐格框出来，看着是一整块地方，和棋子、标记物的红准星分开。
     interactRegions.flatMap((r) => r.cells.map((c) => ({ x: c.x, y: c.y, key: `${r.id}:${c.x},${c.y}`, hot: r.id === hotTarget, cell: true }))),
   );
-  // 选目标时地图要露出来的：全部候选连同自己这一枚，一屏放不下就看整张；指着哪个先保证露出哪个。门没有准星，取两边的格子。
+  // 选目标时地图要露出来的：全部候选连同自己这一枚，一屏放不下就看整张；指着哪个先保证露出哪个。门取两边的格子。
   const targetCells = [
     ...targetMarks.map((m) => ({ x: m.x, y: m.y, hot: m.hot })),
     ...doors.filter((d) => pickTargets.includes(d.id)).flatMap((d) => doorSides(d).map((c) => ({ ...c, hot: d.id === hotTarget }))),
@@ -1161,12 +1161,13 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   // 占好几格的物件，附加的几格也一起框。
   const seekMarks = seek ? view.tokens.filter((t) => seek.ids.includes(t.attackTargetId ?? t.id)).map((t) => ({ x: t.x, y: t.y, key: `seek:${t.id}`, tokenId: t.id, seek: true })) : [];
   const seekFocus = Boolean(seek?.hold && !seek.still && seekMarks.length);
-  // 红色准星只留给攻击目标；别的等我挑的都用“轮到你选”的黄色框。
-  const doorFrameOf = (d: DoorObject, hot: boolean) => ({ x: Math.floor(d.cx), y: Math.floor(d.cy), key: d.id, edges: d.edgeIds, pick: true, hot });
-  const interactDoors = interacting ? doors.filter((d) => pickTargets.includes(d.id)).map((d) => doorFrameOf(d, d.id === hotTarget)) : [];
-  const aiming = Boolean(myChoice?.kind?.startsWith("attack."));
+  // 要打谁用红色准星，别的等我挑的都用“轮到你选”的黄色框；门都是框住整扇。
+  const aiming = myChoice ? Boolean(myChoice.kind?.startsWith("attack.")) : targeting !== null;
+  const look = aiming ? { target: true } : { pick: true };
+  const doorFrameOf = (d: DoorObject, hot: boolean) => ({ x: Math.floor(d.cx), y: Math.floor(d.cy), key: d.id, edges: d.edgeIds, ...look, hot });
+  const targetDoors = doors.filter((d) => pickTargets.includes(d.id)).map((d) => doorFrameOf(d, d.id === hotTarget));
   const choiceFrames = onePerPlace([
-    ...choiceMarks.map((m) => ({ ...m, pick: !aiming && !m.cell, edges: aiming ? undefined : doors.find((d) => d.id === m.door)?.edgeIds, hot: m.key === hoverOption })),
+    ...choiceMarks.map((m) => ({ ...m, ...(m.cell ? {} : look), edges: doors.find((d) => d.id === m.door)?.edgeIds, hot: m.key === hoverOption })),
     ...doors.filter((d) => choiceDoorIds.has(d.id)).map((d) => doorFrameOf(d, d.id === hoverOption)),
   ]);
   const pickable = choiceFrames.length || occupiedChoice.length || hotTile.length
@@ -1176,8 +1177,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
         ...hotFootprint.map((c) => ({ ...c, key: `${hoverOption}:${c.x},${c.y}`, cell: true, hot: true })),
         ...hotTile,
       ]
-    : targetMarks.length || interactDoors.length
-      ? [...targetMarks.map((m) => ({ ...m, pick: Boolean(interacting) && !("cell" in m) })), ...interactDoors]
+    : targetMarks.length || targetDoors.length
+      ? [...targetMarks.map((m) => ({ ...m, ...("cell" in m ? {} : look) })), ...targetDoors]
       : pickMarks.length
         ? pickMarks
         : regionMarks.length
