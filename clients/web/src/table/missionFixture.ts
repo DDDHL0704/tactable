@@ -183,9 +183,12 @@ export function walkView(mp = 7): TableView {
 export function strainOnce(v: TableView): TableView {
   const mp = v.action!.movementPoints + 1;
   const next = walkView(mp).action!;
+  // 记录要写上是自己做的，页面才当成自己这一步、不排队播放，紧跟着的移动才发得出去。
+  const line = { seq: v.seq + 1, batchId: `b${v.seq + 1}`, at: "2026-12-07T19:00:00+08:00", seat: v.you, text: "受 1 点疲劳，多 1 点移动", undone: false };
   return {
     ...v,
     seq: v.seq + 1,
+    log: [...v.log, line],
     figures: v.figures.map((f) => (f.id === v.action!.figureId ? { ...f, strain: f.strain + 1 } : f)),
     action: { ...next, strainMoveUses: v.action!.strainMoveUses + 1 },
   };
