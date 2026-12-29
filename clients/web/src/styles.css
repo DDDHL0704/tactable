@@ -3839,6 +3839,15 @@ button.initiative:hover {
   filter: grayscale(1) brightness(0.8);
 }
 /* 轮末逐枚移动危险标记（#1060）：正在挪的那枚外面再描一圈强调色，和棋子选中的边一个颜色。 */
+/* 现在打得到的敌人：断开的白圈，两边的底座颜色上都显眼（pathLength 是 4，每边中间断开）。 */
+.range-ring {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 4;
+  stroke-dasharray: 0.3 0.4 0.3 0;
+  filter: drop-shadow(0 0 2px #000);
+  pointer-events: none;
+}
 .token-ring {
   fill: none;
   stroke: var(--accent);

@@ -28,6 +28,8 @@ export type MapViewProps = {
   conditions: Map<string, ConditionDef>;
   groupsActivated: Set<string>;
   selectedId: string | null;
+  /** 正在行动的棋子现在就打得到的敌人：脚下描一圈断开的白圈，点了直接看攻击预估。 */
+  inRange?: string[];
   reach: MapCell[] | null;
   /**
    * 待选或选攻击目标时要点的格子（准星）：hot 是待选区里鼠标正指着的那一项。只画不接点击，点击照常落到格子或棋子上。
@@ -951,6 +953,7 @@ export function MapView(props: MapViewProps) {
                 conditions={props.conditions}
                 activated={props.groupsActivated.has(f.groupId)}
                 selected={props.selectedId === f.id}
+                inRange={props.inRange?.includes(f.id)}
                 faded={dragging === f.id}
                 place={stack.get(f.id)}
               />
@@ -1696,6 +1699,7 @@ function FigureMark(p: {
   conditions: Map<string, ConditionDef>;
   activated: boolean;
   selected: boolean;
+  inRange?: boolean;
   faded: boolean;
   /** 同格叠放时的偏移和缩放（见 stackLayout）。 */
   place?: { dx: number; dy: number; s: number };
@@ -1725,6 +1729,7 @@ function FigureMark(p: {
     <g className={cls} data-figure={f.id} transform={transform}>
       <ellipse className="figure-shadow" cx={cx + 2} cy={cy + 5} rx={round ? r + 2 : w / 2 - 4} ry={round ? r : h / 2 - 6} />
       {p.selected && round && <circle className="select-ring" cx={cx} cy={cy} r={r + 8} />}
+      {p.inRange && <rect className="range-ring" x={cx - w / 2 + 2} y={cy - h / 2 + 2} width={w - 4} height={h - 4} rx={round ? w / 2 : 10} pathLength={4} />}
       <Base className="figure-base" fill={`url(#g-base-${f.owner})`} />
       {art ? (
         <image

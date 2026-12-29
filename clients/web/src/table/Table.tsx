@@ -252,7 +252,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const [aim, setAim] = useState<{ attackerId: string; target: AttackTarget; cell?: { x: number; y: number } } | null>(null);
   useEffect(() => {
     setWeapon(null);
-    setAim(null);
+    // 在地图上直接点敌人时，攻击方和目标是一起定下的，不清。
+    setAim((a) => (a && a.attackerId === targeting ? a : null));
   }, [targeting]);
   // 状态条下沿（含展开的待选区），地图按它把要点的格子让出来。
   const [hudBottom, setHudBottom] = useState(0);
@@ -1277,6 +1278,9 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   // 刚激活、还没点“移动行动”时也让：小窗口上详情一出来就压住行动的那枚。
   const actingId = view.you !== null && view.activation?.seat === view.you ? (view.action?.figureId ?? null) : null;
   // 打完接着走时骰卡还开着，也会盖住可落格。
+  // 轮到自己动手、手上又没在选别的：现在打得到的敌人脚下描一圈，点它就看这次攻击的预估，不用先按“攻击”。
+  const attackNow = actingId && !view.action?.choice && !targeting && !interacting && !doorMode && !tokenOn && !benchOn && !pickFigures.length ? option(view, "attack") : undefined;
+  const inRange = attackNow?.enabled ? view.figures.filter((f) => f.owner !== view.you && attackNow.targetIds?.includes(f.id)).map((f) => f.id) : [];
   const mover = actingId && ((selectedId === actingId && !detailsHidden) || fightCells) ? view.figures.find((f) => f.id === actingId && f.x !== null) : undefined;
   const moverFocus = mover
     ? [
@@ -1579,6 +1583,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             groupsActivated: activated,
             // 待选是替某一枚棋子做的：选中圈先移到它身上，选完回到原来选着的那枚。
             selectedId: askedFor?.id ?? selectedId,
+            inRange,
             // 选攻击、互动目标时不标可落格：这时点空格是取消，不是走过去。
             reach: choiceCells.length
               ? choiceCells.map((c) => ({ x: c.x, y: c.y, canEnd: true, pick: true, ...(c.moveCost?.cost ? c.moveCost : { cost: -1 }) }))
@@ -1666,7 +1671,10 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
                 if (id && id !== targeting) attack(targeting, { kind: "figure", id }, cell ?? undefined);
                 else setTargeting(null);
               } else if (stepOnto) void walkTo(movingId!, stepOnto.x, stepOnto.y);
-              else select(id);
+              else if (id && inRange.includes(id)) {
+                setTargeting(actingId);
+                attack(actingId!, { kind: "figure", id }, cell);
+              } else select(id);
             },
             onCellClick: (x, y, e) => {
               if (benchOn && !e.altKey && !e.shiftKey) {
