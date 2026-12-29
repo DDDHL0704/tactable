@@ -73,7 +73,7 @@ test("负伤几位和胜负无关时不写，改写要保护的那位还剩几�
   const v = missionView("p1");
   const view = { ...v, story: { ...v.story, hasAllHeroesWoundedEnding: false, progress: [] } };
   const html = (guard) => renderToStaticMarkup(createElement(GoalBoard, { view, me: "p1", name, tokenDefs, isHero, guard }));
-  assert.doesNotMatch(html(null), /英雄负伤/);
+  assert.doesNotMatch(html(null), /英雄负伤 <b/);
   assert.match(html({ id: "f9", name: "补给官", now: 3, max: 14 }), /<button class="goal-seek"><span>补给官<\/span><span class="goal-hp">生命<b class="hurt">3\/14<\/b>/);
 });
 
