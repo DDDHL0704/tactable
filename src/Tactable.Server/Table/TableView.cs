@@ -157,6 +157,8 @@ public sealed record ActionOptionView(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public MovementCost[]? MoveCosts { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int[][]? MoveLinks { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public MovementCost[]? RotationDetails { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

@@ -48,7 +48,7 @@ internal sealed partial class RoomService
 
         var cells = Rules.ActionEngine.Movement(room, room.Board, figure, room.SeatOf(client.PlayerId)).Reach(mp);
         return new ReachView(cells.Select(cell => new ReachCellView(cell.Cell.X, cell.Cell.Y, cell.Cost,
-            cell.CanEnd, cell.DifficultExtra, cell.EnemyExtra)).ToArray());
+            cell.CanEnd, cell.DifficultExtra, cell.EnemyExtra) { Previous = cell.Previous }).ToArray());
     });
 
     public Task<MeasureResult> QueryMeasure(string connectionId, JsonElement from, JsonElement to) => Locked(() =>
@@ -74,7 +74,11 @@ internal sealed partial class RoomService
 }
 
 internal sealed record ReachCellView(int X, int Y, int Cost, bool CanEnd, int DifficultExtra, int EnemyExtra)
-    : ReachCell(X, Y, Cost, CanEnd);
+    : ReachCell(X, Y, Cost, CanEnd)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Cell? Previous { get; init; }
+}
 internal sealed record ReachView(IReadOnlyList<ReachCellView> Cells);
 
 internal sealed record CommandPlaysView(long ViewOrder, bool CanSubmit, string? Reason, CommandCardOption[] Cards);

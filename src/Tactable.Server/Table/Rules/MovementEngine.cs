@@ -47,6 +47,7 @@ internal sealed record MovementFootprint(Cell Cell, int W, int H)
 
 internal sealed record MovementReach(Cell Cell, int Cost, bool CanEnd, IReadOnlyList<Cell> Path)
 {
+    public Cell? Previous { get; init; }
     public int DifficultExtra { get; init; }
     public int EnemyExtra { get; init; }
     public MovementFootprint[]? Footprints { get; init; }
@@ -200,6 +201,7 @@ internal sealed class MovementEngine
         return reached.OrderBy(item => item.Key.Y).ThenBy(item => item.Key.X)
             .Select(item => new MovementReach(item.Key, item.Value.Cost, item.Value.CanEnd, BuildPath(item.Key, reached))
             {
+                Previous = item.Value.Previous,
                 DifficultExtra = item.Value.DifficultExtra, EnemyExtra = item.Value.EnemyExtra
             })
             .ToArray();
