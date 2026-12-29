@@ -174,6 +174,11 @@ public sealed record StoryRegion(string Id, string Name, string? NameZh, int[][]
     public bool ControlTile { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PrivateName { get; init; }
+
+    internal bool PrivateLocation => Deployment?.Seat == "p1" || PrivateName;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Hidden { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -348,6 +353,9 @@ public sealed record StorySetup(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? BeforeHeroPlacementEventId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int BeforeHeroPlacementCount { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryFixedHeroPlacement[]? FixedHeroPlacements { get; init; }

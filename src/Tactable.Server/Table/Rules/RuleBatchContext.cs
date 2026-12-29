@@ -574,8 +574,46 @@ internal sealed partial class RuleBatchContext
         return true;
     }
 
+    internal bool StartOpeningReservations()
+    {
+        var start = batch.PendingMissionStart!;
+        var queued = false;
+        foreach (var effect in EffectRuntime.Discover(this, start).Where(item =>
+            item.Definition is { Mode: "script", Source.Kind: "scenario" or "mission", Operations.Length: > 0 }
+            && item.Definition.Operations.All(op => op.Type is "selectOpenDeploymentGroups"
+                or "reserveDeploymentGroups" or "reserveDeploymentBatches")).DistinctBy(item => item.Id))
+        {
+            Schedule(start, effect.Id);
+            batch.Queue.Add(new(effect.Id, start, OrderBy: effect.Definition.OrderBy));
+            queued = true;
+        }
+        if (queued)
+            batch.Queue.Add(new(StoryEngine.OpeningMarkers, start, Continuation: true));
+        return queued;
+    }
+
+    internal void DeferMissionStart()
+    {
+        var start = batch.PendingMissionStart!;
+        // 部署后换批次也要记得已处理的开场效果，否则会再选一次组。
+        Board.Story!.StartAfterHeroPlacement = new(start,
+            [.. batch.Scheduled.Where(h => h.Timing == start.Timing && h.TriggerKey == start.Key)]);
+        batch.PendingMissionStart = null;
+    }
+
     private bool StartMission()
     {
+        if (Board.Story is { StartAfterHeroPlacement: { } pending } opening)
+        {
+            if (opening.DeploymentWindowOpen)
+                return false;
+            opening.StartAfterHeroPlacement = null;
+            batch.PendingMissionStart = pending.Start;
+            batch.Scheduled.AddRange(pending.Scheduled.Except(batch.Scheduled).ToArray());
+            Story!.BeginOpeningHeroes(this);
+            return true;
+        }
+
         if (batch.PendingMissionStart is not { } start)
             return false;
 

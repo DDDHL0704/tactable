@@ -7,13 +7,19 @@ internal sealed partial class StoryEngine
 {
     internal const string OpenGroupsKind = "story.openGroups";
 
-    private bool NeedsOpeningGroups() => script.Setup?.OpenGroupCount > 0
-        && !(room.Package.Effects ?? []).Any(effect => effect.Source.Kind == "scenario"
+    internal const string OpeningMarkers = "story.openingMarkers";
+
+    private bool ScriptSelectsGroups() => (room.Package.Effects ?? []).Any(effect => effect.Source.Kind == "scenario"
             && effect.Source.Ref == room.ScenarioId
             && effect.Operations.Any(op => op.Type == "selectOpenDeploymentGroups"));
 
     internal void OfferOpeningGroups(RuleBatchContext rules)
     {
+        if (ScriptSelectsGroups())
+        {
+            BeginBeforeHeroes(rules);
+            return;
+        }
         var setup = script.Setup!;
         var shared = setup.SharedOpenSlotLimits ?? [];
         var limits = room.Package.Units.Where(unit => unit.Side == "p1" && unit.HasDeploymentCard != false && unit.OpenGroupEligible != false
@@ -61,9 +67,16 @@ internal sealed partial class StoryEngine
 
     internal void BeginBeforeHeroes(RuleBatchContext rules)
     {
+        // 单独选组、预留波次的开场效果也要在特殊设置前完成。
+        if (!rules.StartOpeningReservations())
+            BeginOpeningMarkers(rules);
+    }
+
+    internal void BeginOpeningMarkers(RuleBatchContext rules)
+    {
         if (script.Setup?.BeforeHeroPlacementEventId is { } id)
             RunEvent(script.Events.Single(item => item.Id == id), offerChoice: true);
         if (!rules.IsPaused)
-            BeginOpeningHeroes(rules);
+            BeginOpeningSetup(rules);
     }
 }

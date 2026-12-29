@@ -1380,6 +1380,7 @@ public sealed class StoryDeploymentTests
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
         var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["beforeHeroPlacementCount"] = 2;
         script["setup"]!["actions"] = JsonNode.Parse("""
             [{"type":"tracker.set","id":"threat","value":20},{"type":"deploy.openWindow"}]
             """);
@@ -1420,6 +1421,7 @@ public sealed class StoryDeploymentTests
         Assert.Null(heroView.Action.Choice?.Options);
         var waiting = await officer.Join(room, "指挥员", "p1", token);
         var options = waiting.Action.Choice!.Options!;
+        Assert.Null(waiting.Action.DeploymentWindowSeat);
         Assert.Equal(37, options.Length);
         Assert.Contains(options, option => option.Id == "unit:p1-support-33");
 
@@ -1458,6 +1460,9 @@ public sealed class StoryDeploymentTests
         hidden = await hero.View(view => view.Seq == undone.Seq, token);
         Assert.DoesNotContain(hidden.Groups, group => group.Owner == "p1");
         Assert.Contains(openGroup.Id, undone.Action.Available.Single(option => option.Type == "status.deploy").TargetIds!);
+        var closed = await officer.Apply(new { type = "status.deployDone" }, token);
+        Assert.Null(closed.Action.Choice);
+        Assert.Null(closed.Action.DeploymentWindowSeat);
 
         static object Resolve(TableView view, string optionId) => new
         {
