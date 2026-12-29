@@ -55,6 +55,9 @@ export function startable(view: TableView, g: Group): boolean {
 /** 棋子的生命上限：服务器发了补偿后的就用它，否则用单位定义。 */
 export const maxHealth = (f: Figure, unit: UnitDef | undefined) => f.health ?? unit?.health ?? 0;
 
+/** 英雄的耐力：服务器发了算过物品和加成的就用它，否则用单位定义。没有耐力的是 null。 */
+export const maxStrain = (f: Figure, unit: UnitDef | undefined) => f.endurance ?? unit?.strain ?? null;
+
 /** 服务器按棋子记行动：激活里带 doneFigureIds（figureId 可能为 null）。旧服务器两个都不带，按整组算。 */
 export const perFigure = (a: Activation | null | undefined): a is Activation => a != null && (a.figureId !== undefined || Array.isArray(a.doneFigureIds));
 
