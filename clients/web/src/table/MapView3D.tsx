@@ -2109,7 +2109,7 @@ class Board3D {
     for (let i = 1; i < cells.length; i++) {
       const [ax, ay] = cells[i - 1];
       const [bx, by] = cells[i];
-      dashes(this.trailLayer, ax + 0.5, ay + 0.5, bx + 0.5, by + 0.5, 0.06, 0.08, 0.16, 0.07, false, ACCENT);
+      dashes(this.trailLayer, ax + 0.5, ay + 0.5, bx + 0.5, by + 0.5, 0.11, 0.14, 0.11, 0.07, false, ACCENT);
     }
   }
 

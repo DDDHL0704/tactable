@@ -3552,10 +3552,10 @@ button.initiative:hover {
 .move-trail {
   fill: none;
   stroke: var(--accent);
-  stroke-width: 3;
+  stroke-width: 5;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-dasharray: 2 7;
+  stroke-dasharray: 4 9;
 }
 /* 地形和通行例外（#184）：只对某些棋子不一样的格子和边画淡紫虚线（和可达格的青色、门的橙色分开），悬停看说明。透明的底接住悬停，不挡点击。 */
 .map-hint .hint-fill {
