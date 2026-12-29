@@ -56,7 +56,7 @@ internal static class AttackResolver
         if (blastTargetCount is { } count)
             ArgumentOutOfRangeException.ThrowIfNegative(count, nameof(blastTargetCount));
 
-        // 参考手册第 5 页。先应用数值修正和闪避，再用剩下的涌动购买能力。
+        // 参考手册第 5 页。先应用数值修正和抗电，再用剩下的电购买能力。
         var totalSurges = Math.Max(0, checked(attackFaces.Sum(face => face.Surge) + modifiers.Surge));
         var evade = Math.Max(0, checked(defenseFaces.Sum(face => face.Evade) + modifiers.Evade));
         var dodge = Math.Max(0, checked(defenseFaces.Sum(face => face.Dodge) + modifiers.Dodge));
@@ -67,7 +67,7 @@ internal static class AttackResolver
         foreach (var id in selectedAbilityIds)
         {
             if (!byId.TryGetValue(id, out var ability))
-                return Reject(id, "没有这项涌动能力");
+                return Reject(id, "没有这项电能力");
             var used = uses.GetValueOrDefault(id);
             if (UnavailableReason(ability, used, surges.Remaining) is { } reason)
                 return Reject(id, reason);
@@ -118,7 +118,7 @@ internal static class AttackResolver
         {
             // 一组选项一起确认。任何一项拒绝时，整组都可以重新选择。
             var unspent = surges with { Spent = 0 };
-            return new(null, unspent, Options([], unspent.Remaining), new(id, reason), $"涌动选择未确认，{reason}");
+            return new(null, unspent, Options([], unspent.Remaining), new(id, reason), $"花电方式未确认，{reason}");
         }
     }
 
@@ -127,8 +127,8 @@ internal static class AttackResolver
         if (uses >= ability.MaxUses)
             return "本次攻击已使用这项能力";
         if (ability.Cost <= 0)
-            return "涌动费用须大于零";
-        return ability.Cost > remaining ? "涌动不足" : null;
+            return "花电点数须大于零";
+        return ability.Cost > remaining ? "电不足" : null;
     }
 
     internal static string Describe(AttackOutcome outcome, SurgeTally surges)
@@ -137,14 +137,14 @@ internal static class AttackResolver
         {
             AttackMissReason.InvalidTarget => "未命中（目标已不合法）",
             AttackMissReason.ForcedMiss => "未命中（效果使攻击失手）",
-            AttackMissReason.Dodge => "未命中（闪避成功）",
+            AttackMissReason.Dodge => "未命中（大防御）",
             AttackMissReason.InsufficientAccuracy => $"未命中（掷出距离 {outcome.Accuracy}，需要 {outcome.RequiredAccuracy}）",
             _ => $"命中，造成 {outcome.Damage} 点伤害"
         };
         var details = new List<string>
         {
             result,
-            $"涌动 {surges.Total}，抵消 {surges.Evaded}，使用 {surges.Spent}，剩余 {surges.Remaining}"
+            $"电 {surges.Total}，抵消 {surges.Evaded}，使用 {surges.Spent}，剩余 {surges.Remaining}"
         };
         if (outcome.Conditions.Count > 0)
             details.Add($"附加 {outcome.Conditions.Count} 种状态");

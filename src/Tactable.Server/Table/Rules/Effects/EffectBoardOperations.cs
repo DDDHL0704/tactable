@@ -1111,7 +1111,7 @@ internal sealed partial class EffectExecution
     private void DeployWithSurge()
     {
         if (!InSurgeDeploymentWindow)
-            throw new OperationError("涌动部署只能在当前攻击的涌动窗口使用");
+            throw new OperationError("只能在当前攻击中花电时部署");
         var groupId = Reference(ArgText("groupRef")) ?? throw new OperationError("找不到部署组");
         var reinforce = ArgText("costKind") == "reinforce";
         Cell? deploymentPoint = null;
@@ -1119,7 +1119,7 @@ internal sealed partial class EffectExecution
         {
             var points = BoardActions.EligibleSurgeDeploymentPoints(rules, groupId, reinforce, PaidSurges);
             if (points.Length == 0)
-                throw new OperationError("这个组没有可用的涌动部署点");
+                throw new OperationError("这个组没有可用的电部署点");
             deploymentPoint = PickCell("surgeDeploymentPoint", points, "选择部署点", choosingSeat: "p1");
             if (deploymentPoint is null)
                 return;

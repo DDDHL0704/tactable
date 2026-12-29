@@ -84,7 +84,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public RollModifiers? EffectModifiers { get; init; }
     public Dictionary<string, int> RollConversions { get; init; } = [];
     public Dictionary<string, string>? ContentSurges { get; init; }
-    // 来源公开的内容涌动，日志可以写名字。
+    // 来源公开的电能力，日志可以写名字。
     public string[] PublicContentSurges { get; init; } = [];
     public SurgeTally? ClosedSurges { get; init; }
     public int SurgeFundedDeploymentSpent { get; init; }
@@ -737,7 +737,7 @@ internal sealed partial class BoardActions
             DieSources = trace.Sources.Select((label, i) => label is null ? null : new DieSource(i, label)).OfType<DieSource>().ToArray(),
             ResultSources = ResultSources(attacker.Id, defender?.Id, currentPosition, fixedBlock),
             Position = currentPosition, Seed = seed, Rerolls = attack.Rerolls,
-            // 攻击者停用自身能力时，仅保留这次攻击明确授予的涌动。
+            // 攻击者停用自身能力时，仅保留这次攻击明确授予的电。
             Surges = state.SuppressAttackerAbilities ? state.AddedSurges ?? []
                 : FigureDamage.IsHero(room, board, attacker) ? [.. surges, HeroStrainRecovery] : surges,
             AttackConditions = offense

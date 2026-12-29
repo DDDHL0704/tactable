@@ -156,7 +156,7 @@ public sealed class AttackPipelineTests
         Assert.Equal("surge", offered.Action.Choice?.Kind);
         Assert.Null(offered.Action.Choice!.WaitText);
         var waiting = await opponent.View(view => view.Seq == offered.Seq, token);
-        Assert.Equal("用涌动", waiting.Action.Choice?.WaitText);
+        Assert.Equal("用电", waiting.Action.Choice?.WaitText);
         Assert.Null(waiting.Action.Choice?.Options);
         Assert.Equal(adjacent, offered.Action.Choice!.Options!.Any(option => option.Label.Contains("近身追击")));
     }
@@ -1543,7 +1543,7 @@ public sealed class AttackPipelineTests
                 targetFigureId = target.Id, attackDice = new[] { "strike" }, defenseDice = new[] { "guard" } }, token);
             var roll = Assert.Single(rolled.Rolls);
             Assert.Equal(1, roll.Tally!.NetDamage);
-            // 手动入口由玩家读取牌面并提交涌动带来的修正。
+            // 手动入口由玩家读取牌面并提交电带来的修正。
             var adjusted = await player.Apply(new { type = "roll.modify", rollId = roll.Id, damage = 1, surgeSpent = 1 }, token);
             Assert.Equal(2, Assert.Single(adjusted.Rolls).Tally!.NetDamage);
             resolved = await player.Apply(new { type = "attack.apply", rollId = roll.Id }, token);
@@ -1893,10 +1893,10 @@ public sealed class AttackPipelineTests
             if (oppositeVisibilityCopy)
                 Assert.Equal(2, view.Action.Choice!.Options!.Count(o => o.Label.Contains("打标记（第 ")));
             view = await player.Apply(Choose(view, "0"), token);
-            Assert.Equal(visibility == "all" ? "打标记" : "涌动能力",
+            Assert.Equal(visibility == "all" ? "打标记" : "电能力",
                 Assert.Single(Assert.Single(view.Rolls).Steps!.SurgesSpent).Label);
             // 公开的同名项只有一个，不能从编号推知有暗牌。
-            Assert.Contains($"花费 1 点涌动，使用「{(visibility == "all" ? "打标记" : "涌动能力")}」。",
+            Assert.Contains($"花 1 点电，使用「{(visibility == "all" ? "打标记" : "电能力")}」。",
                 Assert.Single(view.Rolls).AttackDetails!);
         }
         Assert.Null(view.Action.Choice);
@@ -2219,7 +2219,7 @@ public sealed class AttackPipelineTests
         var target = await Deploy(defender, "p2-unit-1", "p2", 2, 1, token);
         await attacker.Apply(new { type = "activation.start", groupId = source.GroupId }, token);
 
-        // 攻击方还没花涌动，先问防守方要不要花标记。
+        // 攻击方还没花电，先问防守方要不要花标记。
         var waiting = await attacker.Apply(Attack(source.Id, target.Id), token);
         Assert.Equal("p2", waiting.Action.WaitingFor);
         var defending = await defender.View(view => view.Seq == waiting.Seq && view.Action.Choice?.Options is not null, token);
@@ -2228,19 +2228,19 @@ public sealed class AttackPipelineTests
         if (evades < 2)
             defending = await defender.Apply(Choose(defending, "finish"), token);
 
-        // 一批内连续花标记共用序号。等防守方结束选择再看涌动。
+        // 一批内连续花标记共用序号。等防守方结束选择再看电。
         var current = await attacker.View(view => view.Seq == defending.Seq && view.Action.WaitingFor != "p2", token);
         if (surgesLeft > 0)
         {
             Assert.Equal("surge", current.Action.Choice!.Kind);
-            Assert.Contains($"剩余 {surgesLeft} 点涌动", current.Action.Choice.Prompt);
+            Assert.Contains($"剩余 {surgesLeft} 点电", current.Action.Choice.Prompt);
             for (var i = 0; i < surgesLeft; i++)
                 current = await attacker.Apply(Choose(current, "0"), token);
         }
         Assert.Null(current.Action.Choice);
         var roll = Assert.Single(current.Rolls);
         Assert.True(roll.Applied);
-        // 后面按闪避数加格挡的效果，读到的是花完标记以后的数。
+        // 后面按抗电数加格挡的效果，读到的是花完标记以后的数。
         Assert.Equal((evades, evades), (roll.Modifiers.Evade, roll.Modifiers.Block));
         var hit = current.Figures.Single(figure => figure.Id == target.Id);
         Assert.Equal(surgesLeft, roll.Modifiers.SurgeSpent);
@@ -3780,7 +3780,7 @@ public sealed class AttackPipelineTests
             Assert.Null(view.Action.Choice.Options[1].DieIndex);
             Assert.Equal("稳住准星", view.Action.Choice.Source?.Ability);
             Assert.Equal(patrol.Label, view.Action.Choice.Source?.Label);
-            // 选占格、选重掷和花涌动沿用同一个操作序号。先等防守方看到本次掷骰。
+            // 选占格、选重掷和花电沿用同一个操作序号。先等防守方看到本次掷骰。
             var waiting = await defender.View(v => v.Rolls.Any(r => r.Id == rollId), token);
             Assert.Equal(isPrivate ? null : view.Action.Choice.Source, waiting.Action.Choice!.Source);
             Assert.Null(waiting.Action.Choice.Purpose);
@@ -4149,9 +4149,9 @@ public sealed class AttackPipelineTests
         Assert.Contains(steps.Conditions, c => c == new StepCondition(attacker, "focus", "removed"));
         Assert.Equal(2, completed.Modifiers.SurgeSpent);
         Assert.Contains(completed.AttackDetails!, line => line.Contains("花费 2，剩余 0"));
-        Assert.Equal(2, completed.AttackDetails!.Count(line => line.StartsWith("花费 1 点涌动")));
-        var sources = Assert.Single(completed.AttackDetails!, line => line.Contains("攻击骰涌动"));
-        Assert.Contains("防御骰闪避", sources);
+        Assert.Equal(2, completed.AttackDetails!.Count(line => line.StartsWith("花 1 点电")));
+        var sources = Assert.Single(completed.AttackDetails!, line => line.Contains("攻击骰电"));
+        Assert.Contains("防御骰抗电", sources);
         Assert.DoesNotContain("修正  ", sources);
         Assert.Contains(completed.AttackDetails!, line => line.Contains("格挡") && line.Contains("结算 3 点伤害"));
         Assert.Contains(current.Log, entry => entry.Text.Contains(completed.AttackDetails![^1]));
@@ -4249,11 +4249,11 @@ public sealed class AttackPipelineTests
         Assert.True(roll.Applied);
         Assert.False(roll.Tally!.Hit);
         Assert.Equal(0, roll.Tally.NetDamage);
-        Assert.Contains(roll.AttackDetails!, line => line.Contains(dodge ? "未命中（闪避成功）" : "未命中（掷出距离 0"));
+        Assert.Contains(roll.AttackDetails!, line => line.Contains(dodge ? "未命中（大防御）" : "未命中（掷出距离 0"));
         Assert.Equal("主目标实际受到 0 点伤害。", roll.AttackDetails![^1]);
         Assert.Equal(0, current.Figures.Single(figure => figure.Id == defender).Damage);
         Assert.Empty(current.Figures.Single(figure => figure.Id == defender).Conditions);
-        Assert.Contains(current.Log, entry => entry.Text.Contains(dodge ? "闪避成功" : "掷出距离 0"));
+        Assert.Contains(current.Log, entry => entry.Text.Contains(dodge ? "大防御" : "掷出距离 0"));
     }
 
     [Theory]
@@ -5751,8 +5751,8 @@ public sealed class AttackPipelineTests
             view = await player.Apply(Choose(view, "finish"), token);
             var roll = Assert.Single(view.Rolls);
             Assert.Equal(1, roll.Modifiers.SurgeSpent);
-            var purchase = Assert.Single(roll.AttackDetails!, line => line.StartsWith("花费 "));
-            Assert.Equal("花费 1 点涌动，使用「+1【伤害】（第 2 项）」。", purchase);
+            var purchase = Assert.Single(roll.AttackDetails!, line => line.StartsWith("花 "));
+            Assert.Equal("花 1 点电，使用「+1【伤害】（第 2 项）」。", purchase);
             return;
         }
         view = await player.Apply(Choose(view, other.Id), token);

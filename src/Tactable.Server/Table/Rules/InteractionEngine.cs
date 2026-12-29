@@ -85,7 +85,7 @@ internal static class InteractionEngine
         if (!pool.SequenceEqual(dice.Select(die => die.DieId)))
             throw new ArgumentException("检定结果须与属性骰池一致", nameof(dice));
 
-        // 每个涌动符号计一次成功，同一骰面可以有多个。未达标的成功留给同一目标的下次检定。
+        // 每个电符号计一次成功，同一骰面可以有多个。未达标的成功留给同一目标的下次检定。
         var rolled = dice.Where(die => !die.ResultRemoved).Sum(die => definitions[die.DieId].Faces[die.Face].Surge);
         var total = TotalSuccesses(rolled, automaticSuccesses, penalty, retainedSuccesses, successModifier);
         return total >= requiredSuccesses

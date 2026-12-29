@@ -50,7 +50,7 @@ internal sealed partial class BoardActions
             || rules.Board.Figures.Find(f => f.Id == attack.AttackerId) is not { } attacker)
             return null;
 
-        // 预览注册涌动时只替换副本的 Attack，不能提前固定正式购买清单。
+        // 预览注册电时只替换副本的 Attack，不能提前固定正式购买清单。
         var actions = new BoardActions(rules.Room, rules.Board with { }, attack.Seat, default,
             attackSourceEffectId: attack.SourceEffectId);
         var need = RequiredDistance(attack, actions.CurrentAttackDefinition(attacker).Type);

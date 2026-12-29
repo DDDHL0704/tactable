@@ -19,7 +19,7 @@ internal sealed partial class EffectExecution
             state.CostPaid = (cost is null && !onDeclaration) || ConfirmUse("使用");
             return state.CostPaid;
         }
-        // 涨落与每次选购次数由攻击流水线核算。只接收已购买的涌动效果。
+        // 涨落与每次选购次数由攻击流水线核算。只接收已购买的电效果。
         if (cost.Type == "surge" && state.Window.PurchasedEffectId != Source.Id)
             return false;
         var requiresExhaustion = cost.Exhaust || cost.ExhaustForTask;

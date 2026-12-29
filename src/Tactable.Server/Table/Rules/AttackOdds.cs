@@ -8,7 +8,7 @@ public sealed record AttackOdds(double Hit, double FullDodge, double AccuracyMea
 
 internal sealed class AttackForecast(AttackModifiers modifiers, int? need, bool forcedMiss, SurgeAbility[] abilities)
 {
-    // 同一批涌动的可选花法只取决于可用点数。合并相同结果，不枚举购买顺序。
+    // 同一批电的可选花法只取决于可用点数。合并相同结果，不枚举购买顺序。
     private readonly Dictionary<int, AttackModifiers[]> purchases = [];
 
     private AttackModifiers[] Purchases(int budget)

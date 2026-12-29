@@ -183,7 +183,7 @@ internal static class SkirmishAttachments
     internal static int Cost(RoomState room, BoardState board, GroupView group) =>
         AttachedUpgrade(room, board, group.Owner, group.Id)?.Cost ?? 0;
 
-    // 只替换单位面上的涌动。临时攻击和武器自带的能力仍由各自的定义提供。
+    // 只替换单位面上的电。临时攻击和武器自带的能力仍由各自的定义提供。
     internal static SurgeDef[] UnitSurges(RoomState room, BoardState board, FigureView figure)
     {
         if (room.Mode == "skirmish" && AttachedUpgrade(room, board, figure.Owner, figure.GroupId)?.SkirmishUpgrade

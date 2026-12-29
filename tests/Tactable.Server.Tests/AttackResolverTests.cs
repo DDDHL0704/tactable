@@ -23,8 +23,8 @@ public sealed class AttackResolverTests
         Assert.Equal(1, Assert.IsType<AttackOutcome>(result.Outcome).Damage);
         Assert.True(result.Options[0].CanSelect);
         Assert.True(result.Options[1].CanSelect);
-        Assert.Equal("涌动不足", result.Options[2].Reason);
-        Assert.Contains("涌动 3，抵消 1，使用 0，剩余 2", result.SummaryZh);
+        Assert.Equal("电不足", result.Options[2].Reason);
+        Assert.Contains("电 3，抵消 1，使用 0，剩余 2", result.SummaryZh);
     }
 
     [Theory]
@@ -41,8 +41,8 @@ public sealed class AttackResolverTests
 
     [Theory]
     [InlineData("重击", "本次攻击已使用这项能力")]
-    [InlineData("压制", "涌动不足")]
-    [InlineData("未知能力", "没有这项涌动能力")]
+    [InlineData("压制", "电不足")]
+    [InlineData("未知能力", "没有这项电能力")]
     public void RejectsAnInvalidSelectionWithoutSpendingAnyOfTheBatch(string second, string reason)
     {
         SurgeAbility[] abilities = [new("重击", 1, new(Damage: 2)), new("压制", 2, new(Damage: 3))];
@@ -66,7 +66,7 @@ public sealed class AttackResolverTests
         Assert.Equal(1, result.Surges.Remaining);
         Assert.Equal(3, Assert.IsType<AttackOutcome>(result.Outcome).Damage);
         Assert.Equal("本次攻击已使用这项能力", result.Options[0].Reason);
-        Assert.Equal("涌动不足", result.Options[1].Reason);
+        Assert.Equal("电不足", result.Options[1].Reason);
     }
 
     [Fact]
@@ -96,8 +96,8 @@ public sealed class AttackResolverTests
     }
 
     [Theory]
-    [InlineData(1, 1, false, "闪避成功")]
-    [InlineData(1, 4, false, "闪避成功")]
+    [InlineData(1, 1, false, "大防御")]
+    [InlineData(1, 4, false, "大防御")]
     [InlineData(0, 4, false, "掷出距离 2，需要 4")]
     [InlineData(0, 1, true, "效果使攻击失手")]
     public void AResolvedMissStillAllowsRecoveryButNotDamageEffects(int dodge, int distance, bool forceMiss,

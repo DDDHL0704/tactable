@@ -463,7 +463,7 @@ internal sealed partial class EffectValidation
                     break;
                 case "addSurge":
                     var ability = ReadObject<SurgeDef>(args["ability"], args.Label + "的 ability");
-                    Require(ability.Cost > 0 && ValidSurges([ability], conditions), args.Label + "的涌动能力无效");
+                    Require(ability.Cost > 0 && ValidSurges([ability], conditions), args.Label + "的电能力无效");
                     break;
                 case "addSurgesFromCarriedWeapons":
                     Require(OnlyAt(scope.Timing, RuleTiming.AttackBeforeSurges),
@@ -540,7 +540,7 @@ internal sealed partial class EffectValidation
                     args.Check("maxUses", value => Integer(value, 1), optional: true);
                     Require(args.Has("amount") != args.Has("maxUses"), $"{position}的 amount 和 maxUses 需要二选一");
                     Require(OnlyAt(scope.Timing, RuleTiming.AttackBeforeDeclare, RuleTiming.AttackDicePool, RuleTiming.AttackBeforeSurges),
-                        $"{position}的涌动次数修正需要 attack.beforeDeclare、attack.dicePool 或 attack.beforeSurges 时点");
+                        $"{position}的电能力次数修正需要 attack.beforeDeclare、attack.dicePool 或 attack.beforeSurges 时点");
                     break;
                 case "pierce":
                     args.Value("amount", 0);
@@ -562,7 +562,7 @@ internal sealed partial class EffectValidation
                     args.Value("amount", 1);
                     Require(OnlyAt(scope.Timing, RuleTiming.AttackDeclare, RuleTiming.AttackDicePool,
                         RuleTiming.AttackBeforeSurges, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve, RuleTiming.AttackResolve),
-                        $"{position}的增加爆炸需要攻击宣告、攻击骰池、花费涌动前、涌动或攻击结算时点");
+                        $"{position}的增加爆炸需要攻击宣告、攻击骰池、花电前、花电或攻击结算时点");
                     break;
                 case "reduceBlast":
                     args.Value("amount", 0, optional: true);
@@ -805,7 +805,7 @@ internal sealed partial class EffectValidation
                     args.String("weaponOf", optional: true);
                     if (args.Has("weaponOf"))
                         Require(!args.Has("attack") && !args.Has("attackFrom") && !args.Has("surges"),
-                            args.Label + "借用武器时不能同时配置临时攻击、借用骰池或临时涌动");
+                            args.Label + "借用武器时不能同时配置临时攻击、借用骰池或临时电能力");
                     Require(!(args.Has("excludeTargetRef") || args.Has("excludeTargetRefs")) || !args.Has("target"),
                         args.Label + "的目标排除引用只能用于普通攻击待选，请在 target 内使用 excludeRef");
                     args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
@@ -840,7 +840,7 @@ internal sealed partial class EffectValidation
                     if (args.Has("surges"))
                     {
                         var surges = ReadArray<SurgeDef>(args["surges"], args.Label + "的 surges");
-                        Require(PackageValidation.ValidSurges(surges, conditions), args.Label + "的临时攻击涌动能力无效");
+                        Require(PackageValidation.ValidSurges(surges, conditions), args.Label + "的临时攻击电能力无效");
                     }
                     ValidateInsertedAttackModifiers(args);
                     args.Check("requireCandidate", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
@@ -886,7 +886,7 @@ internal sealed partial class EffectValidation
                     if (args.Has("surges"))
                     {
                         var surges = ReadArray<SurgeDef>(args["surges"], args.Label + "的 surges");
-                        Require(PackageValidation.ValidSurges(surges, conditions), args.Label + "的临时攻击涌动能力无效");
+                        Require(PackageValidation.ValidSurges(surges, conditions), args.Label + "的临时攻击电能力无效");
                     }
                     if (args.Has("attackModifiers"))
                     {
@@ -1426,7 +1426,7 @@ internal sealed partial class EffectValidation
             && (!option.TryGetProperty("conditionId", out var condition)
                 || String(condition) is { } conditionId && conditions.Contains(conditionId))
             && (!option.TryGetProperty("ability", out var ability)
-                || ReadObject<SurgeDef>(ability, "攻击修正的涌动能力") is { Cost: > 0 } surge && ValidSurges([surge], conditions))
+                || ReadObject<SurgeDef>(ability, "攻击修正的电能力") is { Cost: > 0 } surge && ValidSurges([surge], conditions))
             && (option.TryGetProperty("ability", out _) || option.TryGetProperty("reach", out _) || option.TryGetProperty("damage", out _)
                 || option.TryGetProperty("recoverStrain", out _) || option.TryGetProperty("cleave", out _)
                 || option.TryGetProperty("pierce", out _) || option.TryGetProperty("conditionId", out _)));
@@ -1457,7 +1457,7 @@ internal sealed partial class EffectValidation
                     && dice.GetValueOrDefault(id)?.Pool == "attack"),
                 "defenseDice" => ArrayOf(field.Value, die => Text(String(die)) && defenseDice.Contains(String(die)!)),
                 "surges" => ArrayOf(field.Value, surge => ValidSurges(
-                    [ReadObject<SurgeDef>(surge, args.Label + "的涌动能力")], conditions)),
+                    [ReadObject<SurgeDef>(surge, args.Label + "的电能力")], conditions)),
                 _ => false
             }),
             optional: true);

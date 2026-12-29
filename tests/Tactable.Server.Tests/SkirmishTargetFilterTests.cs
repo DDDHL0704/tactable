@@ -46,7 +46,7 @@ public sealed class SkirmishTargetFilterTests
               {"type":"strain","amount":1,"target":{"kind":"context","objectKind":"figure","selector":"movement.figure"}}]}]}]
         """;
 
-    // 目标在信标 2 格内、攻击者不在同一个信标 2 格内时，减 1 点涌动。
+    // 目标在信标 2 格内、攻击者不在同一个信标 2 格内时，减 1 点电。
     private const string Shielded = """
         [{"id":"shielded","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
           "mode":"triggered","timing":["attack.roll"],

@@ -479,7 +479,7 @@ public sealed class EffectRuntimeTests
             Assert.True(Assert.Single(result.Rolls).Applied);
             return;
         }
-        // 同一攻击的涌动和后置响应共用序号。另一方也要读到伤害结算后的视图。
+        // 同一攻击的电和后置响应共用序号。另一方也要读到伤害结算后的视图。
         var counterpart = await blue.View(v => v.Seq == result.Seq && v.Action.Choice is not null
             && (!after || v.Rolls is [{ Applied: true }]), token);
         var visible = seat == "p1" ? result : counterpart;
@@ -7864,7 +7864,7 @@ public sealed class EffectRuntimeTests
                 Database.Json)!;
             operations = [.. operations, miss, independentCondition];
         }
-        var spend = Reward("spend", "scenario", "supplies", "p1", "确认涌动花费") with
+        var spend = Reward("spend", "scenario", "supplies", "p1", "确认电花费") with
         {
             Timing = [RuleTiming.AttackSurgeSpend]
         };
@@ -7914,13 +7914,13 @@ public sealed class EffectRuntimeTests
         var next = Assert.IsType<ChoiceView>(purchased.Action.Choice);
         Assert.DoesNotContain(next.Options!, item => item.Id == option.Id);
         var texts = purchased.Log.Where(entry => entry.Seq == purchased.Seq).Select(entry => EffectLogText(entry.Text)).ToList();
-        Assert.Contains("确认涌动花费", texts);
+        Assert.Contains("确认电花费", texts);
         Assert.Contains("结算演习爆破", texts);
         var effectLog = Assert.Single(purchased.Log, entry => entry.Text.StartsWith(
             $"「{purchased.Figures.Single(figure => figure.Id == attacker.FigureIds[0]).Label}」的「演习爆破」生效"));
         Assert.Equal(purchased.Seq, effectLog.Seq);
         Assert.NotNull(effectLog.BatchId);
-        Assert.True(texts.IndexOf("确认涌动花费") < texts.IndexOf("结算演习爆破"));
+        Assert.True(texts.IndexOf("确认电花费") < texts.IndexOf("结算演习爆破"));
         Assert.False(Assert.Single(purchased.Rolls).Applied);
         var pendingDefender = purchased.Figures.Single(item => item.Id == defender.FigureIds[0]);
         Assert.DoesNotContain("stalled", pendingDefender.Conditions);
@@ -10590,7 +10590,7 @@ public sealed class EffectRuntimeTests
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var insert = Effect("inserted-attack", "unit", Unit, RuleTiming.ActivationStart,
-            """{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack","attackModifiers":{"accuracy":2,"damage":1,"blast":2,"attackDice":["aim"],"surges":[{"cost":1,"damage":5,"blast":1,"textZh":"临时涌动"}]}}""");
+            """{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack","attackModifiers":{"accuracy":2,"damage":1,"blast":2,"attackDice":["aim"],"surges":[{"cost":1,"damage":5,"blast":1,"textZh":"临时电"}]}}""");
         var room = await Create(http, token, [insert], package =>
         {
             var configured = NestedAttackPackage(package, blueHealth: 20);
@@ -10627,12 +10627,12 @@ public sealed class EffectRuntimeTests
         Assert.True(preview.CanSubmit, preview.Reason);
         Assert.Equal(3, preview.AttackDice.Length);
         Assert.Contains(preview.Modifiers, m => m.Field == "accuracy" && m.Amount == 2);
-        Assert.Contains(preview.Surges, s => s.Label.Contains("临时涌动"));
+        Assert.Contains(preview.Surges, s => s.Label.Contains("临时电"));
         table = await red.Apply(Choose(table, "attack"), token);
         Assert.Equal("surge", table.Action.Choice?.Kind);
         var options = table.Action.Choice!.Options!;
         Assert.Contains(options, option => option.Id == "0");
-        var addedSurge = Assert.Single(options, option => option.Label.Contains("临时涌动"));
+        var addedSurge = Assert.Single(options, option => option.Label.Contains("临时电"));
         if (buySurge)
             table = await red.Apply(Choose(table, addedSurge.Id), token);
         table = await red.Apply(Choose(table, "finish"), token);
@@ -10652,7 +10652,7 @@ public sealed class EffectRuntimeTests
             type = "attack.declare", attackerFigureId = redId, target = new { kind = "figure", id = blueId }
         }, token);
         Assert.Equal("surge", table.Action.Choice?.Kind);
-        Assert.DoesNotContain(table.Action.Choice!.Options!, option => option.Label.Contains("临时涌动"));
+        Assert.DoesNotContain(table.Action.Choice!.Options!, option => option.Label.Contains("临时电"));
         table = await red.Apply(Choose(table, "finish"), token);
 
         Assert.Equal(2, table.Rolls.Count);
@@ -15320,7 +15320,7 @@ public sealed class EffectRuntimeTests
         Assert.True(Assert.Single(view.Zones.Single(z => z.Id == "p1-play").Cards).Exhausted);
         if (fromEffect)
         {
-            // 重掷后的骰面可能产生涌动。此时只能进入花费涌动，不能再问最后一颗骰。
+            // 重掷后的骰面可能产生电。此时只能进入花电，不能再问最后一颗骰。
             if (view.Action.Choice is { } next)
             {
                 Assert.Equal("surge", next.Kind);

@@ -135,7 +135,7 @@ internal static partial class PackageValidation
                         "附属升级牌的开场检索目标须为包内指令牌");
                 if (upgrade.Attachment?.Surges is { } surges)
                     Require(upgrade.RequiredUnitId is not null && ValidSurges(surges, conditions)
-                        && surges.All(s => s.Cost > 0), "替换涌动能力需要专属升级牌和有效的涌动能力列表");
+                        && surges.All(s => s.Cost > 0), "替换电能力需要专属升级牌和有效的电能力列表");
                 if (upgrade.Allies is { } allies)
                     Require(upgrade.Faction is not null && !string.IsNullOrWhiteSpace(allies.Faction)
                         && allies.Faction != upgrade.Faction && allies.Limit > 0, "混编升级牌须指定本方、另一阵营和正数上限");

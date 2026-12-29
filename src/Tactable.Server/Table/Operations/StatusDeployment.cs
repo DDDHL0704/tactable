@@ -133,7 +133,7 @@ internal sealed partial class BoardActions
         var cost = price.Total;
         var additionalSurges = surgeFunded ? baseCost - surgeAlreadyPaid!.Value : 0;
         if (surgeFunded && (additionalSurges < 0 || (remainingSurges ?? FinalAttackResolution().Surges.Remaining) < additionalSurges))
-            throw new OperationError("涌动不足以支付部署费用");
+            throw new OperationError("电不足以支付部署费用");
         var index = Index(board.Trackers, ModePreset.Threat, tracker => tracker.Id, "威胁计数器");
         var threat = board.Trackers[index];
         if (!surgeFunded && cost > threat.Value)
@@ -239,7 +239,7 @@ internal sealed partial class BoardActions
         return payThreat
             ? $"{(reinforce ? "增援" : "部署")} {group.Label} ×{count}，基础费用 {baseCost}{adjustment}。"
                 + $"花费 {cost} 点威胁，{threat.Value} → {board.Trackers[index].Value}。"
-            : $"{(reinforce ? "增援" : "部署")} {group.Label} ×{count}，使用 {cost} 点涌动支付费用。";
+            : $"{(reinforce ? "增援" : "部署")} {group.Label} ×{count}，花 {cost} 点电。";
     }
 
     private HashSet<Cell> DeploymentOrigins(string? regionId)

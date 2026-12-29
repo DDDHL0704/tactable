@@ -174,7 +174,7 @@ type AttackPreview = {
     surgeMean: number;        // 抵消后可用的
     damageRolledMean: number;
     blockMean: number;
-    damageMean: number;       // 按伤害最高的花法花涌动，未命中按 0
+    damageMean: number;       // 按伤害最高的花法花电，未命中按 0
     damage: { value: number; p: number }[];
     defeat: number | null;
   };
@@ -183,7 +183,7 @@ type AttackPreview = {
 };
 ```
 
-合并相同骰面结果，按可用涌动选净伤害最高的组合，同伤害优先命中。未命中按零伤害计。均值中的掷出伤害只算骰面，格挡计入固定修正，尚未扣穿透。预览不预测双方后续可选响应。
+合并相同骰面结果，按可用电选净伤害最高的组合，同伤害优先命中。未命中按零伤害计。均值中的掷出伤害只算骰面，格挡计入固定修正，尚未扣穿透。预览不预测双方后续可选响应。
 
 `QueryCommandPlays` 只接收一个数组参数，格式同 `card.playCommands.plays`，即已选的 `[{cardId, figureId?}]`，初始传 `[]`。须已入座。手牌面板打开、已选项改变或收到新视图时按需查询。只采用当前连接、当前选项和最新 `View.viewOrder` 对应的结果，过期就丢弃重查。撤销、重连后按新视图重查。
 
@@ -242,9 +242,9 @@ type AttackPreview = {
 - `GET /api/packages/{id}` 的每个 `scenarios[]` 项都返回 `hasScript: boolean`，表示场景是否关联剧本定义；剧本正文仍不随该接口返回。
 - 状态的 `grantedTags?: string[]` 给持有棋子增加临时特性。数组非空，编号非空且不重复。效果、互动、速度和指令牌使用资格按棋子当前状态合并特性，状态移除后失效。组军和部署组仍读原定义，指令牌不读取旧备注中的标签。
 - 状态可设 `preventVoluntaryExit: true`，持有棋子不能主动离格。设 `preventAdjacentSmallEnemyExit: true` 时，敌方小型棋子不能主动离开与持有者相邻的格子。按每一步的起点判定，包含经过格和主动效果移动，允许进入后停下。均不影响推动或攻击，不改变移动点。
-- 状态定义的 `preventSurgeAbilities: true` 禁止持有者在攻击中购买涌动能力，保留骰面和结算统计。`preventSpecialActions: true` 禁止特殊行动及消耗行动的单位、卡牌和状态能力，含付费指令。两项均默认关闭，不影响普通攻击和移动。
+- 状态定义的 `preventSurgeAbilities: true` 禁止持有者在攻击中购买电能力，保留骰面和结算统计。`preventSpecialActions: true` 禁止特殊行动及消耗行动的单位、卡牌和状态能力，含付费指令。两项均默认关闭，不影响普通攻击和移动。
 - 状态定义可填 `category?: string`，例如 `harmful` 或 `beneficial`。类别按编号原值匹配。省略时视为无类别。
-- `conditions[]`、`units[]`、`units[].surges[]` 和 `cards[]` 可带 `textZh`，分别填写状态说明、单位能力说明、涌动效果说明和整张卡的中文文字。前端在放大预览里显示 `textZh`。
+- `conditions[]`、`units[]`、`units[].surges[]` 和 `cards[]` 可带 `textZh`，分别填写状态说明、单位能力说明、电效果说明和整张卡的中文文字。前端在放大预览里显示 `textZh`。
 - `nameZh` 和 `textZh` 都是可选字符串。值为 `null` 或缺省时，GET 响应省略该字段。
 - 单位可带 `source?: string`，填中文出处名。缺省、`null` 或全空白时，GET 响应省略该字段。
 - 单位可带 `cardId?: string`，填写同一内容包中已有的卡牌定义编号，用于显示完整卡面。缺省、`null` 或全空白时，GET 响应省略该字段。
@@ -259,12 +259,12 @@ type AttackPreview = {
 - 单位可用 `movementCostExemptions?: string[]` 忽略固定的额外移动点费用。`difficultTerrain` 忽略困难地形费用，`hostileFigure` 忽略敌方占格费用。地图上的该单位棋子随时适用，增援落位后立即生效。格子是否能通过或停留仍按原规则判断。
 - `massive?: boolean` 标记巨型单位，省略时视为 false。移动时可穿过阻挡和不可通行地形及对应地形边，困难地形和敌方占格不加费。墙和关闭的门仍挡路，不能经过其他巨型棋子的占格。移动结束和部署落位时可推离非巨型棋子。向巨型棋子或从巨型棋子画视线时，沿途棋子不挡线，沿途阻挡地形仍挡线。巨型棋子所在的阻挡格可作视线和测距端点。这些规则不授予机动关键字。
 - 单位可填 `allySpeedBonus: {tag, amount}`。`tag` 是非空标签，`amount` 是正整数。来源在场且未失能时，其他同方、带指定标签的棋子速度增加 `amount`。同一来源定义只加一次。普通移动和插入移动都按当前盘面计算，不再另配激活开始的速度修正。
-- 单位可填 `attributes?: Record<string, string[]>`。键是检定属性的编号，值是骰子编号列表。负伤面可填 `wounded?: {health?, strain?, speed?, attack?, defense?, attributes?, surges?, textZh?, notes?}`。字段格式和健康面相同，`strain` 填耐力。省略的字段从健康面取值。整项数组或对象以负伤面的值替换。没有能力时用空字符串，没有涌动效果时用空列表。
+- 单位可填 `attributes?: Record<string, string[]>`。键是检定属性的编号，值是骰子编号列表。负伤面可填 `wounded?: {health?, strain?, speed?, attack?, defense?, attributes?, surges?, textZh?, notes?}`。字段格式和健康面相同，`strain` 填耐力。省略的字段从健康面取值。整项数组或对象以负伤面的值替换。没有能力时用空字符串，没有电效果时用空列表。
 - 单位可填 `immuneToCardEffects?: string[]`，列出本包中无法影响该单位的卡牌定义编号。健康面和负伤面共用该列表。
 - 单位可填 `fixedAttributeSuccesses?: 0 | 1`。当前单位面没有所需属性的骰池时，普通单位填 0，精英单位填 1。适用于互动检定、剧本 `figure.test` 和效果 `test`。固定检定不掷骰，不消耗专注。没有属性骰池且省略该字段时，该单位无法进行此项检定。
 - 卡牌可带 `side`（`p1` 或 `p2`），供前端在战役里按座位筛选。遭遇战的指令牌和升级牌不按 `side` 筛。
 - 物品牌可带 `itemCategory: "armor" | "weapon" | "equipment"`。可再用 `itemLimitGroup` 把不同定义的物品归入同一个关前携带限制组，每名英雄每组最多携带 1 件。关前整理和旧内容的处理见第 12 节。
-- 战役武器牌填 `itemCategory: "weapon"` 及 `weapon: {attack, surges?, modificationSlots?, traits?}`。`attack` 与 `surges` 沿用单位的定义。骰池至少有一颗攻击骰或一组自选攻击骰。省略 `surges` 时武器没有自带涌动能力。改装槽为非负整数，默认 0。`traits` 是该武器的特性编号。
+- 战役武器牌填 `itemCategory: "weapon"` 及 `weapon: {attack, surges?, modificationSlots?, traits?}`。`attack` 与 `surges` 沿用单位的定义。骰池至少有一颗攻击骰或一组自选攻击骰。省略 `surges` 时武器没有自带电能力。改装槽为非负整数，默认 0。`traits` 是该武器的特性编号。
 - 改装牌填 `modification: {weaponType, traits}`。类型填 `melee` 或 `ranged`，只可装到同类型武器。特性用内容包约定的小写编号，例如 `["sight"]`。同一武器的改装不可重复使用任一特性。通用的「改装」特性不用填。改装牌省略 `itemCategory`，不计入携带上限。
 - 场景的 `scenarios[].tokens[]` 可带 `name`、`nameZh`，写这枚标记在本场代表什么，例如 `{"defId": "t-crate", "x": 1, "y": 1, "nameZh": "监视器"}`。服务器拿它当 `TableView.tokens[].label`，日志、提示和互动名也用它。不填时用标记定义的名字。看不到正面的一方仍收到“暗面标记”。前端显示标记名时用 `label`，不要再用标记定义的名字盖掉。
 - 遭遇战终端的标记物定义填 `tokens[].kind: "terminal"`。旧包未填类型时也识别定义编号 `terminal`。
@@ -293,7 +293,7 @@ type AttackPreview = {
 - `pool` 是 `attack` 或 `defense`，只用来给前端分组。
 - `attack` 可填 `reach`（近战能打到的距离，默认 1）、`rerolls`（攻击骰重掷次数，默认 0）、`focusDie`（专注追加的绿色攻击骰编号）。没有填写 `focusDie` 时，服务器在攻击骰中找编号或颜色为 `green` 的骰。
 - `attack.diceChoice` 可填 `{count, limits, maxPerColor?}`，为自动攻击选择基本攻击骰池。`count` 是总颗数，`limits` 用攻击骰编号作键、用正整数写每种骰的上限。可选的 `maxPerColor` 是每色最多可选的颗数，取 1 到 `count`。启用时每种候选骰都须有 `color`，大小写不同的同一颜色值合并计数。编号和颜色上限合起来必须够选。服务器逐颗发 `attack.dice` 待选，达到编号或颜色上限的骰从候选去掉，只剩一种时自动补齐。专注和其他效果在基本骰池之外修正骰数。省略 `diceChoice` 时用 `attack.dice`。
-- `surges` 是单位能用涌动买的能力。每项的 `cost` 是花费，自动攻击只提供正费用的能力。`maxUses` 可填正整数，表示本次攻击最多购买该项的次数，缺省为 1。伤害和穿透用 `damage` 和 `pierce`。可选数值还有 `accuracy`、`recoverDamage`、`recoverStrain`、`blast` 和 `cleave`，缺省为 0。用 `condition` 指向包内状态。默认加给受击棋子，`conditionOnAttacker: true` 加给攻击者。只填 `text` 或 `textZh` 的能力由玩家手动处理。
+- `surges` 是单位能用电买的能力。每项的 `cost` 是花费，自动攻击只提供正费用的能力。`maxUses` 可填正整数，表示本次攻击最多购买该项的次数，缺省为 1。伤害和穿透用 `damage` 和 `pierce`。可选数值还有 `accuracy`、`recoverDamage`、`recoverStrain`、`blast` 和 `cleave`，缺省为 0。用 `condition` 指向包内状态。默认加给受击棋子，`conditionOnAttacker: true` 加给攻击者。只填 `text` 或 `textZh` 的能力由玩家手动处理。
 
 ### 自动效果定义（P0）
 
@@ -382,7 +382,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `limits.perRoundByActivationTokens: true` 以来源棋子所属组当前持有的激活标记数为本轮使用上限，不能同时配置 `perRound`。次数按同一效果实例累计，标记数变化时沿用本轮已用次数。没有棋子来源或标记数为 0 时不能发动。
 - `limits.perRoundPerGroup` 填正整数，用于单位效果，或带 `source.activationActor: true` 的任务主动效果。该组内的棋子共享同一效果定义的本轮使用次数。不同部署组各自计数。达到上限后，服务端在提供发动选项或收取费用前拦截。可与按棋子实例计数的字段一起使用。
 - `limits.oncePerAttackChain: true` 适用于 `attack.declare` 和 `attack.after`。按来源效果实例计次。从同一攻击插入的子攻击沿用外层次数。另一枚棋子的同一能力可各用一次。独立的新攻击重新计次。
-- 单位、状态和卡牌的触发效果或响应可加 `orderBy: "controller"`。同一触发窗口内，同一方有多项这样标记的可用效果时，由该方选先后。攻击中断可改填 `orderBy: "activePlayer"`，由当前激活方排列同一窗口这样标记的中断，插入行动不改变激活方。跨座位只列公开效果。没有当前激活方时沿用原顺序。手动提醒和付涌动效果不参与排序。
+- 单位、状态和卡牌的触发效果或响应可加 `orderBy: "controller"`。同一触发窗口内，同一方有多项这样标记的可用效果时，由该方选先后。攻击中断可改填 `orderBy: "activePlayer"`，由当前激活方排列同一窗口这样标记的中断，插入行动不改变激活方。跨座位只列公开效果。没有当前激活方时沿用原顺序。手动提醒和付电效果不参与排序。
 - 场景、任务和故事书有多条同时触发的公开任务规则时，给各条填 `orderBy: "mission"`。战役由指挥官方选择先后，遭遇战由本轮先手选择。名称用 `nameZh` 或提示区分。仅限公开的触发效果，私有窗口不向另一方列出候选。
 - 省略 `orderBy` 的效果保留原有位置。排序沿用 `action.choice.kind = "effect"`，每次选一项先结算。该项自己的响应和待选仍由原控制方处理。完成后重新检查剩余来源、条件和费用，仍有多个候选时再询问。整个过程随原批次保存和撤销。
 
@@ -394,11 +394,11 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 单位来源的主动效果可在 `effect.activate` 使用无参数操作 `ignoreFiguresForActivation`。本次激活期间，来源棋子攻击及效果选目标时忽略其他棋子的遮挡。地形、墙、门以及目标自身的视线限制仍有效。
 - `attack.targetCheck` 用于列出和校验自动攻击候选。来源可为攻击者自身的单位或状态，也可为附属卡牌，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个目标规则。`blockAttackTarget` 在条件成立时排除候选，也可由本次候选棋子自身提供。`attackTargetAdjacentToVisibleSpace` 仅扩展远程攻击的候选。默认可指定与视线内空格相邻的敌方棋子。设 `includeObjects: true` 后也可指定相邻的可攻击标记物。仍按实际目标格计算距离和精度。两种规则都可读取 `attack.attacker`、`attack.target`、`attack.targetKind`、`attack.distance`、`attack.targetCanSeeAttacker`、`attack.seat` 和 `attack.weaponType`。`attack.targetCanSeeAttacker` 表示目标按当前地图和 `visibility.check` 规则能否看到攻击者。棋子目标在自动攻击宣告和后续攻防时点也可读取此字段。棋子距离取双方占格间的最短数格距离。单位、状态及 `source.groupAttachment: "attached"` 的附属卡牌可用 `modifyAttackSight` 提供被动视线规则。填 `ignoreSourceFigure: true` 可使符合条件的敌方来源棋子不再遮挡本次攻击视线。填 `ignoreFigures: true` 可让来源棋子的攻击视线忽略所有挡线棋子，地图遮挡照常判定。正面场上牌也可填 `source.attackScope` 和 `modifyAttackSight.ignoreFigures: true`，使范围和条件都满足的同方攻击忽略挡线棋子。`attack.sourceDistance` 表示来源棋子到攻击者的最短数格距离。目标待选、直接宣告、重定向和顺劈同时遵循这些规则。手动掷骰由玩家判断目标。
 - `attack.replaceTarget` 在确认占格后、`attack.beforeDeclare` 前处理。`TargetSpec.attackReplacement: true` 可用于 `figure` 或 `hero` 候选，按当前攻击筛选其他合法目标。`attackReplacementIgnoreRange: true` 只跳过原攻击射程检查，仍检查目标状态和视线。可搭配 `hasTargets` 在询问费用前检查候选。第一笔成功的替代结束该时点的后续响应，后续时点读取新目标及其占格和距离。
-- `attack.targeting` 在攻击方选定目标和占格后、确认攻击前处理。单位、状态或附属卡牌可用主动效果在此时修改视线或本次攻击。操作 `modifyAttackSight` 可修改视线，后续可横置来源卡或修改本次攻击骰。`modifyAttack` 以 `options` 提供本次攻击的可选 `id`、`label` 和至少一个修正字段，字段可为正整数 `reach`、整数 `damage`、非负整数 `recoverStrain`、`cleave` 或 `pierce`。也可填与 `addSurge` 相同的 `ability`。选中后仅为本次攻击增加一项可购买的涌动能力，仍须支付涌动才能生效。攻击候选会包含各选项可提供的最大射程，确认前只展示能覆盖当前距离的选项。增加近战射程的选项还会按当前视线检查所选目标和占格。`reach` 至少为当前攻击射程，不会降低射程。伤害和穿透修正用于本次攻击结算，疲劳恢复在攻击结算后应用，`cleave` 增加本次命中可选顺劈伤害。攻击候选会包含视线效果可能合法的目标，确认前再用所选视线复核。`ignoreFigures: true` 忽略挡线棋子，地图边缘、墙、门和阻挡边照常挡线。正整数 `originRange` 允许改从攻击棋子该距离内选定的格子检查视线，攻击距离仍按攻击棋子计算。`forActivation: true` 与 `ignoreFigures: true` 一起使用时，当前攻击及本次激活后续攻击都会忽略棋子遮挡。
-- `attack.beforeDeclare` 在确认攻击声明前。`attack.beforePowerMarker` 在每个参战棋子的强化选择前触发。`attack.powerMarker` 在参战棋子确认花费一枚强化标记后触发，完成该时点的效果后继续攻击流程。两个窗口均提供 `attack.powerMarker.figure`（使用标记的参战棋子）和 `attack.powerMarker.role`（`attacker` 或 `defender`）。花费后可读 `attack.powerMarker.source`（扣除标记的棋子）、`attack.powerMarker.id`（实际扣除的标记）、`attack.powerMarker.field`（本次加值的字段）和 `attack.powerMarker.count`。累计值按扣除的标记编号计，用 `attack.powerMarker.attacker.<id>`、`attack.powerMarker.defender.<id>`、`attack.powerMarker.attacker.total`、`attack.powerMarker.defender.total` 和 `attack.powerMarker.total` 读取。该时点可用 `addSurgeFromFigure`，按指定范围让玩家选择另一枚友方棋子及其当前面的涌动能力，加入本次攻击的涌动待选。`attack.dicePool` 在掷攻击和防御骰前。`attack.roll` 在掷骰后处理效果。该窗口效果结算后若攻击棋子已离场，整次攻击结束，不再重掷或结算伤害。`attack.surgeSpend` 在确认花费涌动时，`attack.surgeResolve` 在结算本次选定的涌动能力时。内容定义的涌动能力缺省每次攻击只能购买一次。多项定义相同的涌动按原顺序在待选标签末尾标“第 1 项”“第 2 项”等。每项单独计次，买掉其中一项后其余项不改号。公开的攻击明细只在双方可见的相同定义中按原顺序编号，仅一项公开时不标序号。未公开来源仍只写“涌动能力”。`surges[]` 可用 `maxUses` 设置次数。`modifySurgeUses` 在 `attack.beforeDeclare` 或 `attack.dicePool` 给本次攻击的每项能力增加次数。花费属于同一次选择，结算时不再扣一次。
+- `attack.targeting` 在攻击方选定目标和占格后、确认攻击前处理。单位、状态或附属卡牌可用主动效果在此时修改视线或本次攻击。操作 `modifyAttackSight` 可修改视线，后续可横置来源卡或修改本次攻击骰。`modifyAttack` 以 `options` 提供本次攻击的可选 `id`、`label` 和至少一个修正字段，字段可为正整数 `reach`、整数 `damage`、非负整数 `recoverStrain`、`cleave` 或 `pierce`。也可填与 `addSurge` 相同的 `ability`。选中后仅为本次攻击增加一项可购买的电能力，仍须支付电才能生效。攻击候选会包含各选项可提供的最大射程，确认前只展示能覆盖当前距离的选项。增加近战射程的选项还会按当前视线检查所选目标和占格。`reach` 至少为当前攻击射程，不会降低射程。伤害和穿透修正用于本次攻击结算，疲劳恢复在攻击结算后应用，`cleave` 增加本次命中可选顺劈伤害。攻击候选会包含视线效果可能合法的目标，确认前再用所选视线复核。`ignoreFigures: true` 忽略挡线棋子，地图边缘、墙、门和阻挡边照常挡线。正整数 `originRange` 允许改从攻击棋子该距离内选定的格子检查视线，攻击距离仍按攻击棋子计算。`forActivation: true` 与 `ignoreFigures: true` 一起使用时，当前攻击及本次激活后续攻击都会忽略棋子遮挡。
+- `attack.beforeDeclare` 在确认攻击声明前。`attack.beforePowerMarker` 在每个参战棋子的强化选择前触发。`attack.powerMarker` 在参战棋子确认花费一枚强化标记后触发，完成该时点的效果后继续攻击流程。两个窗口均提供 `attack.powerMarker.figure`（使用标记的参战棋子）和 `attack.powerMarker.role`（`attacker` 或 `defender`）。花费后可读 `attack.powerMarker.source`（扣除标记的棋子）、`attack.powerMarker.id`（实际扣除的标记）、`attack.powerMarker.field`（本次加值的字段）和 `attack.powerMarker.count`。累计值按扣除的标记编号计，用 `attack.powerMarker.attacker.<id>`、`attack.powerMarker.defender.<id>`、`attack.powerMarker.attacker.total`、`attack.powerMarker.defender.total` 和 `attack.powerMarker.total` 读取。该时点可用 `addSurgeFromFigure`，按指定范围让玩家选择另一枚友方棋子及其当前面的电能力，加入本次攻击的电待选。`attack.dicePool` 在掷攻击和防御骰前。`attack.roll` 在掷骰后处理效果。该窗口效果结算后若攻击棋子已离场，整次攻击结束，不再重掷或结算伤害。`attack.surgeSpend` 在确认花电时，`attack.surgeResolve` 在结算本次选定的电能力时。内容定义的电能力缺省每次攻击只能购买一次。多项定义相同的电按原顺序在待选标签末尾标“第 1 项”“第 2 项”等。每项单独计次，买掉其中一项后其余项不改号。公开的攻击明细只在双方可见的相同定义中按原顺序编号，仅一项公开时不标序号。未公开来源仍只写“电能力”。`surges[]` 可用 `maxUses` 设置次数。`modifySurgeUses` 在 `attack.beforeDeclare` 或 `attack.dicePool` 给本次攻击的每项能力增加次数。花费属于同一次选择，结算时不再扣一次。
 - `convertRoll` 可在 `attack.roll`、`attack.beforeSurges`、`defense.resolve` 或 `attack.resolve` 把指定骰池里某图标的骰面结果换成另一图标。`to` 可以是一个图标，也可以是图标数组。数组形式会把每个被转换的来源图标变成数组中的全部图标。`count` 为最大转换数，按操作顺序处理，普通结果修正计入该图标原属的骰池。转换得到的图标保留来源骰池，可被后续操作继续转换。
-- 加减攻防结果的效果放在 `attack.beforeSurges`，在花涌动之前算完，加闪避会让攻击方少花涌动。规则参考手册第 5、6 页，能改骰子结果的能力只能在这一步用。`defense.resolve` 和 `attack.resolve` 都在花完涌动以后，只留给要看花完结果的效果，比如减穿透、取消关键词、要求最低精度。同一方未指定排序的效果按在包里的位置结算，读取或转换当前结果的排在加减值后面。
-- `defense.resolve` 在涌动结算后、计算伤害前处理防御。 `attack.resolve` 在防御结果确定后、计算最终命中和伤害前。攻击声明时对骰面结果的修正随本次攻击保存，合并到相应攻防结果。`attack.damage` 在算出命中和净伤害后、主目标承伤前。需要等整次攻击结束的效果用 `attack.after`，此时可读取实际承伤和击败结果。
+- 加减攻防结果的效果放在 `attack.beforeSurges`，在花电之前算完，加抗电会让攻击方少花电。规则参考手册第 5、6 页，能改骰子结果的能力只能在这一步用。`defense.resolve` 和 `attack.resolve` 都在花完电以后，只留给要看花完结果的效果，比如减穿透、取消关键词、要求最低精度。同一方未指定排序的效果按在包里的位置结算，读取或转换当前结果的排在加减值后面。
+- `defense.resolve` 在电结算后、计算伤害前处理防御。 `attack.resolve` 在防御结果确定后、计算最终命中和伤害前。攻击声明时对骰面结果的修正随本次攻击保存，合并到相应攻防结果。`attack.damage` 在算出命中和净伤害后、主目标承伤前。需要等整次攻击结束的效果用 `attack.after`，此时可读取实际承伤和击败结果。
 - 本关耗尽的场上牌不再提供主动、触发或被动效果，也不符合 `cardState` 的 `ready` 条件。以耗尽为费用的那次效果继续结算。无额外费用的触发续步可在 `attack.after` 要求本牌的 `attack.flag.<键>` 为真，或在 `deploy.after` 要求 `source.card` 属于 `deploy.costCards`。这项比较必须是整个条件或 `all` 中的必需条件。普通横置仍按各自费用判断。效果选取地图上的棋子时，通用目标选项的 `cell` 给出棋子锚格。
 - 卡牌定义可填 `retainAttachedConditionId`（包内状态编号）。正面启用且未耗尽的附属牌让该组保留指定状态，普通横置不影响。耗尽后即使小组离场，本关也不能重新附属。掷骰后、激活结束、主动弃置和效果移除都保留原状态实例。此字段不授予状态，也不阻止定时状态到期或离场清理。条件 `canDiscardCondition` 以 `ref` 指定棋子、`state` 指定状态编号，仅当棋子持有该状态且没有保留限制时成立。
 - `condition.applyCheck` 在添加新状态前只读检查。单位来源填 `mode: "passive"`，时点只填此项，操作只填一个 `blockCondition`。规则作用于来源棋子，可用 `source.face` 限定当前面。场上牌也可填 `source.grantTo` 筛选本方在场棋子，使用相同的被动限制。牌须在场且正面朝上，横置不影响保护，停用、任务耗用或离开场上区后不再保护。条件中可读取 `condition.figure`、`condition.id` 和 `condition.category`。
@@ -491,7 +491,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 遭遇战指令牌的 `source.commandResponse: "support"` 也可响应 `figure.enterSpace`。只在可见的对方棋子进入格时检查手牌，按本步 `movement.enteredSpaces` 筛选使用者。同名牌同一步只问一次，可跳过。选定后 `source.figure` 指使用者，`movement.figure` 仍指移动者。
 - 写明“某事之后使用”的指令牌，用 `source.commandResponse: "support"` 配在对应时点：`activation.end`（任一方每枚棋子激活结束，组内剩余棋子照常继续）、`activation.groupEnd`（任一方整组激活结束）、`figure.defeated`（用 `defeat.figure.owner`、`defeat.figure.unique` 区分）、`figure.damageSuffered`。逐个检查使用者和条件，仅持牌方收到询问，可跳过，不能用 `card.playCommands` 随时打出。
 - `source.commandRedrawOnDefeat` 填非空、不重复的特性列表。仅限遭遇战指令牌，用 `triggered` 响应 `figure.defeated`，操作只填 `redrawSourceCommand`，不填费用和前置选择。己方棋子被击败前具有任一所列特性时，向该方私下询问是否从己方公开弃牌堆抽回原实例。选择 `draw` 抽回，选 `@skip` 保留弃牌。禁止抽牌、牌区停用或实例不可用时不提供。
-- `source.commandDiscardFor` 填一项棋子特性。该指令牌在己方弃牌堆公开且可用时，己方具有该特性的攻击棋子可用 `attack.surgeResolve` 的主动涌动能力抽回该实例。受控攻击、禁止抽牌、牌区停用时不提供。单张牌的使用者条件只约束打出，不替代这里的特性要求。
+- `source.commandDiscardFor` 填一项棋子特性。该指令牌在己方弃牌堆公开且可用时，己方具有该特性的攻击棋子可用 `attack.surgeResolve` 的主动电能力抽回该实例。受控攻击、禁止抽牌、牌区停用时不提供。单张牌的使用者条件只约束打出，不替代这里的特性要求。
 - `support` 也可分别配置一个 `test.roll` 和一个 `dice.roll` 响应，只响应本方棋子的检定或效果掷骰。每个候选使用者分别按 `commandUser` 和 `conditions` 筛选。可用 `source.figure` 排除掷骰者本人。持牌方直接选棋子编号打出或选 `@skip`，仅发一次私有待选。后续效果用选中的棋子作为来源。
 - 轮初指令牌可另配 `source.commandThisRound: true`，使用无费用、无兜底、无排序的 `triggered` 效果，时点为 `attack.roll` 或 `round.end`。从成功结算至换轮，按实际牌实例、阵营和原使用者（如有）触发。弃牌和使用者离场不影响后续触发。跳过或被取消时不生效，不能与 `commandCancelNext` 同用。
 - 带本轮持续效果的轮初指令牌可配 `commandChooseTile: true`。地图缺少 `tileCells` 时不询问出牌。出牌未被取消时，持牌方选一个板块，公开记录到日志。本轮效果里用 `TargetSpec.onCommandTile: true` 限定当前底座至少有一格在该板块的棋子。没有所选板块时不匹配。
@@ -557,11 +557,11 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `effect.activate` 在棋子激活期间提供 `activation.figure`、`activation.seat`、`activation.groupId`、`activation.hero`、`activation.damage` 和 `activation.tokens`。后两个分别读取棋子累计承受的伤害和组的激活标记总数。场景、任务和故事书的主动效果只能由当前激活棋子的所属方发动。以这些来源配置时，`target.kind: "self"` 指当前激活棋子。 棋子激活期间，单位来源的能力只列当前行动棋子自己的。
 - 场景、任务和故事书来源在单独的 `effect.activate` 时点可用 `source.activationActor: true`。当前激活且未失能的棋子成为 `source.figure`，由其所属座位发动，棋子费用和使用次数按该实例结算。效果保留任务规则的优先级。
 - `context` 目标的 `selector` 是执行上下文中的对象引用。 `marker.figure` 指花费或移除标记的棋子。 `defeat.figure` 指待击败棋子，`iteration.target` 指当前遍历对象，也可在 `compare` 中按编号与已选数组比较。`choice.<id>` 引用同一效果中已完成的 `choose`，`attack.attacker` 和 `attack.target` 引用当前攻击对象。距离和相邻筛选的 `anchor` 可以指定同类引用，省略时以来源棋子为中心。关系以来源所属方判定。执行器确认引用有效且对象类型符合操作要求。
-- 进入 `attack.resolve` 时，`attack.netDamage` 是花完涌动和处理完防御效果后，按当前骰面算出的主目标净伤害。失手或避开为 0。这个数只用于判断此时是否询问，之后的修正和伤害替代仍照常结算。
+- 进入 `attack.resolve` 时，`attack.netDamage` 是花完电和处理完防御效果后，按当前骰面算出的主目标净伤害。失手或避开为 0。这个数只用于判断此时是否询问，之后的修正和伤害替代仍照常结算。
 - `attack.damage` 和 `attack.after` 时点可用 `attack.hit`、`attack.damage`、`attack.netDamage`、`attack.surge`、`attack.netSurge`、`attack.accuracy`、`attack.block`、`attack.evade` 和 `attack.dodge` 读取本次攻防结果。`attack.damage` 引用是总伤害图标数，`attack.netDamage` 是替代前的净伤害。`attack.after` 另提供 `attack.damageSuffered`，读取主目标实际承受的伤害，`attack.damagedFigures` 列出本次攻击实际造成伤害的棋子 ID，包含爆炸、顺劈和疲劳溢出，同一棋子只列一次，未造成伤害时为空数组。`attack.target.conditionsApplied` 列出本次攻击对主目标新施加的状态 ID。`attack.target.conditionApplied.<状态编号>` 可用于 `compare`，返回该状态是否在本次攻击中新施加到主目标。`attack.damagedFigures` 可用作 `forEachTarget` 的 `context` 选择器。数值可作为参数的 `{"ref":"..."}`，这些引用也可用于 `compare`。
 - 自动效果可用 `completion` 在实际生效并完成全部操作后发出 `effect.after`。该窗口可读取 `effect.id`、`effect.figure`、`effect.seat` 及原窗口上下文。设置 `completion.targetRef` 可把 `choice.<id>` 等引用传给响应作为 `effect.target`。该引用没有实际值时不发窗口。窗口沿用原效果的可见范围。
 - 攻击效果的顶层 `conditions`（含嵌套逻辑）可用 `compare.ref` 读取 `attack.targetSawAttackerAtActivationStart`。它按目标看向攻击者的方向，记录本次棋子激活开始、任何开始效果执行前的视线。插入行动沿用外层激活。目标是物件、任一棋子当时不在场或没有快照时不返回布尔值。仅当前内容有该条件时记录，卡牌来源还须已在场上正面启用。快照随激活保存和撤销。
-- `recordAttackFlag` 用 `key` 在本次攻击记一项标记。后续攻击窗口可用 `attack.flag.<key>` 比较布尔值。同一个来源实例的不同效果定义可以读写同一项。卡牌按牌实例区分，组附属牌还按棋子区分。跳过主动响应或涌动购买的情况下不会登记，子攻击从空标记开始。后置窗口和攻击内的待选随存档恢复。
+- `recordAttackFlag` 用 `key` 在本次攻击记一项标记。后续攻击窗口可用 `attack.flag.<key>` 比较布尔值。同一个来源实例的不同效果定义可以读写同一项。卡牌按牌实例区分，组附属牌还按棋子区分。跳过主动响应或电购买的情况下不会登记，子攻击从空标记开始。后置窗口和攻击内的待选随存档恢复。
 - `figure.strain.<棋子引用>` 读取在场可见棋子的当前疲劳。例如 `{"ref":"figure.strain.choice.neighbor"}` 读取 `choose` 保存的 `neighbor`，可作为另一枚棋子的效果数值。没有选到棋子时，可用 `hasTargets` 配合 `kind: "context"` 跳过依赖该引用的操作。
 - 战役效果可通过 `mission.kind` 读取当前故事书中登记的任务种类，取值为 `intro`、`story`、`side`、`forced` 或 `finale`。共用场景按本次任务判断。
 - `hand.p1.commandCount` 和 `hand.p2.commandCount` 只提供双方手上可用指令牌的数量。`threat-level` 可由双方读取。`mission.influence` 读取本任务累计获得的影响力，合计本关已同步和本批次尚未同步的影响力收入，再加上当前桌面尚未确认的影响力奖励。支出不抵扣收入，撤销的收入不计入。任务结果确定后，尚未确认的奖励包含本关满足条件的开场、任务、任务结果和路线奖励。上关延后领取的奖励不重复计入。
@@ -608,8 +608,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `activated` 由玩家确认后执行，若时点是响应窗口则在该窗口提供选项。带费用的替代效果可放弃支付，原处理继续。费用的 `actions` 可以填写消耗的额外行动数，正整数，与 `type` 和 `amount` 描述的费用一起支付。单位可在 `effect.activate` 的主动效果中用 `cost: { type: "action", amount: 1, countsAsAttack: true }`，让含攻击的特殊行动计入本次激活的攻击次数。多个子攻击仍只记一次攻击行动。若牌面要求花两个行动，将 `amount` 设为 2。若第一步是 `extraAttack`，服务端先检查是否能发动第一段攻击。
 - `cost.actionOptions` 给出按 1、2、… 个行动依次支付时的选项说明，至少两项，非空且互不重复。仅用于 `commandUser.duringActivation: true` 的指令牌，须为唯一的 `card.commandPlay` 触发效果，基础费用为 `type: "action", amount: 1`，不与其他费用合用。揭示前检查至少能支付一个通用行动。取消不扣费。结算时只列能支付的选项，只有一项时自动支付。效果用 `cost.actions` 读取实际支付量。
 - `cost.chooseMovementPoints: true` 与固定移动点费用二选一。发动者在 1 到当前余额之间选择支付点数。后续操作用 `{"ref":"cost.movementPoints"}` 读取实际支付量。允许来源场上牌用 `source.allowExhausted` 在横置期间继续提供这项能力。
-- `cost.movementPoints` 填正整数，用于激活期间的 `activated` 效果，时点为 `effect.activate`。指定 `commandUser.duringActivation: true` 的指令牌也可在 `card.commandPlay` 使用固定移动点作为唯一费用，须用 `triggered`。公开前检查移动点余额，取消不扣点。仅当前激活的来源棋子可支付，不能使用暂存移动点。点数不足、棋子失去行动能力或推离后禁止花点时不提供发动选项。确认时复查全部费用。支付移动点本身不扣行动，与效果及限次一起撤销。不能用于手动提示、秘密议程或涌动购买。
-- `cost.strain` 是来源英雄支付的疲劳，填正整数。可以与行动或追踪项费用一起支付。`cost.resource` 可增加一笔按资源 ID 和付款方支付的附加资源费用，服务器在执行效果前同时检查并扣除所有费用。只需支付疲劳时可省略 `type` 和 `amount`。英雄须在场，支付后疲劳不得超过当前耐力。所有费用都够付时，`cost.optional: true` 给效果所属座位一个确认待选，可用 `hint.textZh` 指定提示。选择跳过或费用不足时继续原流程，跳过扣费、效果操作和次数扣减。涌动由购买窗口单独确认。
+- `cost.movementPoints` 填正整数，用于激活期间的 `activated` 效果，时点为 `effect.activate`。指定 `commandUser.duringActivation: true` 的指令牌也可在 `card.commandPlay` 使用固定移动点作为唯一费用，须用 `triggered`。公开前检查移动点余额，取消不扣点。仅当前激活的来源棋子可支付，不能使用暂存移动点。点数不足、棋子失去行动能力或推离后禁止花点时不提供发动选项。确认时复查全部费用。支付移动点本身不扣行动，与效果及限次一起撤销。不能用于手动提示、秘密议程或电购买。
+- `cost.strain` 是来源英雄支付的疲劳，填正整数。可以与行动或追踪项费用一起支付。`cost.resource` 可增加一笔按资源 ID 和付款方支付的附加资源费用，服务器在执行效果前同时检查并扣除所有费用。只需支付疲劳时可省略 `type` 和 `amount`。英雄须在场，支付后疲劳不得超过当前耐力。所有费用都够付时，`cost.optional: true` 给效果所属座位一个确认待选，可用 `hint.textZh` 指定提示。选择跳过或费用不足时继续原流程，跳过扣费、效果操作和次数扣减。电由购买窗口单独确认。
 - `cost.exhaust: true` 可让场上牌的主动或触发效果支付横置来源牌的费用。来源牌须正面朝上且可用。可以只填这项费用，也可以和疲劳等费用一起结算。用 `cost.optional: true` 让所属座位确认。首步若为带 `requireCandidate: true` 的 `extraAttack`，先检查追加攻击是否合法，再询问并横置。
 - `cost.exhaustForTask: true` 以耗尽来源牌支付费用。已横置的场上牌也能耗尽。任务结算会清除该状态。两种牌费用只可选一种。带 `cost.optional: true` 的主动响应只询问一次，直接列费用和跳过选项。
 - `forEachTarget` 逐枚处理棋子时，里面的 `choose` 会在提示前写明棋子全名和所在的格，`action.choice` 同时带 `figureId`。同名的棋子有几枚时，用它来分清是替谁选。插入行动、挤开换位、花费强化标记这类替一枚棋子做的待选也带 `figureId`。只发给做选择的一方。示例：`{"kind": "effect", "prompt": "搬运机（第 2 组）（第 1 行第 3 列） · 选择行动", "figureId": "figure-7", "optionCount": 2}`。
@@ -650,7 +650,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `addCleave` | `amount` 为非负整数或数值引用。在 `attack.declare`、`attack.beforeSurges`、`attack.surgeSpend`、`attack.surgeResolve` 或 `attack.resolve` 为本次攻击增加顺劈。默认与已有顺劈相加。填 `separate: true` 时单独保留这一项。普通合计项先选，再按登记顺序逐项使用 `attack.cleave`，每项可独立选择目标或跳过，全部选完再结算。未命中、主目标没有实际受伤或顺劈被禁止时均不询问。 |
 | `recover` | `resource`（`damage`、`strain`、`strainThenDamage` 或 `both`）、`amount` ≥ 0、`target`。用 `strainThenDamage` 时，战役英雄先按总额度恢复疲劳，再用剩余额度恢复伤害。 |
 | `restoreHeroFace` | `target` 可选取在场、未失能且没有伤害的负伤英雄。`allowDamaged: true` 也允许有伤害的英雄，原伤害保留。翻回健康面并保留生命加成，疲劳按翻面后的耐力（含持续效果加成）裁剪。可填正整数 `remainingHealth`，翻面后额外承受健康面总生命超过该值的部分。 |
-| `applyCondition` | `conditionId`（包内状态编号）、`target`。可加 `duration: {type}`，支持当前攻击、激活、轮次或任务。涌动窗口对主目标施加的状态默认等该目标实际受到攻击伤害后结算。若独立于攻击伤害，填 `requiresAttackDamage: false` 即可当场施加。`attack.beforeSurges` 可显式填 `requiresAttackDamage: true`，同样等主目标实际受到攻击伤害再施加。 |
+| `applyCondition` | `conditionId`（包内状态编号）、`target`。可加 `duration: {type}`，支持当前攻击、激活、轮次或任务。花电时点对主目标施加的状态默认等该目标实际受到攻击伤害后结算。若独立于攻击伤害，填 `requiresAttackDamage: false` 即可当场施加。`attack.beforeSurges` 可显式填 `requiresAttackDamage: true`，同样等主目标实际受到攻击伤害再施加。 |
 | `replaceAppliedCondition` | 仅用于 `condition.applied`。填 `category`，由效果所属方将棋子刚施加的状态换成同类另一种。原实例须仍在场且可弃置。候选不含已持有或免疫的状态。作为首步时，没有候选不询问、不付费。仅一种可选时自动选中。弃置和新获得分别触发通知，替换不会再算作原棋子施加。 |
 | `gainConditions` | `target`、`category`、`count`（正整数或数值引用）、`chooseSeat?`。逐个为目标选择该类别中尚未持有且未免疫的不同状态。默认由效果所属座位选择，填 `opponent` 时由对手选择。候选不足时按可用数结算，数量引用为零时跳过。全部选完按次序获得，沿用状态触发和整批撤销。 |
 | `discardConditionOrPower` | `target`、`optional?`。由效果方选择有可弃置状态或强化标记的棋子，再弃置一个状态或一枚强化标记。排除保留状态和免疫该牌效的棋子。同类标记只列一次。填 `optional: true` 可在选棋子时跳过。 |
@@ -667,7 +667,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `addDie` | `pool`、`die`（骰子编号）、`count` ≥ 1 |
 | `setAttackDiceChoice` | `choice: {count, limits, maxPerColor?}`。仅用于 `attack.declare`，覆盖本次攻击的基本攻击骰选择规则，字段含义与 `attack.diceChoice` 相同 |
 | `revealDeploymentGroup` | 战役卡牌在 `attack.declare` 用 `unitDefIds` 指定指挥官方单位名单。指挥官方私下从己方在场、开放、预备组中选一组，公开日志只显示所选单位名。原组保留其位置、可见范围和部署资格。首步无候选时跳过费用和响应。同一效果后续用 `sharedTag` 的 `ref` 或 `otherRef` 填 `revealedGroup` 比较单位特性，`revealedGroup.unitDefId` 可读单位定义编号。 |
-| `replaceAttackDiceFromOpenGroup` | 无参数。战役卡牌可在 `attack.declare` 让所属座位选择一张备战区部署牌。候选沿用 `deploymentState: "open"`，牌上须有至少一枚伤害或涌动强化标记，单位须有攻击骰池。作为首步时，没有候选便跳过费用和效果。可用 `cost.exhaust` 横置来源牌。所选单位的固定骰池或选骰规则用作本次基本攻击骰池。攻击类型、防御骰及其他改骰效果照常结算，强化标记留在备战组上。与 `setAttackDiceChoice` 同时使用时，采用最后结算的宣告骰池效果 |
+| `replaceAttackDiceFromOpenGroup` | 无参数。战役卡牌可在 `attack.declare` 让所属座位选择一张备战区部署牌。候选沿用 `deploymentState: "open"`，牌上须有至少一枚伤害或电强化标记，单位须有攻击骰池。作为首步时，没有候选便跳过费用和效果。可用 `cost.exhaust` 横置来源牌。所选单位的固定骰池或选骰规则用作本次基本攻击骰池。攻击类型、防御骰及其他改骰效果照常结算，强化标记留在备战组上。与 `setAttackDiceChoice` 同时使用时，采用最后结算的宣告骰池效果 |
 | `setDiceFromAttribute` | `pool: "attack"`、`attribute`（攻击者当前棋子面的属性名）。仅用于 `attack.dicePool`，用该属性骰池替换武器的基础骰池，保留专注和额外骰，再按顺序处理加骰、移骰和换骰 |
 | `removeDie` | `pool`、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`） |
 | `allowHeroInteraction` | `attributes`（非空属性名数组）。用于单位被动效果的 `interact.check`。允许来源棋子满足门和标记物互动中的 `hero: true` 发起者条件。只开放列出的属性检定，组合检定要求每项属性都在清单内。其余条件、检定方式和累计进度沿用原规则。 |
@@ -677,11 +677,11 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `ignoreFigureBlockers` | 无参数。用于 `visibility.check`，同时作用于攻击和能力。 |
 | `blockFigureSight` | 无参数。用于 `visibility.check` |
 | `blockAttackTarget` | 无参数。单位、状态或附属卡牌的被动目标限制 |
-| `suppressAttackKeyword` | `keyword`（`pierce`、`blast`、`cleave`）或 `conditionId`（包内状态编号），二选一。在 `attack.roll`、`defense.resolve` 或 `attack.resolve` 取消本次攻击的对应关键词。已购买的涌动照常花费，其余效果继续结算。 |
+| `suppressAttackKeyword` | `keyword`（`pierce`、`blast`、`cleave`）或 `conditionId`（包内状态编号），二选一。在 `attack.roll`、`defense.resolve` 或 `attack.resolve` 取消本次攻击的对应关键词。已购买的电照常花费，其余效果继续结算。 |
 | `attackTargetAdjacentToVisibleSpace` | `attack.targetCheck` 被动规则。可选布尔值 `includeObjects` 默认关闭。开启后，除敌方棋子外，远程攻击也可指定与视线内空格相邻的可攻击标记物。保留物件攻击限制和沿途遮挡。门仍按共边空格的视线判定 |
 | `extendAttackReach` | `reach`（至少为 2 的整数）。`attack.targetCheck` 被动规则，自动将来源棋子的近战射程提高到至少该值。候选、确认及结算前复核都使用修正后的射程。武器改装只影响所装武器。用 `attack.weapon.baseReach` 读取所用武器定义中的近战射程，缺省为 1。远程武器和无武器攻击没有该值。临时射程修正不会改写这个值，攻击预检和正式攻击效果都能读取 |
 | `modifyAttackSight` | `ignoreFigures?`（只能填 `true`）、`originRange?`（正整数）、`ignoreSourceFigure?`（只能填 `true`）、`forActivation?`（只能填 `true`）。`ignoreSourceFigure` 仅用于 `attack.targetCheck`。在 `attack.targetCheck` 也可仅填 `ignoreFigures`，来源棋子的攻击视线会忽略所有棋子。其余字段用于 `attack.targeting`。`forActivation` 须同时填 `ignoreFigures: true` |
-| `modifyAttack` | `options`（1–32 个选项；每项须有唯一 `id`、`label`，并至少填正整数 `reach`、整数 `damage`、非负整数 `recoverStrain`、`cleave`、`pierce`、状态定义编号 `conditionId` 或正费用涌动能力 `ability` 之一）。仅用于 `attack.targeting`。选中的 `conditionId` 在继续攻击宣告前施加给攻击者。无费用的 `triggered` 效果可只填一个 `modifyAttack`，直接让攻击方从合法分支中必选一项 |
+| `modifyAttack` | `options`（1–32 个选项；每项须有唯一 `id`、`label`，并至少填正整数 `reach`、整数 `damage`、非负整数 `recoverStrain`、`cleave`、`pierce`、状态定义编号 `conditionId` 或正费用电能力 `ability` 之一）。仅用于 `attack.targeting`。选中的 `conditionId` 在继续攻击宣告前施加给攻击者。无费用的 `triggered` 效果可只填一个 `modifyAttack`，直接让攻击方从合法分支中必选一项 |
 | `rerollDie` | `pool`（`attack`、`defense`、`test`、`dice.roll` 的 `free`，或攻击时的 `attackOrDefense`）、`count` ≥ 1、`selector?`、`choose?`（`optional`、`required` 或仅攻击掷骰窗口可用的 `oneOrMore`）、`chooseSeat?`（攻击掷骰窗口）、`attackIcons?`（攻击掷骰窗口的攻击骰面图标总数）、`recordFlag?`（攻击掷骰窗口的重掷标记） |
 | `rerollDie` 按骰池归属重掷 | `attack.roll` 可填 `rolledByOwner: true`，不与 `chooseSeat` 或 `opponentRerolls` 同用。效果方选骰，攻击骰由攻击方重掷，防御骰由防御方重掷。混合池只能选一颗。同池多颗先决定全部换骰方式，再一起重掷。重掷和响应完成后才执行下一步。 |
 | `rerollDie` 指定对手重掷 | `attack.roll` 时用 `pool: "attack"`、`choose: "required"`、`count: 1`、`opponentRerolls: true`，不填 `chooseSeat`。效果方指定一颗骰，符合下文唯一公开选项规则时直接选定。仍由对手重掷，只有对手能选择换骰或指定骰面。重掷响应按对手实际重掷处理。 |
@@ -690,19 +690,19 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `chooseDieFace` | `pool: "attack"`、`attackIcons?`、`choose?`（`optional` 或 `required`）。在 `attack.roll` 选一颗攻击骰并指定骰面，视为该骰已重掷。在 `attack.beforeSurges` 选一颗攻击骰和它的另一面。 |
 | `replaceDie` | `pool`、`from?`（骰子选择器）、`to?`（骰子编号或非空编号数组）、`chooseFrom?`（`optional` 或 `required`）、`chooseTo?`（布尔值）、`differentFrom?`（仅 `true`） |
 | `addSurge` | `ability` 用单位 `surges` 的单项格式，`cost` 为正整数。能力可在同一次购买中组合伤害、精度、穿透、恢复、爆炸、顺劈和状态等字段。攻击宣告效果可通过 `test.onSuccess` 给本次攻击增加一次可购买的能力。 |
-| `addSurgesFromCarriedWeapons` | `cardDefIds` 为武器定义编号数组，只能在 `attack.beforeSurges` 使用。战役英雄本次攻击选用的武器以外，列出的已携带、公开且未停用武器所带涌动能力会加入本次攻击。 |
-| `addSurgeFromFigure` | `target` 限定有范围的友方棋子。`attack.powerMarker` 时选择该范围内的另一枚友方棋子及其当前面的一项涌动能力，加入本次攻击。 |
+| `addSurgesFromCarriedWeapons` | `cardDefIds` 为武器定义编号数组，只能在 `attack.beforeSurges` 使用。战役英雄本次攻击选用的武器以外，列出的已携带、公开且未停用武器所带电能力会加入本次攻击。 |
+| `addSurgeFromFigure` | `target` 限定有范围的友方棋子。`attack.powerMarker` 时选择该范围内的另一枚友方棋子及其当前面的一项电能力，加入本次攻击。 |
 | `shareFigureSurges` | 在 `attack.beforeSurges` 用单位来源的无费用触发效果，将来源棋子当前面 `surges[]` 加入本次攻击。必填 `target`，使用 `kind: "attacker"`、`relation: "ally"` 和 `range` 筛选另一枚友方攻击者，可加 `tagsAny` 限定标签。购买沿用原费用和 `maxUses`，效果作用于当前攻击及其参战棋子。 |
 | `modifyRoll` | `field`（攻击时为 `accuracy`、`damage`、`surge`、`block`、`evade` 或 `dodge`，检定时为 `successes`）、`delta`、`roll`（`"current"`、`"attack"` 或本次掷骰 ID） |
 | `convertRoll` | `pool`（`attack` 或 `defense`）、`from`、`to`（骰面图标或图标数组）、`count`（正整数或数值引用）。单个图标不能与 `from` 相同，数组可包含 `from` 以保留该图标。每个来源图标会生成 `to` 中的全部图标。配合 `choose` 的数值选项引用，可由玩家决定转换数量。 |
 | `lockAttackResults` | 用于 `attack.beforeSurges`。可填 `results`，键为 `accuracy`、`damage`、`surge`、`block`、`evade` 或 `dodge`，值为该图标最终的非负整数总数。未列出的图标沿用当前总数。 |
 | `allowPowerMarker` | `target` 筛选可借出强化的友军棋子，`markerIds?` 限定可借用的强化类别。只在 `attack.beforePowerMarker` 生效。 |
 | `convertPowerMarker` | `markerId?` 限定原强化类别，`as` 是支付时视作的强化编号。只在 `attack.beforePowerMarker` 生效。 |
-| `modifySurgeUses` | `amount` 或 `maxUses`（正整数，二选一）。多个 `maxUses` 和原上限取最大值，再加各项 `amount`。在 `attack.beforeDeclare`、`attack.dicePool` 或 `attack.beforeSurges` 给本次攻击的每项涌动能力增加可购买次数。 |
+| `modifySurgeUses` | `amount` 或 `maxUses`（正整数，二选一）。多个 `maxUses` 和原上限取最大值，再加各项 `amount`。在 `attack.beforeDeclare`、`attack.dicePool` 或 `attack.beforeSurges` 给本次攻击的每项电能力增加可购买次数。 |
 | `pierce` | `amount` ≥ 0、`roll`（同 `modifyRoll`） |
 | `reducePierce` | `amount?`（正整数或数值引用），`convertTo?: "damage"`。在 `defense.resolve` 或 `attack.resolve` 扣减本次攻击穿透。省略 `amount` 时扣完，最低扣到 0。可把实际扣减量加为伤害 |
 | `blast` | `radius` ≥ 1、`amount` ≥ 0、`target`（中心）、`damageType?`、`excludeRef?`、`includeCenter?`（布尔值）、`wholeFootprint?`（仅 `true`）。只在 `figure.beforeDefeat` 且显式指定 `target: {kind: "context", selector: "defeat.figure"}` 时可用 `wholeFootprint`。从该棋子各占格分别按原规则计算范围，合并去重后每个棋子、标记或门只结算一次。省略时沿用原中心格。 |
-| `addBlast` | `amount`（正整数或数值引用）。用于 `attack.declare`、`attack.dicePool`、`attack.beforeSurges`、`attack.surgeSpend`、`attack.surgeResolve` 或 `attack.resolve`。给本次攻击加爆炸值，与固定爆炸及已购买的涌动爆炸一起结算 |
+| `addBlast` | `amount`（正整数或数值引用）。用于 `attack.declare`、`attack.dicePool`、`attack.beforeSurges`、`attack.surgeSpend`、`attack.surgeResolve` 或 `attack.resolve`。给本次攻击加爆炸值，与固定爆炸及已购买的电爆炸一起结算 |
 | `reduceBlast` | 用于 `attack.damage`。从 `attack.blast` 所示的累计爆炸值中扣减。填 `amount` 时最多扣该数（非负整数或数值引用），省略时最多扣完。填 `prompt` 后，若可扣数大于 1，由效果座位选择扣多少。可用 `storeAs` 保存实际扣减量，最低为 0。同一窗口的后续效果读取剩余值，`attack.after` 读取最终的爆炸值。显式 `blast` 操作独立结算 |
 | `damageAroundAttackTarget` | `radius`、`amount`，均为正整数或数值引用。用于 `attack.after` 或 `attack.surgeAfter`。本次攻击命中时，从指定的目标格结算范围伤害。中心及范围内可受攻击的棋子、标记物和关闭的门各承受一次。主目标被格挡到零伤害时也照常执行 |
 | `move` | `target`、`destination`（格子引用、`{x,y}`、同格式的坐标数组或筛选 `objectKind: "space"` 的 `TargetSpec`）、`points?` ≥ 0、`mode?`（`voluntary`、`voluntarySpaces`、`exactSpaces` 或 `push`）、`resolveMovementHooks?`（布尔值）。用格子筛选时可填 `optional: true` 让玩家跳过。可填 `allowStay: true` 把符合终点条件的当前格也列入候选。可用 `direction`（`north`、`south`、`east` 或 `west`）代替 `destination`，只用于 `mode: "push"`，沿直线推至多 `points` 格，被挡住就停下，一格都走不了则留在原地。可填 `requireCandidate: true` 筛掉没有合法终点的棋子。若本操作是效果首步，没有候选就不提供发动或扣费。用 `storeAs` 保存完成移动或选了原地的棋子 ID，供后续 `context` 目标引用。跳过或没有候选时保存空值。`occupiedTarget` 可替代 `destination`，填写筛选棋子的 `TargetSpec`，先选目标棋子，再从其占格中选择落点。可用 `storeOccupiedAs` 保存选中的棋子实例 ID，供后续 `context` 目标引用。此模式不支持 `allowStay` 和 `exactSpaces`。移动触发的响应默认先结算，再继续该效果。设 `resolveMovementHooks: false` 可推迟响应，离格打断仍先处理。可填 `onMoved` 操作数组，在棋子实际移动至少一格后执行，再继续剩余效果。跳过或原地停留时略过该数组。坐标从 0 起，单轴小于 256 |
@@ -720,9 +720,9 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `pushToken` | `target` 筛选可见且未被携带的在场标记物，须填 `objectKind: "token"`。`spaces` 为非负整数或数值表达式，例如引用检定的 `storeAs`。结果为 0 时直接继续后续效果。默认按格推动。可填 `movementSeat: "p1" | "p2"`，此时 `spaces` 为移动点，按指定阵营计算经过敌人和困难地形的费用，不可同时开启 `ignoreTerrain` 或 `allowOccupied`。按点移动的标记和带 `neutralFigure` 的标记可穿过中立单位，默认不能与其叠停。效果所属座位按剧情标记物推动规则选落点，或跳过并留在原格。`allowOccupied: true` 允许与棋子共格。可填布尔值 `excludeSameDef`，默认关闭。开启后，推动有定义的正面标记时，其他可见、正面、未被携带且定义相同的标记只阻挡终点，途中可经过。只更新原标记坐标，后续效果可用新坐标，整批可续跑及撤销。`ignoreTerrain: true` 忽略地形格和地形边，墙、关闭的门和地图外格仍阻挡。选格待选向选择方提供 `movingTokenId` 和选项 `cell`。只有实际改变坐标后才执行 `onMoved` 操作数组。逐格处理时用 `spaces: 1`，把下一步放入本步的 `onMoved`，跳过即停止。任务规定往哪走时，`toward`（引用，如 `choice.prey`）只留离它最近的终点，不能停在原地，已经不能更近就不动；`mostAdjacent`（用 `all` 或 `region` 的棋子筛选）只留相邻棋子最多的终点，原地就是最多时可以不动。两项不能同时填 |
 | `placeGroupNearDeployment` | `groupRef`（己方在场组的实例引用，如 `activation.groupId`）。选择一个己方启用的部署点，再把该组所有在场棋子依次放到离该点最近的可占格。按完整底座到部署点的最短距离计算，同距由玩家选。移开整组原底座来算候选，等全部落点确认后一起更新。放不下整组时保留原位置 |
 | `extraMovement` | `target`、`points` ≥ 1、`immediateOutsideActivation?: boolean` |
-| `extraAttack` | `attacker`、`perAttackDie?`（按自身基础攻击骰数重复）、`weaponOf?`、`target?`、`controlAttacker?`（由效果座位临时操控攻击棋子，见第 7 节）、`attackerCondition?`（确认追加攻击后、宣告前给攻击棋子施加的状态编号）、`requireCandidate?`（首步在询问或扣费前校验合法候选）、`excludeTargetRef?`（普通攻击待选排除对象的引用）、`excludeTargetRefs?`（普通攻击待选排除的对象引用）、`excludeDiceRefs?`（临时攻击排除的选骰记录引用）、`excludeWeaponRef?`（普通攻击待选排除武器牌实例的引用，通常指向前一次 `storeAs` 的 `weaponCardId`）、`optional?`（由攻击棋子所属座位确认）、`attack?`（临时攻击定义）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged`、`attack.weapon`、`source.card` 或 `trait:<特性编号>`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`attackFrom?`（借用攻击类型和骰池的来源）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、伤害、涌动、穿透、额外攻防骰、涌动能力、移除一颗攻击骰或临时抑制攻击能力响应）、`storeAs?`（战果引用前缀，结果含 `weaponCardId`） |
+| `extraAttack` | `attacker`、`perAttackDie?`（按自身基础攻击骰数重复）、`weaponOf?`、`target?`、`controlAttacker?`（由效果座位临时操控攻击棋子，见第 7 节）、`attackerCondition?`（确认追加攻击后、宣告前给攻击棋子施加的状态编号）、`requireCandidate?`（首步在询问或扣费前校验合法候选）、`excludeTargetRef?`（普通攻击待选排除对象的引用）、`excludeTargetRefs?`（普通攻击待选排除的对象引用）、`excludeDiceRefs?`（临时攻击排除的选骰记录引用）、`excludeWeaponRef?`（普通攻击待选排除武器牌实例的引用，通常指向前一次 `storeAs` 的 `weaponCardId`）、`optional?`（由攻击棋子所属座位确认）、`attack?`（临时攻击定义）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged`、`attack.weapon`、`source.card` 或 `trait:<特性编号>`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`attackFrom?`（借用攻击类型和骰池的来源）、`surges?`（临时攻击电能力）、`attackModifiers?`（本次攻击的精度、伤害、电、穿透、额外攻防骰、电能力、移除一颗攻击骰或临时抑制攻击能力响应）、`storeAs?`（战果引用前缀，结果含 `weaponCardId`） |
 | `extraAction` | `target`、`actionKind?`、`perHostileDefeat?` |
-| `insertAction` | `target`（行动棋子）、`actionKind?`（`move`、`attack`、`moveThenAttack`、`moveAttackSpecial`、`attackSpecial`、`additional` 或 `general`）、`points?`（移动点，≥ 1）、`attackTarget?`（指定攻击目标）、`attack?`（临时攻击定义）、`attackFrom?`（借用攻击类型和骰池的来源）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged`、`attack.weapon`、`source.card` 或 `trait:<特性编号>`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、伤害、涌动、穿透、额外攻防骰、涌动能力、移除一颗攻击骰或临时抑制攻击能力响应）、`countsAsAction?`（攻击是否消耗本次激活的一个攻击行动）、`countsAsAttack?`（已支付行动的攻击是否占用本次激活的攻击额度） |
+| `insertAction` | `target`（行动棋子）、`actionKind?`（`move`、`attack`、`moveThenAttack`、`moveAttackSpecial`、`attackSpecial`、`additional` 或 `general`）、`points?`（移动点，≥ 1）、`attackTarget?`（指定攻击目标）、`attack?`（临时攻击定义）、`attackFrom?`（借用攻击类型和骰池的来源）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged`、`attack.weapon`、`source.card` 或 `trait:<特性编号>`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`surges?`（临时攻击电能力）、`attackModifiers?`（本次攻击的精度、伤害、电、穿透、额外攻防骰、电能力、移除一颗攻击骰或临时抑制攻击能力响应）、`countsAsAction?`（攻击是否消耗本次激活的一个攻击行动）、`countsAsAttack?`（已支付行动的攻击是否占用本次激活的攻击额度） |
 | `waitForInsertedActions` | 无参数。等本批已排入的插入行动完成或跳过，再从下一步继续当前效果。包括插入行动触发的响应、待选及新增插入行动。续跑随批次存档和撤销。队列为空时直接继续。只用于任务内。 |
 | `choose` | `choiceId`、`source`（`TargetSpec` 或非空选项数组）、`required`（布尔值）、`prompt`、`excludeChoiceId?`（先前待选的 `choiceId`）、`remember?`（`round`、`task`、`card` 或 `campaignHero`）、`oncePerOption?: boolean`。数组元素可用编号或 `{id, label, condition?}`，可加 `chooseSeat?`。只显示满足条件的选项。没有候选时跳过 |
 | `repeatChoice` | `prompt`、`chooseSeat?`（与显式选项的 `choose` 相同）、`options`（1–32 个 `{id, label, condition?, operations}` 对象）。每次只显示当前满足条件的选项。选中后完整执行该项操作，再重新检查条件并提示选择。跳过或没有选项时继续执行后续操作。战役任务中途结束时停止重选。各分支用 `condition` 检查费用和合法目标，并在 `operations` 内实际支付或消耗次数。投影与提交沿用普通效果待选。 |
@@ -733,7 +733,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `payOpponentScore` | 防守方指令牌在 `attack.beforeSurges` 的首步。打出且未被取消后，由防守方选择正整数胜利分，最多支付现有余额。双方计分等额转移，后续操作用 `storeAs` 指定的键引用实付值。无可支付点数或结果已锁定时不询问。 |
 | `transferScore` | `amount?`（正整数，默认 1），用于 `round.end` 或 `attack.declare`。将目标棋子所属座位的对手计分转给该座位，最多转移对手现有计分。省略目标时使用效果来源棋子。 |
 | `markOnce` | `key`、`scope`（`round`、`activation`、`attack` 或 `task`）、`per?`（`source` 默认、`group`、`shared`、`seat` 或 `effect`）、正整数 `limit`。`per: "group"` 按来源棋子的部署组共用次数，要求效果有棋子来源；各组独立计数。`per: "shared"` 在同一周期内让不同来源和效果定义按 `key` 共用次数。`per: "effect"` 在同一周期内按效果定义和 `key` 共用次数，不同来源的该效果实例共用次数。`per: "seat"` 额外区分使用方，同一方的多个来源共用次数，对方单独计数。组内各效果使用同一个 `limit`。设为 `scope: "attack"` 时，每次攻击独立计数，子攻击也有自己的次数。未设置 `onSuccess` 时，达到上限会跳过本次效果中剩下的操作。设置 `onSuccess`（操作数组）时，只有成功计次才执行该分支，后续步骤继续。设置 `onSuccess` 后可另加 `targetRef`，按该引用解析出的单个目标实例独立计次，找不到或找到多个目标时跳过。用 `forEachTarget` 逐个处理标记物时，`targetRef` 可填 `iteration.target`。也可引用部署组，如 `activation.groupId`，用来做“每组每轮第一次”。攻击窗口的可选发动响应若首步是未配置 `onSuccess` 的共享攻击标记，达到上限时直接略过该响应。确认发动并执行到该步时才计次，跳过仍可询问下一来源。同一效果若另有前置待选，按实际首步判断。 `activation` 范围在没有棋子激活时仍可用。从上一激活结束到下一激活开始共用一次计数，首个激活之前也单独计数。 |
-| `recordAttackFlag` | `key`。可在宣告、骰池、掷骰、`attack.beforeSurges`、涌动、防御和伤害窗口登记本次攻击标记。攻击还在进行时，`effect.after` 响应也可以登记。 |
+| `recordAttackFlag` | `key`。可在宣告、骰池、掷骰、`attack.beforeSurges`、电、防御和伤害窗口登记本次攻击标记。攻击还在进行时，`effect.after` 响应也可以登记。 |
 | `emitStorySignal` | `id` 为剧情信号名，`figure?` 为发起棋子实例的上下文引用，例如 `attack.attacker`。省略 `figure` 时发出无发起棋子的信号。效果操作完成后按队列顺序处理。指定棋子但找不到实例，或任务已结束时跳过。 |
 | `revealStoryEvent` | 可填 `prompt`。任务结束前由指挥官方从带 `earlyReveal` 且尚未触发、跳过或提前公开的事件中选择一项。候选为空时直接继续。选中后通过 `story.revealedEvents` 公开说明，事件照常等待自己的触发条件。 |
 | `replaceAttackTarget` | 只用于 `attack.replaceTarget`。`target` 填棋子目标筛选或棋子引用。按当前武器、视线和射程重新检查。`ignoreRange?: true` 跳过原攻击射程检查，仍检查目标状态和视线。多个合法占格时由效果所属座位选择。 |
@@ -760,7 +760,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `discardRandomCommands` | 遭遇战中，从 `side` 指定方（`owner` 或 `opponent`）的可用指令手牌中随机公开弃置 `count` 张。不足时弃完，弃足才执行可选的 `onSuccess`。两种操作的 `count` 都是正整数。 |
 | `removeOpponentCommandDiscard` | 无参数。限遭遇战指令牌的 `card.commandPlay`。移除对手公开弃牌区内的可用指令牌实例，同时清除这些实例的借用资格。不触发弃牌，不撤回本轮已结算的效果。空堆仍继续后续操作。 |
 | `discardCommandTop` | 遭遇战中连续公开弃置对手牌堆顶的 `count` 张指令牌。遇到空堆或不可用的牌即停止。逐张触发弃牌，不触发抽牌。 |
-| `redrawSourceCommand` | 用于 `source.commandDiscardFor` 或 `source.commandRedrawOnDefeat` 的单操作效果。支付涌动或确认抽回后，从己方弃牌堆将原牌盖回手牌，保留其他弃牌顺序并触发抽牌窗口。 |
+| `redrawSourceCommand` | 用于 `source.commandDiscardFor` 或 `source.commandRedrawOnDefeat` 的单操作效果。支付电或确认抽回后，从己方弃牌堆将原牌盖回手牌，保留其他弃牌顺序并触发抽牌窗口。 |
 | `redrawCommandHand` | 遭遇战中由效果所属方按 `prompt` 选择一个阵营。该方将手中可用指令牌洗回指令牌堆，再私下抽 `count` 张，牌不足时抽完。两项均必填，张数为正整数。 |
 | `offerCommandDiscard` | 遭遇战中由对手选择是否从其指令牌堆顶连续公开弃置 `count` 张（正整数）。`prompt` 为必填写的提问。仅对手看到选项，不展示牌名。弃足才执行可选的 `onSuccess`，跳过或牌数不足时不弃牌并执行可选的 `onFailure`。不触发抽牌。 |
 | `inspectCommandHand` | 遭遇战中仅向效果所属方展示对手的指令手牌名称，默认确认后继续。可填 `mayDiscard: true` 允许查看者选择其中一张公开移到对手弃牌区。仅实际弃置后执行 `onSuccess` 操作数组，可用 `discardedCommand.cost` 读取费用。跳过或空手时不执行。 |
@@ -850,8 +850,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `allowRepeatSpecialAction` | 无参数。只用于激活开始时的 `active` 响应，且为唯一操作。本次激活中，当前棋子原本每次激活限用一次的付费特殊行动可用两次。仍须付费，攻击、每轮、整组和任务限制不变。 |
 | `allowMultipleAttacks` | `target`（本次激活中的棋子）、`minDamage?`（当前伤害下限，整数 ≥ 1） |
 | `replaceDefeat` | 非空 `operations`。取消本次击败，按顺序执行替代操作 |
-| `forceAttackMiss` | 无参数。用于 `attack.declare`、`attack.surgeSpend` 或 `attack.surgeResolve`，使本次攻击失手。骰池、掷骰、花费涌动和独立于命中的效果照常结算，主目标攻击伤害为零，伤害附带的状态、爆炸、顺劈均不触发。攻击骰卡的 `tally.hit` 为 `false`，`missReason` 为 `"effect"` |
-| `requireAttackAccuracy` | `amount`（正整数或数值引用）。在 `attack.resolve` 提高本次攻击的命中精度门槛。多项取最高值。远程攻击同时满足测得距离，近战攻击可因这项效果检查精度。用最终精度判定，包括骰面、修正和已购买的涌动。 |
+| `forceAttackMiss` | 无参数。用于 `attack.declare`、`attack.surgeSpend` 或 `attack.surgeResolve`，使本次攻击失手。骰池、掷骰、花电和独立于命中的效果照常结算，主目标攻击伤害为零，伤害附带的状态、爆炸、顺劈均不触发。攻击骰卡的 `tally.hit` 为 `false`，`missReason` 为 `"effect"` |
+| `requireAttackAccuracy` | `amount`（正整数或数值引用）。在 `attack.resolve` 提高本次攻击的命中精度门槛。多项取最高值。远程攻击同时满足测得距离，近战攻击可因这项效果检查精度。用最终精度判定，包括骰面、修正和已购买的电。 |
 | `replaceDamage` | 只用于 `attack.damage`。填 `resource: "zero"` 把主目标净伤害置零，填 `resource: "strain"` 把棋子主目标的净伤害等量改成疲劳，溢出按疲劳规则转成伤害。替代后主目标没有受伤时，爆炸和顺劈不触发。按时点顺序采用第一笔伤害替代 |
 | `chooseTargets` | `target`、`maxCount`（1–256，或仅在 `attack.after` 填 `"printedAttackDice"`，按在场攻击者当前面的基础攻击骰数，选骰池取可选数量，不算临时增减）、`storeAs`、`prompt`。默认所属座位逐个选择。棋子选项的 `cell` 为底座锚点。用 `<storeAs>.count` 读取选择时的数量，后续目标离场不扣减。若目标为棋子（`objectKind: "figure"`），可用 `chooseSeat: "opponent"` 让对手从双方都可见的候选中选择。敌友关系仍按效果所属座位计算。已选项不再出现，可以随时跳过剩余选择。将选中编号存为数组，可用于 `context` 选择器。无选择时存空数组 |
 | `forEachTarget` | `target`、`limit`（1–256）、非空 `operations`、`order?`（`selection` 或方向）。默认按实例编号处理。`order` 填 `north`、`south`、`east` 或 `west` 时，从最靠这一边的目标开始，占多格的看最靠边的一格。用 `order: "selection"` 时，`target` 必须是带 `selector` 的 `context`，按引用数组的顺序处理仍符合筛选的目标。 |
@@ -886,13 +886,13 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `selectOpenDeploymentGroups` | `unitDefIds`、`count`、`prompt`，可选 `sharedSlotUnitDefIds`、`maxCopies`、`maxCopiesByUnitDefId`。在 `mission.start` 由 p1 私下选自选部署组。名单内的非唯一单位共占一个名额。 |
 | `reserveDeploymentGroups` | `reservationId`、`unitDefIds`、`maxTotalCost`、`prompt`，可选 `noReinforce`、`noRedeploy`、`maxCopiesByUnitDefId`。在 `mission.start` 给 p1 私下选择部署组，总费用不能超过上限。 |
 | `reserveDeploymentBatches` | `reservationIds`（至少两项且互不重复）、`unitDefIds`、`minBatchCost`、`maxBatchCost`、`maxTotalCost`、`prompt`，可选 `noReinforce`、`noRedeploy`、`maxCopiesByUnitDefId`。在 `mission.start` 给 p1 分批秘密预留部署组。 |
-| `openDeploymentWindow` | `regionId?`、`allowInactiveRegion?`、`unitDefIds?`、`excludeUnitDefIds?`、`maxGroups?`、`allowReinforcement?`、`exhaustGroups?`、`strictRegion?`、`maxTotalCost?`、`optionalDeployment?`、`deploymentDiscount?`。从效果时点打开 p1 的剧本部署窗口。原有字段沿用 `deploy.openWindow`。开窗时将 `maxTotalCost` 数值表达式求值为非负整数，例如指挥官方效果可读 `{"sum":[{"ref":"threat-level"},2]}`。候选按费用响应后的可支付结果筛选。每次完整落位累计实际扣除的威胁。花费上限适用于窗口内的部署及允许的增援，随窗口保存和撤销。`optionalDeployment: true` 将本窗口的整组部署标为可选部署，默认 false。`deploymentDiscount` 填 `{"amount":1,"tagsAny":["侦察","守卫"]}` 这样的对象。减费点数为正整数，标签数组至少一项。每个符合任一标签的整组部署在本窗口内减费一次。与其他费用修正合计后最低为 0。增援和涌动支付沿用各自费用。 |
+| `openDeploymentWindow` | `regionId?`、`allowInactiveRegion?`、`unitDefIds?`、`excludeUnitDefIds?`、`maxGroups?`、`allowReinforcement?`、`exhaustGroups?`、`strictRegion?`、`maxTotalCost?`、`optionalDeployment?`、`deploymentDiscount?`。从效果时点打开 p1 的剧本部署窗口。原有字段沿用 `deploy.openWindow`。开窗时将 `maxTotalCost` 数值表达式求值为非负整数，例如指挥官方效果可读 `{"sum":[{"ref":"threat-level"},2]}`。候选按费用响应后的可支付结果筛选。每次完整落位累计实际扣除的威胁。花费上限适用于窗口内的部署及允许的增援，随窗口保存和撤销。`optionalDeployment: true` 将本窗口的整组部署标为可选部署，默认 false。`deploymentDiscount` 填 `{"amount":1,"tagsAny":["侦察","守卫"]}` 这样的对象。减费点数为正整数，标签数组至少一项。每个符合任一标签的整组部署在本窗口内减费一次。与其他费用修正合计后最低为 0。增援和电支付沿用各自费用。 |
 | `setDeploymentGroupRestrictions` | `groupRef` 或 `target`、`noReinforce?`、`noRedeploy?`、`duration`（`round` 或 `task`）。按部署组实例临时禁止增援或全灭后重新部署，周期结束自动清除。可在任务事件（`mission.event`）发生后为已有组设置限制。附属牌在 `group.attached` 时只填 `groupRef: "source.attachedGroup"` 和 `duration: {"type":"attachment"}` 指定对象和周期，离开该组后失效。 |
 | `showDeploymentRoster` | 无参数。战役中在 `interact.supplyDraw` 或 `card.draw` 通过公开日志一次性展示指挥方部署手牌及预备组的单位名，保留同名副本。已上场组不展示，牌位、部署资格和可见范围不变。 |
 | `revealOpenDeploymentGroups` | 无参数。仅用于 `mission.start`。公开指挥方本任务已选定及后续新增的开放部署组，包括额外开放组。各席可见组、棋子及组上标记。选择过程、剧本预备组和另行预留的组仍保密。不会改变费用和部署资格。 |
 | `setOpenDeploymentEligibility` | 仅任务开始时点使用。`ignoreRosterExclusions?` 临时忽略本任务的阵容限制，`ignoreTags?` 忽略场景配置的开放部署组标签限制。 |
 | `createDeploymentGroup` | `unitDefId`、`owner`（`p1` 或 `p2`）、`label?`。按单位定义创建备战区部署组，沿用模式和任务阵容限制。 |
-| `deployWithSurge` | `groupRef`（部署组或 `choose` 选项引用）、`costKind`（`deploy` 或 `reinforce`）、`chooseDeploymentPoint?`（布尔值）。只能用于攻击涌动窗口，按单位部署或增援费用从本次攻击剩余涌动中支付，不扣威胁。 |
+| `deployWithSurge` | `groupRef`（部署组或 `choose` 选项引用）、`costKind`（`deploy` 或 `reinforce`）、`chooseDeploymentPoint?`（布尔值）。只能用于攻击中花电的时点，按单位部署或增援费用从本次攻击剩余电中支付，不扣威胁。 |
 | `deployCompanion` | `unitDefId`（单棋子单位定义）、`owner`（主人棋子目标）、`placement?`（`adjacent` 或 `heroSpace`）、`sharedActivationWith?`（共享激活的单位定义编号，非空数组）。部署组记录主人棋子编号 |
 | `placeSharedCompanion` | 战役 `mission.event` 专用。`unitDefId` 指定单枚单格同伴，`sharedActivationWith` 列出与之共享激活的单位定义编号，至少一个。所属座位在已启用且公开的部署区首格或有效标记部署点中选格，允许与棋子同格。没有合法点或同定义同伴在场时略过。 |
 | `deploySeatCompanion` | `unitDefId`（单棋子单位定义）。在战役开场部署一枚所属座位的同伴。也可作为公开场上牌的 `effect.activate` 首步，在指挥官方的可选部署期间重新部署。 |
@@ -943,19 +943,19 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `move` 用 `TargetSpec` 选格时，先按规则筛选，再列出能沿合法路线抵达且能容纳完整底座的终点。没有候选时跳过操作。坐标数组从起点后的第一步开始。省略 `mode` 时按自愿移动处理，`points` 是可花的移动点。`voluntarySpaces` 按经过的格数计算上限，忽略困难地形和敌方占格的额外移动点费用，`destination` 为玩家待选时可用 `@skip` 走零格。它仍受通行边、地形和占格限制，眩晕或本次激活已被推离时继续后续效果而不移动。`push` 按走过的格数计算上限，困难地形和敌方占格均按一步计。推动仍受通行边、地形和占格限制，大底座只可正交平移。两种方式均逐步触发离格和进格，不扣激活的行动数和移动点。省略 `points` 时使用棋子的当前速度。
 - `move.mode: "exactSpaces"` 要求 `points` 为 1 到 256 的整数，`destination` 为 `{kind: "playerChoice", objectKind: "space"}`，可用目标条件筛最终落点。服务器逐步列出能走满且合法结束的路线，允许经过占格。选齐后一次移动，逐格登记触发，不扣行动和移动点。受移动限制或无完整路线时跳过。只有显式配置 `optional: true` 才在第一步提供跳过。此模式不接受 `allowStay`。
 - `move.choosePath: true` 让玩家逐格选路线，配 `mode: "voluntarySpaces"` 和 `destination.kind: "playerChoice"`。不填时玩家只选终点，服务器走最短路线，遇到棋子会绕开。经过格子才触发的能力（推开、伤到途中的棋子）要填它。每步只列剩余步数内还能合法停下的格，允许经过占格。当前格能停时多一项 `finish`“停在这里”，第一步可以跳过。选完后一次移动，逐格登记触发。此选项不接受 `allowStay`。例：`{"type": "move", "target": {"kind": "self"}, "mode": "voluntarySpaces", "points": 3, "choosePath": true, "destination": {"kind": "playerChoice", "objectKind": "space"}}`。
-- `insertAction` 在本批次后续规则和正在进行的攻击结算完毕后，按入队顺序给棋子控制方发 `action.inserted` 待选。无合法选项时自动略过。省略 `actionKind` 时可在移动和攻击之间选一次。移动使用指定点数，省略时用棋子的当前速度。攻击沿用当前单位面及普通攻防待选，可指定一个合法的棋子或可攻击物件（标记物和门）。提供 `attack` 时，本次插入攻击临时使用该定义；`weapon` 可筛选携带武器的近战或远程类型、定义编号、桌面实例、当前攻击的 `attack.weapon` 或效果来源武器的 `source.card`，且只能用于没有临时攻击定义的 `attack`。`surges` 可覆盖单位当前面的涌动能力。只有存在合法攻击目标时才提供攻击选项，候选检查会应用本次攻击的 `attackModifiers.suppressAbilities`。
+- `insertAction` 在本批次后续规则和正在进行的攻击结算完毕后，按入队顺序给棋子控制方发 `action.inserted` 待选。无合法选项时自动略过。省略 `actionKind` 时可在移动和攻击之间选一次。移动使用指定点数，省略时用棋子的当前速度。攻击沿用当前单位面及普通攻防待选，可指定一个合法的棋子或可攻击物件（标记物和门）。提供 `attack` 时，本次插入攻击临时使用该定义；`weapon` 可筛选携带武器的近战或远程类型、定义编号、桌面实例、当前攻击的 `attack.weapon` 或效果来源武器的 `source.card`，且只能用于没有临时攻击定义的 `attack`。`surges` 可覆盖单位当前面的电能力。只有存在合法攻击目标时才提供攻击选项，候选检查会应用本次攻击的 `attackModifiers.suppressAbilities`。
 - `insertAction` 填 `actionKind: "additional"` 时，只给当前正常激活的棋子追加一次通用行动。沿用本次激活的攻击和能力限次，不扣原有行动余额。后续操作用 `waitForInsertedActions` 等待选择、跳过及整项结算结束。
 - `insertAction` 填 `actionKind: "general"` 时，棋子控制方可以选择一次合法的移动、攻击、互动、休息或特殊行动，也可以跳过。`moveAttackSpecial` 沿用此流程，只允许移动、攻击、特殊行动或跳过，不能互动或休息。`attackSpecial` 只允许攻击、特殊行动或跳过。特殊行动使用由该棋子支付一个行动的 `effect.activate`，沿用效果的条件、费用和限次。行动、后续待选和追加攻击结算完毕后，恢复原轮次流程。组激活次数不受影响。
-- `insertAction` 和 `extraAttack` 可带 `attackModifiers`。其中 `accuracy`、`pierce`、`surge` 是可选的非负整数，`damage` 是可选整数。`attackDice` 和 `defenseDice` 分别把非空列表中的骰加到本次攻击的骰池。`surges` 将非空列表中的涌动能力附加到本次攻击，保留武器或单位面的能力。精度和伤害修正参与本次攻击结果，`surge` 计入本次可用的涌动，穿透修正参与伤害结算。`blast` 是可选的非负整数，直接给本次攻击附加爆炸，与涌动购买的爆炸值相加，沿用攻击伤害门槛和关键词取消规则。这些修正只作用于该次攻击，纯移动的 `insertAction` 不可带此字段。两种操作沿用现有攻击待选。
+- `insertAction` 和 `extraAttack` 可带 `attackModifiers`。其中 `accuracy`、`pierce`、`surge` 是可选的非负整数，`damage` 是可选整数。`attackDice` 和 `defenseDice` 分别把非空列表中的骰加到本次攻击的骰池。`surges` 将非空列表中的电能力附加到本次攻击，保留武器或单位面的能力。精度和伤害修正参与本次攻击结果，`surge` 计入本次可用的电，穿透修正参与伤害结算。`blast` 是可选的非负整数，直接给本次攻击附加爆炸，与电购买的爆炸值相加，沿用攻击伤害门槛和关键词取消规则。这些修正只作用于该次攻击，纯移动的 `insertAction` 不可带此字段。两种操作沿用现有攻击待选。
 - `attackModifiers.removeAttackDie` 是可选布尔值，默认 `false`。设为 `true` 时，先处理本次攻击的骰池效果，再由攻击者用现有 `effect` 待选选一颗攻击骰移除。攻击骰池已空时直接继续。移除后即使没有任何骰，也按剩余修正结算。
 - `attackModifiers.clearDefenseDice` 是可选布尔值，默认 `false`。设为 `true` 时，本次插入攻击的防御骰池为空。单位和物件的防御骰、`attackModifiers.defenseDice` 及响应增加的防御骰均不入池。掷骰前查询防御骰数返回 0。固定格挡和其他攻防响应继续结算。两侧骰池都为空时，按剩余修正结算。
 - `extraAttack` 和 `insertAction` 的 `attackModifiers` 可指定 `fixedAccuracy`（正整数），本次远程攻击以该值代替距离作为精度要求，其他精度下限仍生效。`figureSightRegionId` 可填当前剧本区域编号，远程攻击对该区域内的棋子占格视为有视线。区域不存在或占格在区域外时照常检查视线。友敌、隐藏和目标限制不变，门和标记物不享受该视线例外。
 - `attackModifiers.ignoreFigureBlockers` 是可选布尔值，默认 `false`。`extraAttack` 和 `insertAction` 设为 `true` 时，本次攻击的候选预检、选目标和确认视线均忽略棋子遮挡。墙、关门和地形照常遮挡，后续攻击重新判断视线。
 - 指定使用者、无固定阶段的指令牌在 `card.commandPlay` 可配置正数行动费用和 `cost.countsAsAttack: true`。公开前检查使用者本次激活的攻击额度和首步追加攻击的合法目标。成功支付后只占一次攻击额度，取消不占用。
-- `attackModifiers.suppressAttackerAbilities` 为可选布尔值，默认关闭。打开时，该次攻击的目标预检和攻防响应跳过攻击棋子自身的单位和卡牌能力，且不再提供自身的涌动能力。此时仅可购买本次攻击由 `attackModifiers.surges` 明确授予的涌动，禁止使用涌动的状态仍生效。防守方能力、其他棋子的支援和状态仍可结算。
+- `attackModifiers.suppressAttackerAbilities` 为可选布尔值，默认关闭。打开时，该次攻击的目标预检和攻防响应跳过攻击棋子自身的单位和卡牌能力，且不再提供自身的电能力。此时仅可购买本次攻击由 `attackModifiers.surges` 明确授予的电，禁止使用电的状态仍生效。防守方能力、其他棋子的支援和状态仍可结算。
 - `attackModifiers.suppressAbilities` 是可选布尔值，默认 `false`。设为 `true` 时，本次 `extraAttack` 或插入攻击不发现攻击和防御窗口的内容效果响应。候选预查同样忽略这些响应提供的射程和视线扩展；没有合法目标时跳过该攻击。它只作用于这次攻击，攻击目标和攻击骰仍按普通流程校验和结算。
-- `insertAction` 和 `extraAttack` 可同时填 `weapon` 与 `attackType`，不可同时提供临时 `attack` 或 `attackFrom`。服务器按 `weapon` 选取原武器实例，再将本次攻击类型改为 `attackType`。攻击骰、重掷次数、涌动能力及改装归属均沿用该实例。
-- `attackFrom: "defeat.figure"` 用于 `figure.defeated` 的插入攻击，`actionKind` 填 `attack` 或 `moveThenAttack`，省略 `attack`。攻击借用事件棋子击败前单位面的攻击类型和骰池，包含该面声明的选骰规则。涌动能力由 `surges` 或行动棋子的当前单位面决定。攻击按借用类型的默认距离规则结算。没有单位面骰池时跳过整个插入行动，可先用 `compare` 检查 `defeat.hasAttack` 为 `true`，再提供可选付费。
+- `insertAction` 和 `extraAttack` 可同时填 `weapon` 与 `attackType`，不可同时提供临时 `attack` 或 `attackFrom`。服务器按 `weapon` 选取原武器实例，再将本次攻击类型改为 `attackType`。攻击骰、重掷次数、电能力及改装归属均沿用该实例。
+- `attackFrom: "defeat.figure"` 用于 `figure.defeated` 的插入攻击，`actionKind` 填 `attack` 或 `moveThenAttack`，省略 `attack`。攻击借用事件棋子击败前单位面的攻击类型和骰池，包含该面声明的选骰规则。电能力由 `surges` 或行动棋子的当前单位面决定。攻击按借用类型的默认距离规则结算。没有单位面骰池时跳过整个插入行动，可先用 `compare` 检查 `defeat.hasAttack` 为 `true`，再提供可选付费。
 - `actionKind: "moveThenAttack"` 可先移动再攻击。`cell:x:y` 先结算移动及行动后效果，再按新位置和当时状态开始攻击。有合法目标时可选 `attack` 原地攻击，`pass` 跳过整段。移动后无合法目标时结束插入行动。
 - 已支付行动的特殊效果可用 `insertAction` 配置 `actionKind: "attack"`、`countsAsAttack: true`。棋子须正在激活，且符合当前的攻击额度、行动限制与目标规则。确认合法目标格时占用攻击额度，剩余行动数沿用效果扣费后的值。跳过或攻击目标未确认时保留额度。`countsAsAttack` 和 `countsAsAction` 二选一。可先使用 `move.mode: "voluntarySpaces"` 按格数移动，再给出这个攻击待选。 `countsAsAction` 在开始攻击时才扣行动，同样看剩余行动、攻击额度和合法目标。首步是这种计费攻击的主动能力，打不了时不列出。
 - `action.inserted` 待选可提供 `cell:x:y`（合法终点）、`attack`（进入普通攻击流水线）或 `pass`（跳过）。只有选择方能看到选项，使用 `choice.resolve` 提交。完成后执行行动后钩子，再处理下一项插入行动或恢复原流程。插入行动不占用行动数、已有移动点或激活标记。`countsAsAction: true` 只适用于攻击，选择攻击时按普通攻击行动校验并消耗当前激活的一个攻击行动。待选和结果随触发批次一并保存和撤销。
@@ -981,7 +981,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 战役 `mission.event` 可用 `source.companion.<unitDefId>` 引用效果座位在场的共享同伴，包括由棋子部署的同伴。`placeSharedCompanion` 放出的组带 `seatCompanion: true` 和 `sharedActivationWith`，没有独立激活标记。之后可用带共享激活的 `deployCompanion` 重新部署。选点沿用 `effect` 待选和选项的 `cell`。
 - `deploySeatCompanion` 由效果所属座位选择启用的部署点和最近的合法格。可选部署指允许部署的状态阶段，或标有 `optionalDeployment: true` 的剧本窗口。剧本窗口指定部署区时沿用该区和 `allowInactiveRegion`，`strictRegion` 要求整个底座都在区内。没有候选时略过效果并保留费用。重新部署在确认落点后用同定义的新棋子替换原棋子。该组在 `View.groups` 中带 `seatCompanion: true`。
 - 公开牌和附属牌可用 `source.companion.<unitDefId>` 引用本方在场的同定义座位同伴。用 `source.companionGroup.<unitDefId>` 引用其组，可交给 `readyGroup.groupRef`。使用 `insertCompanionActivation`，用 `hostScope: "friendly"` 和 `unitDefId` 调度。座位同伴有一枚独立激活标记，结束激活时用掉，重置后可再次插入。常规激活和威胁部署候选排除该组。
-- 共享同伴可随本方匹配的任意组激活。常规和插入的小组激活均在组开始时登记在场同伴。后来入场的同伴从下一次匹配的组激活起才登记。每个登记的同伴可在本次组激活中选一次，行动顺序由所属座位决定。共享同伴在匹配的组激活中攻击时可借该组单位面的基础涌动和该单位定义的结构化涌动。效果以实际攻击的同伴为来源。
+- 共享同伴可随本方匹配的任意组激活。常规和插入的小组激活均在组开始时登记在场同伴。后来入场的同伴从下一次匹配的组激活起才登记。每个登记的同伴可在本次组激活中选一次，行动顺序由所属座位决定。共享同伴在匹配的组激活中攻击时可借该组单位面的基础电和该单位定义的结构化电。效果以实际攻击的同伴为来源。
 - `insertGroupActivation` 可在 `round.start` 或 `activation.groupEnd` 运行。`round.start` 从本方公开、在场且可用的部署组中选择一组，所有轮初钩子跑完后立即开始其完整激活。`activation.groupEnd` 的棋子来源只在本组结束时执行。填写 `unitIds` 或 `tagsAny` 时，满足任一编号或标签即可，且仍须满足 `target` 和费用筛选。`optional: true` 提供跳过。选中的组只有一枚可行动棋子时直接开始。多于一枚时，`activation.figureId` 为空，控制方从 `action.available` 的 `activation.figure` 候选中选择首枚。选定后沿用普通行动和组内切换流程，整组结束后消耗一个激活标记。轮初插入激活结束后按正常激活顺序继续，组末插入激活结束后再让下一方行动。
 - 仅在 `activation.groupEnd`，`insertGroupActivation` 可设非负整数 `maxCombinedCost`，按刚结束的组和候选组的单位部署费用之和筛选，包含上限。另设 `samePrintedName: true` 时两个单位的牌面名称必须完全相同。两项限制和已有的候选条件一起生效。
 - 轮初的 `insertGroupActivation` 填 `storeAs: "key"` 时，同一效果的后续操作等本次整组激活及组末响应和插入行动结算完再执行。读取 `key.groupId` 可得到所选部署组实例编号。未选组时该值为空，后续操作立即执行。读取 `key.status` 可区分 `completed`（整组结束）、`skipped`（未选、失效或被移除）和 `missionEnded`（等待期间任务结束）。任务提前结束时在奖励结算前执行后续操作。可接 `finishAgenda` 处理来源议程。等待跨操作保存，撤销回到该步之前。
@@ -1101,7 +1101,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 `status.deploy` 和 `status.reinforce` 可传 `chooseCells: true` 并省略坐标和 `regionId`。费用确定后，指挥官方从 `story.placeCell` 的 `options[].cell` 高亮本次可选格，按 `optionId` 逐枚确认。单一候选自动选。整组选完才摆放和扣费，可整批撤销。
 
-剧本可选填正整数 `script.optionalDeploymentMinHeroDistance`。状态阶段部署和标为 `optionalDeployment: true` 的剧本窗口部署，底座每格到任一在场英雄的数格距离都不得小于此值。按当前门、墙和地形计算，无法数到的格不受限。先排除过近的格，再找最近合法位置。自动部署、指定坐标、逐枚选格和可选部署期间的指挥方同伴部署均适用。开场剧情同伴、增援、非可选窗口、剧情直接部署和涌动部署不受限。省略时沿用原规则。
+剧本可选填正整数 `script.optionalDeploymentMinHeroDistance`。状态阶段部署和标为 `optionalDeployment: true` 的剧本窗口部署，底座每格到任一在场英雄的数格距离都不得小于此值。按当前门、墙和地形计算，无法数到的格不受限。先排除过近的格，再找最近合法位置。自动部署、指定坐标、逐枚选格和可选部署期间的指挥方同伴部署均适用。开场剧情同伴、增援、非可选窗口、剧情直接部署和电部署不受限。省略时沿用原规则。
 
 剧本可设 `script.statusPlacementAnywhere: true`，让状态阶段的部署和增援在整张当前地图选空格。先结算费用窗口，再为 p1 逐枚发 `story.placeCell` 待选。默认朝向的选项编号为 `"x,y"`，单一候选自动选。选完才摆放和扣威胁。指定 `cells` 或 `cell` 时也检查底座、地形、占位和阻挡边。此配置下省略 `regionId`，通常只提交 `groupId` 即可。费用与落点待选同批恢复和撤销。
 
@@ -1161,33 +1161,33 @@ type AttackSteps = {
 
 `steps.others` 按结算顺序列出本次攻击中因爆炸、顺劈或效果实际受伤的其他棋子、标记物和门。主目标和实际伤害为 0 的对象不列。只有棋子带 `figureId`。名称和伤害与当时的战报一致，看不到该条战报、物件或标记正面的席位收不到该条明细。预览不预记伤害，旧骰卡不补写。独立于攻击的效果只写战报。
 
-`damage.net` 是结算伤害，可能被后续效果替换。主目标实际承伤读 `damageSuffered`，生命读 `target`。确认涌动花费后，后续重掷不改变已结算的涌动。
+`damage.net` 是结算伤害，可能被后续效果替换。主目标实际承伤读 `damageSuffered`，生命读 `target`。确认电花费后，后续重掷不改变已结算的电。
 
 场景可填 `attackOverrides: [{unitDefId, seat?, tracker?: {id, value}, attack, surges?}]`。按单位编号、可选阵营和公开计数器的当前值匹配，同一棋子命中多条时用最后一条。合法目标和宣告使用临时攻击定义，并在本次攻击内保存该定义。 `surges` 省略时沿用单位当前面的能力，空数组可清空单位面自带能力。
 
-攻击覆盖可填 `unarmed: true`，只在战役英雄手上没有可用武器时生效。装备牌翻至暗面或停用后按徒手攻击，拿回后自动换回武器。需要再按剧情限定时可加 `tracker`。`attack` 使用近战、相邻范围和两颗固定攻击骰，内容包填写对应的骰子编号。可攻击目标限相邻敌对棋子，`action.available` 中的攻击标签为“徒手攻击”，客户端仍提交 `attack.declare`。省略 `surges` 时从空的能力列表开始。剧本可在 `attack.beforeDeclare` 检查 `attack.unarmed`，用 `test` 和 `addSurge` 在检定通过时给本次攻击增加涌动能力。
+攻击覆盖可填 `unarmed: true`，只在战役英雄手上没有可用武器时生效。装备牌翻至暗面或停用后按徒手攻击，拿回后自动换回武器。需要再按剧情限定时可加 `tracker`。`attack` 使用近战、相邻范围和两颗固定攻击骰，内容包填写对应的骰子编号。可攻击目标限相邻敌对棋子，`action.available` 中的攻击标签为“徒手攻击”，客户端仍提交 `attack.declare`。省略 `surges` 时从空的能力列表开始。剧本可在 `attack.beforeDeclare` 检查 `attack.unarmed`，用 `test` 和 `addSurge` 在检定通过时给本次攻击增加电能力。
 
 场景可填 `attackRedirects: [{unitDefId, strain, healthyOnly?}]`，让该单位的同阵营英雄可替它成为攻击目标。`healthyOnly: true` 时负伤的英雄不能替。服务器要求英雄在场、与原目标相邻，且该英雄的占格对本次攻击合法。防守方在 `attack.redirect` 中选择一个替代占格或保留原目标。替代者立即承受指定疲劳，再以它为目标继续宣告。装备与防御都按实际目标计算。疲劳、占格选择和这次攻击一起撤销。
 
 `attack.declare` 由当前激活的棋子使用。宣告成功扣 1 个攻击行动。非英雄每枚棋子每次激活只能花 1 个行动攻击。激活中的 `attack.declare` 和手动 `attack.roll` 共用这个额度。英雄有剩余行动时可以再次攻击。效果给的额外攻击按效果规则处理。目标省略时，只有一个合法目标就直接选择，有多个就发出待选。大型棋子的合法占格有多个时，攻击者选一格。距离和视线都以指定格计算。
 
-战役英雄用场上的武器时，按牌实例选定本次攻击的类型、骰池和涌动能力。普通攻击的 `action.available[].weapons` 给出 `{cardId, label, targetIds}`，原 `targetIds` 汇总各武器的合法目标。`attack.declare.weaponCardId` 填房间牌实例编号。省略时，服务器自动使用唯一可攻击该目标的武器，有多个合法选项则先发 `attack.weapon` 待选。待选的选项编号就是武器牌实例编号。自动掷骰的 `weaponCardId` 记录所选实例。
+战役英雄用场上的武器时，按牌实例选定本次攻击的类型、骰池和电能力。普通攻击的 `action.available[].weapons` 给出 `{cardId, label, targetIds}`，原 `targetIds` 汇总各武器的合法目标。`attack.declare.weaponCardId` 填房间牌实例编号。省略时，服务器自动使用唯一可攻击该目标的武器，有多个合法选项则先发 `attack.weapon` 待选。待选的选项编号就是武器牌实例编号。自动掷骰的 `weaponCardId` 记录所选实例。
 
-插入攻击也可选武器。临时攻击和任务攻击覆盖优先。没有配置可用武器时沿用单位当前面或任务覆盖。`weapon: "attack.weapon"` 复用当前攻击实际选定的武器牌实例，供嵌套攻击和插入攻击继续使用同一把武器。`attackType` 可改变该武器仅用于本次攻击的类型，攻击骰、重掷次数、涌动能力和改装仍取自原实例。武器牌在攻击时只对本次使用的武器生效。攻击者的改装只在使用其已装配武器时生效。防守参战者的改装在防御窗口按其所持英雄的已装配武器发现。效果可以读取 `attack.weaponCardId` 和 `attack.weaponOwnedCardId`，分别取得房间牌实例和存档持有实例。合法目标检查也可读取这两个字段。
+插入攻击也可选武器。临时攻击和任务攻击覆盖优先。没有配置可用武器时沿用单位当前面或任务覆盖。`weapon: "attack.weapon"` 复用当前攻击实际选定的武器牌实例，供嵌套攻击和插入攻击继续使用同一把武器。`attackType` 可改变该武器仅用于本次攻击的类型，攻击骰、重掷次数、电能力和改装仍取自原实例。武器牌在攻击时只对本次使用的武器生效。攻击者的改装只在使用其已装配武器时生效。防守参战者的改装在防御窗口按其所持英雄的已装配武器发现。效果可以读取 `attack.weaponCardId` 和 `attack.weaponOwnedCardId`，分别取得房间牌实例和存档持有实例。合法目标检查也可读取这两个字段。
 
-攻击骰取自本次使用的武器或攻击定义，棋子的防御骰取自当前面。攻击物件时按物件的 `attackable` 校验阵营，掷防御骰并加上固定格挡（见第 12 节）。服务器保存骰面。专注加一颗指定绿骰并消费。重掷时由攻击者选择骰子，每颗骰最多重掷一次。涌动待选展示每个能力的花费、预计结果和剩余涌动。攻击者可结束重掷或涌动花费。
+攻击骰取自本次使用的武器或攻击定义，棋子的防御骰取自当前面。攻击物件时按物件的 `attackable` 校验阵营，掷防御骰并加上固定格挡（见第 12 节）。服务器保存骰面。专注加一颗指定绿骰并消费。重掷时由攻击者选择骰子，每颗骰最多重掷一次。电待选展示每个能力的花费、预计结果和剩余电。攻击者可结束重掷或电花费。
 
-精度不足或完全闪避时未命中。服务器先从格挡中扣掉穿透，再计算净伤害。同一击购买多项爆炸或顺劈时，各自加总。爆炸按指定格查相邻棋子和有生命的可攻击物件；棋子与同格标记物视为相邻，门只与其共边的格相邻。顺劈有合法的其他目标时，攻击者可选择一个或跳过，即使只有一个候选。爆炸、顺劈和涌动附带状态都要求主目标实际受到至少 1 点伤害，按伤害替代以后的结果算。伤害被改成 0，或改成疲劳后没有溢出成伤害，都不触发，也不再问顺劈目标。牌面单独写明的效果照常。战役英雄每次攻击可花 1 个涌动使用一次通用恢复，恢复 1 点疲劳。恢复伤害和疲劳可以在未命中时结算。 门为主目标且实际受伤时，爆炸只影响与门共边格内的棋子和可受伤物件，包括攻击者自己。门被摧毁时沿用命中前的门边。跨格目标只结算一次。
+距离不足或结算后仍有大防御时未命中。服务器先从格挡中扣掉穿透，再计算净伤害。同一击购买多项爆炸或顺劈时，各自加总。爆炸按指定格查相邻棋子和有生命的可攻击物件；棋子与同格标记物视为相邻，门只与其共边的格相邻。顺劈有合法的其他目标时，攻击者可选择一个或跳过，即使只有一个候选。爆炸、顺劈和电附带状态都要求主目标实际受到至少 1 点伤害，按伤害替代以后的结果算。伤害被改成 0，或改成疲劳后没有溢出成伤害，都不触发，也不再问顺劈目标。牌面单独写明的效果照常。战役英雄每次攻击可花 1 点电使用一次通用恢复，恢复 1 点疲劳。恢复伤害和疲劳可以在未命中时结算。 门为主目标且实际受伤时，爆炸只影响与门共边格内的棋子和可受伤物件，包括攻击者自己。门被摧毁时沿用命中前的门边。跨格目标只结算一次。
 
 `attack.declare.cell` 指定目标的合法占格。同格有多种攻击位置时仍须选择。直接宣告已经在页面确认，服务端不再问。插入行动、追加攻击和指令牌引出的攻击，在武器、目标和位置选定后先停在 `attack.confirm`。选 `attack` 才继续扣行动和攻击额度、处理响应及强化标记。有其他武器、目标或位置可选时可用 `back` 重选。原有的放弃入口不变。中断后重新选格不再确认。
 
 `attack.weapon`、`attack.target`、`attack.cell`、`attack.confirm`、`attack.dice`、`attack.powerMarker` 和 `attack.redirect` 待选的 `action.choice.attack?: {attackerFigureId, target?: {kind, id}, weaponCardId?, cell?: {x, y}}` 只给已经确定的信息。等待方也能看到，攻击者或目标不可见时省略。回答方的 `attack.target` 选项另带 `target: {kind, id}`。在这些待选中调用 `QueryAttackPreview` 时沿用当前攻击的武器、骰子和效果修正。逐颗选骰仍用待选回答。
 
-攻击中的能力选项可带三项提示，只发给回答席。掷骰后、花涌动前的 `maxDamage` 按当前骰面和可见的涌动能力取最大净伤害，未计入这次尚未选择的能力、后续重掷和伤害替代。攻击方选择附加爆炸或顺劈时，`blastTargets` 列出当前可能波及的可见目标，`cleaveTargets` 列出当前可选的可见目标。空数组表示当前没有目标，省略表示未给提示。最终范围按实际结算。
+攻击中的能力选项可带三项提示，只发给回答席。掷骰后、花电前的 `maxDamage` 按当前骰面和可见的电能力取最大净伤害，未计入这次尚未选择的能力、后续重掷和伤害替代。攻击方选择附加爆炸或顺劈时，`blastTargets` 列出当前可能波及的可见目标，`cleaveTargets` 列出当前可选的可见目标。空数组表示当前没有目标，省略表示未给提示。最终范围按实际结算。
 
-只有回答席收到选项和 `purpose`。通用待选可用它区分重掷、改骰和防御骰处理。指向格子的选项给本席可见的 `cell`。互动选项指向在地标记时另带 `tokenId`，被携带的标记和棋子目标不带这个字段。选已掷出的骰时，`dieIndex` 从 0 起，对应关联骰卡的 dice，横置牌改面也带这个序号。挑骰种或骰面时 `dieId` 指骰种。掷前移骰、选换出或换入的骰子时，能确定单一骰种的只给 `dieId`，不给 `dieIndex`。选面时数字 id 为从 0 起的面号。付款、放弃、跳过、结束不带骰子字段。涌动能力给出实际 `surgeCost`，免费也给 0，结束项省略。仍按原选项 id 作答。旧待选可缺这些字段。
+只有回答席收到选项和 `purpose`。通用待选可用它区分重掷、改骰和防御骰处理。指向格子的选项给本席可见的 `cell`。互动选项指向在地标记时另带 `tokenId`，被携带的标记和棋子目标不带这个字段。选已掷出的骰时，`dieIndex` 从 0 起，对应关联骰卡的 dice，横置牌改面也带这个序号。挑骰种或骰面时 `dieId` 指骰种。掷前移骰、选换出或换入的骰子时，能确定单一骰种的只给 `dieId`，不给 `dieIndex`。选面时数字 id 为从 0 起的面号。付款、放弃、跳过、结束不带骰子字段。电能力给出实际 `surgeCost`，免费也给 0，结束项省略。仍按原选项 id 作答。旧待选可缺这些字段。
 
-待选沿用 `choice.resolve`。客户端按 `action.choice.kind` 展示目标（`attack.target`）、占格或攻击位置（`attack.cell`）、重掷（`attack.reroll`）、花涌动（`surge`）或顺劈（`attack.cleave`）。重连会收到当前待选和保存的骰面。整批撤销会撤回掷骰、花费、伤害和状态。自动攻击的骰面结果由服务器结算。
+待选沿用 `choice.resolve`。客户端按 `action.choice.kind` 展示目标（`attack.target`）、占格或攻击位置（`attack.cell`）、重掷（`attack.reroll`）、花电（`surge`）或顺劈（`attack.cleave`）。重连会收到当前待选和保存的骰面。整批撤销会撤回掷骰、花费、伤害和状态。自动攻击的骰面结果由服务器结算。
 
 宣告完成后、准备骰池前，持有强化标记的攻击者和防守棋子依次选择。每个参战棋子可花费一枚标记，给本次攻击结果增加一项对应数值。待选 `kind` 为 `attack.powerMarker`。提交服务器给出的选项编号。自身原样花费的选项编号仍为标记编号，`finish` 表示不花费。选择随当前攻击批次保存，可重连和整批撤销。
 
@@ -1197,21 +1197,21 @@ type AttackSteps = {
 
 攻击宣告后至结算伤害前，原目标棋子移位或原目标格失效时，只从同一棋子当前合法占格中重选。唯一合法格自动选定，多格沿用 `attack.cell`。测距和爆炸中心随之更新，已付费用、骰面和重掷记录保留，不重复宣告。无合法格时不对目标造成伤害。
 
-自动攻击按 `attack.beforeDeclare`、`attack.declare`、`attack.dicePool`、`attack.roll`、重掷、`attack.beforeSurges`、涌动、`defense.resolve`、`attack.resolve`、`attack.damage`、`attack.after` 结算。同一时点按任务、攻击方、防守方处理效果。`attack.declare` 可以用 `setAttackDiceChoice` 覆盖本次攻击的基本骰选择规则。`attack.dicePool` 可以增删或替换攻击骰、防御骰，也可用攻击者当前面的指定属性骰池替换攻击骰。`attack.roll` 之后可以重掷或修正结果，每颗骰最多重掷一次。
+自动攻击按 `attack.beforeDeclare`、`attack.declare`、`attack.dicePool`、`attack.roll`、重掷、`attack.beforeSurges`、电、`defense.resolve`、`attack.resolve`、`attack.damage`、`attack.after` 结算。同一时点按任务、攻击方、防守方处理效果。`attack.declare` 可以用 `setAttackDiceChoice` 覆盖本次攻击的基本骰选择规则。`attack.dicePool` 可以增删或替换攻击骰、防御骰，也可用攻击者当前面的指定属性骰池替换攻击骰。`attack.roll` 之后可以重掷或修正结果，每颗骰最多重掷一次。
 
 `extraAttack` 暂停当前效果及队列，由所选棋子发起一次自动攻击。可指定目标，省略时由攻击方按普通攻击选择。只提供合法的攻击者、目标和武器，无合法候选就跳过这步。子攻击免费执行，处理完整的攻击流水线和 `attack.after` 等待选，然后继续父效果。父效果完成后，仍在进行的原攻击会重新检查攻击者和原指定的占格，并重新计算距离。失效时结束原攻击并触发 `attack.after`，费用保留。已掷的骰面仍可查看，结果记为未命中。已进入伤害收尾的攻击会完成其击败和后置流程。
 
 `extraAttack.perAttackDie: true` 需要显式的 `attacker.kind: "self"` 和固定非空骰池的临时 `attack`。首次宣告时按使用者当前单位面的基础攻击骰数确定攻击次数。可选骰池取 `diceChoice.count`，不计本次临时攻击骰和掷骰时增加的骰。重掷和专注骰沿用单位配置，临时近战未指定距离时沿用单位近战距离。每击重验合法目标，无目标时结束。费用和攻击额度由父效果一次结算。
 
-`extraAttack.controlAttacker: true` 由效果座位选择临时操控棋子的攻击目标、武器和涌动。棋子可攻击双方任一合法目标，自身除外。防守选择由防御棋子所属座位处理。受控棋子的单位和附属能力由操控方处理，可花费它自身的强化标记。攻击中的 `attack.seat` 和 `attack.attacker.seat` 指本次操控方，`attack.attacker.owner` 指棋子所属方。整组归属及激活额度沿用原值。仅需临时移动时，可在效果中用普通 `move` 选格移动并结算移动响应。
+`extraAttack.controlAttacker: true` 由效果座位选择临时操控棋子的攻击目标、武器和电。棋子可攻击双方任一合法目标，自身除外。防守选择由防御棋子所属座位处理。受控棋子的单位和附属能力由操控方处理，可花费它自身的强化标记。攻击中的 `attack.seat` 和 `attack.attacker.seat` 指本次操控方，`attack.attacker.owner` 指棋子所属方。整组归属及激活额度沿用原值。仅需临时移动时，可在效果中用普通 `move` 选格移动并结算移动响应。
 
 `readyCard` 用 `zone` 挑牌且是效果首步时，可设 `requireCandidate: true`。按实际选牌条件检查横置牌，没有可重置的牌就不列出主动效果，也不询问发动或支付费用。`optional` 只管有候选后能否跳过。不根据另一席的私有候选决定本席菜单或排序。省略或填 `false` 时沿用原流程。直接指定 `card` 时不能填此项。
 
-效果的首个操作为 `extraAttack` 且填 `requireCandidate: true` 时，先用该步的攻击者、指定目标和武器选择检查候选。有合法攻击才列出主动效果或涌动选项、询问发动或支付费用。可把 `target` 填为 `{kind: "attacker"}`，锁定本次攻击的发起棋子。`weapon: "source.card"` 锁定提供当前效果的武器牌实例。装到已携带武器的改装牌可在持有英雄当前激活时提供 `effect.activate` 主动效果。`extraAttack` 或 `insertAction` 填 `weapon: "source.attachedWeapon"`，使用该改装实际附着的武器实例。
+效果的首个操作为 `extraAttack` 且填 `requireCandidate: true` 时，先用该步的攻击者、指定目标和武器选择检查候选。有合法攻击才列出主动效果或电选项、询问发动或支付费用。可把 `target` 填为 `{kind: "attacker"}`，锁定本次攻击的发起棋子。`weapon: "source.card"` 锁定提供当前效果的武器牌实例。装到已携带武器的改装牌可在持有英雄当前激活时提供 `effect.activate` 主动效果。`extraAttack` 或 `insertAction` 填 `weapon: "source.attachedWeapon"`，使用该改装实际附着的武器实例。
 
-`extraAttack.weaponOf` 引用在场可见英雄（例如 `interact.target`）。攻击方从该英雄实际携带的武器中选择，攻击者、攻击位置和目标选择规则不变。沿用武器实例的类型、骰池和涌动，不能同时设置 `attack`、`attackFrom` 或 `surges`。第一击填 `storeAs: "first"`，下一击填相同的 `weaponOf` 和 `weapon: "first.weaponCardId"` 可锁定同一实例，单独选择目标。持有者离场、武器不可用或没有合法目标时跳过该击。
+`extraAttack.weaponOf` 引用在场可见英雄（例如 `interact.target`）。攻击方从该英雄实际携带的武器中选择，攻击者、攻击位置和目标选择规则不变。沿用武器实例的类型、骰池和电，不能同时设置 `attack`、`attackFrom` 或 `surges`。第一击填 `storeAs: "first"`，下一击填相同的 `weaponOf` 和 `weapon: "first.weaponCardId"` 可锁定同一实例，单独选择目标。持有者离场、武器不可用或没有合法目标时跳过该击。
 
-`extraAttack` 在 `figure.defeated` 时点可用 `attackFrom: "defeat.figure"` 借用事件棋子击败前单位面的攻击类型和骰池，包含该面声明的选骰规则。此时省略 `weapon`，按借用类型的默认距离规则判定合法目标。将借用攻击放在付费效果的第一个顶层操作，服务器会先检查借用骰池、可攻击的棋子和合法目标，三项都具备才询问或扣除费用。`surges` 只用于这次子攻击，省略时沿用攻击棋子本来会用的涌动能力。
+`extraAttack` 在 `figure.defeated` 时点可用 `attackFrom: "defeat.figure"` 借用事件棋子击败前单位面的攻击类型和骰池，包含该面声明的选骰规则。此时省略 `weapon`，按借用类型的默认距离规则判定合法目标。将借用攻击放在付费效果的第一个顶层操作，服务器会先检查借用骰池、可攻击的棋子和合法目标，三项都具备才询问或扣除费用。`surges` 只用于这次子攻击，省略时沿用攻击棋子本来会用的电能力。
 
 `extraAttack` 可填 `attackFrom: "target"`，并用 `target` 选一枚在场棋子。服务器按每枚候选棋子当前单位面的攻击类型和基础骰池分别检查合法性。没有攻击骰池的棋子不列入候选。所选棋子同时是本次攻击的目标。借用内容包含选骰规则，攻击仍由 `attacker` 发起。此写法省略 `attack` 和 `weapon`。作为付费效果的首个顶层操作时，无合法候选就不提供发动或收取费用。
 
@@ -1229,25 +1229,25 @@ type AttackSteps = {
 
 双方收到的 `action.choice.rollId` 指向正在结算且各自可见的攻击骰。选项内容仅发给选择方。如果该攻击还未掷骰，该字段省略。子攻击结束后，新的原攻击待选可能指向一张更早的骰卡。
 
-正面朝上且可用的场上牌可用 `source.kind: "card"`、`mode: "activated"` 和 `timing: ["attack.declare"]` 配置宣告时的主动效果。条件成立后，服务器在掷骰前向牌的所属方发出 `kind: "effect"` 待选。用 `choice.resolve` 提交服务器给的选项。确认后才支付费用、执行包括横置在内的操作。选 `@skip` 继续攻击。`attack.attacker.seat` 与 `attack.seat` 都指攻击方。卡牌操作的 `card: "self"` 指这张牌的实例。手动效果和涌动费用沿用各自的结算入口。
+正面朝上且可用的场上牌可用 `source.kind: "card"`、`mode: "activated"` 和 `timing: ["attack.declare"]` 配置宣告时的主动效果。条件成立后，服务器在掷骰前向牌的所属方发出 `kind: "effect"` 待选。用 `choice.resolve` 提交服务器给的选项。确认后才支付费用、执行包括横置在内的操作。选 `@skip` 继续攻击。`attack.attacker.seat` 与 `attack.seat` 都指攻击方。卡牌操作的 `card: "self"` 指这张牌的实例。手动效果和电费用沿用各自的结算入口。
 
 用 `removeDie.choose` 让效果所属座位逐颗选择要移除的骰，最多选择 `count` 颗。防御骰可在 `attack.declare`、`attack.powerMarker` 或 `attack.dicePool` 选，攻击骰在 `attack.dicePool` 选。`selector` 可按骰子编号筛选。`optional` 可以提前结束并保留已经选中的移除。`required` 会继续选到指定颗数或候选耗尽。候选已应用前序骰池改动。对应时点可用 `compare` 读取 `attack.dicePool.attack` 或 `attack.dicePool.defense` 判断当前颗数。在引用末尾加 `.<骰子编号>` 可只统计该编号的骰子，例如 `attack.dicePool.attack.strike`。统计包含之前已经结算的加骰、移骰和换骰，池中没有该编号时返回 0。需要自愿付费移骰时，可先检查骰池非空，再用 `cost.optional` 和 `choose: "required"`。
 
-每次确认花费都会触发 `attack.surgeSpend`，接着触发 `attack.surgeResolve`。涌动待选会列出费用为 `surge` 的当前攻击者效果。效果首层操作包含必需的牌区横置或重置待选时，没有合法牌就不列该效果。每项每击可买一次，结构化效果和单位旧的 `surges` 共用一次攻击的涌动预算。用 `attack.surgeCost` 读取本次花费。`attack.cleaveCandidates` 提供主目标以外、按该攻击类型可合法指定的棋子候选。副目标依顺劈规则承受指定伤害，不再以本次攻击的精度值检查射程。
+每次确认花费都会触发 `attack.surgeSpend`，接着触发 `attack.surgeResolve`。电待选会列出费用为 `surge` 的当前攻击者效果。效果首层操作包含必需的牌区横置或重置待选时，没有合法牌就不列该效果。每项每击可买一次，结构化效果和单位旧的 `surges` 共用一次攻击的电预算。用 `attack.surgeCost` 读取本次花费。`attack.cleaveCandidates` 提供主目标以外、按该攻击类型可合法指定的棋子候选。副目标依顺劈规则承受指定伤害，不再以本次攻击的精度值检查射程。
 
-只花费涌动的主动效果可单独设置 `timing: ["attack.surgeAfter"]`。在这个时点可填 `cost.repeatable: true`，同一次攻击中只要涌动足够就能反复购买该项，每次都要付费。其他能力的购买上限不变。按普通涌动规则选择并一次支付。攻击伤害、状态和 `attack.after` 响应结算后，按购买顺序执行，每次购买各执行一次。继续使用 `attack.surgeCost` 和攻击结果引用。效果的 `conditions` 用于购买和执行资格，依赖结算结果的分支写在操作的 `if` 中。需要在激活外当场花掉移动点时，用 `extraMovement` 的 `immediateOutsideActivation: true`。
+只花电的主动效果可单独设置 `timing: ["attack.surgeAfter"]`。在这个时点可填 `cost.repeatable: true`，同一次攻击中只要电足够就能反复购买该项，每次都要付费。其他能力的购买上限不变。按普通电规则选择并一次支付。攻击伤害、状态和 `attack.after` 响应结算后，按购买顺序执行，每次购买各执行一次。继续使用 `attack.surgeCost` 和攻击结果引用。效果的 `conditions` 用于购买和执行资格，依赖结算结果的分支写在操作的 `if` 中。需要在激活外当场花掉移动点时，用 `extraMovement` 的 `immediateOutsideActivation: true`。
 
 场上牌的无费用手动提醒（`fallback: "manual"`）可设 `source.allowExhausted: true`，表示该能力不要求横置这张牌。省略时横置后不提醒。停用或本任务已耗用的牌仍不提醒，提醒只发给对应座位。
 
-付涌动的场上牌效果（包括攻击结算后的 `attack.surgeAfter`）可设 `source.allowExhausted: true`，使该效果在来源牌横置时仍可购买和结算。停用或本任务已耗用的牌仍不会提供该效果。只在横置时提供该选项的效果可加 `cardState` 条件检查来源牌的 `exhausted` 状态。
+付电的场上牌效果（包括攻击结算后的 `attack.surgeAfter`）可设 `source.allowExhausted: true`，使该效果在来源牌横置时仍可购买和结算。停用或本任务已耗用的牌仍不会提供该效果。只在横置时提供该选项的效果可加 `cardState` 条件检查来源牌的 `exhausted` 状态。
 
-`deployWithSurge` 只能在当前攻击的涌动窗口执行。它沿用状态阶段的部署或增援资格、部署区和自动落点规则，部署组须由效果或 `choose` 提供。单位费用从本次攻击剩余涌动扣除，已支付的涌动能力费用计入该费用，威胁计数器不变。部署放置整组，增援放置一枚棋子。设 `chooseDeploymentPoint: true` 时，从可以完成落位的启用部署点向指挥官方发出格子待选。`choice.resolve` 提交选项 ID，服务器从所选点按距离摆放棋子。只有一个合法点时直接用该点。
+`deployWithSurge` 只能在当前攻击的花电时点执行。它沿用状态阶段的部署或增援资格、部署区和自动落点规则，部署组须由效果或 `choose` 提供。单位费用从本次攻击剩余电扣除，已支付的电能力费用计入该费用，威胁计数器不变。部署放置整组，增援放置一枚棋子。设 `chooseDeploymentPoint: true` 时，从可以完成落位的启用部署点向指挥官方发出格子待选。`choice.resolve` 提交选项 ID，服务器从所选点按距离摆放棋子。只有一个合法点时直接用该点。
 
-在涌动花费或结算窗口选组时，`TargetSpec.surgeDeployment: "deploy"` 搭配 `objectKind: "deploymentGroup"` 和 `deploymentState: "open"`，筛出指挥官方当前付得起且能自动落位的开放组。`surgeDeployment: "reinforce"` 搭配 `deploymentState: "deployed"`，筛出当前付得起且能自动增援的在场组。启用部署点选择时，分别用 `deployAtPoint` 和 `reinforceAtPoint` 筛出至少有一个合法点的组。筛选与提交用同一费用和落点校验。
+在电花费或结算窗口选组时，`TargetSpec.surgeDeployment: "deploy"` 搭配 `objectKind: "deploymentGroup"` 和 `deploymentState: "open"`，筛出指挥官方当前付得起且能自动落位的开放组。`surgeDeployment: "reinforce"` 搭配 `deploymentState: "deployed"`，筛出当前付得起且能自动增援的在场组。启用部署点选择时，分别用 `deployAtPoint` 和 `reinforceAtPoint` 筛出至少有一个合法点的组。筛选与提交用同一费用和落点校验。
 
 `attack.attacker.groupId` 和 `attack.target.groupId` 引用效果座位可见的攻击者和目标棋子所属部署组，可用作 `markerCount.ref` 或 `objectKind: "deploymentGroup"` 的上下文选择器。物件目标没有部署组。
 
-效果可以用 `attack.attacker`、`attack.target`、`attack.targetKind`、`attack.targetCell`、`attack.seat`、`attack.attacker.owner`、`attack.target.owner`、`attack.distance`、`attack.weaponType` 读取本次攻击。`attack.attacker.owner` 和棋子目标的 `attack.target.owner` 是双方座位 ID。攻击物件时没有 `attack.target.owner`。`attack.target.unitDefId` 是目标棋子的单位编号，用来写“除某个单位以外”，例如 `{"type":"not","not":{"type":"compare","ref":"attack.target.unitDefId","operator":"eq","value":"infantry"}}`。攻击物件时同样没有。 `attack.attacker.faction` 读取攻击者单位定义的 `faction`，适用于目标预检和正式攻击窗口。单位没有配置阵营时，该引用缺失。主目标实际承受伤害后，涌动附带的状态在伤害和击败结算后、`attack.after` 效果前施加。结构化爆炸和顺劈在主目标承伤后结算。爆炸按指定中心和半径查找对象。 `attack.after` 提供 `attack.hit`、`attack.netDamage`、`attack.damageSuffered` 和棋子目标的 `attack.defeated`。棋子实际承受的伤害封顶于其剩余生命，超出的部分只记在 `attack.netDamage`，`attack.damageSuffered` 记实际承受量。如果宣告或掷骰前的效果让目标棋子离场，先处理击败替代和离场，再结束本次攻击。服务器跳过剩余的攻防掷骰流程，直接触发 `attack.after`，此时 `attack.hit` 为 false，`attack.netDamage` 和 `attack.damageSuffered` 为 0。攻击待选与攻击后钩子处理完才触发 `action.after`。整批撤销会退回攻击结果及宣告消耗的行动。
+效果可以用 `attack.attacker`、`attack.target`、`attack.targetKind`、`attack.targetCell`、`attack.seat`、`attack.attacker.owner`、`attack.target.owner`、`attack.distance`、`attack.weaponType` 读取本次攻击。`attack.attacker.owner` 和棋子目标的 `attack.target.owner` 是双方座位 ID。攻击物件时没有 `attack.target.owner`。`attack.target.unitDefId` 是目标棋子的单位编号，用来写“除某个单位以外”，例如 `{"type":"not","not":{"type":"compare","ref":"attack.target.unitDefId","operator":"eq","value":"infantry"}}`。攻击物件时同样没有。 `attack.attacker.faction` 读取攻击者单位定义的 `faction`，适用于目标预检和正式攻击窗口。单位没有配置阵营时，该引用缺失。主目标实际承受伤害后，电附带的状态在伤害和击败结算后、`attack.after` 效果前施加。结构化爆炸和顺劈在主目标承伤后结算。爆炸按指定中心和半径查找对象。 `attack.after` 提供 `attack.hit`、`attack.netDamage`、`attack.damageSuffered` 和棋子目标的 `attack.defeated`。棋子实际承受的伤害封顶于其剩余生命，超出的部分只记在 `attack.netDamage`，`attack.damageSuffered` 记实际承受量。如果宣告或掷骰前的效果让目标棋子离场，先处理击败替代和离场，再结束本次攻击。服务器跳过剩余的攻防掷骰流程，直接触发 `attack.after`，此时 `attack.hit` 为 false，`attack.netDamage` 和 `attack.damageSuffered` 为 0。攻击待选与攻击后钩子处理完才触发 `action.after`。整批撤销会退回攻击结果及宣告消耗的行动。
 
 从目标预检到结算，`attack.weaponType` 始终表示这次攻击的类型。`attack.printedWeaponType` 表示所用武器牌原有的攻击类型，没用武器牌时为空。`attack.unitAttackType` 只看攻击者当前单位面的攻击类型，没有骰池和选骰规则时为空。临时改变攻击类型不会改变后两项。`attack.targetHasMelee` 和 `attack.targetHasRanged` 计入目标携带的武器，忽略空骰池的占位类型。
 
@@ -1267,20 +1267,20 @@ type AttackSteps = {
 
 `attack.roll` 的重掷在当前效果完成后结算。下一项效果用 `compare` 读取 `attack.rerollable.attack` 或 `attack.rerollable.defense`，得到前序效果处理后该骰池尚可重掷的颗数。在引用末尾加 `.die.<骰子编号>` 时只计符合该编号的骰子，和 `rerollDie.selector` 的候选一致。需要自愿付费重掷时，先检查对应颗数大于 0，再用 `cost.optional` 和 `choose: "required"`。
 
-在 `attack.roll` 重掷攻击骰时可填 `attackIcons`，只保留当前骰面伤害与涌动图标总数正好等于该值的骰。精度单独计算。用 `attack.rerollable.attack.attackIcons.<数量>` 读取符合该图标数且仍可重掷的骰子颗数，再决定是否询问发动或付款。
+在 `attack.roll` 重掷攻击骰时可填 `attackIcons`，只保留当前骰面伤害与电图标总数正好等于该值的骰。精度单独计算。用 `attack.rerollable.attack.attackIcons.<数量>` 读取符合该图标数且仍可重掷的骰子颗数，再决定是否询问发动或付款。
 
 在 `attack.roll` 用 `chooseDieFace` 选择一颗攻击骰并指定骰面。指定结果算作该骰已重掷，后续重掷窗口不会再次提供它。在 `attack.beforeSurges` 用 `chooseDieFace` 翻转一颗攻击骰，可用 `attackIcons` 筛选当前骰面，已重掷的骰也能翻。效果所属座位选择一颗骰，再从它的其他面中选一面。选定后按新骰面结算，保留该骰的重掷记录。需要允许跳过时填 `choose: "optional"`。省略 `choose` 时有候选就选一颗。
 
-在 `attack.roll`、`attack.beforeSurges`、`defense.resolve` 和 `attack.resolve` 中，`attack.blankDice.attack`、`attack.blankDice.defense` 分别提供当前攻击骰和防御骰的空白面颗数。骰面的伤害、涌动、精度、格挡、闪避和完全闪避均为 0 时计为空白。重掷取最新骰面，汇总修正不改变这个计数。需要在花涌动前增加闪避时，用 `attack.beforeSurges`、`compare` 和 `modifyRoll`。`attack.targetHasRanged` 对远程攻击类型使用与近战相同的判断。`attack.targetHasMelee` 在目标为棋子时表示其当前单位面攻击类型或所携带武器中是否有近战攻击，目标为其他物件时为 false。
-攻击掷骰、花涌动之前、防御结算和攻击结算时，可用 `attack.defenseDie.<骰子定义编号>.<图标>` 读取指定防御骰的图标总数。图标可用 `accuracy`、`damage`、`surge`、`block`、`evade` 或 `dodge`。同编号的骰子合计，按重掷后的骰面读取。未掷出该骰时返回 0。汇总修正不会改动骰面图标。
+在 `attack.roll`、`attack.beforeSurges`、`defense.resolve` 和 `attack.resolve` 中，`attack.blankDice.attack`、`attack.blankDice.defense` 分别提供当前攻击骰和防御骰的空白面颗数。骰面的伤害、电、精度、格挡、抗电和大防御均为 0 时计为空白。重掷取最新骰面，汇总修正不改变这个计数。需要在花电前增加抗电时，用 `attack.beforeSurges`、`compare` 和 `modifyRoll`。`attack.targetHasRanged` 对远程攻击类型使用与近战相同的判断。`attack.targetHasMelee` 在目标为棋子时表示其当前单位面攻击类型或所携带武器中是否有近战攻击，目标为其他物件时为 false。
+攻击掷骰、花电之前、防御结算和攻击结算时，可用 `attack.defenseDie.<骰子定义编号>.<图标>` 读取指定防御骰的图标总数。图标可用 `accuracy`、`damage`、`surge`、`block`、`evade` 或 `dodge`。同编号的骰子合计，按重掷后的骰面读取。未掷出该骰时返回 0。汇总修正不会改动骰面图标。
 
-`attack.beforeSurges` 在首次重掷流程全部结束后触发，每次自动攻击触发一次。`attack.result.accuracy`、`attack.result.damage`、`attack.result.surge`、`attack.result.block`、`attack.result.evade`、`attack.result.dodge` 分别读取当前各图标总数。数值包含当前骰面、状态和已生效的结果修正，最低为 0。格挡、闪避和伤害按各自图标读取。
+`attack.beforeSurges` 在首次重掷流程全部结束后触发，每次自动攻击触发一次。`attack.result.accuracy`、`attack.result.damage`、`attack.result.surge`、`attack.result.block`、`attack.result.evade`、`attack.result.dodge` 分别读取当前各图标总数。数值包含当前骰面、状态和已生效的结果修正，最低为 0。格挡、抗电和伤害按各自图标读取。
 
 `attack.rolled.attack.<图标>` 和 `attack.rolled.defense.<图标>` 在 `attack.beforeSurges`、`attack.surgeSpend` 和 `attack.surgeResolve` 按骰池统计重掷后的当前骰面。图标名同上。只计骰面上的图标，排除强化、状态、固定修正和结果转换。`attack.surgeAfter` 在列出可购买效果时也可读取这些引用。攻击结算后执行已购买的效果时，读取购买时保存的数值，失手时也可读取。
 
-在该时点执行的 `modifyRoll` 和 `convertRoll` 即时生效，后续条件和数值引用读取更新后的结果。可以先用 `compare` 检查图标数量，再提供 `choose` 或可选发动。检查某一骰池可转换的数量时，用 `attack.result.attack.<图标>` 或 `attack.result.defense.<图标>`。数量采用与 `convertRoll` 相同的骰池归属规则。该时点处理完后按新结果计算可花的涌动。
+在该时点执行的 `modifyRoll` 和 `convertRoll` 即时生效，后续条件和数值引用读取更新后的结果。可以先用 `compare` 检查图标数量，再提供 `choose` 或可选发动。检查某一骰池可转换的数量时，用 `attack.result.attack.<图标>` 或 `attack.result.defense.<图标>`。数量采用与 `convertRoll` 相同的骰池归属规则。该时点处理完后按新结果计算可花的电。
 
-`lockAttackResults` 保留原骰和骰面，修改汇总后锁住本次结果。后续重掷、翻面、加减或转换图标和穿透修正不再影响本次攻击。涌动能力的伤害、精度和穿透修正同样不生效。只剩这些修正的涌动能力不会列为选项。
+`lockAttackResults` 保留原骰和骰面，修改汇总后锁住本次结果。后续重掷、翻面、加减或转换图标和穿透修正不再影响本次攻击。电能力的伤害、精度和穿透修正同样不生效。只剩这些修正的电能力不会列为选项。
 
 ### 攻击汇总规则
 
@@ -1421,9 +1421,9 @@ type Roll = {
 };
 ```
 
-涌动待选的 `options[].label` 只写花费和效果。`options[].preview` 可选，按当前骰面和修正估算选中这一项后的命中、伤害和涌动收支。内容效果在单个涌动时点直接执行固定数值的 `modifyRoll` 或 `pierce` 时，这些修正也计入估算。需要选择、额外支付或执行其他操作的内容效果可以省略估算。最终以结算日志为准。「结束花费」没有估算。旧房间可能保留先前生成的待选文字。
+花电待选的 `options[].label` 只写花费和效果。`options[].preview` 可选，按当前骰面和修正估算选中这一项后的命中、伤害和电收支。内容效果在单个电时点直接执行固定数值的 `modifyRoll` 或 `pierce` 时，这些修正也计入估算。需要选择、额外支付或执行其他操作的内容效果可以省略估算。最终以结算日志为准。「结束花费」没有估算。旧房间可能保留先前生成的待选文字。
 
-`Roll.attackDetails` 是自动攻击的中文结算明细，跟随该掷骰记录的可见范围。关掉涌动选择后，涌动明细沿用花费时的骰面和修正。攻击完成后，最后一行是主目标实际受到的伤害。旧记录可以没有该字段。房间日志同时保留初掷和重掷的骰面效果以及最终明细。
+`Roll.attackDetails` 是自动攻击的中文结算明细，跟随该掷骰记录的可见范围。关掉电选择后，电明细沿用花费时的骰面和修正。攻击完成后，最后一行是主目标实际受到的伤害。旧记录可以没有该字段。房间日志同时保留初掷和重掷的骰面效果以及最终明细。
 
 自动攻击完成时，`Roll.damageSuffered` 记录主目标实际承受的伤害，包括 0。`tally.netDamage` 记录伤害替代和生命上限生效前的净伤害。旧记录可能缺少 `damageSuffered`。因效果失手的攻击在 `missReason` 返回 `"effect"`，骰卡可显示「未命中：效果使攻击失手」。
 
@@ -1475,7 +1475,7 @@ type Roll = {
 
 无待选时 `choice` 为 null。暂停时 `available` 为空，`activeSeat` 指向选择方。所有连接都收到 `choice.optionCount`。选手牌，或普通效果选标记、可受伤物件、按标记距离筛选的目标、可能含未公开组的名单时，另一方和旁观者收到 0，表示数量保密。选择方另收到待选的 `id`、类别 `kind`、中文 `prompt` 和 `options[]`，每项有 `id` 和中文 `label`。另一方及旁观者使用 `waitingFor` 显示正在等该座位选择。仅支付疲劳的效果确认可在支付选项的 `label` 中显示付款棋子、疲劳变化和耐力上限。目标改向的选项用一基行列显示位置，地图准星取选项的 `cell` 零基坐标。
 
-`choice.source` 写明这次待选从哪来，例如 `{"kind": "card", "id": "card-field-kit", "label": "野战工具包"}`。`kind` 是 `card`（卡）、`unit`（单位）、`condition`（状态）或 `mission`（任务），`id` 是对应的内容编号，任务用剧本编号，`label` 可以直接显示。同一种单位有几枚时，`label` 带编号。各选项来自不同的牌或单位时，写在每项的 `options[].source`，例如先结算哪个效果、打哪张手牌、花涌动买哪项效果和插入行动里的能力。“跳过”一类选项，还有单位和武器自带的涌动没有来源。规则本身的询问（选武器、选攻击格、重掷次数等）和升级前存下的待选也没有来源，两个字段都可能省略。
+`choice.source` 写明这次待选从哪来，例如 `{"kind": "card", "id": "card-field-kit", "label": "野战工具包"}`。`kind` 是 `card`（卡）、`unit`（单位）、`condition`（状态）或 `mission`（任务），`id` 是对应的内容编号，任务用剧本编号，`label` 可以直接显示。同一种单位有几枚时，`label` 带编号。各选项来自不同的牌或单位时，写在每项的 `options[].source`，例如先结算哪个效果、打哪张手牌、花电买哪项效果和插入行动里的能力。“跳过”一类选项，还有单位和武器自带的电没有来源。规则本身的询问（选武器、选攻击格、重掷次数等）和升级前存下的待选也没有来源，两个字段都可能省略。
 
 等待方只在来源公开时收到 `choice.source`，提示和选项照旧不发。手牌、秘密议程等未公开的来源省略该字段。
 
@@ -1533,9 +1533,9 @@ type Roll = {
 
 - 眩晕时不能攻击或主动离格。用 `figure.conditionDiscard` 弃置。被推拉不受此限制。
 - 流血棋子在自己的激活中，每个行动结算后承受 1 点疲劳。解除流血的行动先弃置流血。能力、指令牌或装备实际花费行动时，等整项能力和插入的移动、攻击、待选都结清后，给付费棋子发一次 `action.after`。同一行动内的攻击不重复结算流血，替队友执行插入行动也不触发自己的流血。遭遇战中这 1 点疲劳和 `strain` 操作一样，先问控制方是否从牌堆顶弃置指令牌抵消，再结算伤害和击败。待选的 `kind` 是 `effect`，`source` 指向流血状态，`figureId` 是流血的棋子。没有可弃的牌时不问。
-- 虚弱使攻击结果少 1 涌动、防御结果少 1 闪避，在该棋子的激活结束时弃置。
+- 虚弱使攻击结果少 1 电、防御结果少 1 抗电，在该棋子的激活结束时弃置。
 - 专注在准备攻击或属性检定骰池时加入一颗绿骰。结算后弃置当次用到的专注。后来新获得的专注留到下一次。
-- 隐匿时自身攻击多 1 涌动，来袭攻击少 2 精度。完成自身攻击后弃置。
+- 隐匿时自身攻击多 1 电，来袭攻击少 2 精度。完成自身攻击后弃置。
 
 ## 9. 模式预设
 
@@ -1582,7 +1582,7 @@ type Roll = {
 
 `skirmishUpgrade.attachment.outsideActivationMoveBonus`（非负整数）给组员在自己激活外执行的插入移动增加移动点。`move` 操作省略 `points`、按速度自愿移动时同样增加。只获得移动点、指定固定点数的效果移动、推动、按格数移位或自己激活内的追加行动不加。移动候选和确认落点均按相同预算计算。
 
-指定 `requiredUnitId` 的专属升级牌可用 `skirmishUpgrade.attachment.surges` 替换附属组的单位涌动列表，格式与单位相同。省略时保留原列表，空数组清空。攻击和借用、分享单位涌动时均读取替换结果，武器和临时攻击单独指定的涌动不受影响。
+指定 `requiredUnitId` 的专属升级牌可用 `skirmishUpgrade.attachment.surges` 替换附属组的单位电列表，格式与单位相同。省略时保留原列表，空数组清空。攻击和借用、分享单位电时均读取替换结果，武器和临时攻击单独指定的电不受影响。
 
 升级牌填 `skirmishUpgrade.attachment` 后须附到本方有部署牌的非同伴组，每组至多一张这种升级牌。空对象不额外限组。可给非空且不重复的 `tagsAny` 取至少一种单位特性，或按 `unique`、`massive` 筛选。指定的条件和 `requiredUnitId` 须同时满足。标准开场在抽任务前检查是否能分配全部附属牌，每方部署完自己一方时确定附属。自由开场在确认布置时按先手顺序分配，只认已在场的组。仅一个合法组时自动附属，否则持牌方用 `effect` 待选指定组实例。选项排除会使剩余牌无组可附的分配。沿用 `attachedToGroupId`、`group.attached` 和 `groupAttachment: "attached"`。省略 `attachment` 的老包沿用原处理。
 
@@ -1915,7 +1915,7 @@ type Roll = {
 - 战役 `round.beforeStatus` 在计算本轮应得威胁前触发。可用主动效果响应并使用 `modifyThreatLevel` 影响本轮发放。待选完成后才进入部署和增援。
 - `resource.beforeIncrease` 在战役威胁正向增量入账前触发，可用主动效果响应。此时可读 `resource.id`（`threat`）、`resource.source` 和 `resource.increase`（扣除先前响应后，本次尚待增加的点数）。来源为状态阶段常规威胁 `status`、状态阶段盟友追加威胁 `allyStatus`、开场盟友部署 `openingAlly`、效果操作 `effect`、剧情调整 `mission` 或手动调整 `adjust`。
 - 响应完成后把剩余增量加到当前威胁，沿用威胁值 0 至 20 的范围，再续跑调用的效果或剧情。威胁已达 20、剧情禁止增加、直接设置计数器或增量不大于零时跳过响应窗口。
-- 剧本可用第 11 节的 `status.setRules` 调整状态阶段。`increaseThreat: false` 只跳过按威胁等级增加威胁。`optionalDeployment: false` 禁止常规状态阶段的整组部署，候选 `deployableGroupIds` 为空，提交部署请求会报错。增援、独立的剧本部署窗口、涌动付费的效果和换轮仍照常处理。
+- 剧本可用第 11 节的 `status.setRules` 调整状态阶段。`increaseThreat: false` 只跳过按威胁等级增加威胁。`optionalDeployment: false` 禁止常规状态阶段的整组部署，候选 `deployableGroupIds` 为空，提交部署请求会报错。增援、独立的剧本部署窗口、电付费的效果和换轮仍照常处理。
 - 备战区的部署组可通过手动建组或载入方案准备。未揭示的剧本预备组继续等剧本部署。首次部署付整组费用，非独特组全灭后回手，再部署也付整组费用。独特组按名称限制重复上场，全灭后本任务不能再次部署。旧房间从仍保存的全灭组补记独特组。依据《规则参考手册》第 10–11、25 页。
 - 增援按每枚棋子的费用支付。费用缺省时不能增援。威胁不足时操作报错。扣费和摆放一起保存和撤销。候选投影按组的状态列出，余额在执行时校验。依据《规则参考手册》第 22–23 页。
 - 指挥官方可指定落点或 `regionId`。省略落点时，从当前地图第一个启用的 p1 部署区按数格距离由近到远摆放，也可用 `regionId` 选另一个启用区。初始地图未定义 p1 剧本部署区时用场景的第一个 p1 部署区。没有可用区或自动摆不下时请指定落点。
@@ -2206,7 +2206,7 @@ type StoryResultDef = {
 
 `restDamageRecoveryThroughRound` 填非负整数。英雄休息可治伤到该轮为止，含当轮。填 0 时所有轮次只恢复疲劳。省略时每轮都可治伤。该设置只影响休息行动。`rest.after` 在每次成功休息后触发。给事件设 `repeat: "eachMatch"` 可处理同一轮内多次休息。
 
-`heroDamageRecoveryLimit` 用于“某轮之后英雄只能靠指定的牌治伤”。第 `throughRound` 轮（含）之前照常。之后英雄的伤害只能由 `cardDefIds` 列出的牌的 `recover` 效果恢复，休息、涌动、单位能力和其他牌都不再治伤，疲劳照常恢复。非英雄单位不受影响。
+`heroDamageRecoveryLimit` 用于“某轮之后英雄只能靠指定的牌治伤”。第 `throughRound` 轮（含）之前照常。之后英雄的伤害只能由 `cardDefIds` 列出的牌的 `recover` 效果恢复，休息、电、单位能力和其他牌都不再治伤，疲劳照常恢复。非英雄单位不受影响。
 
 `passActivationSeat` 填座位。轮到该方激活部署组时可提交 `activation.pass` 让回对方，不比较双方待激活的组数，也不消耗激活标记。对方没有可激活的组时不提供。
 
@@ -2354,7 +2354,7 @@ type StoryResultDef = {
 
 `figure.test` 可用于开局动作或事件，例如状态阶段。用 `selector` 指定一枚在场棋子，例如 `{groupRef: "guard", index: 1}`。在进入区域事件中可用 `selector: {seat: "p2", match: "entered"}, regionId: "depot"` 对本批次进入该区域的棋子检定。用 `refs` 时按地上的标记定位。沿移动路径经过目标格也计为进入。匹配零枚、多枚或当前单位面缺少属性骰池时，记一条仅指挥官方可见的原因，接着处理后续动作。
 
-每个涌动计一次成功。检定会使用专注等检定骰修正，不扣行动，也不保留成功数。骰面与结果沿用 `Roll.test`，`ruleId` 为事件编号，开局动作为 `"figure.test"`。结果只在棋子所属座位和事件受众的可见范围内返回，指挥官方可查阅。分支沿用 `event.run` 的重复次数和手动确认语义。仅由分支调用的自动事件可填 `when: {type: "manual"}`，省略 `mode`。状态阶段每轮都要跑的事件和分支填 `repeat: "perRound"`。
+每个电符号计一次成功。检定会使用专注等检定骰修正，不扣行动，也不保留成功数。骰面与结果沿用 `Roll.test`，`ruleId` 为事件编号，开局动作为 `"figure.test"`。结果只在棋子所属座位和事件受众的可见范围内返回，指挥官方可查阅。分支沿用 `event.run` 的重复次数和手动确认语义。仅由分支调用的自动事件可填 `when: {type: "manual"}`，省略 `mode`。状态阶段每轮都要跑的事件和分支填 `repeat: "perRound"`。
 
 剧情组的初始 `seat` 可为 `neutral`，使用未限定阵营的单位定义。桌面上该组与棋子的 `owner` 均为 `neutral`。中立棋子照常占格。互动由 `script.interactions` 授权，双方都可获得授权。中立组没有玩家可发动的激活。
 
@@ -2417,7 +2417,7 @@ type StoryResultDef = {
 
 窗口的 `regionId` 默认指向当前地图已启用的 p1 部署区，优先于 `script.statusPlacementAnywhere`。填写 `allowInactiveRegion: true` 时必须指定 `regionId`，可临时使用尚未启用的 p1 部署区。窗口开启期间指挥官方的 `story.deployRegions` 包含该区。地图的 `activeRegions` 保持原状，关闭窗口后按原状态显示和部署。服务器从该区自动寻找落点，手选时可从每枚棋子最近的合法格中挑选。指定 `strictRegion: true` 时必须填写 `regionId`，自动和手选的部署与增援都要求底座每格落在该区。 `unitDefIds` 指定允许部署的单位，`excludeUnitDefIds` 从候选中排除指定单位。两者均填单位定义 ID。 `maxGroups` 为正整数，每次成功部署或增援扣一个名额。达到上限后仍由 p1 确认关闭。默认只开放部署。设置 `allowReinforcement: true` 后，可以按同一区域和单位限制花费威胁补回缺员。设置 `exhaustGroups: true` 后，每次成功部署或增援都会用完该组本轮的激活次数。两项默认 false，随窗口保存和撤销。窗口已打开时再次执行 `deploy.openWindow` 会保留当前窗口和剩余名额。要各开一次的填 `queue: true`，例如一步揭示了两块板，每块各有一次部署。新窗口排在后面，前一个关闭后接着打开，顺序随房间保存和撤销，任务结束时清空。示例：`{"type":"deploy.openWindow","regionId":"storage","allowInactiveRegion":true,"strictRegion":true,"queue":true}`。
 
-剧本动作 `deploy.openWindow` 可选填 `windowCosts: {deploy?, reinforce?, unusedThreat?}`，至少填一项。`deploy` 和 `reinforce` 用非负整数指定整组部署和单枚增援的基础费用，省略时沿用单位费用。增援定价需同时启用 `allowReinforcement`。费用响应继续作用于本次基础费用，涌动支付不变。`unusedThreat` 为正整数，须同时填写 `maxGroups`。本窗口一次部署和增援都没成功时，指挥方确认关闭才按此数值增加威胁，先结算资源响应，再触发关窗剧情。免费增援也占名额。可用操作的 `baseCost` 给出指定的基础费用，`label` 也会写明，还会写放弃时可得的威胁。客户端读字段，不要从文字里取数字。带 `windowCosts` 的窗口只向指挥官方提示候选方案，英雄方只看实际部署、增援或威胁变化。普通窗口仍公开部署提示。
+剧本动作 `deploy.openWindow` 可选填 `windowCosts: {deploy?, reinforce?, unusedThreat?}`，至少填一项。`deploy` 和 `reinforce` 用非负整数指定整组部署和单枚增援的基础费用，省略时沿用单位费用。增援定价需同时启用 `allowReinforcement`。费用响应继续作用于本次基础费用，电支付不变。`unusedThreat` 为正整数，须同时填写 `maxGroups`。本窗口一次部署和增援都没成功时，指挥方确认关闭才按此数值增加威胁，先结算资源响应，再触发关窗剧情。免费增援也占名额。可用操作的 `baseCost` 给出指定的基础费用，`label` 也会写明，还会写放弃时可得的威胁。客户端读字段，不要从文字里取数字。带 `windowCosts` 的窗口只向指挥官方提示候选方案，英雄方只看实际部署、增援或威胁变化。普通窗口仍公开部署提示。
 
 依赖部署完成的剧情可监听 `deploy.windowClosed`。关闭窗口产生的剧情动作和待选与关闭共用同一批次，在首轮开始或轮末换轮前完成。
 
@@ -2449,7 +2449,7 @@ type StoryResultDef = {
 - `story.roundLimit?: number` 是当前结局条件里的轮末截止轮。多轮可满足的窗口不算。初始上限已在简报公开。随事件改期时，未公开的事件正文不给出新期限。
 - `story.progress?: { objectiveId?: string; seat: "p1" | "p2"; label: { text: string; textZh?: string }; done: number; total: number }[]`。seat 为取胜方。目标或 `objective.set` 的 `progressKinds` 明确标出这一阶段公开哪些结局计数（`removed` 含领取、`wounded`、`tracker`、`checked`、`retainedSuccesses`）。只取本席可见、唯一对应的目标。私有计数器、隐藏标记和不能确定的数量省略。任一和全部条件各项分列，不能相加推断胜负。
 - 仅指挥官方收到的 `story.script.tokens` 列出场景中有引用的标记，形如 `{ ref, defId, name, nameZh? }[]`，实例名称优先。内容包仍在场景定义标记。
-- `action.choice.waitText?: string` 只给另一席。开场选英雄及其格子时显示“摆放英雄”，双方都已看到对应事件时显示“决定剧情”，战后分配时显示“选奖励”。在公开的攻击选目标、占格、确认、重掷、用涌动或推开棋子时提示等待原因。缺省只显示等待对方，不推断候选。
+- `action.choice.waitText?: string` 只给另一席。开场选英雄及其格子时显示“摆放英雄”，双方都已看到对应事件时显示“决定剧情”，战后分配时显示“选奖励”。在公开的攻击选目标、占格、确认、重掷、用电或推开棋子时提示等待原因。缺省只显示等待对方，不推断候选。
 - `action.available` 中 `effect.activate` 的 `cardId?: string` 是来源牌实例编号。非牌来源省略，不解析选项编号。
 
 双方和旁观者都能看 `TableView.story.supplyCrates?: { total: number; byHero: Record<string, number> }`。按英雄 ID 统计还持有的物资箱，领取、花费和撤销都会更新。零箱时省略。旧房间可能缺领取人，数量以 `total` 为准。

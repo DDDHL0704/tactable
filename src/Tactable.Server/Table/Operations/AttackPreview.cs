@@ -32,7 +32,7 @@ internal sealed record AttackPreview(long ViewOrder, bool CanSubmit, string? Rea
         new(order, false, reason, new(null, null, "melee", null), null, null, [], [], [], [], null, null, []);
 }
 
-// 仅存在于查询副本上，沿声明、骰池和修正窗口走到购买涌动之前。
+// 仅存在于查询副本上，沿声明、骰池和修正窗口走到花电之前。
 internal sealed class PreviewRun(string seat, long order)
 {
     internal string Seat => seat;
