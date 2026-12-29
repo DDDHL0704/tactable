@@ -238,6 +238,102 @@ public sealed class ActivationTests
         Assert.Equal(reason, Option(nextRoll, "attack").Reason);
     }
 
+    [Theory]
+    [InlineData(1, 2)]
+    [InlineData(2, 4)]
+    public async Task PayAndMoveUndoTogether(int strain, int x)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var roomId = await CreateCampaign(http, token);
+        await using var hero = new TableSession(app);
+        await hero.Join(roomId, "英雄", "p2", token);
+        var group = await Place(hero, "p2", 3, 1, token);
+        var figureId = group.FigureIds[0];
+        await hero.Apply(new { type = "activation.start", groupId = group.Id }, token);
+
+        var moved = await hero.Apply(new { type = "figure.move", figureId, x, y = 1, strain }, token);
+        var figure = moved.Figures.Single(f => f.Id == figureId);
+        Assert.Equal(x, figure.X);
+        Assert.Equal(strain, figure.Strain);
+        Assert.Equal(strain, moved.Action.StrainMoveUses);
+        Assert.Equal(0, moved.Action.MovementPoints);
+        var logs = moved.Log.Where(l => l.Seq == moved.Seq).ToArray();
+        Assert.Contains(logs, l => l.Text.Contains("支付"));
+        Assert.Contains(logs, l => l.Movement?.FigureId == figureId);
+        Assert.Single(logs.Select(l => l.BatchId).Distinct());
+
+        var undone = await hero.Apply(new { type = "undo" }, token);
+        var before = undone.Figures.Single(f => f.Id == figureId);
+        Assert.Equal(3, before.X);
+        Assert.Equal(0, before.Strain);
+        Assert.Equal(0, undone.Action.StrainMoveUses);
+        Assert.Equal(0, undone.Action.MovementPoints);
+    }
+
+    [Fact]
+    public async Task FailedMoveKeepsStrainAndUses()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var roomId = await CreateCampaign(http, token);
+        await using var hero = new TableSession(app);
+        await hero.Join(roomId, "英雄", "p2", token);
+        var group = await Place(hero, "p2", 3, 1, token);
+        var figureId = group.FigureIds[0];
+        await hero.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var move = new { type = "figure.move", figureId, x = 4, y = 1, strain = 2 };
+        Assert.False((await hero.Do(move with { strain = 1 }, token)).Ok);
+        Assert.False((await hero.Do(move with { strain = 3 }, token)).Ok);
+        var tired = await hero.Apply(new { type = "figure.adjust", figureId, strain = 3 }, token);
+        Assert.Equal(0, tired.Action.StrainMoveUses);
+        Assert.Equal("疲劳已达上限", (await hero.Do(move, token)).Error);
+        var ready = await hero.Apply(new { type = "action.strainMove" }, token);
+        Assert.Equal(4, ready.Figures.Single(f => f.Id == figureId).Strain);
+        await hero.Apply(new { type = "figure.adjust", figureId, strain = -4 }, token);
+        Assert.Equal("本次激活已用过两次疲劳换移动点", (await hero.Do(move, token)).Error);
+        var twice = await hero.Apply(new { type = "action.strainMove" }, token);
+        Assert.False((await hero.Do(move with { strain = 1 }, token)).Ok);
+        Assert.Equal(2, twice.Action.MovementPoints);
+        var moved = await hero.Apply(new { type = "figure.move", figureId, x = 4, y = 1 }, token);
+        Assert.Equal(1, moved.Figures.Single(f => f.Id == figureId).Strain);
+        Assert.Equal(0, moved.Action.MovementPoints);
+    }
+
+    [Fact]
+    public async Task StrainResponsePrecedesFirstStep()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var hooks = app.Services.GetRequiredService<RuleHooks>();
+        hooks.Register(RuleTiming.FigureStrainSuffered, RuleHookScope.Mission, 0, "pause-strain", (rules, _) =>
+            rules.Ask("p2", "strain", "继续移动？", [new("yes", "继续")], "resume-strain"));
+        hooks.RegisterChoice("resume-strain", (_, _, _) => { });
+        using var http = app.CreateClient();
+        var roomId = await CreateCampaign(http, token);
+        await using var hero = new TableSession(app);
+        await hero.Join(roomId, "英雄", "p2", token);
+        var group = await Place(hero, "p2", 3, 1, token);
+        var figureId = group.FigureIds[0];
+        await hero.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var paused = await hero.Apply(new { type = "figure.move", figureId, x = 2, y = 1, strain = 1 }, token);
+        Assert.Equal(3, paused.Figures.Single(f => f.Id == figureId).X);
+        Assert.Equal(1, paused.Action.MovementPoints);
+        var moved = await hero.Apply(new
+        {
+            type = "choice.resolve", choiceId = paused.Action.Choice!.Id, optionId = "yes", requestId = "walk", seq = paused.Seq
+        }, token);
+        Assert.Equal(2, moved.Figures.Single(f => f.Id == figureId).X);
+        Assert.Equal(0, moved.Action.MovementPoints);
+        var undone = await hero.Apply(new { type = "undo" }, token);
+        Assert.Equal(0, undone.Figures.Single(f => f.Id == figureId).Strain);
+    }
+
     [Fact]
     public async Task MovementUsesActualRouteFatigueAndStun()
     {

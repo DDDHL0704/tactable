@@ -216,21 +216,34 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         var destination = x is { } left && y is { } top ? LogLocation.To(room, board, left, top) : "到备战区";
         var label = GroupDisplay.Figure(board, figure);
         var path = input.Property("path");
+        var strain = input.OptionalInt("strain");
+        if (strain is not null && (strain is < 1 or > 2 || rules is null || reason is not null || figure.X is null || figure.Y is null))
+            throw new OperationError("只有正常移动可以补 1 或 2 点疲劳");
         if (reason is null && figure.X is not null && figure.Y is not null)
         {
             if (x is null || y is null)
                 throw new OperationError("移回备战区须填写手动修正理由");
+            string? payment = null;
+            if (strain is not null)
+            {
+                ActionEngine.RequireFigure(board, seat, figure.Id);
+                payment = ActionEngine.BuyMovement(rules!, seat, strain.Value);
+                figure = board.Figures[index];
+            }
             var (costs, steps, footprints) = ActionEngine.PlanMovement(room, board, seat, figure, new Cell(x.Value, y.Value), path);
             var cost = costs.Sum();
             var start = MovementFootprint.Of(figure);
+            if (payment is not null && steps.Count == 0)
+                throw new OperationError("请选择要走到的格子");
             var end = footprints?[^1] ?? (start with { Cell = new(x.Value, y.Value) });
-            if (rules is not null && !FigureConditionHooks.StepwisePush(rules, figure)
+            if (payment is null && rules is not null && !FigureConditionHooks.StepwisePush(rules, figure)
                 && StartMassivePush(rules, figure, end, steps, footprints))
                 return $"{label} 开始移动并推离棋子";
             if (rules is not null && steps.Count > 0)
             {
-                if (rules.StartMovement(figure, footprints ?? steps.Select(cell => start with { Cell = cell }).ToArray(), costs[0]))
-                    return $"{label} 开始移动";
+                if (rules.StartMovement(figure, footprints ?? steps.Select(cell => start with { Cell = cell }).ToArray(),
+                    costs[0], afterPayment: payment is not null))
+                    return payment ?? $"{label} 开始移动";
             }
             else
             {
