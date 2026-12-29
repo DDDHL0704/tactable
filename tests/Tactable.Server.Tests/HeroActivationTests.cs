@@ -41,10 +41,11 @@ public sealed class HeroActivationTests
     [InlineData(2, 10, false, true)]
     [InlineData(3, 3, false, true)]
     [InlineData(2, 10, false, true, false, true)]
+    [InlineData(2, 10, false, true, false, true, true)]
     [InlineData(3, 3, false, true, false, true)]
     [InlineData(3, 3, false, false, true)]
     public async Task HeroCardsApplyHealthAndActivationAtMissionStart(int count, int bonus, bool stackHealth = false,
-        bool structured = false, bool transfer = false, bool choosePlacement = false)
+        bool structured = false, bool transfer = false, bool choosePlacement = false, bool window = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -103,6 +104,12 @@ public sealed class HeroActivationTests
 
         if (choosePlacement)
             package["scenarios"]!.AsArray().Single(s => (string?)s!["id"] == "supplies")!["script"]!["chooseOpeningHeroPlacement"] = true;
+        if (window)
+        {
+            var setupScript = package["scenarios"]!.AsArray().Single(s => (string?)s!["id"] == "supplies")!["script"]!["setup"]!;
+            setupScript["beforeHeroPlacementCount"] = 1;
+            setupScript["actions"] = JsonNode.Parse("""[{"type":"deploy.openWindow"}]""");
+        }
         using var imported = await StoryDataTests.Import(http, package);
         imported.EnsureSuccessStatusCode();
         using var created = await CreateCampaign(http, count, "depot", token);
@@ -116,18 +123,36 @@ public sealed class HeroActivationTests
             new { name = "补给点", mode = "campaign", campaignId, missionId = "first", version = 1 }, token);
         opened.EnsureSuccessStatusCode();
         var roomId = (string)(await opened.Content.ReadFromJsonAsync<JsonObject>(token))!["roomId"]!;
+        if (window)
+        {
+            var importedPackage = await http.GetFromJsonAsync<JsonObject>($"/api/packages/{package["id"]}", token);
+            Assert.NotNull(importedPackage!["effects"]);
+            foreach (var url in new[] { $"/api/rooms/{roomId}/package", $"/api/campaigns/{campaignId}/package" })
+                Assert.False((await http.GetFromJsonAsync<JsonObject>(url, token))!.ContainsKey("effects"));
+        }
         var initial = await officer.Connect(roomId, "守卫", token);
         var placing = await hero.Join(roomId, "巡查队", "p2", token);
         if (choosePlacement)
         {
-            Assert.NotNull(placing.Action.Choice);
-            foreach (var view in new[] { initial, placing })
+            void CheckPreview()
             {
-                var heroes = view.Figures.Where(f => f.Owner == "p2").ToArray();
-                Assert.Equal(count, heroes.Length);
-                Assert.All(heroes, f => Assert.Equal(health + bonus, f.Health));
-                Assert.Equal(4, view.Groups.Where(g => g.Owner == "p2").Sum(g => g.ActivationTokens));
+                foreach (var view in new[] { initial, placing })
+                {
+                    var heroes = view.Figures.Where(f => f.Owner == "p2").ToArray();
+                    Assert.Equal(count, heroes.Length);
+                    Assert.All(heroes, f => Assert.Equal(health + bonus, f.Health));
+                    Assert.Equal(4, view.Groups.Where(g => g.Owner == "p2").Sum(g => g.ActivationTokens));
+                }
             }
+            if (window)
+            {
+                Assert.Equal("p1", initial.Action.DeploymentWindowSeat);
+                CheckPreview();
+                initial = await officer.Apply(new { type = "status.deployDone" }, token);
+                placing = await hero.View(v => v.Seq == initial.Seq, token);
+            }
+            Assert.NotNull(placing.Action.Choice);
+            CheckPreview();
             while (placing.Action.Choice is { } choice)
                 placing = await hero.Apply(new { type = "choice.resolve", choiceId = choice.Id, placing.Seq,
                     optionId = choice.Options!.First().Id, requestId = Guid.NewGuid() }, token);

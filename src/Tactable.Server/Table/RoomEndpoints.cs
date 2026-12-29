@@ -34,7 +34,7 @@ internal static class RoomEndpoints
 
             // 一次写出，让 Brotli 跨段压缩大包中重复的定义。
             var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
-                PackageEndpoints.PublicPackage(package), json.Value.SerializerOptions);
+                PackageEndpoints.PlayerPackage(package), json.Value.SerializerOptions);
             return Results.Bytes(bytes, "application/json; charset=utf-8", entityTag: tag);
         });
         app.MapPost("/api/rooms", async (CreateRoom request, HttpRequest http, RoomService rooms) =>

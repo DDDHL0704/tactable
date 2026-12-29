@@ -41,6 +41,15 @@ internal static class StoryVisibility
 
     // 标题本身也会透露内容。英雄方只收到有正文、有本方待选、或至少有一条看得见的动作的事件。
     // 明写给英雄方看的事件照发。剧本由指挥官方主持，指挥官方照常看到触发记录。
+    internal static StoryEventView[] VisibleEvents(StoryState story, Dictionary<string, StoryEventDef> definitions, string? seat) =>
+        story.Events.Where(item => CanSeeEvent(definitions[item.Id], item.Actions, seat)).Select(item =>
+        {
+            var definition = definitions[item.Id];
+            return new StoryEventView(item.Id, item.Seq, new(definition.Name, definition.NameZh), definition.Story,
+                item.Actions.Where(action => Allows(action.Audience, seat)).Select(action => action.Text).ToArray())
+                { OnlySeat = definition.Audience switch { "p1" or "only:p1" => "p1", "only:p2" => "p2", _ => null } };
+        }).ToArray();
+
     public static bool CanSeeEvent(StoryEventDef definition, IReadOnlyCollection<StoryLog> actions, string? seat) =>
         Allows(definition.Audience, seat) && (seat == "p1" || definition.Audience is "p2" or "only:p2"
             || definition.Story is not null || definition.Choice is { } choice && choice.Seat == seat
@@ -177,13 +186,7 @@ internal static class StoryVisibility
         }
 
         var definitions = script.Events.ToDictionary(item => item.Id);
-        var events = story.Events.Where(item => CanSeeEvent(definitions[item.Id], item.Actions, seat)).Select(item =>
-        {
-            var definition = definitions[item.Id];
-            return new StoryEventView(item.Id, item.Seq, new(definition.Name, definition.NameZh), definition.Story,
-                item.Actions.Where(action => Allows(action.Audience, seat)).Select(action => action.Text).ToArray())
-                { OnlySeat = definition.Audience switch { "p1" or "only:p1" => "p1", "only:p2" => "p2", _ => null } };
-        }).ToArray();
+        var events = VisibleEvents(story, definitions, seat);
         var objectives = story.Objectives.Where(objective => Allows(objective.Audience ?? objective.Seat, seat)).ToArray();
         var engine = new StoryEngine(room, room.Board, room.Seq);
         var (limit, progress) = engine.VisibleGoals(seat, objectives, events);

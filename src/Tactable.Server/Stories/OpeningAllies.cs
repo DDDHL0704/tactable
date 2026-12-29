@@ -158,12 +158,13 @@ internal static class OpeningAllies
         var deployment = OpeningDeployment.For(rules, true, Origins);
         var selected = placement.Cells;
         var turned = placement.Turned ?? [];
-        deployment.Next(rules, figures, ref selected, ref turned);
+        deployment.Next(rules, figures, ref selected, ref turned, laterHeroes: 0);
         for (var i = 0; i < figures.Length; i++)
         {
             var cell = placement.Cells[i];
             board.Figures[board.Figures.FindIndex(figure => figure.Id == figures[i].Id)] = figures[i] with { X = cell.X, Y = cell.Y };
             BoardActions.DeploymentPush(rules, figures[i]);
+            rules.Note(new("deploy", figures[i].Id));
         }
         // 额外盟友不改变常规盟友的分期威胁和部署窗口。选格完成后才消耗奖励。
         if (cost is null)
@@ -172,7 +173,7 @@ internal static class OpeningAllies
             CampaignCards.Remove(board, reward.Id);
             board.AgendaEffects.Add(new(reward, "consumeReward"));
             board.Story!.ExtraAllyGroupIds.Add(group.Id);
-            rules.Log("deploy", $"消耗奖励，免费部署额外盟友 {group.Label} ×{figures.Length}。");
+            rules.Log("deploy", $"消耗奖励，免费部署额外盟友 {group.Label} ×{figures.Length}。", changes: rules.TakePlacements());
             GroupAttachments.Deployed(rules, group);
             return;
         }
@@ -189,12 +190,12 @@ internal static class OpeningAllies
         if (ResourceIncrease.CanRespond(rules, tracker, immediate, "openingAlly"))
         {
             ResourceIncrease.Begin(rules, tracker, immediate, "openingAlly");
-            rules.Log("deploy", $"部署盟友 {group.Label} ×{figures.Length}。");
+            rules.Log("deploy", $"部署盟友 {group.Label} ×{figures.Length}。", changes: rules.TakePlacements());
         }
         else
         {
             var updated = ModePreset.SetTracker(rules.Room, board, index, tracker.Value + immediate);
-            rules.Log("deploy", $"部署盟友 {group.Label} ×{figures.Length}，威胁 {tracker.Value} → {updated.Value}。");
+            rules.Log("deploy", $"部署盟友 {group.Label} ×{figures.Length}，威胁 {tracker.Value} → {updated.Value}。", changes: rules.TakePlacements());
         }
         story.OpeningAllyDeploymentPending = true;
         GroupAttachments.Deployed(rules, group, cost.Cards);

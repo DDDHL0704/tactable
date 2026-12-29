@@ -31,7 +31,7 @@ internal static class CampaignEndpoints
 
             // 预选剧情任务也只展示本席实际拿到的候选，不能把整本书的分支一起给出去。
             var options = view.Choice?.Options;
-            return Results.Ok(Content.PackageEndpoints.PublicPackage(story.Package, (book, mission) =>
+            return Results.Ok(Content.PackageEndpoints.PlayerPackage(story.Package, (book, mission) =>
                 book.Id == story.StorybookId && (mission.Id == view.Active
                     || view.ChoicesBy is null && view.Next.Contains(mission.Id)
                     || options?.Any(option => option.Id == $"mission:{mission.Id}") == true)));

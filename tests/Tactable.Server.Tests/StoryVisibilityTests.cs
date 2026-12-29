@@ -1,3 +1,5 @@
+using Microsoft.Extensions.DependencyInjection;
+using Tactable.Server.Stories;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
@@ -158,6 +160,14 @@ public sealed class StoryVisibilityTests
         }
         if (mode != "public")
             return;
+        var saved = Assert.Single(app.Services.GetRequiredService<RoomStore>().LoadActive(), r => r.RoomId == room);
+        var board = saved.Board;
+        board.Interaction.Carriers[board.Tokens[0].Id] = board.Figures.First().Id;
+        var engine = new StoryEngine(saved, board, saved.Seq);
+        var carried = Assert.Single(engine.VisibleGoals("p2", [.. board.Story!.Objectives], []).Progress!);
+        Assert.Equal(0, carried.Done);
+        Assert.Equal(board.Tokens[1].Id, Assert.Single(carried.TokenIds!));
+
         var fired = await officer.Apply(new { type = "story.trigger", eventId = "check" }, token);
         var after = await hero.View(view => view.Seq == fired.Seq, token);
         var progress = Assert.Single(after.Story!.Progress!);

@@ -87,6 +87,7 @@ internal static class StoryPlacement
         string? movementSeat = null, int furtherPushSteps = 0, bool rotate = true)
     {
         var map = board.Map;
+        var reserved = deploy && figure is not null ? OpeningHeroPlacement.ReservedCells(room, board) : null;
         var occupied = figure is null && placement.AllowOccupied
             ? []
             : board.Figures.Where(other => other.Id != figure?.Id && StatusDeployment.IsOnMap(other))
@@ -141,7 +142,8 @@ internal static class StoryPlacement
             if (area?.Contains(cell) == false || pushDestinations?.Contains(cell) == false)
                 continue;
             var footprint = Footprint(pose, cell).ToHashSet();
-            if (excluded?.Overlaps(footprint) == true || neutral?.Overlaps(footprint) == true)
+            if (reserved?.Overlaps(footprint) == true || excluded?.Overlaps(footprint) == true
+                || neutral?.Overlaps(footprint) == true)
                 continue;
             if (footprint.Any(point => point.X >= map.Width || point.Y >= map.Height
                     || (ignoreLandingTerrain ? terrain[point.Y][point.X] == '_'

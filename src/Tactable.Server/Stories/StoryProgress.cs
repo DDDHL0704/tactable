@@ -106,8 +106,12 @@ internal sealed partial class StoryEngine
         if (state.ResultReason == "roundLimit")
         {
             var text = $"第 {board.Round} 轮结束";
-            if (result.Winner == "p1" && state.Objectives.Where(o => o.Seat == "p2"
-                && StoryVisibility.Allows(o.Audience ?? o.Seat, null)).ToArray() is [var goal])
+            var visible = state.Objectives.Where(o => StoryVisibility.Allows(o.Audience ?? o.Seat, null)).ToArray();
+            // 轮末可能同时满足多个结局，胜方不能证明另一方的目标没有完成。
+            if (result.Winner == "p1" && visible.Where(o => o.Seat == "p2").ToArray() is [var goal]
+                && VisibleGoals(null, visible, StoryVisibility.VisibleEvents(state, script.Events.ToDictionary(e => e.Id), null))
+                    .Progress?.Where(p => p.ObjectiveId == goal.Id).ToArray() is [var progress]
+                && progress.Done < progress.Total)
                 text += $"，英雄方未完成目标：{goal.TextZh ?? goal.Text}";
             return text;
         }
@@ -125,7 +129,8 @@ internal sealed partial class StoryEngine
         {
             case { Type: "any" or "all", Conditions: { } children }:
                 var reasons = new HashSet<string>();
-                foreach (var child in children)
+                // 展平并列分支，未命中的公开条件可以跳过，非公开条件仍会阻止归因。
+                foreach (var child in condition.Type == "any" ? Alternatives(condition) : children)
                 {
                     if (PublicReason(child, timing) is not { } reason)
                         return null;
@@ -215,7 +220,7 @@ internal sealed partial class StoryEngine
                 continue;
             if (!StoryVisibility.CanSeeTokenFace(state, token, seat))
                 return null;
-            if (token.CarrierFigureId is null)
+            if (StoryDeploymentCells.OnGround(board, token))
                 ids.Add(token.Id);
             remaining.Remove(key);
         }
