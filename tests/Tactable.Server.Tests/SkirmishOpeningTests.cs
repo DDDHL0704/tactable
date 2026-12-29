@@ -966,11 +966,12 @@ public sealed class SkirmishOpeningTests
         var done = await game.Choose(game.Blue, next, "11,3");
         Assert.Equal(second.Id, done.Zones.Single(z => z.Id == "p1-play").Cards.Single().AttachedToGroupId);
         var undone = await game.Blue.Apply(new { type = "undo" }, game.Token);
-        Assert.Equal(secondCell.Action.Choice!.Id, undone.Action.Choice?.Id);
+        Assert.Null(undone.Action.Choice!.Id);
+        Assert.Equal(secondCell.Action.Choice!.Id, (await game.Pending(game.Red, undone)).Action.Choice?.Id);
         Assert.Equal(0, undone.Figures.Single(f => f.Id == first.FigureIds[0]).X);
         Assert.Null(undone.Figures.Single(f => f.Id == second.FigureIds[0]).X);
         undone = await game.Blue.Apply(new { type = "undo" }, game.Token);
-        Assert.Equal(firstCell.Action.Choice!.Id, undone.Action.Choice?.Id);
+        Assert.Equal(firstCell.Action.Choice!.Id, (await game.Pending(game.Red, undone)).Action.Choice?.Id);
         undone = await game.Blue.Apply(new { type = "undo" }, game.Token);
         Assert.Empty(undone.Zones.Single(z => z.Id == "p1-play").Cards);
         var owner = await game.Red.View(v => v.Seq == undone.Seq, game.Token);

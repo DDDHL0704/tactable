@@ -66,7 +66,8 @@ public sealed class SkirmishGroupDeploymentTests
         view = await game.Restart();
         view = await game.Pending(game.Red, view);
         Assert.Equal([red.Id, "@pass"], Options(view));
-        view = await Place(game, game.Red, await game.Choose(game.Red, view, red.Id));
+        var redCell = await game.Choose(game.Red, view, red.Id);
+        view = await Place(game, game.Red, redCell);
         view = await Mine(game, game.Blue, view);
         Assert.Equal([blue[0].Id, blue[2].Id], Options(view));
         view = await Place(game, game.Blue, await game.Choose(game.Blue, view, blue[2].Id));
@@ -76,6 +77,9 @@ public sealed class SkirmishGroupDeploymentTests
         Assert.All(view.Figures, f => Assert.NotNull(f.X));
         Assert.All(view.Zones.Where(z => z.Kind == "hand"), hand => Assert.Equal(3, hand.Count));
 
+        view = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(redCell.Action.Choice!.Id, view.Action.Choice?.Id);
+        Assert.Equal(blue[1].FigureIds[0], Assert.Single(view.Figures, f => f.X is not null).Id);
         view = await game.Red.Apply(new { type = "undo" }, game.Token);
         Assert.All(view.Figures, f => Assert.Null(f.X));
         Assert.Contains(view.Action.Available, action => action.Type == "skirmish.prepare");
