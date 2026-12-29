@@ -223,7 +223,7 @@ test("样例里每个能打的目标都有预览", () => {
   }
 });
 
-test("涌动能加伤害时才提一句，只能加距离、一点都掷不出来就不提", () => {
+test("电能加伤害时才提一句，只能加距离、一点都掷不出来就不提", () => {
   const can = (label, mean = 0.5) => surgeHurts([{ cost: 1, label }], mean);
   assert.deepEqual([can("+1【伤害】"), can("+2 伤害"), can("穿透 1"), can("+1【距离】"), can("恢复 1 点伤害"), can("+1 伤害", 0)], [true, true, true, false, false, false]);
 });

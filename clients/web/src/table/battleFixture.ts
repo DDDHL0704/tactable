@@ -1,5 +1,5 @@
 // 战斗过程面板的样例：攻击样例里点了“攻击”以后怎么打，每种打法的骰面都写死，画面每次一样。
-// 重掷、涌动照着点的来，加减在这里算好，和服务器推送的一份桌面同样的形状。
+// 重掷、电照着点的来，加减在这里算好，和服务器推送的一份桌面同样的形状。
 
 import type { AttackSteps, AttackTarget, ChoiceView, LogEntry, Roll, RollDie, Seat, TableView } from "../api/types";
 import { attackPackage, attackPreview } from "./attackFixture";
@@ -10,7 +10,7 @@ type Mod = AttackSteps["modifiers"][number];
 type Named = { id: string; label: string; ability: string };
 /** 问的时候服务器带的提示：最多几点伤害、会波及谁。 */
 type Hint = Pick<ChoiceOption, "maxDamage" | "blastTargets" | "cleaveTargets">;
-/** 掷完以后停下来问的：重掷（挑一颗，换成写好的面）、别的效果（只问用不用）、花涌动。 */
+/** 掷完以后停下来问的：重掷（挑一颗，换成写好的面）、别的效果（只问用不用）、花电。 */
 type Ask =
   /** swaps：除了照原样重掷，还能换成别的攻击骰重掷，同一颗就有几项。 */
   | { kind: "reroll"; seat: Seat; source: Named; prompt: string; faces: Record<number, number>; swaps?: boolean; hint?: Hint }
@@ -29,7 +29,7 @@ const PLUS = { cost: 1, label: "+1 伤害", damage: 1 };
 const PIERCE = { cost: 1, label: "穿透 1", pierce: 1 };
 /** 键是“谁打谁”，和攻击预览的样例对得上。 */
 const SCRIPTS: Record<string, Script> = {
-  // 重掷一颗，再花两次涌动，确定打出伤害了才问要不要带爆炸。
+  // 重掷一颗，再花两次电，确定打出伤害了才问要不要带爆炸。
   "f1 f9": {
     faces: [2, 2, 1, 5], surges: [PLUS, PIERCE],
     asks: [{ kind: "reroll", seat: "p1", source: { id: "u-assault", label: "突击兵 1", ability: "瞄准镜" }, prompt: "请选择要重掷的攻击骰", faces: { 0: 3, 1: 3, 2: 3 }, hint: { maxDamage: 3 } }, { kind: "surge" },
@@ -41,17 +41,17 @@ const SCRIPTS: Record<string, Script> = {
   "f1 k2": { faces: [0, 3, 4] },
   // 被完全避开。
   "f11 f9": { faces: [3, 3, 3], surges: [PLUS] },
-  // 重掷时能换骰，涌动里有一项免费。
+  // 重掷时能换骰，电里有一项免费。
   "f11 k2": {
     faces: [2, 0, 2], surges: [{ cost: 0, label: "穿透 1", pierce: 1 }, PLUS],
     asks: [{ kind: "reroll", seat: "p1", source: { id: "u-gunner", label: "多管炮手 1", ability: "备用枪管" }, prompt: "请选择要重掷的攻击骰", faces: { 0: 3, 1: 3, 2: 3 }, swaps: true }, { kind: "surge" }],
   },
-  // 防守方先用效果挡一下，进攻方再花涌动，打完带状态。
+  // 防守方先用效果挡一下，进攻方再花电，打完带状态。
   "f9 f4 w1": {
     faces: [2, 3, 2, 0], surges: [PLUS, { cost: 1, label: "流血", condition: "bleed" }],
     asks: [{ kind: "effect", seat: "p1", source: { id: "u-heavy", label: "重装兵 1", ability: "厚甲" }, prompt: "是否加 1 格挡", yes: "加 1 格挡", gives: { field: "block", amount: 1, source: "厚甲" } }, { kind: "surge" }],
   },
-  // 近战，涌动够花两次。
+  // 近战，电够花两次。
   "f9 f4 w2": { faces: [2, 2, 1], surges: [{ cost: 1, label: "穿透 2", pierce: 2 }, { cost: 2, label: "+2 伤害", damage: 2 }], asks: [{ kind: "surge" }], others: [{ figureId: "f1", label: "突击兵 1", damage: 1, reason: "cleave" }] },
   // 打大型目标，伤害全被挡住。
   "f9 f12": { faces: [0, 1, 0, 2, 0], surges: [PLUS] },
@@ -66,7 +66,7 @@ type State = { script: Script; health: { left: number; max: number }; ask: numbe
 const going = new Map<string, State>();
 const face = (d: RollDie) => attackPackage.dice.find((x) => x.id === d.dieId)?.faces[d.face];
 
-/** 按现在的骰面、加成和花掉的涌动，把骰卡上的数和逐步明细写齐。 */
+/** 按现在的骰面、加成和花掉的电，把骰卡上的数和逐步明细写齐。 */
 function counted(r: Roll, st: State): Roll {
   const dice = (pool: RollDie["pool"], k: "damage" | "surge" | "accuracy" | "block" | "evade" | "dodge") => r.dice.reduce((n, d) => n + (d.pool === pool ? (face(d)?.[k] ?? 0) : 0), 0);
   const mod = (k: Mod["field"]) => st.mods.reduce((n, m) => n + (m.field === k ? m.amount : 0), 0);
@@ -122,10 +122,10 @@ function asking(r: Roll, st: State): { seat: Seat; choice: ChoiceView } | null {
     const options = (st.script.surges ?? []).filter((s) => s.cost <= st.left && (s.cost > 0 || !st.spent.includes(s))).map((s) => {
       const next = counted(r, { ...st, spent: [...st.spent, s] }).tally!;
       const cost = st.spent.reduce((n, x) => n + x.cost, s.cost);
-      return { id: s.label, label: `花 ${s.cost} 点：${s.label}`, surgeCost: s.cost, preview: `命中，造成 ${next.netDamage} 点伤害。涌动 ${next.surge}，抵消 ${next.surge - next.netSurge - cost}，使用 ${cost}，剩余 ${next.netSurge}。` };
+      return { id: s.label, label: `花 ${s.cost} 点：${s.label}`, surgeCost: s.cost, preview: `命中，造成 ${next.netDamage} 点伤害。电 ${next.surge}，抵消 ${next.surge - next.netSurge - cost}，使用 ${cost}，剩余 ${next.netSurge}。` };
     });
     if (r.tally?.hit && options.length)
-      return { seat: r.seat, choice: { ...base, kind: "surge", prompt: `剩余 ${st.left} 点涌动，请选择花法`, optionCount: options.length + 1, options: [...options, { id: "finish", label: "结束花费" }] } };
+      return { seat: r.seat, choice: { ...base, kind: "surge", prompt: `剩余 ${st.left} 点电，请选择花法`, optionCount: options.length + 1, options: [...options, { id: "finish", label: "结束花费" }] } };
   }
   return null;
 }
@@ -136,7 +136,7 @@ function settle(v: TableView, roll: Roll, st: State, log: string): TableView {
   const ask = asking(r, st);
   const seq = v.seq + 1;
   if (!ask) r = counted({ ...r, applied: true, damageSuffered: Math.min(st.health.left, r.tally!.netDamage) }, st);
-  // 和服务器一样：花涌动之前还不定命中，没有合计，净伤害是 0；花完再问的照常有。
+  // 和服务器一样：花电之前还不定命中，没有合计，净伤害是 0；花完再问的照常有。
   else if (ask.choice.kind !== "surge" && st.script.asks!.slice(st.ask).some((a) => a.kind === "surge")) r = { ...r, tally: null, steps: { ...r.steps!, damage: { ...r.steps!.damage, net: 0 } } };
   const rolls = v.rolls.some((x) => x.id === r.id) ? v.rolls.map((x) => (x.id === r.id ? r : x)) : [...v.rolls, r];
   const hurt = r.damageSuffered ?? 0;
@@ -159,7 +159,7 @@ function settle(v: TableView, roll: Roll, st: State, log: string): TableView {
   };
   const target = name(r.targetFigureId) ?? r.targetLabel;
   const net = r.tally!.netDamage;
-  const result = r.tally!.hit ? `命中，造成 ${net} 点伤害。涌动 ${r.tally!.surge}。结算 ${net} 点伤害。 主目标实际受到 ${hurt} 点伤害。` : "未命中。";
+  const result = r.tally!.hit ? `命中，造成 ${net} 点伤害。电 ${r.tally!.surge}。结算 ${net} 点伤害。 主目标实际受到 ${hurt} 点伤害。` : "未命中。";
   const line = (text: string, kind?: LogEntry["kind"]): LogEntry => ({ seq, batchId: `b${seq}`, at: next.log.at(-1)!.at, seat: r.seat, text, undone: false, ...(kind ? { kind, rollId: r.id } : {}) });
   return {
     ...next,

@@ -163,7 +163,7 @@ export type CardDef = {
   rewardUnitDefId?: string | null;
   /** 物品分类（#245）：关前整理按它算每名英雄的携带上限。旧卡省略，照常上桌、不计数。 */
   itemCategory?: ItemCategory | null;
-  /** 战役武器（#274）：攻击类型和骰池、自带的涌动能力、改装槽数（缺省 0）。 */
+  /** 战役武器（#274）：攻击类型和骰池、自带的电能力、改装槽数（缺省 0）。 */
   weapon?: { attack: UnitDef["attack"]; surges?: SurgeOption[] | null; modificationSlots?: number | null } | null;
   /** 改装（#274）：只能装到同类型的武器上，同一件武器上的改装特性不能重复。不计携带上限。 */
   modification?: { weaponType: "melee" | "ranged"; traits: string[] } | null;
@@ -196,7 +196,7 @@ export type CardDef = {
   /**
    * 遭遇战升级牌（#989）：开场正面放在本方场上区，费用计入 40 点部署费；commandCostBonus 加到指令牌的 15 点预算上。
    * requiredUnitId 是专属牌要求部署的单位。填了 attachment（#1054）的要附到本方一个符合条件的部署组，每组至多一张：
-   * tagsAny 命中一项特性、unique/massive 要相等，和 requiredUnitId 同时满足。专属牌的 attachment.surges（#1056）整份替换所附组的单位涌动。
+   * tagsAny 命中一项特性、unique/massive 要相等，和 requiredUnitId 同时满足。专属牌的 attachment.surges（#1056）整份替换所附组的单位电。
    * attachment.grantedTags（#1058）给所附组和组里每枚棋子加特性，横置也算，组军和开场附属资格仍按原单位判断。
    * allowedArmyUnitIds（#1074）是本方部署组只能用的单位名单，几张都有时取交集；同伴和升级牌不算，标准开场由服务器核对。
    */
@@ -284,7 +284,7 @@ export type ScenarioDef = {
   tokenPools?: { id: string; name: string; nameZh?: string | null; defIds: string[] }[] | null;
   /**
    * 剧情改写某个单位的攻击（契约“自动攻击”）：按单位、座位和公开计数器匹配，命中几条用最后一条。
-   * unarmed 的只在战役英雄手上没有能用的武器时生效，这时省略 surges 就是没有涌动。
+   * unarmed 的只在战役英雄手上没有能用的武器时生效，这时省略 surges 就是没有电。
    */
   attackOverrides?: { unitDefId: string; seat?: Seat | null; tracker?: { id: string; value: number } | null; unarmed?: boolean; attack: UnitDef["attack"]; surges?: SurgeOption[] | null }[] | null;
 };
@@ -484,7 +484,7 @@ export type AttackTarget = { kind: "figure" | "token" | "door" | "region"; id: s
 /** resultRemoved（#1006）：对手在重掷后移除了这颗的结果。骰面和重掷记录照旧保留，不再计入任何图标；缺省为假。 */
 export type RollDie = { dieId: string; pool: "attack" | "defense" | "free" | "test"; face: number; rerolled: boolean; rerollCount?: 0 | 1; resultRemoved?: boolean };
 /**
- * 属性检定（互动时按剧本要求掷属性骰）：每个涌动符号算 1 个成功。required 要几个，rolled 这次掷出几个（扣分前），
+ * 属性检定（互动时按剧本要求掷属性骰）：每个电符号算 1 个成功。required 要几个，rolled 这次掷出几个（扣分前），
  * penalty 这次被扣掉几个（发起棋子附近有剧本指定的棋子，#201），total 扣分后再加上同一目标上次留下的和效果修正，
  * retained 没过时留给下次的，passed 过没过。automaticSuccesses 是固定检定（#213，没有这项属性的骰子，不掷骰）的固定成功数，
  * 有这个字段时骰子为空、rolled 为 0，包括固定 0 个。
@@ -513,7 +513,7 @@ export type Roll = {
   /** 目标是标记物或门时为 null，看 target。 */
   targetFigureId: string | null;
   target?: AttackTarget | null;
-  /** 服务器的自动攻击（B 包）：骰面、重掷、涌动都由服务器定，界面只展示。 */
+  /** 服务器的自动攻击（B 包）：骰面、重掷、电都由服务器定，界面只展示。 */
   automatic?: boolean;
   /** 大型目标本次瞄准的格子，距离和视线按它算。 */
   targetCell?: { x: number; y: number } | null;
@@ -536,7 +536,7 @@ export type Roll = {
     pierce: number;
     surgeSpent: number;
     notes: string[];
-    /** 手动增减的闪避成功（#324）；旧存档没有这项。 */
+    /** 手动增减的大防御（#324）；旧存档没有这项。 */
     dodge?: number;
   };
   tally: {
@@ -911,15 +911,15 @@ export type ChoiceView = {
   /** 通用待选（kind 是 effect）在骰子上选来做什么，别的 kind 自己就说明了。只发给选择方，旧待选没有。 */
   purpose?: "reroll" | "setFace" | "defense" | null;
   prompt?: string;
-  /** preview：涌动待选里按当前骰面估算选这一项后的结果（#267），可缺省。 */
+  /** preview：电待选里按当前骰面估算选这一项后的结果（#267），可缺省。 */
   /** w、h：棋子放在 cell（左上格）时占几列几行（#1414）；同一格可能横竖两项，按 id 提交。旧待选没有。 */
   /** tokenId：剧情检定选目标标记（#666）时选项对应的那枚标记实例，同格有几枚时按它分开画准星、分开点。 */
   /** cardId：要打的指令牌（#1125）的手牌实例编号，借来的牌是对手公开弃牌区里的编号；“都不打”“重新选牌”不带。 */
   /** region：选项对应一块区域（#1147 区域互动的多项待选），地图上整块标出来，点任一格都回这个选项编号。 */
   /** source：这一项自己的来源（#1169），先结算哪个效果、打哪张牌这类逐项不同的待选才有。 */
   /** dieIndex：rollId 那张骰卡里的第几颗，从 0 数；同一颗可能有几种重掷法。dieId：骰子种类，骰子还没掷或选的是骰面时给。旧待选没有。 */
-  /** surgeCost：花几点涌动，0 是免费；结束花费那一项没有。旧待选没有。 */
-  /** 攻击里问要不要用能力（#1476）：maxDamage 是照现在的骰面花完涌动最多几点净伤害，blastTargets、cleaveTargets 是现在会波及、能顺劈到的。空数组是没有目标，缺字段是说不上，不写。 */
+  /** surgeCost：花几点电，0 是免费；结束花费那一项没有。旧待选没有。 */
+  /** 攻击里问要不要用能力（#1476）：maxDamage 是照现在的骰面花完电最多几点净伤害，blastTargets、cleaveTargets 是现在会波及、能顺劈到的。空数组是没有目标，缺字段是说不上，不写。 */
   options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null; w?: number; h?: number; moveCost?: MovementCost | null; tokenId?: string | null; cardId?: string | null; region?: TargetRegion | null; source?: ChoiceSource | null; dieIndex?: number | null; dieId?: string | null; surgeCost?: number | null; maxDamage?: number | null; blastTargets?: AttackTarget[] | null; cleaveTargets?: AttackTarget[] | null }[];
   /** 整个待选的来源（#1169）。等待方只在来源公开时收到；规则本身的询问（选武器、选攻击格）和旧存档没有。 */
   source?: ChoiceSource | null;

@@ -7,7 +7,7 @@ import { surgeText, zhName } from "./labels";
 /** 英雄手上一件能用的武器。id 是房间里的牌编号，name 带上装着的改装。 */
 export type HeldWeapon = { id: string; name: string; attack: UnitDef["attack"]; surges: SurgeOption[] };
 
-/** 棋子现在这一面的数据。手上有能用的武器时带 weapons，攻击骰和涌动以它为准，不看单位自己的那份。 */
+/** 棋子现在这一面的数据。手上有能用的武器时带 weapons，攻击骰和电以它为准，不看单位自己的那份。 */
 export type Face = UnitDef & { weapons?: HeldWeapon[] };
 
 /**
@@ -20,13 +20,13 @@ export function heldWeapons(f: Figure, view: TableView, pkg: ContentPackage): He
   return (zone?.cards ?? []).flatMap((c) => {
     const def = c.faceUp && !c.disabled && c.ownedCardId ? pkg.cards.find((d) => d.id === c.defId) : undefined;
     if (!def?.weapon) return [];
-    // 武器的涌动多半只有数值，这里就写成字：后面画的地方不用再查状态名。
+    // 武器的电多半只有数值，这里就写成字：后面画的地方不用再查状态名。
     const surges = (def.weapon.surges ?? []).map((s) => (s.textZh?.trim() || s.text ? s : { ...s, textZh: surgeText(s, pkg.conditions) }));
     return [{ id: c.id, name: weaponLabel(zhName(def), view.zones, pkg.cards, c.id), attack: def.weapon.attack, surges }];
   });
 }
 
-/** 剧情收走装备时这名英雄怎么徒手打：骰子和涌动照场景写的，没写就是 undefined。只在手上没有能用的武器时问。 */
+/** 剧情收走装备时这名英雄怎么徒手打：骰子和电照场景写的，没写就是 undefined。只在手上没有能用的武器时问。 */
 export function unarmedAttack(f: Figure, view: TableView, pkg: ContentPackage): Pick<UnitDef, "attack" | "surges"> | undefined {
   if (!view.groups.find((g) => g.id === f.groupId)?.heroId) return undefined;
   const rules = pkg.scenarios.find((s) => s.id === view.scenarioId)?.attackOverrides ?? [];
@@ -39,7 +39,7 @@ export function unarmedAttack(f: Figure, view: TableView, pkg: ContentPackage): 
 }
 
 /**
- * 这一面能花的涌动，按来源分组，没有涌动的组不列。用武器攻击时服务器只认那件武器的涌动，单位自己的只在没有武器时用。
+ * 这一面能花的电，按来源分组，没有电的组不列。用武器攻击时服务器只认那件武器的电，单位自己的只在没有武器时用。
  * 有两件以上武器才写武器名（from）。usedId 是这次攻击用的武器牌，还在手上就只列它的。
  */
 export function surgeSets(face: Face, usedId?: string | null): { id: string; from?: string; surges: SurgeOption[] }[] {

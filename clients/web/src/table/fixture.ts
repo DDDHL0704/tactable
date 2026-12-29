@@ -245,11 +245,11 @@ function insertedChoice(v: TableView): ChoiceView {
   return { id: "fx-inserted", kind: "action.inserted", prompt: `${figureLabel(v, f)} 可以插入行动`, optionCount: options.length, options };
 }
 
-/** 本地样例的攻击掷骰：伤害减格挡算净伤害，有闪避成功就未命中；不看距离。 */
+/** 本地样例的攻击掷骰：伤害减格挡算净伤害，有大防御就未命中；不看距离。 */
 function attackRoll(v: TableView, attackerFigureId: string, target: AttackTarget, attackDice: string[], defenseDice: string[]) {
   const pool = [...attackDice.map((d) => ["attack", d] as const), ...defenseDice.map((d) => ["defense", d] as const)];
   const dice = pool.map(([p, dieId]) => ({ dieId, pool: p, face: Math.floor(Math.random() * 6), rerolled: false }));
-  // 照契约分池求和：攻击骰算伤害和涌动，防御骰算格挡、闪避和闪避成功。
+  // 照契约分池求和：攻击骰算伤害和电，防御骰算格挡、抗电和大防御。
   const sum = (pool: "attack" | "defense", k: "damage" | "surge" | "block" | "evade" | "dodge") =>
     dice.filter((d) => d.pool === pool).reduce((n, d) => n + (fixturePackage.dice.find((x) => x.id === d.dieId)?.faces[d.face]?.[k] ?? 0), 0);
   const [damage, surge] = [sum("attack", "damage"), sum("attack", "surge")];
@@ -486,7 +486,7 @@ function applyOp(view: TableView, op: Op): { view: TableView; result: Result } {
       return { view: v, result: { ok: true, seq: v.seq } };
     }
     case "roll.modify": {
-      // 手动修正：各项都是增减量，加到修正和汇总上，再重算净值；有闪避成功就未命中。
+      // 手动修正：各项都是增减量，加到修正和汇总上，再重算净值；有大防御就未命中。
       const r = v.rolls.find((x) => x.id === op.rollId);
       if (!r) break;
       const delta = (k: string) => (op[k] as number | undefined) ?? 0;

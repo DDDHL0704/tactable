@@ -71,7 +71,7 @@ test("旧待选没有字段：从“第 N 颗”认，分出来的和有字段�
   assert.deepEqual(keys(strip(swaps)), keys(swaps));
   const check = { kind: "interact.checkRerollDie", prompt: "请选择一颗尚未重掷的检定骰，或结束重掷", options: [{ id: "1", label: "重掷第 2 颗骰" }, { id: "finish", label: "结束重掷" }] };
   assert.deepEqual(keys(check), [[1, ["1"]]]);
-  assert.equal(d.rerollWays({ kind: "surge", prompt: "剩余 1 点涌动", options: swaps.options }, roll()).size, 0);
+  assert.equal(d.rerollWays({ kind: "surge", prompt: "剩余 1 点电", options: swaps.options }, roll()).size, 0);
   assert.equal(d.rerollWays({ kind: "effect", prompt: "请选择这颗骰的重掷方式", options: [{ id: "0", label: "自己重掷" }] }, roll()).size, 0);
 });
 
@@ -92,7 +92,7 @@ test("选来做什么：专用待选自己说明，通用的看用途，旧的�
 });
 
 test("按钮前画哪颗骰：掷出的画现在这一面，选骰面画那一面，还没掷的只有颜色", () => {
-  const face = { kind: "effect", purpose: "setFace", prompt: "请选择这颗骰的新结果", options: [{ id: "2", label: "精准骰 第 3 面（1 涌动）", dieId: "blue" }, { id: "@skip", label: "跳过" }] };
+  const face = { kind: "effect", purpose: "setFace", prompt: "请选择这颗骰的新结果", options: [{ id: "2", label: "精准骰 第 3 面（1 电）", dieId: "blue" }, { id: "@skip", label: "跳过" }] };
   for (const c of [face, strip(face)]) {
     assert.deepEqual(c.options.map((o) => d.optionDie(c, o, dice)?.face), [2, undefined]);
     assert.deepEqual(c.options.map((o) => d.dieIndexOf(c, o)), [null, null]);

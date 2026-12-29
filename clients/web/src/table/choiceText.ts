@@ -21,7 +21,7 @@ export function optionParts(label: string, armed: boolean): [lead: string, gain:
   return [armed ? "再点确认" : lead, gain];
 }
 
-/** 花涌动待选里这一项要几点，0 是免费的；结束花费是 null。旧待选没给费用，从“花 N 点：”里认。 */
+/** 花电待选里这一项要几点，0 是免费的；结束花费是 null。旧待选没给费用，从“花 N 点：”里认。 */
 export function surgeCostOf(o: Pick<ChoiceOption, "id" | "label" | "surgeCost">): number | null {
   if (o.id === SURGE_END) return null;
   const old = /^花 (\d+) 点：/.exec(o.label);
@@ -29,7 +29,7 @@ export function surgeCostOf(o: Pick<ChoiceOption, "id" | "label" | "surgeCost">)
 }
 export const SURGE_END = "finish";
 
-/** 结束花费时写明会放弃几点。left 是这张骰卡还剩的涌动，没有骰卡明细时照服务器的原话。 */
+/** 结束花费时写明会放弃几点。left 是这张骰卡还剩的电，没有骰卡明细时照服务器的原话。 */
 export const surgeEnd = (label: string, left: number | null | undefined): string => (left ? `放弃剩余 ${left} 点` : label);
 
 /**
@@ -40,7 +40,7 @@ export function attackHints(options: ChoiceOption[], nameOf: (t: AttackTarget) =
   const names = (list: AttackTarget[]) => list.map((t) => nameOf(t) ?? "目标").join("、");
   const lines = options.flatMap((o) => {
     const text = [
-      o.maxDamage != null && (o.maxDamage ? `照现在的骰面，花完涌动最多造成 ${o.maxDamage} 点伤害` : "照现在的骰面，花完涌动也打不出伤害"),
+      o.maxDamage != null && (o.maxDamage ? `照现在的骰面，花完电最多造成 ${o.maxDamage} 点伤害` : "照现在的骰面，花完电也打不出伤害"),
       o.blastTargets && (o.blastTargets.length ? `爆炸会波及${names(o.blastTargets)}` : "爆炸波及不到别人"),
       o.cleaveTargets && (o.cleaveTargets.length ? `能顺劈到${names(o.cleaveTargets)}` : "没有能顺劈到的"),
     ].filter(Boolean).join("；");
@@ -54,6 +54,6 @@ export function placed<T extends { label: string; at: { x: number; y: number } |
   return items.map((n) => (n.at && items.some((m) => m !== n && m.label === n.label) ? { ...n, label: `${n.label}（第 ${n.at.y + 1} 行第 ${n.at.x + 1} 列）` } : n));
 }
 
-/** 花涌动的预览只留结果。掷出几点、抵掉几点、还剩几点，过程面板同一行已经写着。 */
+/** 花电的预览只留结果。掷出几点、抵掉几点、还剩几点，过程面板同一行已经写着。没打完的旧局里还写作“涌动”。 */
 export const surgeResult = (preview: string): string =>
-  preview.split("。").filter((s) => s && !/^涌动 \d+，抵消 /.test(s)).join("。").replace(/^命中，/, "");
+  preview.split("。").filter((s) => s && !/^(?:涌动|电) \d+，抵消 /.test(s)).join("。").replace(/^命中，/, "");

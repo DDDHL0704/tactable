@@ -258,7 +258,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const lastRollSeq = view.rolls[view.rolls.length - 1]?.seq ?? 0;
   const { shut: detailsShut, open: openDetails, close: shutDetails } = useDetailsOpen(lastRollSeq);
   // 地图窄时骰卡和详情一次只展开一个（界面检查第 7 条）：详情开着时骰卡缩成一个按钮，
-  // 点它收起详情；待选指着骰卡（重掷、涌动）时骰卡优先，详情先不摆。地图矮（1280×720 这类窗口）时同样处理，
+  // 点它收起详情；待选指着骰卡（重掷、电）时骰卡优先，详情先不摆。地图矮（1280×720 这类窗口）时同样处理，
   // 不然整块骰卡压在上面，详情只剩一百来像素要自己滚。
   const narrow = dock.narrow || dock.short;
   const rollChoice = Boolean(view.action?.choice?.rollId);
@@ -289,7 +289,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   };
   // 手动修正要写理由（A 包）：放回备战区、激活外挪棋子、手动交棒。先记下要发的操作，地图底部问一句理由再发。
   const [ask, setAsk] = useState<Fix | null>(null);
-  // 待选（B 包起攻击目标、占格、重掷、涌动、顺劈都走它）：正在提交的待选 ID 挡连点；鼠标指着的选项在地图上加粗。
+  // 待选（B 包起攻击目标、占格、重掷、电、顺劈都走它）：正在提交的待选 ID 挡连点；鼠标指着的选项在地图上加粗。
   const [choiceSending, setChoiceSending] = useState<string | null>(null);
   const [hoverOption, setHoverOption] = useState<string | null>(null);
   /** 手机上点中了、等再点一下的那一项：地图把镜头带过去。 */
@@ -572,7 +572,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     if (!a) return false;
     pickedDice.current = [...(order.attackDice ?? [])];
     struckAt.current = performance.now();
-    // 自动攻击（B 包）：服务器掷骰、算结果，重掷、涌动、顺劈这些在待选区里选。
+    // 自动攻击（B 包）：服务器掷骰、算结果，重掷、电、顺劈这些在待选区里选。
     let sent: Promise<boolean>;
     if (view.action && attackerId === view.action.figureId) {
       sent = runAimed(
@@ -599,7 +599,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   };
 
   // auto：开始激活、换下一枚、点状态条的移动攻击互动，都只选中、把详情收起来，正要看地图时不挡着。
-  // 能力和涌动在状态条上常驻（Kit），点棋子、点英雄卡才打开详情。
+  // 能力和电在状态条上常驻（Kit），点棋子、点英雄卡才打开详情。
   const select = (id: string | null, auto = false) => {
     if (id && view.figures.find((f) => f.id === id)?.owner === view.you) lastFigure.current = id;
     if (auto) shutDetails();
@@ -2408,7 +2408,7 @@ function StatusHud({
   /** 英雄放门、开门（#768）：正在点哪一种；按钮点了调 onDoor。 */
   doorPick: "place" | "open" | null;
   onDoor: (mode: "place" | "open") => void;
-  /** 点了能力和涌动那一行：打开这枚棋子的详情。 */
+  /** 点了能力和电那一行：打开这枚棋子的详情。 */
   onKit: (figureId: string) => void;
   /** 还没入座时在状态条上选座位（任务已结算时不给）。 */
   onTakeSeat?: (s: Seat) => void;
@@ -2452,7 +2452,7 @@ function StatusHud({
   // 先手按钮紧挨着选组的按钮，点错一下就换了先手：点两下才交出去（第一下只换成提示）。
   const swapArm = useArm(view.seq);
   const turn = whoseTurn(view);
-  // 自己正在行动的棋子，状态条上写它有哪些能力和涌动。
+  // 自己正在行动的棋子，状态条上写它有哪些能力和电。
   const acting = view.you !== null && view.activation?.seat === view.you ? view.figures.find((f) => f.id === view.activation!.figureId) : undefined;
   const actingFace = acting && figureFace(units.get(acting.unitDefId), acting, view, pkg);
   // 开始激活的按钮名（#249）：服务器按组给，同一单位有两组时带“第 N 组”；旧服务器没有就写单位名。
@@ -2966,7 +2966,7 @@ function TurnHandOff({ view, name, askReason }: { view: TableView; name: (s: Sea
 /**
  * 待选区（P0b，契约 ChoiceView）：服务器停下来等某一方选择时，贴在状态条下沿、与状态条同宽。
  * 选择方看到一句提示和每个选项一个大按钮；另一方和旁观者只看到一条“等某方选择”。
- * 不按 kind 分别做界面：以后的重掷、花涌动、指定格子、互动选项都走 prompt 加 options 这一套。
+ * 不按 kind 分别做界面：以后的重掷、花电、指定格子、互动选项都走 prompt 加 options 这一套。
  * 提交时新生成 requestId、带当前 seq；断线补发用的是同一个操作对象，requestId 不变（服务器按它去重）。
  * 撤销照常在顶栏，服务器允许待选时撤销整批。
  */
@@ -3222,7 +3222,7 @@ function ChoicePanel({
           {landing && <PosePicker {...landing} sending={sending} />}
           {rest.map(optionButton)}
         </OptionList>
-        {/* 涌动估算（#267）：按钮上只写花多少、得到什么，指着哪项在这里写选后的命中和伤害。
+        {/* 电估算（#267）：按钮上只写花多少、得到什么，指着哪项在这里写选后的命中和伤害。
             放在按钮下面单独一行、常驻占位：估算变长只往下撑，按钮不挪位（审计 TAU-067）。 */}
         {previews && <p className="choice-preview">{hotPreview ? `选这项：${hotPreview}` : "\u00a0"}</p>}
       </div>
@@ -5189,7 +5189,7 @@ type FeedItem = { key: string; at: number; end: number; mine: boolean; node: Rea
  * 只滚自己的框（scrollIntoView 会连整页一起滚）。看着底部时新内容跟着走；往上翻着看时不动，
  * 底部出一个“新 N 条”，点了回到底部（界面检查第 17 条）。
  * tail 是最后一行的样子，变了才算有新内容，不看条数：视图只带最近 200 条日志、50 条聊天，满了以后条数不再涨。
- * 同一批里追加的行（攻击选完涌动出结果）也算；展开、收起不滚。
+ * 同一批里追加的行（攻击选完电出结果）也算；展开、收起不滚。
  */
 function Feed({ className, items, tail, left }: { className: string; items: FeedItem[]; tail: string; left: ReturnType<typeof useLeftAt> }) {
   const boxRef = useRef<HTMLOListElement>(null);

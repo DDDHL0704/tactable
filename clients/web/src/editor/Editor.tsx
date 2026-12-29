@@ -540,13 +540,13 @@ function UnitsTab(c: Common) {
               <Row label={<IconShield size={15} />}>
                 <DicePicker dice={defenseDice} value={u.defense} onChange={(defense) => set({ defense })} />
               </Row>
-              <Row label="涌动">
+              <Row label="电">
                 <div className="surges">
                   {(u.surges ?? []).map((s, i) => {
                     const setS = (ch: Partial<typeof s>) => set({ surges: (u.surges ?? []).map((x, j) => (j === i ? { ...x, ...ch } : x)) });
                     return (
                       <div key={i} className="surge">
-                        <Num value={s.cost} min={1} title="花几点涌动" onChange={(v) => setS({ cost: v })} />
+                        <Num value={s.cost} min={1} title="花几点电" onChange={(v) => setS({ cost: v })} />
                         <span className="muted">→</span>
                         <label title="伤害">
                           伤
@@ -565,7 +565,7 @@ function UnitsTab(c: Common) {
                     );
                   })}
                   <button className="ghost" onClick={() => set({ surges: [...(u.surges ?? []), { cost: 1, damage: 1 }] })}>
-                    + 涌动效果
+                    + 电效果
                   </button>
                 </div>
               </Row>
@@ -806,7 +806,7 @@ function ScenariosTab(c: Common) {
 // ---------- 骰子和状态 ----------
 
 const faceKeys = { attack: ["damage", "surge", "accuracy"], defense: ["block", "evade", "dodge"] } as const;
-const faceName: Record<keyof Omit<DieFace, "label">, string> = { damage: "伤害", surge: "涌动", accuracy: "距离", block: "格挡", evade: "闪避", dodge: "躲开" };
+const faceName: Record<keyof Omit<DieFace, "label">, string> = { damage: "伤害", surge: "电", accuracy: "距离", block: "格挡", evade: "抗电", dodge: "大防御" };
 
 function DiceTab(c: Common) {
   return (

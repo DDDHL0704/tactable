@@ -10,7 +10,7 @@ export type PrepStep = "setup" | "upgrade" | "trade";
 /** 一叠牌：编号、名字、价钱、牌面文字。 */
 const pile = (deck: string, list: [string, string, number, string][]): CardDef[] => list.map(([id, name, cost, text]) => ({ id, name, deck, cost, text }));
 const docker = pile("码头工", [
-  ["k-hook", "搬运钩", 0, "近战攻击。花 1 点涌动，加 1 点伤害。"],
+  ["k-hook", "搬运钩", 0, "近战攻击。花 1 点电，加 1 点伤害。"],
   ["k-lift", "扛得动", 1, "你可以带着任务物品多走 2 格。"],
   ["k-shove", "推开", 1, "使用：把一枚相邻的敌人推开 1 格。"],
   ["k-brace", "站稳", 2, "被攻击时可以横置这张牌，加 1 点格挡。"],

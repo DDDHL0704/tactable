@@ -56,7 +56,7 @@ test("参数不同是另一个操作；只有 requestId、seq 不同算同一个
   assert.equal(s.sent.length, 4);
 });
 
-test("计分和掷骰结果的加减每点都发，花涌动不算加减", () => {
+test("计分和掷骰结果的加减每点都发，花电不算加减", () => {
   const s = sender();
   for (let i = 0; i < 3; i++) void s.send({ type: "tracker.adjust", trackerId: "t", delta: 1 });
   for (let i = 0; i < 2; i++) void s.send({ type: "roll.modify", damage: 1 });

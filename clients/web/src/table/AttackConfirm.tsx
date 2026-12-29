@@ -174,17 +174,17 @@ export function AttackConfirm(p: AttackConfirmProps) {
             {ready && (waiting || preview || distance !== null) && (
               <StageRow name="命中" value={odds && hitOdds(odds.hit)} tone={odds ? (odds.hit >= 1 - 1e-9 ? "good" : odds.hit <= 1e-9 ? "bad" : undefined) : undefined}>
                 {preview ? hitText({ ...preview, odds: odds ?? null }) : distance !== null && `相距 ${distance} 格`}
-                {odds && odds.fullDodge > 1e-9 && <p>对方有 {percent(odds.fullDodge)} 的机会完全避开</p>}
+                {odds && odds.fullDodge > 1e-9 && <p>对方有 {percent(odds.fullDodge)} 的机会掷出大防御</p>}
               </StageRow>
             )}
-            {ready && waiting && <StageRow name="涌动" />}
+            {ready && waiting && <StageRow name="电" />}
             {ready && preview && (
-              <StageRow name="涌动" value={odds && <About n={mean(odds.surgeMean)} unit="点" />}>
+              <StageRow name="电" value={odds && <About n={mean(odds.surgeMean)} unit="点" />}>
                 {preview.surges.length > 0 ? (
                   <ul className="duel-surges">
                     {preview.surges.map((s, i) => (
                       <li key={i}>
-                        <i className="s-surge" title={`花 ${s.cost} 点涌动`}>
+                        <i className="s-surge" title={`花 ${s.cost} 点电`}>
                           {Array.from({ length: s.cost }, (_, n) => (
                             <SurgeIcon key={n} />
                           ))}
@@ -206,7 +206,7 @@ export function AttackConfirm(p: AttackConfirmProps) {
             {odds && (
               <StageRow name="伤害" value={<About n={mean(odds.damageMean)} unit="点" />}>
                 <p>
-                  掷出约 {mean(odds.damageRolledMean)}{surgeHurts(preview?.surges ?? [], odds.surgeMean) && "，加上涌动"}
+                  掷出约 {mean(odds.damageRolledMean)}{surgeHurts(preview?.surges ?? [], odds.surgeMean) && "，加上电"}
                   {odds.blockMean > 0 && <>，<span className="duel-clause">对方挡掉约 {mean(odds.blockMean)}</span></>}
                 </p>
                 <ol className={bars.length > 10 ? "duel-bars many" : "duel-bars"} aria-label="每个伤害值的概率">

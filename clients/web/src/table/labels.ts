@@ -1,8 +1,8 @@
 import type { ConditionDef, Figure, Group, InstanceMarker, SurgeOption, Token, TokenDef, UnitDef } from "../api/types";
 
 /**
- * 一项涌动做什么：有中文说明用中文，没有用原文，都没有就按数值拼。
- * 武器牌上的涌动大多只填数值，拼法和服务器待选项里的一致，状态名从内容包取。
+ * 一项电做什么：有中文说明用中文，没有用原文，都没有就按数值拼。
+ * 武器牌上的电大多只填数值，拼法和服务器待选项里的一致，状态名从内容包取。
  */
 export function surgeText(s: SurgeOption, conditions: ConditionDef[] = []): string {
   const text = s.textZh?.trim() || s.text;

@@ -201,11 +201,11 @@ export function damageBars(damage: { value: number; p: number }[], left: number 
 /** 打完平均还剩多少生命：打过头的不算成负数。 */
 export const leftAfter = (damage: { value: number; p: number }[], left: number) => damage.reduce((n, d) => n + d.p * Math.max(0, left - d.value), 0);
 
-export const FIELD: Record<SourcedModifier["field"], string> = { damage: "伤害", surge: "涌动", accuracy: "距离", pierce: "穿透", block: "格挡", evade: "闪避", dodge: "完全避开" };
+export const FIELD: Record<SourcedModifier["field"], string> = { damage: "伤害", surge: "电", accuracy: "距离", pierce: "穿透", block: "格挡", evade: "抗电", dodge: "大防御" };
 const DEFENSE = new Set<SourcedModifier["field"]>(["block", "evade", "dodge"]);
 
 export function modifierText(m: Pick<SourcedModifier, "field" | "amount">): string {
-  if (m.field === "dodge") return m.amount > 0 ? "完全避开" : "不能完全避开";
+  if (m.field === "dodge") return m.amount > 0 ? "大防御" : "去掉大防御";
   if (m.field === "pierce" && m.amount > 0) return `穿透 ${m.amount}`;
   return `${m.amount > 0 ? "+" : "−"}${Math.abs(m.amount)} ${FIELD[m.field]}`;
 }
@@ -240,7 +240,7 @@ export function extras(side: "attack" | "defense", preview: Pick<AttackPreview, 
   ];
 }
 
-/** 涌动能不能让伤害变多：能的话要写一句，不然掷出的减去挡掉的，和右边的期望对不上。 */
+/** 电能不能让伤害变多：能的话要写一句，不然掷出的减去挡掉的，和右边的期望对不上。 */
 export const surgeHurts = (surges: AttackPreview["surges"], mean: number) => mean > 1e-9 && surges.some((s) => /^\+\d+ ?伤害|穿透/.test(unquoted(s.label)));
 
 /** 命中那一行怎么写。近战没有门槛就不提距离；要掷出的和相距的不一样（效果提高了门槛）时两个都写。 */

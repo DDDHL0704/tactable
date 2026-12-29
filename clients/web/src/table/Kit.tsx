@@ -1,4 +1,4 @@
-// 状态条上常驻的一行：自己正在行动的棋子有哪些能力、各要付什么，攻击能用哪些涌动。全文在详情里，点这一行打开。
+// 状态条上常驻的一行：自己正在行动的棋子有哪些能力、各要付什么，攻击能用哪些电。全文在详情里，点这一行打开。
 
 import type { ContentPackage, TableView } from "../api/types";
 import { surgeText } from "./labels";
