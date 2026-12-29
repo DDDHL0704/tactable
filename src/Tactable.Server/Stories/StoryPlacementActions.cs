@@ -420,7 +420,9 @@ internal sealed partial class StoryEngine
                 FigureDamage.ApplyDamage(batch!, figure.Id, action.Damage.Value);
         var verb = IsDeployment(action) ? "部署" : "放置";
         var names = string.Join("、", figures.Select(figure => figure.Label));
-        return new(action.Type, $"{verb} {names}{LogLocation.To(room, board, selected)}");
+        return new(action.Type, $"{verb} {names}{LogLocation.To(room, board, selected)}",
+            Changes: IsDeployment(action) ? figures.Select(figure =>
+                new LogChange(newlyDeployed.Contains(figure.GroupId) ? "deploy" : "reinforce", figure.Id)).ToArray() : null);
     }
 
     internal void CompleteGroupDeployment(string groupId)

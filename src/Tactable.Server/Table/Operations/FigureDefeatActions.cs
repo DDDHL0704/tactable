@@ -19,6 +19,7 @@ internal sealed partial class BoardActions
             return $"{figure.Label} 放在一旁";
         }
         var result = FigureDamage.ResolveDefeat(room, board, figure);
+        rules?.Note(new(result.Kind == FigureDefeatKind.Wounded ? "wound" : "defeat", figure.Id));
         GroupAttachments.AfterDefeat(board, figure.GroupId, result.Kind);
         EndLegacyDefeatActivation(result);
         DropAfterManualDefeat(figure);
@@ -39,6 +40,8 @@ internal sealed partial class BoardActions
         FigureDamage.SetDefeated(room, board, figure, defeated);
         if (defeated)
         {
+            if (!figure.Defeated)
+                rules?.Note(new("defeat", figure.Id));
             GroupAttachments.AfterDefeat(board, figure.GroupId, FigureDefeatKind.Defeated);
             DropAfterManualDefeat(figure);
         }
@@ -53,6 +56,7 @@ internal sealed partial class BoardActions
     {
         var figure = board.Figures[index];
         var result = FigureDamage.ForceHeroDefeat(room, board, figure, withdraw);
+        rules?.Note(new(result.Kind == FigureDefeatKind.Wounded ? "wound" : "defeat", figure.Id));
         GroupAttachments.AfterDefeat(board, figure.GroupId, result.Kind);
         EndLegacyDefeatActivation(result);
         DropAfterManualDefeat(figure);

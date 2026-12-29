@@ -41,7 +41,8 @@ internal sealed partial class EffectExecution
             var actions = new BoardActions(rules.Room, Board, Seat, default);
             foreach (var token in tokens)
                 actions.RemoveBoardToken(token);
-            rules.Log("token.remove", $"{GroupDisplay.Figure(Board, figure)} 弃掉携带的 {tokens.Length} 枚{tokens[0].Label}", Audience);
+            rules.Log("token.remove", $"{GroupDisplay.Figure(Board, figure)} 弃掉携带的 {tokens.Length} 枚{tokens[0].Label}", Audience,
+                changes: tokens.Select(token => new LogChange("token.remove", TokenId: token.Id)).ToArray());
         }
         state.Changed = true;
     }

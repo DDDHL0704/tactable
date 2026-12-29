@@ -89,7 +89,7 @@ internal sealed partial class BoardActions
             position = state.Candidates.SelectMany(candidate => candidate.Positions).ElementAt(ChoiceIndex(option));
             var replacement = FigureDamage.ChangeStrain(rules, position.Target.Id, StrainMode.Suffer, redirect.Strain);
             rules.Log(RuleTiming.AttackDeclare, $"{GroupDisplay.Figure(board, replacement)} 承受 {redirect.Strain} 点疲劳并替代攻击目标",
-                AttackAudience(state.AttackerId, position.Target));
+                AttackAudience(state.AttackerId, position.Target), changes: rules.TakeChanges(replacement.Id));
         }
 
         board.Attack = state with { Position = position, Candidates = [] };

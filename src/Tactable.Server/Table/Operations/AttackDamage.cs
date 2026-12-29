@@ -150,7 +150,8 @@ internal sealed partial class BoardActions
             DamageSuffered = completion.DamageSuffered
         });
         rules.Log(RuleTiming.AttackAfter, $"{roll.Label}，{completion.Summary} {string.Join(" ", details)}", audience,
-            kind: "attack.result", rollId: roll.Id);
+            kind: "attack.result", rollId: roll.Id,
+            changes: state.DamageReplacement == "strain" ? rules.TakeChanges(target.Id) : null);
         var values = new Dictionary<string, JsonElement>(completion.Window.Values!);
         values["attack.target.conditionsApplied"] = JsonSerializer.SerializeToElement(targetConditionsApplied.Distinct().ToArray());
         FinishAttackWindow(rules, state.Id, completion.Window with { Values = values }, audience);

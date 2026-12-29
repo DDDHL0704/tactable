@@ -859,7 +859,8 @@ internal sealed partial class BoardActions
             // 掷骰前才付款。续跑威胁待选时保留决定，之后只扣一次。
             figure = FigureDamage.ChangeStrain(context, figure.Id, StrainMode.Pay, paid.Cost);
             candidate = candidate with { PaidSuccesses = checked(candidate.PaidSuccesses + paid.Successes) };
-            context.Log(CheckStrainBonusChoice, $"{figure.Label} 承受 {paid.Cost} 点疲劳，检定增加 {paid.Successes} 个成功", seat);
+            context.Log(CheckStrainBonusChoice, $"{figure.Label} 承受 {paid.Cost} 点疲劳，检定增加 {paid.Successes} 个成功", seat,
+                changes: context.TakeChanges(figure.Id));
         }
         ApplyInteraction(context, figure, selected, candidate, action);
         if (action is not null && candidate.Rule.Check is null)
@@ -1623,7 +1624,8 @@ internal sealed partial class BoardActions
         }
 
         var figure = FigureDamage.ChangeStrain(context, state.Selection.FigureId, StrainMode.Pay, state.Cost);
-        context.Log(CheckStrainRerollChoice, $"{figure.Label} 承受 {state.Cost} 点疲劳以重掷检定骰");
+        context.Log(CheckStrainRerollChoice, $"{figure.Label} 承受 {state.Cost} 点疲劳以重掷检定骰",
+            changes: context.TakeChanges(figure.Id));
         actions.AskInteractionDieReroll(state);
     }
 

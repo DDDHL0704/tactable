@@ -326,6 +326,9 @@ public sealed class StoryPlacementTests
         Assert.Single(visible.Log, entry => entry.Text.Contains("守卫选择了「派遣守卫」。"));
         var figure = Assert.Single(placed.Figures, figure => figure.Owner == "p1" && figure.X is not null);
         Assert.Equal((7, 4), (figure.X, figure.Y));
+        Assert.DoesNotContain(waiting.Log.SelectMany(entry => entry.Changes ?? []), change => change.FigureId == figure.Id);
+        Assert.Contains(visible.Log.SelectMany(entry => entry.Changes ?? []),
+            change => change.Kind == "deploy" && change.FigureId == figure.Id);
         Assert.DoesNotContain("east", placed.Story!.ActiveRegions!);
     }
 

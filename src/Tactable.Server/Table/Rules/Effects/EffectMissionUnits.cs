@@ -26,7 +26,8 @@ internal sealed partial class EffectExecution
         var figure = fit.Orient(Board.Figures[^1]);
         BoardActions.WriteStatusPlacement(Board, figure, cell);
         GroupAttachments.Deployed(rules, group);
-        rules.Log("unit.join", $"{EffectLabel}，{label} 加入 {rules.Room.Seats[Seat].Label}{LogLocation.To(rules.Room, Board, cell.X, cell.Y, "，位于")}");
+        rules.Log("unit.join", $"{EffectLabel}，{label} 加入 {rules.Room.Seats[Seat].Label}{LogLocation.To(rules.Room, Board, cell.X, cell.Y, "，位于")}",
+            changes: [new("token.remove", TokenId: token.Id), new("deploy", figure.Id)]);
         state.Changed = true;
     }
 
