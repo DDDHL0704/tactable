@@ -259,6 +259,7 @@ public sealed class ActivationTests
         Assert.Equal(x, figure.X);
         Assert.Equal(strain, figure.Strain);
         Assert.Equal(strain, moved.Action.StrainMoveUses);
+        Assert.Equal(2 - strain, moved.Action.StrainMoveRemaining);
         Assert.Equal(0, moved.Action.MovementPoints);
         var logs = moved.Log.Where(l => l.Seq == moved.Seq).ToArray();
         Assert.Contains(logs, l => l.Text.Contains("支付"));
@@ -270,6 +271,7 @@ public sealed class ActivationTests
         Assert.Equal(3, before.X);
         Assert.Equal(0, before.Strain);
         Assert.Equal(0, undone.Action.StrainMoveUses);
+        Assert.Equal(2, undone.Action.StrainMoveRemaining);
         Assert.Equal(0, undone.Action.MovementPoints);
     }
 
@@ -291,14 +293,17 @@ public sealed class ActivationTests
         Assert.False((await hero.Do(move with { strain = 3 }, token)).Ok);
         var tired = await hero.Apply(new { type = "figure.adjust", figureId, strain = 3 }, token);
         Assert.Equal(0, tired.Action.StrainMoveUses);
+        Assert.Equal(1, tired.Action.StrainMoveRemaining);
         Assert.Equal("疲劳已达上限", (await hero.Do(move, token)).Error);
         var ready = await hero.Apply(new { type = "action.strainMove" }, token);
         Assert.Equal(4, ready.Figures.Single(f => f.Id == figureId).Strain);
+        Assert.Equal(0, ready.Action.StrainMoveRemaining);
         await hero.Apply(new { type = "figure.adjust", figureId, strain = -4 }, token);
         Assert.Equal("本次激活已用过两次疲劳换移动点", (await hero.Do(move, token)).Error);
         var twice = await hero.Apply(new { type = "action.strainMove" }, token);
         Assert.False((await hero.Do(move with { strain = 1 }, token)).Ok);
         Assert.Equal(2, twice.Action.MovementPoints);
+        Assert.Equal(0, twice.Action.StrainMoveRemaining);
         var moved = await hero.Apply(new { type = "figure.move", figureId, x = 4, y = 1 }, token);
         Assert.Equal(1, moved.Figures.Single(f => f.Id == figureId).Strain);
         Assert.Equal(0, moved.Action.MovementPoints);
