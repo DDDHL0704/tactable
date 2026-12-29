@@ -207,6 +207,25 @@ internal sealed partial class RoomService
         if (step.Audience is not null || entries.FirstOrDefault() is not { Audience: null } summary)
             return hidden;
 
+        // 只有单独留撤销点的待选才从这里恢复。用快照说明会退到哪，不抄私有选项。
+        if (step.PendingBatch?.Choice is { } choice)
+        {
+            if (choice.HandlerId == OpeningAllies.ChooseAlly)
+                return OpeningAllies.UndoSummary(room, step.Board);
+            if (choice.HandlerId is OpeningHeroPlacement.ChooseHero or OpeningHeroPlacement.PlaceHero)
+            {
+                var placed = room.Board.Figures.Count(f => f.X is not null
+                    && step.Board.Story?.HeroGroups.Contains(f.GroupId) == true
+                    && step.Board.Figures.Any(old => old.Id == f.Id && old.X is null)
+                    && StoryVisibility.CanSeeFigure(room.Board, f.Id, null));
+                var action = placed == 0 ? "已选定要摆放的英雄" : $"已摆放 {placed} 枚英雄棋子";
+                return choice.HandlerId == OpeningHeroPlacement.ChooseHero
+                    ? $"{action}，撤销后重新选择先摆哪名英雄" : $"{action}，撤销后重选英雄落点";
+            }
+            if (choice.DeploymentCell)
+                return "已选择部署位置，撤销后重选这枚棋子的落点";
+        }
+
         // 逐格移动的摘要只记起步。路线在明细里，实际退回量还包括途中承受或恢复的疲劳。
         var walk = summary.Movement is null ? entries.FirstOrDefault(l => l.Movement?.Mode == "move") : summary;
         if (walk?.Movement is not { Mode: "move" } move)

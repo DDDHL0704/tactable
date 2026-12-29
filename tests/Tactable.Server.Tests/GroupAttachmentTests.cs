@@ -607,7 +607,7 @@ public sealed class GroupAttachmentTests
                 """);
             package["effects"] = JsonNode.Parse("""
                 [
-                  {"id":"attach-plan","schemaVersion":1,
+                  {"id":"attach-plan","schemaVersion":1,"logZh":"结算「巡查计划」",
                    "source":{"kind":"card","ref":"class-start","groupAttachment":"available"},
                    "mode":"triggered","timing":["deploy.after"],"operations":[{"type":"attachToGroup","tags":["巡逻"]}]},
                   {"id":"equip-patrol","schemaVersion":1,
@@ -666,6 +666,8 @@ public sealed class GroupAttachmentTests
         var ready = await Resolve(restored, waiting, target.Id, token);
         Assert.Null(ready.Action.Choice);
         Assert.Single(ready.Log, entry => entry.Text.Contains("巡逻开始"));
+        Assert.Single(ready.Log, entry => entry.Text.Contains("「巡查计划」附到"));
+        Assert.DoesNotContain(ready.Log, entry => entry.Text.Contains("生效，结算「巡查计划」"));
         Assert.Equal(target.Id, Attachment(ready).AttachedToGroupId);
         Assert.All(ready.Figures.Where(figure => figure.GroupId == target.Id), figure =>
         {

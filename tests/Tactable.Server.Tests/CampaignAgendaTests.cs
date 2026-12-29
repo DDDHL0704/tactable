@@ -742,14 +742,16 @@ public sealed class CampaignAgendaTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task OpeningAllyPlacesTheWholeGroupBeforeAddingThreatAndCanBeUndoneAfterRestart(bool secondAward)
+    [InlineData(false, 2)]
+    [InlineData(false, 3)]
+    [InlineData(true, 2)]
+    public async Task OpeningAllyPlacesTheWholeGroupBeforeAddingThreatAndCanBeUndoneAfterRestart(bool secondAward, int size)
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
         await game.Setup(configure: package =>
         {
+            package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p2-unit-2")!["figures"] = size;
             package["cards"]!.AsArray().Add(JsonNode.Parse("""
                 {"id":"survey-crew-clearance","name":"测绘队通行证","deck":"奖励","side":"p2",
                  "preparation":{"deploymentOnly":true,"allyUnitDefId":"p2-unit-2","allyEliteUnitDefId":"p2-unit-4"}}
@@ -804,12 +806,29 @@ public sealed class CampaignAgendaTests
             var group = Assert.Single(pending.Groups, item => item.UnitDefId == "p2-unit-2");
             groupId = group.Id;
             Assert.Equal("story.placeCell", pending.Action.Choice!.Kind);
-            // 最后一格确认后立即结算唯一的费用修正目标，在第二枚落位前重启。
-            pending = await Pick(hero, pending, pending.Action.Choice.Options![0].Id, game.Token);
+            // 最后一格确认后就会结算费用，在此之前核对撤销范围。
+            for (var i = 1; i < size; i++)
+                pending = await Pick(hero, pending, pending.Action.Choice!.Options![0].Id, game.Token);
             Assert.Equal("story.placeCell", pending.Action.Choice!.Kind);
             choiceId = pending.Action.Choice.Id!;
             Assert.Equal(0, Threat(pending));
             Assert.All(pending.Figures.Where(figure => figure.GroupId == groupId), figure => Assert.Null(figure.X));
+            await using var other = new TableSession(app, game.OfficerId);
+            await other.Connect(room, "守卫", game.Token);
+            Assert.Equal("requested", (await hero.Do(new { type = "undo" }, game.Token)).UndoStatus);
+            var request = (await other.View(v => v.UndoRequest != null, game.Token)).UndoRequest!;
+            Assert.Equal($"已为{group.Label}选好 {size - 1} 枚棋子的落点，撤销后重新选盟友", request.Summary);
+            Assert.Equal(request, (await hero.View(v => v.UndoRequest != null, game.Token)).UndoRequest);
+            if (size == 3)
+            {
+                var accepted = await other.Apply(new { type = "undo.answer", undoRequestId = request.RequestId, accept = true }, game.Token);
+                var reset = await hero.View(v => v.Seq == accepted.Seq, game.Token);
+                Assert.Equal("story.openingAlly", reset.Action.Choice!.Kind);
+                Assert.DoesNotContain(reset.Groups, item => item.Id == groupId);
+                Assert.Equal(0, Threat(reset));
+                return;
+            }
+            Assert.True((await hero.Do(new { type = "undo.cancel", undoRequestId = request.RequestId }, game.Token)).Ok);
         }
 
         await using var restarted = new TactableApp(app.DataPath);
