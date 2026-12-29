@@ -99,6 +99,8 @@ public sealed class HeroActivationTests
             package["storybooks"]![0]!["preparation"]!["startingAwards"]![1]!["eachHeroCardIds"]!.AsArray().Add("reward");
         }
 
+        if (structured)
+            package["scenarios"]!.AsArray().Single(s => (string?)s!["id"] == "supplies")!["script"]!["chooseOpeningHeroPlacement"] = true;
         using var imported = await StoryDataTests.Import(http, package);
         imported.EnsureSuccessStatusCode();
         using var created = await CreateCampaign(http, count, "depot", token);
@@ -113,7 +115,17 @@ public sealed class HeroActivationTests
         opened.EnsureSuccessStatusCode();
         var roomId = (string)(await opened.Content.ReadFromJsonAsync<JsonObject>(token))!["roomId"]!;
         var initial = await officer.Connect(roomId, "守卫", token);
-        await hero.Join(roomId, "巡查队", "p2", token);
+        var placing = await hero.Join(roomId, "巡查队", "p2", token);
+        if (structured)
+        {
+            Assert.NotNull(placing.Action.Choice);
+            Assert.All(initial.Figures.Where(f => f.Owner == "p2"), f => Assert.Equal(health + bonus, f.Health));
+            Assert.Equal(4, placing.Groups.Where(g => g.Owner == "p2").Sum(g => g.ActivationTokens));
+            while (placing.Action.Choice is { } choice)
+                placing = await hero.Apply(new { type = "choice.resolve", choiceId = choice.Id,
+                    optionId = choice.Options!.First().Id }, token);
+            initial = await officer.View(v => v.Seq == placing.Seq, token);
+        }
 
         var groups = initial.Groups.Where(group => group.Owner == "p2").ToArray();
         Assert.Equal(count, groups.Length);

@@ -251,7 +251,7 @@ public sealed class SkirmishSeatEffectTests
         Assert.Contains(log, text => text.Contains("蓝方 胜利分 0 + 3，结算后 3。"));
         var move = Assert.Single(next.Log, entry => entry.Movement?.Mode == "move");
         Assert.True(move.Movement!.Cost > 0);
-        Assert.EndsWith($"移动，花费 {move.Movement.Cost} 点。", move.Text);
+        Assert.EndsWith($"，花费 {move.Movement.Cost} 点。", move.Text);
     }
 
     // 限次用完后不再放回，标记只是被移除，日志不能漏。

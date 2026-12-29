@@ -83,6 +83,12 @@ internal sealed partial class RoomService
                         var summary = room.Log.FirstOrDefault(l => l.Seq == step.Seq && !l.Undone && l.BatchId == step.BatchId);
                         var textForBoth = summary is { Audience: null } && step.Audience is null
                             ? summary.Text : "上一步操作";
+                        // 补疲劳和逐格移动的摘要只记起步，实际路线要等续走结束才有。
+                        if (summary is { Audience: null, Movement: null } && step.Audience is null
+                            && room.Log.FirstOrDefault(l => l.Seq == step.Seq && l.BatchId == step.BatchId
+                                && !l.Undone && l.Audience is null && l.Movement?.Mode == "move") is { } walk
+                            && StoryVisibility.CanSeeFigure(room.Board, walk.Movement!.FigureId, null))
+                            textForBoth = walk.Text;
                         var request = new UndoRequestView(RoomState.NewId(), seat, step.TargetId, textForBoth);
                         return NotifyUndo(room with { UndoRequest = request, UndoResult = null, UndoResultSeat = null },
                             client.PlayerId, requestId, "requested");

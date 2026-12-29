@@ -14,6 +14,8 @@ internal sealed partial class BoardActions
         Cell[] Selected, long? BaseCost = null, long CostDelta = 0, string[]? CostCards = null,
         bool OptionalDeployment = false, bool Ranked = false);
 
+    private const string ChoosingPosition = "正在选部署位置";
+
     internal static void RegisterStatusPlacement(RuleHooks hooks) =>
         hooks.RegisterChoice(StatusPlacementHandler, (context, option, data) =>
         {
@@ -28,7 +30,8 @@ internal sealed partial class BoardActions
                 int.Parse(selection[1], System.Globalization.CultureInfo.InvariantCulture));
             var actions = new BoardActions(context.Room, context.Board, "p1", default, context);
             var log = actions.PlaceStatusGroup(pending with { Selected = [.. pending.Selected, cell] });
-            context.Log(pending.Reinforce ? "status.reinforce" : "status.deploy", log, changes: context.TakePlacements());
+            if (log != ChoosingPosition)
+                context.Log(pending.Reinforce ? "status.reinforce" : "status.deploy", log, changes: context.TakePlacements());
         });
 
     private string PlaceStatusGroup(StatusPlacementOrder pending, JsonElement requested = default)
@@ -75,7 +78,7 @@ internal sealed partial class BoardActions
                         JsonSerializer.SerializeToElement(pending with { Selected = selected }, Database.Json),
                         new(figure.Id, GroupDisplay.Figure(board, figure), selected.Length + 1, placing.Length, selected),
                         deploymentCell: true);
-                    return "等待选择部署格";
+                    return ChoosingPosition;
                 }
                 cell = candidates[0].Cell;
                 placing[selected.Length] = figure = candidates[0].Orient(figure);

@@ -85,6 +85,8 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public bool UsesRewardChoices { get; set; }
     public string? ResultId { get; set; }
     public string? ResultReason { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ResultReasonText { get; set; }
     public StoryText? Opening { get; set; }
     public CampaignResolution? Resolution { get; set; }
 }

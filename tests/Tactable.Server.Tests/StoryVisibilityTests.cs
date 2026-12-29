@@ -204,6 +204,7 @@ public sealed class StoryVisibilityTests
             room = await StoryEngineTests.Start(http, hero.PlayerId, token);
             var before = await hero.Connect(room, "运输队", token);
             Assert.Equal(6, before.Story!.RoundLimit);
+            Assert.False(before.Story.HasAllHeroesWoundedEnding);
             Assert.Null(before.Story.Progress);
             Assert.Null(before.Story.Script);
             var host = await officer.Join(room, "守卫", "p1", token);
@@ -219,6 +220,7 @@ public sealed class StoryVisibilityTests
         static void Verify(TableView view)
         {
             Assert.Equal(6, view.Story!.RoundLimit);
+            Assert.True(view.Story.HasAllHeroesWoundedEnding);
             Assert.Null(view.Story.Progress![0].TrackerId);
             Assert.Equal("score", view.Story.Progress![1].TrackerId);
             Assert.Collection(view.Story.Progress!,

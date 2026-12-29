@@ -242,7 +242,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             if (rules is not null && steps.Count > 0)
             {
                 if (rules.StartMovement(figure, footprints ?? steps.Select(cell => start with { Cell = cell }).ToArray(),
-                    costs[0], afterPayment: payment is not null))
+                    costs[0], strain ?? 0))
                     return payment ?? $"{label} 开始移动";
             }
             else
@@ -250,7 +250,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
                 board.ActionState = board.ActionState with { MovementPoints = board.ActionState.MovementPoints - cost };
                 board.Figures[index] = figure with { X = x, Y = y, W = end.W, H = end.H };
             }
-            return $"移动 {label}{destination}，花费 {cost} 点{rules?.OperationMovement?.ExtraText()}";
+            return $"移动 {label}{LogLocation.Route(start.Cell, end.Cell)}，花费 {cost} 点移动{rules?.OperationMovement?.ExtraText()}";
         }
 
         if (x is not null && board.Groups.Find(g => g.Id == figure.GroupId) is { SetAside: true } reserved)

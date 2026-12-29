@@ -237,7 +237,7 @@ internal static class FigureConditionHooks
     }
 
     internal static string ArrivalText(RuleBatchContext rules, bool push, Cell end, MovementView? report = null) =>
-        $"{(push ? "被推动" : "移动")}{LogLocation.To(rules.Room, rules.Board, end.X, end.Y)}{report?.CostText()}。";
+        $"{(push ? "被推动" : "移动")}{report?.RouteText() ?? LogLocation.To(rules.Room, rules.Board, end.X, end.Y)}{report?.CostText()}。";
 
     private static bool CrossedImpassable(BoardState board, MovementFootprint previous, MovementFootprint next,
         Cell[] from, Cell[] to)

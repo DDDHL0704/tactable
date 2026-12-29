@@ -219,7 +219,7 @@ internal sealed partial class BoardActions
         if (move.Inserted is not null)
             move.Inserted.CompleteMove(context, mover, move.Report);
         else if (move.Report is { } report)
-            context.Log("figure.move", $"移动 {GroupDisplay.Figure(board, mover)}{LogLocation.To(context.Room, board, move.Destination.Cell.X, move.Destination.Cell.Y)}{report.CostText()}",
+            context.Log("figure.move", $"移动 {GroupDisplay.Figure(board, mover)}{report.RouteText()}{report.CostText()}",
                 StoryVisibility.CanSeeFigure(board, mover.Id, null) ? null : mover.Owner, report);
     }
 

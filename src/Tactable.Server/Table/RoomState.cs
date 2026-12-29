@@ -174,6 +174,8 @@ internal sealed record RoomState(
             ? Board.Groups.Where(group => StoryVisibility.CanSeeGroup(Board, group.Id, seat)).ToArray() : Board.Groups;
         IReadOnlyList<FigureView> figures = hasUnrevealedReserves
             ? Board.Figures.Where(figure => StoryVisibility.CanSeeGroup(Board, figure.GroupId, seat)).ToArray() : Board.Figures;
+        if (Board.Story is not null && PendingBatch?.PendingMissionStart?.Timing == RuleTiming.MissionStart)
+            new StoryEngine(this, Board, Seq).PreviewHeroBonuses(ref groups, ref figures);
         if (Board.Story is { TokenGroupAttachments.Count: > 0 } story)
         {
             var counts = story.TokenGroupAttachments.Where(item => StoryVisibility.CanSeeToken(story, item.Key, seat))

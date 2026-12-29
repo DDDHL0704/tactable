@@ -50,5 +50,8 @@ public sealed record MovementView(string FigureId, string Mode, MovementStep[] P
         return parts.Count == 0 ? "" : $"（{string.Join("，", parts)}）";
     }
 
+    internal string RouteText() => LogLocation.Route(
+        new(Path[0].X!.Value, Path[0].Y!.Value), new(Path[^1].X!.Value, Path[^1].Y!.Value));
+
     internal string CostText() => Cost == 0 ? "" : $"，花费 {Cost} 点{ExtraText()}";
 }

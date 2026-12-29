@@ -13,6 +13,53 @@ namespace Tactable.Server.Tests;
 
 public sealed class StoryEngineTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OneEndingDistinguishesDefeatFromTimeout(bool defeat)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"]![0]!["x"] = 3;
+        scenario["tokens"]![0]!["y"] = 3;
+        var script = scenario["script"]!;
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"courier","unitDefId":"p2-unit-3","seat":"p2","reserve":true}]
+            """);
+        script["setup"]!["actions"] = JsonNode.Parse("""
+            [{"type":"figure.replace","groupRef":"courier","sourceTokenRef":"crate","owner":"p2"}]
+            """);
+        script["events"] = new JsonArray();
+        script["objectives"] = JsonNode.Parse("""[{"id":"stop","seat":"p1","audience":"all","text":"拦截信使"}]""");
+        script["results"] = JsonNode.Parse("""
+            [{"id":"stop","winner":"p1","story":{"text":"任务结束"},"when":{"type":"any","conditions":[
+                {"type":"figure","selector":{"groupRef":"courier"},"state":"defeated"},
+                {"type":"round","timing":"end","rounds":[1]}]}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await Start(http, hero.PlayerId, token);
+        var view = await hero.Connect(room, "运输队", token);
+        await using var officer = new TableSession(app);
+        await officer.Join(room, "守卫", "p1", token);
+        var id = Assert.Single(view.Figures, f => f.UnitDefId == "p2-unit-3").Id;
+        Assert.Equal(id, view.Story!.ProtectedFigureId);
+        Assert.False(view.Story.HasAllHeroesWoundedEnding);
+        if (defeat)
+            view = await hero.Apply(new { type = "figure.defeat", figureId = id }, token);
+        else
+        {
+            await hero.Apply(new { type = "round.end" }, token);
+            view = await officer.Apply(new { type = "round.statusDone" }, token);
+        }
+        Assert.Contains(defeat ? "被击败" : "第 1 轮结束", view.Story!.Result!.ReasonText);
+    }
+
     [Fact]
     public async Task InsertedMoveRevealsAdjacentRegionAndUndoHidesIt()
     {

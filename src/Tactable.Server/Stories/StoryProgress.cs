@@ -1,3 +1,4 @@
+using Tactable.Server.Table;
 using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Stories;
@@ -71,6 +72,52 @@ internal sealed partial class StoryEngine
         }
     }
 
+    // 只有单独就能结束任务的条件才是独立败因。不能把组合条件里的负伤人数当成败因。
+    private static IEnumerable<StoryCondition> Alternatives(StoryCondition condition) =>
+        condition.Type == "any" ? condition.Conditions!.SelectMany(Alternatives) : [condition];
+
+    internal bool HasWoundedEnding(Objective[] visible) =>
+        visible.Any(o => o.Seat == "p1" && o.ProgressKinds?.Contains("wounded") == true)
+        && script.Results.Any(r => r.Winner == "p1" && r.Mode != "manual"
+            && Alternatives(r.When).Any(c => c is { Type: "figure", State: "wounded" } && AllHeroes(c)));
+
+    private FigureView? DefeatTarget(StoryCondition c)
+    {
+        if (c is not { Type: "figure", State: "defeated", Selector: { GroupRef: not null } selector }
+            || board.Figures.Where(f => SelectsFigure(selector, f)).ToArray() is not [var figure]
+            || !StoryVisibility.CanSeeGroup(board, figure.GroupId, null)
+            || !StoryVisibility.CanSeeFigure(board, figure.Id, null) || !IsDeployed(figure) && !figure.Defeated)
+            return null;
+        return figure;
+    }
+
+    internal FigureView? ProtectedFigure()
+    {
+        if (!state.Objectives.Any(o => o.Seat == "p1" && StoryVisibility.Allows(o.Audience ?? o.Seat, null)))
+            return null;
+        var targets = script.Results.Where(r => r.Mode != "manual" && r.Winner == "p1")
+            .SelectMany(r => Alternatives(r.When)).Select(DefeatTarget).OfType<FigureView>()
+            .Where(f => f.Owner == "p2").DistinctBy(f => f.Id);
+        return targets.ToArray() is [var target] ? target : null;
+    }
+
+    private string? ReasonText(StoryResultDef result, string? timing)
+    {
+        if (state.ResultReason == "roundLimit")
+        {
+            var text = $"第 {board.Round} 轮结束";
+            if (result.Winner == "p1" && state.Objectives.Where(o => o.Seat == "p2"
+                && StoryVisibility.Allows(o.Audience ?? o.Seat, null)).ToArray() is [var goal])
+                text += $"，英雄方未完成目标：{goal.TextZh ?? goal.Text}";
+            return text;
+        }
+        if (state.ResultReason != "objective")
+            return null;
+        var defeated = Alternatives(result.When).Where(c => Matches(c, timing))
+            .Select(DefeatTarget).OfType<FigureView>().ToArray();
+        return defeated is [var figure] ? $"{GroupDisplay.Figure(board, figure)}被击败" : null;
+    }
+
     // 只归纳实际命中的公开条件。私有分支即使没有命中也不靠有无原因来区分。
     private string? PublicReason(StoryCondition condition, string? timing)
     {
@@ -100,6 +147,7 @@ internal sealed partial class StoryEngine
                 && state.HeroGroups.IsSubsetOf(board.Figures.Where(f => f.IsWithdrawn).Select(f => f.GroupId)):
             case { Type: "figure", State: "wounded" } when AllHeroes(condition):
                 return "heroesWounded";
+            case { Type: "figure", State: "defeated" } when DefeatTarget(condition) != null:
             case { Type: "tracker", Id: { } key } when board.Trackers.Find(t => t.Id == key) is { } tracker
                 && StoryVisibility.CanSeeTracker(room, tracker, null):
             case { Type: "token", Refs: { Length: > 0 } refs } when refs.All(r => VisibleToken(r, null)):

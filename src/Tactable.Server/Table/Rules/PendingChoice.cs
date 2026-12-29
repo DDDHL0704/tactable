@@ -62,6 +62,8 @@ internal sealed record PendingMovement(string MapId, string? ActivationId, strin
     MovementFootprint Origin, MovementFootprint[] Footprints, int NextStep = 0, int Spent = 0, bool ExitChecked = false,
     int DifficultExtra = 0, int EnemyExtra = 0, int? Order = null)
 {
+    public int PaidStrain { get; init; }
+
     internal MovementView Report() => new(FigureId, "move",
         [MovementView.Step(Origin), .. Footprints.Take(NextStep).Select(MovementView.Step)], Spent, DifficultExtra, EnemyExtra);
 }
