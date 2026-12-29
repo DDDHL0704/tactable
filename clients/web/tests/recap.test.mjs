@@ -96,3 +96,14 @@ test("撤销换轮不说；断线补上来的只报第几回合，不把几轮�
   const [caught] = play(first, [{ ...last, seq: first.seq + 9 }]);
   assert.deepEqual([caught.round, caught.first, caught.threat, caught.arrivals, caught.ready], [3, "p2", null, [], []]);
 });
+
+test("开局还没摆完就关了简报：摆完才报第几回合，只报一次", () => {
+  const first = foeView("p2", "round");
+  const asking = (n, choice) => ({ ...first, seq: first.seq + n, action: { ...first.action, choice } });
+  const start = { view: asking(0, { kind: "x" }), base: first, recap: null, due: true };
+  const still = nextRecap(start, asking(1, { kind: "y" }));
+  assert.deepEqual([still.recap, still.due], [null, true]);
+  const done = nextRecap(still, asking(2, null));
+  assert.deepEqual([done.recap.at, done.recap.round, Boolean(done.due)], ["start", first.round, false]);
+  assert.equal(nextRecap({ ...done, recap: null }, asking(3, null)).recap, null);
+});

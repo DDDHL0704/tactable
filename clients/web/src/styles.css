@@ -6758,16 +6758,24 @@ button:disabled .deploy-cost {
   min-width: 0;
   margin: 0 8px 0 0;
 }
+/* 退回几点疲劳写在最后，同不同意要看它，不能截。连着好几件事的一步才滚动。 */
 .undo-ask p span {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  max-height: 30vh;
+  overflow: auto;
   color: var(--muted);
   font-size: 13px;
 }
 .undo-ask button {
   flex: none;
+}
+@media (max-width: 600px) {
+  .undo-ask {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .undo-ask p {
+    flex: 1 1 100%;
+  }
 }
 .undo-actions {
   display: flex;
