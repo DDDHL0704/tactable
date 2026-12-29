@@ -68,7 +68,8 @@ internal sealed partial class StoryEngine
             .ToArray();
         var result = InteractionEngine.ResolveCheck(pool, dice, definitions, test.RequiredSuccesses, "figure.test",
             automaticSuccesses: automatic ?? 0);
-        board.RecordRoll(new(RoomState.NewId(), seq, figure.Owner, "test", test.Attribute, figure.Id,
+        var rollId = RoomState.NewId();
+        board.RecordRoll(new(rollId, seq, figure.Owner, "test", test.Attribute, figure.Id,
             null, null, dice, new(0, 0, 0, 0, 0, 0, 0, []), null, true)
         {
             TargetAudience = audience,
@@ -81,7 +82,8 @@ internal sealed partial class StoryEngine
             FigureConditionHooks.ResolveRoll(batch!, figure.Id, conditions, audience);
 
         var outcome = result.Passed ? "成功" : "失败";
-        return (new("figure.test", $"{figure.Label} 检定「{AttributeNames.Display(test.Attribute)}」得到 {result.TotalSuccesses}/{test.RequiredSuccesses} 点，{outcome}", audience), result.Passed);
+        return (new("figure.test", $"{figure.Label} 检定「{AttributeNames.Display(test.Attribute)}」得到 {result.TotalSuccesses}/{test.RequiredSuccesses} 点，{outcome}",
+            audience, Kind: "check.result", RollId: rollId), result.Passed);
     }
 
     private StoryLog? StartFigureTestTargets(StoryAction action, string? timing)

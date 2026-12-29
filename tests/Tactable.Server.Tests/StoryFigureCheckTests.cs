@@ -101,6 +101,8 @@ public sealed class StoryFigureCheckTests
         var status = await officer.Apply(new { type = "round.end" }, token);
 
         var roll = Assert.Single(status.Rolls);
+        Assert.Contains(status.Log, entry => entry.Kind == "round.status");
+        Assert.Contains(status.Log, entry => entry.Kind == "check.result" && entry.RollId == roll.Id);
         Assert.Equal(status.Seq, roll.Seq);
         Assert.Equal("test", roll.Kind);
         Assert.Equal(fixedSuccesses ?? 1, roll.Test!.Total);
@@ -113,6 +115,7 @@ public sealed class StoryFigureCheckTests
         Assert.DoesNotContain(status.Story.Events, entry => entry.Id == (passed ? "fail" : "pass"));
         var other = await hero.View(view => view.Seq == status.Seq, token);
         Assert.Empty(other.Rolls);
+        Assert.DoesNotContain(other.Log, entry => entry.Kind == "check.result" || entry.RollId != null);
         Assert.DoesNotContain(other.Log, entry => entry.Text.Contains("警觉"));
 
         var restored = await officer.Apply(new { type = "undo" }, token);

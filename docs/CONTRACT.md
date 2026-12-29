@@ -1137,6 +1137,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 ```ts
 type AttackSteps = {
+  targetOutcome?: "wounded" | "withdrawn" | "defeated"; // 主目标实际负伤、退出或被击败
   removedAttackDice?: { dieId: string; source?: string }[];
   removedDefenseDice?: { dieId: string; source?: string }[];
   attackSources: { dieIndex: number; source: string }[]; // 额外骰子的来源
@@ -1330,7 +1331,12 @@ type TableView = {
                     markers?: { id: string; label: string; count: number }[] }[] }[];
   trackers: { id: string; name: string; owner: Seat | null; value: number }[];
   rolls: Roll[];                           // 最近 20 次
-  log: { seq: number; batchId?: string; at: string; seat: Seat | null; text: string; undone: boolean; movement?: Movement }[];  // 最近 200 条
+  log: {                                 // 最近 200 条
+    seq: number; batchId?: string; at: string; seat: Seat | null; text: string; undone: boolean; movement?: Movement;
+    kind?: "attack.result" | "attack.primary" | "check.result" | "undo" | "round.start" | "round.status"
+         | "story.trigger" | "agenda.reveal" | "score.tie";
+    rollId?: string; undoneSeq?: number;
+  }[];
   chat: { at: string; seat: Seat | null; nickname: string; text: string }[];             // 最近 50 条
 };
 type ActionContext = {
@@ -1412,6 +1418,10 @@ type Roll = {
 自动攻击和手动攻击在掷骰时把目标显示名记入 `rolls[].targetLabel`，按原有可见范围返回整条记录。暗面标记只写“暗面标记”。棋子或物件占多个不同格时，`targetMultiCell` 为 true，即使当时只有一格可以瞄准。门占边，省略该字段。目标移除或读档后仍保留这些信息和瞄准格 `targetCell`。旧记录可缺这两个字段，前端沿用原有显示逻辑。
 
 检定记录的 `test.rolled` 是骰面取得的成功数。固定检定的 `dice` 为空，`test.rolled` 为 0，固定成功数放在 `test.automaticSuccesses`，包括 0。互动检定的 `test.priorRetained` 是本次计入的上次累计，`test.successModifier` 是效果修正的净值，可正可负。结算后的 `test.total` 按 `max(0, max(0, rolled + automaticSuccesses - penalty) + priorRetained + successModifier)` 计算。公式中缺省的数值按 0 计算。`test.retained` 是本次失败后留给下次的累计。通过或规则关闭累计时为 0。旧记录可能缺少这两个新增字段，显示旧记录时以保存的 `total` 为准。
+
+战报只给部分记录标 `kind`。攻击结论、主目标受伤、检定结论分别是 `attack.result`、`attack.primary`、`check.result`。本席仍能看到对应骰卡时，`rollId` 指向那张卡。插入攻击与原攻击各用自己的编号。`undo` 的 `undoneSeq` 是被撤销的操作序号。进入新轮、进入状态阶段、剧情触发、议程公开和同分裁决依次是 `round.start`、`round.status`、`story.trigger`、`agenda.reveal`、`score.tie`。
+
+`Roll.steps.targetOutcome` 只在本次攻击的主目标实际负伤、退出或被击败后给能看到这次结果的席位。物件被摧毁也用 `defeated`。只波及别处、取消击败或结果尚未确定时省略。撤销和重连按对应快照显示。旧记录不补字段，缺字段时仍可显示原文。
 
 新战报文字用公开区域名描述位置，没有公开名称时省略。多扇无名门按从上到下、从左到右的顺序指认。剧情调整写实际变化，未公开的互动不展开细节。旧战报不重写。
 

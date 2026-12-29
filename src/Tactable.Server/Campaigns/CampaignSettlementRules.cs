@@ -43,6 +43,8 @@ internal static class CampaignSettlementRules
         {
             BatchId = entry.BatchId,
             Audience = log.Audience,
+            Kind = log.Kind,
+            RollId = log.RollId,
             Movement = log.Movement
         });
         return room with { Log = [.. room.Log.TakeLast(200 - Math.Min(199, logs.Count)), .. details] };

@@ -4014,6 +4014,10 @@ public sealed class AttackPipelineTests
         Assert.Equal(2, steps.SurgesSpent.Sum(s => s.Cost));
         Assert.True(steps.Target!.Defeated);
         Assert.Equal(0, steps.Target.After);
+        Assert.Equal("defeated", steps.TargetOutcome);
+        Assert.Equal(completed.Id, Assert.Single(current.Log, line => line.Kind == "attack.result").RollId);
+        Assert.Equal(completed.Id, Assert.Single(current.Log, line => line.Kind == "attack.primary").RollId);
+
         Assert.Contains(steps.Conditions, c => c == new StepCondition(attacker, "focus", "removed"));
         Assert.Equal(2, completed.Modifiers.SurgeSpent);
         Assert.Contains(completed.AttackDetails!, line => line.Contains("花费 2，剩余 0"));
@@ -4035,6 +4039,12 @@ public sealed class AttackPipelineTests
         var undone = await restored.Apply(new { type = "undo" }, token);
         Assert.Empty(undone.Rolls);
         Assert.DoesNotContain(undone.Log, entry => !entry.Undone && entry.Text.Contains("主目标实际受到"));
+        await using var afterUndo = new TableSession(restarted, playerId);
+        var reopened = await afterUndo.Connect(roomId, "巡逻队", token);
+        Assert.Equal(current.Seq, Assert.Single(reopened.Log, line => line.Kind == "undo").UndoneSeq);
+        var oldResult = Assert.Single(reopened.Log, line => line.Kind == "attack.result");
+        Assert.True(oldResult.Undone);
+        Assert.Null(oldResult.RollId);
         Assert.Equal(before.Figures.Select(figure => (figure.Id, figure.Damage, figure.Defeated, figure.X, figure.Y)),
             undone.Figures.Select(figure => (figure.Id, figure.Damage, figure.Defeated, figure.X, figure.Y)));
         Assert.Contains("focus", undone.Figures.Single(figure => figure.Id == attacker).Conditions);
@@ -4227,6 +4237,8 @@ public sealed class AttackPipelineTests
         Assert.Null(settled.PendingDefeat);
         var target = settled.Figures.Single(figure => figure.Id == defender.Id);
         var remainsOnMap = isHero && !alreadyWounded;
+        Assert.Equal(remainsOnMap ? "wounded" : alreadyWounded ? "withdrawn" : "defeated",
+            Assert.Single(settled.Rolls).Steps!.TargetOutcome);
         Assert.Equal(0, target.Damage);
         Assert.Equal(isHero, target.IsWounded);
         Assert.Equal(alreadyWounded, target.IsWithdrawn);

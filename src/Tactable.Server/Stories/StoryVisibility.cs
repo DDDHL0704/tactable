@@ -88,10 +88,11 @@ internal static class StoryVisibility
         return token;
     }
 
-    public static IReadOnlyList<LogEntry> Log(RoomState room, string? seat) => room.Log
+    public static IReadOnlyList<LogEntry> Log(RoomState room, string? seat, HashSet<string> visibleRolls) => room.Log
         .Where(entry => Allows(entry.Audience, seat)).Select(entry => entry with
         {
             Audience = null,
+            RollId = entry.RollId is { } id && visibleRolls.Contains(id) ? id : null,
             Movement = entry.Movement is { } move && CanSeeFigure(room.Board, move.FigureId, seat) ? move : null
         }).ToArray();
 

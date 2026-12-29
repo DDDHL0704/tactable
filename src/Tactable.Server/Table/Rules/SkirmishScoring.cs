@@ -102,17 +102,17 @@ internal static class SkirmishScoring
         var blue = costs.GetValueOrDefault("p2");
         if (red != blue)
         {
-            rules.Log("skirmish.tie", $"同分，双方击败费用 {red} 比 {blue}");
+            rules.Log("skirmish.tie", $"同分，双方击败费用 {red} 比 {blue}", kind: "score.tie");
             return red > blue ? "p1" : "p2";
         }
         red = Damage("p1");
         blue = Damage("p2");
         if (red != blue)
         {
-            rules.Log("skirmish.tie", $"同分且击败费用相等，双方在场伤害 {red} 比 {blue}");
+            rules.Log("skirmish.tie", $"同分且击败费用相等，双方在场伤害 {red} 比 {blue}", kind: "score.tie");
             return red < blue ? "p1" : "p2";
         }
-        rules.Log("skirmish.tie", "同分且击败费用和在场伤害相等，本轮先手获胜");
+        rules.Log("skirmish.tie", "同分且击败费用和在场伤害相等，本轮先手获胜", kind: "score.tie");
         return board.Initiative;
     }
 }

@@ -1565,7 +1565,7 @@ internal sealed partial class BoardActions
             return;
         }
         var figure = FigureDamage.RequireFigure(board, state.Selection.FigureId);
-        CommitInteractionCheck(context, figure, state.Candidate, result, test.AutomaticSuccesses, roll.Label!);
+        CommitInteractionCheck(context, figure, state.Candidate, result, test.AutomaticSuccesses, roll.Label!, roll.Id);
         if (state.Candidate.Rule.ResultActionId == ReduceEntryCost)
         {
             // 零成功也用掉本次机会，只记录所有重掷和修正完成后的结果。
@@ -1686,7 +1686,7 @@ internal sealed partial class BoardActions
     private const string SharedCheckLedger = "mission:shared";
 
     private void CommitInteractionCheck(RuleBatchContext context, FigureView figure, InteractionCandidate candidate,
-        InteractionCheckResult result, int? automatic, string attribute)
+        InteractionCheckResult result, int? automatic, string attribute, string rollId)
     {
         var check = candidate.Rule.Check!;
         var ledger = board.Interaction.RetainedSuccesses;
@@ -1711,7 +1711,8 @@ internal sealed partial class BoardActions
             ? $"部分成功，保留 {result.RetainedSuccesses} 点" : "失败";
         var adjustment = check.Penalty > 0 ? $"，本次扣 {check.Penalty} 点" : "";
         var successes = automatic is { } count ? $"自动取得 {count} 点" : $"掷出 {result.RolledSuccesses} 点";
-        context.Log("interact.test", $"{figure.Label} 检定「{AttributeNames.Display(attribute)}」{successes}{adjustment}，累计 {result.TotalSuccesses}/{check.RequiredSuccesses}，{outcome}", seat);
+        context.Log("interact.test", $"{figure.Label} 检定「{AttributeNames.Display(attribute)}」{successes}{adjustment}，累计 {result.TotalSuccesses}/{check.RequiredSuccesses}，{outcome}", seat,
+            kind: "check.result", rollId: rollId);
     }
 
     private void ResumeInteractionCheck(InteractionReroll state)

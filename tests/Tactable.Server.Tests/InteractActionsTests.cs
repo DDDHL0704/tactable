@@ -333,6 +333,40 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void PrivateCheckMetadataDoesNotChangePublicLogOrOldEntries()
+    {
+        var room = NewRoom(surge: 1);
+        var actor = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        room.Seats["p1"] = new("甲", actor);
+        room.Seats["p2"] = new("乙", other);
+        var old = JsonSerializer.Deserialize<LogEntry>(
+            """{"seq":1,"text":"记录","undone":false}""", Database.Json)!;
+        room.Log.Add(old);
+        var figureId = room.Board.Figures[0].Id;
+        var target = new { kind = "token", id = room.Board.Tokens[0].Id };
+        Apply(room, "interact", new { figureId, target });
+        var roll = Assert.Single(room.Board.Rolls);
+        room.Board.Rolls[0] = roll with { TargetAudience = StoryVisibility.Only("p1") };
+        room.Log.Add(new(2, room.UpdatedAt, "p1", "检定结束", false)
+        {
+            Kind = "check.result", RollId = roll.Id, Audience = StoryVisibility.Only("p1")
+        });
+        Assert.Equal(roll.Id, room.View(actor, []).Log.Last().RollId);
+        var hidden = Restore(room);
+        hidden.Log.Clear();
+        hidden.Log.Add(old);
+        hidden.Board.Rolls.Clear();
+        foreach (var viewer in new[] { other, Guid.NewGuid() })
+        {
+            var log = room.View(viewer, []).Log;
+            Assert.Equal(hidden.View(viewer, []).Log, log);
+            Assert.Equal(old, Assert.Single(log));
+            Assert.DoesNotContain("kind", JsonSerializer.Serialize(old, Database.Json));
+        }
+    }
+
+    [Fact]
     public void CheckAccumulatesForOneTargetThenClearsOnSuccess()
     {
         var room = NewRoom(surge: 1);
@@ -355,6 +389,11 @@ public sealed class InteractActionsTests
         Assert.Equal(roll.Seed, restored.Board.Rolls[0].Seed);
         Assert.Equal(roll.Dice, restored.Board.Rolls[0].Dice);
         Assert.True(restored.Board.Rolls[1].Test?.Passed);
+        var next = restored.Board.Rolls[1];
+        Assert.Equal(roll.Label, next.Label);
+        Assert.NotEqual(roll.Id, next.Id);
+        Assert.Equal(roll.Id, Assert.Single(first.Logs, line => line.Kind == "check.result").RollId);
+        Assert.Equal(next.Id, Assert.Single(second.Logs, line => line.Kind == "check.result").RollId);
         Assert.Empty(restored.Board.Interaction.RetainedSuccesses);
         Assert.Contains(second.Logs, log => log.Text.Contains("累计 2/2，成功"));
         Assert.Contains(second.Logs, log => log.Text.Contains("与 终端 互动"));

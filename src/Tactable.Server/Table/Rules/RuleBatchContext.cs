@@ -364,9 +364,10 @@ internal sealed partial class RuleBatchContext
 
     internal MovementView? OperationMovement { get; set; }
 
-    public void Log(string type, string text, string? audience = null, MovementView? movement = null)
+    public void Log(string type, string text, string? audience = null, MovementView? movement = null,
+        string? kind = null, string? rollId = null)
     {
-        var entry = new StoryLog(type, text, audience, movement);
+        var entry = new StoryLog(type, text, audience, movement, kind, rollId);
         // 房间入口会合并两种日志。剧本房间统一使用一份列表，保留实际执行顺序。
         if (Story is { } story)
             story.RecordLog(entry);

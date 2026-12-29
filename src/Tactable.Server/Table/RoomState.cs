@@ -152,7 +152,6 @@ internal sealed record RoomState(
                 && Board.Tokens.Any(t => t.Id == id && t.FaceUp && t.Health.HasValue
                     && (Board.Story is null || StoryVisibility.CanSeeToken(Board.Story, id, seat))) ? id : null
         }).ToArray();
-        var log = StoryVisibility.Log(this, seat);
         var hasUnrevealedReserves = seat != "p1" && Board.Story?.UnrevealedReserveGroups.Count > 0;
         IReadOnlyList<GroupView> groups = hasUnrevealedReserves
             ? Board.Groups.Where(group => StoryVisibility.CanSeeGroup(Board, group.Id, seat)).ToArray() : Board.Groups;
@@ -195,6 +194,7 @@ internal sealed record RoomState(
         }
         var rolls = Board.Rolls.Where(roll => StoryVisibility.CanSeeRoll(Board, roll, seat))
             .Select(roll => roll with { TargetInstanceId = null, TargetAudience = null, Steps = roll.Steps?.For(seat) }).ToArray();
+        var log = StoryVisibility.Log(this, seat, rolls.Select(roll => roll.Id).ToHashSet());
         var action = ActionProjection.Create(this, seat, canCompleteDeployment);
         var pending = figures.FirstOrDefault(figure => PendingBatch?.PendingDefeats.Contains(figure.Id) != true
             && FigureDamage.CanConfirmDefeat(this, Board, figure));

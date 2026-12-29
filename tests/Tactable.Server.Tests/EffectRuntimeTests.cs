@@ -9400,6 +9400,9 @@ public sealed class EffectRuntimeTests
         Assert.Equal(timing == RuleTiming.AttackRoll ? new[] { redId, blueId } : new[] { blueId, redId },
             completed.Rolls.Select(roll => roll.AttackerFigureId));
         Assert.All(completed.Rolls, roll => Assert.True(roll.Applied));
+        foreach (var kind in new[] { "attack.primary", "attack.result" })
+            Assert.Equal(new[] { counter.Id, originalRoll.Id },
+                completed.Log.Where(line => line.Kind == kind).Select(line => line.RollId));
         Assert.Equal(4, completed.Figures.Single(figure => figure.Id == redId).Damage);
         Assert.Equal(4, completed.Figures.Single(figure => figure.Id == blueId).Damage);
         Assert.Equal(1, completed.Action.ActionsLeft);
