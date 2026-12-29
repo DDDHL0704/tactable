@@ -1,9 +1,10 @@
 // 检定面板写的字：成功数怎么加出来的，差几个，过了带来什么。数字都来自服务器，这里只组织文字，不推算规则。
 
-import type { ChoiceView, InteractionOptionPreview, InteractionPreview, Roll, RollTest, TableView } from "../api/types";
+import type { ChoiceView, InteractionOptionPreview, InteractionPreview, LogEntry, Roll, RollTest, TableView } from "../api/types";
 import type { Term } from "./battle";
 import { attributeName } from "./labels";
 import { logBatches } from "./logBatches";
+import { isKind } from "./logKind";
 
 /** 检定停在第几步：骰子、成功数、够不够、带来什么。 */
 export const CHECK_STEPS = 3;
@@ -40,23 +41,26 @@ const MOST = 4;
 /**
  * 检定带来了什么：服务器在同一步里，紧跟着检定那一句写进战报的几条（门开了、标记翻面、受到伤害）。
  * 找不到检定那一句（不是发给自己的、旧记录已经被挤掉）就不写。同一步里再掷一次检定，算下一次的。
+ * 旧记录没写是哪张骰卡，按属性和点数对。
  */
 export function checkResults(r: Roll, view: TableView): { lines: string[]; more: number } {
   const t = r.test;
   const none = { lines: [], more: 0 };
   if (!t || !r.applied) return none;
-  const isCheck = (text: string) => /检定(「.+」)?(.*累计 \d+\/\d+|得到 \d+\/\d+ 点|取得 \d+ 点，所需 \d+ 点)/.test(text);
-  const own = (text: string) => isCheck(text) && text.includes(`「${attributeName(r.label)}」`) && (text.includes(` ${t.total}/${t.required}`) || text.includes(`取得 ${t.total} 点，所需 ${t.required} 点`));
-  const at = view.log.findIndex((l) => l.seq >= r.seq && !l.undone && own(l.text));
+  const log = view.log.filter((l) => !l.undone);
+  const old = ({ kind, seq, text }: LogEntry) =>
+    !kind && seq >= r.seq && text.includes(`「${attributeName(r.label)}」`) && (text.includes(` ${t.total}/${t.required}`) || text.includes(`取得 ${t.total} 点，所需 ${t.required} 点`));
+  const at = log.findIndex((l) => isKind(l, "check.result") && (l.rollId === r.id || old(l)));
   if (at < 0) return none;
-  const after = view.log.slice(at + 1);
-  const end = after.findIndex((l) => l.seq !== view.log[at].seq || isCheck(l.text));
-  const all = logBatches(end < 0 ? after : after.slice(0, end)).flatMap((b) => b.summary);
-  // “某某 与 某某 互动”面板顶上已经写着了，只有它一条时才留。
+  const after = log.slice(at + 1);
+  const end = after.findIndex((l) => l.seq !== log[at].seq || isKind(l, "check.result"));
+  const mine = end < 0 ? after : after.slice(0, end);
   // 触发了剧情就写到这一句为止：剧情带来的变化由接着弹出的剧情自己说。
-  const story = all.findIndex((text) => text.includes("触发剧情「"));
+  const story = mine.findIndex((l) => isKind(l, "story.trigger"));
+  const all = logBatches(story < 0 ? mine : mine.slice(0, story + 1), view.rolls).flatMap((b) => b.summary);
+  // “某某 与 某某 互动”面板顶上已经写着了，只有它一条时才留。
   // 为什么触发（“门的状态满足条件，”）是给战报看的，这里只写触发了哪一段。
-  const told = (story < 0 ? all : all.slice(0, story + 1)).filter((text) => !/^.+ 与 .+ 互动$/.test(text)).map((text) => text.replace(/^.+，(触发剧情「.+」)。?$/, "$1"));
+  const told = all.filter((text) => !/^.+ 与 .+ 互动$/.test(text)).map((text) => text.replace(/^.+，(触发剧情「.+」)。?$/, "$1"));
   const lines = told.length ? told : all;
   // 只多一条时直接写出来，“还有 1 条”占的地方一样大。
   return lines.length <= MOST + 1 ? { lines, more: 0 } : { lines: lines.slice(0, MOST), more: lines.length - MOST };

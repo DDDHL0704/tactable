@@ -101,6 +101,22 @@ test("打倒了没有，认结算那一步的日志，不认同一步里别人�
   assert.equal(b.fallOf(roll({ targetLabel: "哨兵 2" }), v), null);
 });
 
+test("打倒了没有，骰卡上写着就照骰卡，不认名字相同的别人", () => {
+  const outcome = (targetOutcome, more) => roll({ steps: steps({ targetOutcome }), ...more });
+  const none = view([], { log: [] });
+  assert.deepEqual(["wounded", "withdrawn", "defeated"].map((x) => b.fallOf(outcome(x), none)), ["负伤", "退出", "击败"]);
+  assert.equal(b.fallOf(outcome("defeated", { targetFigureId: null, target: { kind: "door", id: "d1" } }), none), "摧毁");
+  // 同一步里连打两个同名的：第一次打倒了，第二次没有；放在一旁的也没有值。
+  const log = [
+    { seq: 7, text: "哨兵 1 负伤" }, { seq: 7, text: "甲 攻击 哨兵 1，命中。主目标实际受到 2 点伤害。", kind: "attack.result", rollId: "r1" },
+    { seq: 7, text: "甲 攻击 哨兵 1，命中。主目标实际受到 2 点伤害。", kind: "attack.result", rollId: "r2" },
+  ];
+  assert.equal(b.fallOf(outcome("wounded"), view([], { log })), "负伤");
+  assert.equal(b.fallOf(roll({ id: "r2", steps: steps() }), view([], { log })), null);
+  // 旧记录没标的，不去认别的攻击标过的结论。
+  assert.equal(b.fallOf(roll({ id: "r0" }), view([], { log })), null);
+});
+
 test("该摆哪一次：打完没看过的、停着等人选的；中断的旧记录不摆", () => {
   const none = new Set();
   const open = roll({ applied: false });

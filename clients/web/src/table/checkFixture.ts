@@ -1,6 +1,6 @@
 // 检定确认和检定过程的样例（#/fixture/check），没有后端时用来看画面。内容全部是原创占位，概率是逐面枚举好的固定数据。
 
-import type { AttackTarget, ChoiceView, InteractionOptionPreview, InteractionPreview, InteractionPreviewRequest, Roll, RollTest, Seat, TableView } from "../api/types";
+import type { AttackTarget, ChoiceView, InteractionOptionPreview, InteractionPreview, InteractionPreviewRequest, LogEntry, Roll, RollTest, Seat, TableView } from "../api/types";
 import { attackPackage, attackView } from "./attackFixture";
 import { attributeName } from "./labels";
 
@@ -128,7 +128,7 @@ function settle(v: TableView, roll: Roll, st: State, note: string): TableView {
   if (choice) going.set(id, st);
   const r = { ...roll, test, applied: !choice };
   const at = new Date().toISOString();
-  const line = (text: string) => ({ seq, batchId: `b${seq}`, at, seat: roll.seat, text, undone: false });
+  const line = (text: string): LogEntry => ({ seq, batchId: `b${seq}`, at, seat: roll.seat, text, undone: false });
   const me = v.figures.find((f) => f.id === roll.attackerFigureId);
   const who = attackPackage.units.find((u) => u.id === me?.unitDefId)?.name ?? "";
   const done = `${who} ${me?.label ?? ""} 检定「${attributeName(roll.label)}」掷出 ${test.rolled} 点，累计 ${test.total}/${test.required}，${test.passed ? "成功" : test.retained ? `部分成功，保留 ${test.retained} 点` : "失败"}`;
@@ -136,7 +136,7 @@ function settle(v: TableView, roll: Roll, st: State, note: string): TableView {
   return {
     ...v, seq,
     rolls: v.rolls.some((x) => x.id === r.id) ? v.rolls.map((x) => (x.id === r.id ? r : x)) : [...v.rolls, r],
-    log: [...v.log, line(note), ...(choice ? [] : [done, ...(test.passed ? st.deed.script.then : [])].map(line))],
+    log: [...v.log, line(note), ...(choice ? [] : [{ ...line(done), kind: "check.result" as const, rollId: r.id }, ...(test.passed ? st.deed.script.then : []).map(line)])],
     action: v.action && { ...v.action, waitingFor: choice ? roll.seat : null, choice },
     map: opened ? { ...v.map, edges: v.map.edges.map((e) => (e.id === st.target.id ? { ...e, open: true } : e)) } : v.map,
   };
@@ -183,7 +183,7 @@ export function answerCheck(v: TableView, optionId: string): TableView {
 export function forcedChecks(v: TableView): TableView {
   const seq = v.seq + 1;
   const at = new Date().toISOString();
-  const line = (text: string) => ({ seq, batchId: `b${seq}`, at, seat: "p1" as Seat, text, undone: false });
+  const line = (text: string, of?: Roll): LogEntry => ({ seq, batchId: `b${seq}`, at, seat: "p1", text, undone: false, ...(of ? { kind: "check.result", rollId: of.id } : {}) });
   const make = (id: string, dieId: string, face: number): Roll => {
     const n = surge(dieId, face);
     return {
@@ -192,9 +192,10 @@ export function forcedChecks(v: TableView): TableView {
       test: { ruleId: "fx", required: 1, rolled: n, total: n, retained: 0, passed: n >= 1 },
     };
   };
+  const rolls = [make("f4", "atk-heavy", 0), make("f1", "atk-heavy", 2)];
   return {
-    ...v, seq, rolls: [...v.rolls, make("f4", "atk-heavy", 0), make("f1", "atk-heavy", 2)],
+    ...v, seq, rolls: [...v.rolls, ...rolls],
     figures: v.figures.map((f) => (f.id === "f4" ? { ...f, damage: f.damage + 2 } : f)),
-    log: [...v.log, line("「力量」检定取得 0 点，所需 1 点。"), line("重装兵 1 受到 2 点伤害"), line("「力量」检定取得 1 点，所需 1 点。")],
+    log: [...v.log, line("「力量」检定取得 0 点，所需 1 点。", rolls[0]), line("重装兵 1 受到 2 点伤害"), line("「力量」检定取得 1 点，所需 1 点。", rolls[1])],
   };
 }

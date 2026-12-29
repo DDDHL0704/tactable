@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../api/rest";
 import { otherSeat, type Seat, type TableView } from "../api/types";
+import { isKind } from "./logKind";
 
 const SEATS: Seat[] = ["p1", "p2"];
 
@@ -18,7 +19,7 @@ export function SkirmishEnd({ view, goal, onClose }: { view: TableView; goal: nu
   const defeated = new Set(view.figures.filter((f) => f.defeated).map((f) => f.id));
   const beaten = (s: Seat) => view.groups.filter((g) => g.owner === otherSeat(s) && !g.seatCompanion && !g.companionOfFigureId && g.figureIds.length > 0 && g.figureIds.every((id) => defeated.has(id)));
   // 同分时服务器在日志里写比较依据，有就照抄这句，比笼统的“胜利分领先”准。
-  const tie = [...view.log].reverse().find((l) => !l.undone && l.text.startsWith("同分"))?.text;
+  const tie = [...view.log].reverse().find((l) => !l.undone && isKind(l, "score.tie"))?.text;
   const why = result.reason === "elimination" ? "对方棋子全部被击败" : (tie ?? `胜利分先到 ${goal} 且领先`);
 
   // 再来一局：同一个任务开新房，名字和开场方式照旧。对手已经先开了（同名、结局之后才有动静、只坐着我们俩）就直接进那间，免得两人各开一间。

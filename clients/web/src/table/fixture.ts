@@ -1,7 +1,7 @@
 // 本地样例：没有后端时（#/fixture）用来看桌面界面。内容全部是原创占位，不对应任何现成游戏。
 // 本地只模拟少数几个操作，真实规则和日志以后端为准。
 
-import type { AttackTarget, ChoiceView, ContentPackage, Figure, Op, Result, Seat, TableView } from "../api/types";
+import type { AttackTarget, ChoiceView, ContentPackage, Figure, LogEntry, Op, Result, Seat, TableView } from "../api/types";
 import { otherSeat } from "../api/types";
 import { canActivate, faceOf, maxHealth } from "./activation";
 
@@ -336,9 +336,9 @@ function turnFor(v: TableView, prefer: Seat): Seat | null {
 function applyOp(view: TableView, op: Op): { view: TableView; result: Result } {
   const v: TableView = structuredClone(view);
   const seatLabel = v.you ? v.seats[v.you].label : "旁观";
-  const log = (text: string) => {
+  const log = (text: string, kind?: LogEntry["kind"]) => {
     v.seq += 1;
-    v.log = [...v.log, { seq: v.seq, at: new Date().toISOString(), seat: v.you, text: `${seatLabel} ${text}`, undone: false }];
+    v.log = [...v.log, { seq: v.seq, at: new Date().toISOString(), seat: v.you, text: `${seatLabel} ${text}`, undone: false, ...(kind ? { kind } : {}) }];
   };
   const figure = (id: unknown) => v.figures.find((f) => f.id === id);
   const object = (t: AttackTarget) => (t.kind === "token" ? v.tokens.find((x) => x.id === t.id) : t.kind === "door" ? v.map.edges.find((x) => x.id === t.id) : undefined);
@@ -641,7 +641,7 @@ function applyOp(view: TableView, op: Op): { view: TableView; result: Result } {
       v.round += 1;
       v.phase = "activation";
       v.activationTurn = turnFor(v, v.initiative);
-      log(`部署和增援完成，进入第 ${v.round} 轮`);
+      log(`部署和增援完成，进入第 ${v.round} 轮`, "round.start");
       return { view: v, result: { ok: true, seq: v.seq } };
     }
     case "round.end": {
@@ -658,7 +658,7 @@ function applyOp(view: TableView, op: Op): { view: TableView; result: Result } {
         v.activation = null;
         v.activationTurn = null;
         v.phase = "status";
-        log("进入状态阶段");
+        log("进入状态阶段", "round.status");
         return { view: v, result: { ok: true, seq: v.seq } };
       }
       v.groups.forEach((g) => {
@@ -669,7 +669,7 @@ function applyOp(view: TableView, op: Op): { view: TableView; result: Result } {
       v.round += 1;
       v.initiative = v.initiative === "p1" ? "p2" : "p1";
       v.activationTurn = turnFor(v, v.initiative);
-      log(`结束回合，进入第 ${v.round} 回合`);
+      log(`结束回合，进入第 ${v.round} 回合`, "round.start");
       return { view: v, result: { ok: true, seq: v.seq } };
     }
   }

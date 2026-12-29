@@ -66,6 +66,19 @@ test("后果取战报里紧跟着这次检定的几条，不串到别的步子�
   assert.deepEqual(c.checkResults(passed, { log: [] }).lines, []);
 });
 
+test("后果按骰卡编号对，同名同点数的两次检定各归各的", () => {
+  const line = (text, more = {}) => ({ seq: 5, batchId: "b5", at: "2026-12-28T00:00:00Z", seat: "p2", text, undone: false, ...more });
+  const done = (rollId) => line("巡逻兵 1 检定「力量」掷出 3 点，累计 3/3，成功", { kind: "check.result", rollId });
+  const passed = (id) => roll(t({ rolled: 3, total: 3, retained: 0, passed: true }), { id });
+  const log = [done("a"), line("打开闸门"), done("b"), line("门的状态满足条件，触发剧情「北门开启」。", { kind: "story.trigger" }), line("放置信标")];
+  assert.deepEqual(c.checkResults(passed("a"), { log }).lines, ["打开闸门"]);
+  assert.deepEqual(c.checkResults(passed("b"), { log }).lines, ["触发剧情「北门开启」"]);
+  // 标着别的骰卡，点数一样也不认。
+  assert.deepEqual(c.checkResults(passed("c"), { log }).lines, []);
+  // 撤销过的不算。
+  assert.deepEqual(c.checkResults(passed("a"), { log: log.map((l) => ({ ...l, undone: true })) }).lines, []);
+});
+
 test("互动选项去掉属性后缀，柱子补齐空档", () => {
   assert.equal(c.deedOf({ label: "撬开闸门（力量检定）" }), "撬开闸门");
   assert.equal(c.deedOf({ label: "打开货柜（可能检定：力量）" }), "打开货柜");

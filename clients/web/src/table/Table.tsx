@@ -25,6 +25,7 @@ import type {
   Owner,
   ReachCell,
   Result,
+  Roll,
   Seat,
   TableView,
   Token,
@@ -84,6 +85,7 @@ import { describe, MapTip, type Pointed } from "./MapTip";
 import { MapView, regionLabelAt, routeOpen, type Cover, type MapCell, type MapViewProps, type Ping } from "./MapView";
 import { costText } from "./moveCost";
 import { logBatches, sentences, type LogBatch } from "./logBatches";
+import { isKind } from "./logKind";
 import { useEdgeFade } from "../ui/EdgeFade";
 import { useDismiss } from "../ui/dismiss";
 import { useReveal } from "../ui/reveal";
@@ -209,8 +211,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     return () => clearTimeout(t);
   }, [notice]);
   // 撤销到公开议程那一步：牌留在公开区（对方已经看过，后端有意不收回），日志只写“撤销第 N 步”。
-  // 按契约公开议程记“公开议程「牌名」”（前面是座位名）；新变成已撤销的有这种条目就提示，谁点的撤销双方都看到。进房时已撤销的不算。
-  const undoneReveals = live.log.filter((l) => l.undone && l.text.includes("公开议程「")).map((l) => l.seq);
+  // 新变成已撤销的有公开议程那种条目就提示，谁点的撤销双方都看到。进房时已撤销的不算。
+  const undoneReveals = live.log.filter((l) => l.undone && isKind(l, "agenda.reveal")).map((l) => l.seq);
   const undoneKey = undoneReveals.join(",");
   const knownUndone = useRef(new Set(undoneReveals));
   useEffect(() => {
@@ -307,7 +309,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   );
   const selectedDoor = doors.find((d) => d.id === doorId) ?? null;
   // 对方刚做的最后一步：切回来一眼看到谁动了、打了谁。自己一动手就收起。
-  const foeStep = useMemo(() => lastFoeStep(live.log, settled ? null : live.you), [live.log, live.you, settled]);
+  const foeStep = useMemo(() => lastFoeStep(live, settled ? null : live.you), [live.log, live.rolls, live.you, settled]);
   const foeTrail = useFoeTrail(view, foeStep, moments, doors);
   const activated = useMemo(() => new Set(view.groups.filter((g) => g.activated && !noOwnActivation(g)).map((g) => g.id)), [view.groups]);
   // 自己一方在近侧（下方），对手在远侧（上方）；旁观者按指挥官方在下。
@@ -2037,7 +2039,7 @@ function undoSummary(view: TableView, t: NonNullable<TableView["undoTarget"]>) {
   // 同一步里跟着的剧本动作序号相同、批次可能不同，撤销会一起退回，所以按序号取整步。
   const lines = view.log.filter((l) => l.seq === t.seq && !l.undone);
   if (!lines.some((l) => l.batchId === t.batchId)) return null;
-  return logBatches(lines).flatMap((b) => b.summary);
+  return logBatches(lines, view.rolls).flatMap((b) => b.summary);
 }
 
 /**
@@ -5070,13 +5072,13 @@ function SeatTrackers({ view, pkg, seat, run }: { view: TableView; pkg: ContentP
  * 一批日志：折叠时只显示结论（每行第一句，过程行不显示），有藏起来的内容就在末尾给展开钮；
  * 展开后整批逐行列出，长行按句号拆开，一句一行。
  */
-function LogBatchItem({ batch: b, open, onToggle }: { batch: LogBatch; open: boolean; onToggle: () => void }) {
+function LogBatchItem({ batch: b, rolls, open, onToggle }: { batch: LogBatch; rolls: Roll[]; open: boolean; onToggle: () => void }) {
   return (
     <li className={["log-batch", b.seat ?? "", b.undone ? "undone" : "", open ? "open" : ""].join(" ")}>
       {open ? (
         <ol className="log-detail">
           {b.lines.flatMap((l, i) =>
-            sentences(l.text).map((s, k) => (
+            sentences(l, rolls).map((s, k) => (
               <li key={`${i}-${k}`} className={[k > 0 ? "cont" : "", l.undone ? "undone" : ""].join(" ")}>
                 {s}
               </li>
@@ -5145,7 +5147,7 @@ function Log({ view, online, onChat }: { view: TableView; online: boolean; onCha
     // 聊天的 key 同样不用下标：视图只带最近 50 条，满了以后下标整体前移。
     const nth = new Map<string, number>();
     return [
-      ...logBatches(view.log).map((b) => ({ key: `l${b.key}`, at: b.at, end: Date.parse(b.lines.at(-1)!.at), mine: b.seat === view.you, node: <LogBatchItem key={`l${b.key}`} batch={b} open={open.has(b.key)} onToggle={() => toggle(b.key)} /> })),
+      ...logBatches(view.log, view.rolls).map((b) => ({ key: `l${b.key}`, at: b.at, end: Date.parse(b.lines.at(-1)!.at), mine: b.seat === view.you, node: <LogBatchItem key={`l${b.key}`} batch={b} rolls={view.rolls} open={open.has(b.key)} onToggle={() => toggle(b.key)} /> })),
       ...view.chat.map((c) => {
         const n = nth.get(c.at) ?? 0;
         nth.set(c.at, n + 1);
@@ -5164,7 +5166,7 @@ function Log({ view, online, onChat }: { view: TableView; online: boolean; onCha
         };
       }),
     ].sort((a, b) => a.at - b.at);
-  }, [view.log, view.chat, view.you, open]);
+  }, [view.log, view.rolls, view.chat, view.you, open]);
   // 离开之后多出来的从哪条开始。自己接着动过手，就算都看过了，不再画线。
   const left = useLeftAt(view.roomId, Math.max(0, ...items.map((it) => it.end)), online);
   const since = left.at === null ? -1 : items.findIndex((it) => it.end > left.at!);

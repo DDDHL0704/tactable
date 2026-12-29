@@ -35,7 +35,7 @@ const act = (activationId) => ({ action: { ...first.action, activationId } });
 function play(...views) {
   let [prev, trail] = [null, null];
   return views.map((v, i) => {
-    trail = followFoe(trail, v, lastFoeStep(v.log, v.you), prev && diffMoments(prev, v, 1000 * i));
+    trail = followFoe(trail, v, lastFoeStep(v, v.you), prev && diffMoments(prev, v, 1000 * i));
     prev = v;
     const seen = trailOf(trail, []);
     return seen && { moves: seen.moves.map((m) => [...m.from, ...m.to]), shot: seen.shot && [...seen.shot.from, ...seen.shot.to] };

@@ -110,16 +110,25 @@ test("聊天、重连后隔了几步、撤销，都不播", () => {
 
 test("对方最后一步跳过只说激活的记录，自己动过手就没有", () => {
   const lines = [log(1, "p1", "突击兵 1 移动到 (2,3)"), log(2, "p1", "结束激活，突击兵")];
-  assert.deepEqual(lastFoeStep(lines, "p2").summary, ["突击兵 1 移动到 (2,3)"]);
-  assert.equal(lastFoeStep([...lines, log(3, "p2", "游击手 开始激活")], "p2"), null);
-  assert.equal(lastFoeStep(lines, null), null);
+  assert.deepEqual(lastFoeStep({ log: lines, rolls: [] }, "p2").summary, ["突击兵 1 移动到 (2,3)"]);
+  assert.equal(lastFoeStep({ log: [...lines, log(3, "p2", "游击手 开始激活")], rolls: [] }, "p2"), null);
+  assert.equal(lastFoeStep({ log: lines, rolls: [] }, null), null);
 });
 
 test("对方撤销：说撤了哪一句，骰面不带", () => {
+  const said = (lines) => lastFoeStep({ log: lines, rolls: [] }, "p2")?.summary;
   const undone = { ...log(2, "p1", "突击兵 1 攻击 游击手 1，攻击骰 红 2、蓝 3"), undone: true };
-  assert.deepEqual(lastFoeStep([log(1, "p2", "结束激活"), undone, log(3, "p1", "撤销第 2 步")], "p2").summary, ["撤销了：突击兵 1 攻击 游击手 1"]);
+  assert.deepEqual(said([log(1, "p2", "结束激活"), undone, log(3, "p1", "撤销第 2 步")]), ["撤销了：突击兵 1 攻击 游击手 1"]);
   // 太早的日志没带回来，就照原样写第几步。
-  assert.deepEqual(lastFoeStep([log(3, "p1", "撤销第 2 步")], "p2").summary, ["撤销第 2 步"]);
+  assert.deepEqual(said([log(3, "p1", "撤销第 2 步")]), ["撤销第 2 步"]);
+  // 服务器标了撤的是第几步，就不看那句话怎么写。
+  const back = { ...log(3, "p1", "红方 收回一步"), kind: "undo", undoneSeq: 2 };
+  assert.deepEqual(said([undone, back]), ["撤销了：突击兵 1 攻击 游击手 1"]);
+  assert.deepEqual(said([back]), ["红方 收回一步"]);
+  assert.equal(jumped(view(), view({ seq: 2, log: [{ ...back, seq: 2 }] })), true);
+  // 标成别的的，写得再像也不算撤销；只说进了状态阶段的不当成一步。
+  assert.equal(jumped(view(), view({ seq: 2, log: [{ ...log(2, "p1", "撤销第 1 步"), kind: "round.start" }] })), false);
+  assert.equal(said([{ ...log(2, "p1", "红方 收拾这一轮"), kind: "round.status" }]), undefined);
 });
 
 test("等不等我动：别人的待选不算，轮到自己和自己的待选才算", () => {

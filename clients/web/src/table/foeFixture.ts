@@ -70,7 +70,7 @@ const alarm = (v: TableView): TableView => {
     figures: [...v.figures.map((f) => (f.id === "f4" ? { ...f, conditions: [...f.conditions, "focus"] } : f)), guard("s1", "4", 2, 1), guard("s2", "5", 3, 1)],
     trackers: v.trackers.map((t) => (t.id === "threat" ? { ...t, value: t.value + 2 } : t)),
     story: { ...v.story!, events, objectives: [...v.story!.objectives, { id: "ship", seat: "p2", text: "第 4 回合结束前，让一名英雄登上栈桥尽头的船。" }] },
-    log: [...v.log, ...["门的状态满足条件，触发剧情「警报」。", ...events.flatMap((e) => e.actions)].map((text) => line(v, text))],
+    log: [...v.log, ...["门的状态满足条件，触发剧情「警报」。", ...events.flatMap((e) => e.actions)].map((text, i) => line(v, text, i ? {} : { kind: "story.trigger" }))],
   };
 };
 const story = (steps: Step[][]): Step[][] => [steps[0], [...steps[1], alarm], steps[4]];

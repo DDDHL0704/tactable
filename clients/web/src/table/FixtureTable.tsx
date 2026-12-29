@@ -10,12 +10,13 @@ import { applyFixtureOp, fixtureCampaignView, fixtureInsertedView, fixturePackag
 import { landView, missionPackage, missionPurse, missionView, walkView, withRoute } from "./missionFixture";
 import { caughtUp, useFollow } from "./useFollow";
 
-/** 以前的服务器：不给逐步明细，等人重掷时合计也还没算出来，待选里只有文字，没写是哪颗骰、花几点。 */
+/** 以前的服务器：不给逐步明细，等人重掷时合计也还没算出来，待选里只有文字，没写是哪颗骰、花几点；战报也只有文字，没写是哪张骰卡。 */
 const plain = (v: TableView): TableView => ({
   ...v,
   action: v.action?.choice
     ? { ...v.action, choice: { ...v.action.choice, purpose: undefined, options: v.action.choice.options?.map(({ dieIndex: _, dieId: __, surgeCost: ___, ...o }) => o) } }
     : v.action,
+  log: v.log.map(({ kind: _, rollId: __, undoneSeq: ___, ...l }) => l),
   rolls: v.rolls.map((r) => {
     const open = !r.applied && v.action?.choice?.rollId === r.id && v.action.choice.kind !== "surge";
     return { ...r, steps: undefined, tally: open ? { damage: 0, surge: 0, accuracy: 0, block: 0, evade: 0, dodge: 0, netSurge: 0, netDamage: 0, hit: null } : r.tally };
