@@ -23,7 +23,11 @@ internal sealed partial class RuleBatchContext
         this.batch = batch;
         // 旧存档只保留了整批记录，不能反推出上次玩家回答的位置。
         batch.HookCountStart ??= batch.Scheduled.Count;
-        story?.BindBatch(this);
+        if (story is not null)
+        {
+            batch.StoryStartSeq ??= story.Sequence;
+            story.BindBatch(this);
+        }
     }
     // 只用来拦住互相触发的死循环。回合末几个单位各走几格，“进入一格”的效果正常就会触发二十多次。
     internal const int MaxPerEffectAndTiming = 64;
@@ -76,7 +80,7 @@ internal sealed partial class RuleBatchContext
     {
         if (Room.Mode != "skirmish" || !Board.SkirmishSetupCompleted || Board.SkirmishResult is not null)
             return;
-        var before = Room.UndoSnapshots.LastOrDefault() is { } undo && undo.BatchId == batch.Id ? undo.Board : Room.Board;
+        var before = Room.BatchStart(batch.Id) ?? Room.Board;
         SkirmishScoring.Update(this, before);
         batch.ScorePending = false;
     }
@@ -133,6 +137,7 @@ internal sealed partial class RuleBatchContext
             or EffectExecution.TestRollContinuationId or EffectExecution.TestResolveContinuationId);
 
     public long Sequence { get; }
+    internal long StoryStartSeq => batch.StoryStartSeq ?? Sequence;
     internal CheckPreviewRun? PreviewCheck { get; set; }
     internal PreviewRun? PreviewAttack { get; set; }
     internal bool IsPreview { get; }
@@ -352,7 +357,7 @@ internal sealed partial class RuleBatchContext
     public void Ask(string seat, string kind, string prompt, ChoiceOptionView[] options,
         string handlerId, JsonElement? data = null, PlacementChoiceView? placement = null, string? resumeSeat = null,
         string? rollId = null, string? movingTokenId = null, ChoiceSource? source = null, string? figureId = null,
-        bool hideOptionCount = false, string? purpose = null, OpenGroupSelection? openGroups = null)
+        bool hideOptionCount = false, string? purpose = null, OpenGroupSelection? openGroups = null, bool deploymentCell = false)
     {
         if (batch.Choice is not null)
             throw new OperationError("当前批次已有待选");
@@ -365,6 +370,7 @@ internal sealed partial class RuleBatchContext
         batch.Choice = new(IsPreview ? "preview" : RoomState.NewId(), seat, kind, prompt, [.. options], handlerId, data?.Clone())
             {
             OpenGroups = openGroups,
+            DeploymentCell = deploymentCell,
             Purpose = purpose,
             HideOptionCount = hideOptionCount,
             Placement = placement,

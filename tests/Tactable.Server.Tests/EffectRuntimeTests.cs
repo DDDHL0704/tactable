@@ -15463,6 +15463,8 @@ public sealed class EffectRuntimeTests
         Assert.True(placed.Figures.Single(f => f.Id == group.FigureIds[1]).Defeated);
         Assert.Contains(placed.Zones.Single(z => z.Id == "p1-discard").Cards, c => c.DefId == card);
         var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(cells.Action.Choice.Id, undo.Action.Choice!.Id);
+        undo = await red.Apply(new { type = "undo" }, token);
         Assert.True(undo.Figures.Single(f => f.Id == selected).Defeated);
         Assert.Contains(undo.Zones.Single(z => z.Id == "p1-hand").Cards, c => c.DefId == card);
     }
@@ -15630,6 +15632,9 @@ public sealed class EffectRuntimeTests
         Assert.Equal(5, deck.Length);
         Assert.All(deck, c => Assert.Null(c.DefId));
         var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(cells.Action.Choice.Id, undo.Action.Choice!.Id);
+        Assert.Single(undo.Zones.Single(z => z.Id == "p1-play").Cards, c => c.Id == hand[1].Id);
+        undo = await red.Apply(new { type = "undo" }, token);
         Assert.True(undo.Figures.Single(f => f.Id == lost).Defeated);
         Assert.Equal(2, undo.Action.ActionsLeft);
         Assert.Equal(hand, undo.Zones.Single(z => z.Id == "p1-hand").Cards);

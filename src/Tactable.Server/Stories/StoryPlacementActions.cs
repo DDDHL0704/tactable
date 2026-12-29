@@ -118,7 +118,10 @@ internal sealed partial class StoryEngine
             return;
         }
         var item = script.Events.Single(item => item.Id == id);
-        var actions = state.Events.Last(eventItem => eventItem.Seq == seq && eventItem.Id == id).Actions;
+        // 逐枚落位会推进操作序号，动作仍属于发起部署的那次事件。旧待选可能没存事件序号。
+        var actions = frame.EventNumber > 0
+            ? state.Events[frame.EventNumber - 1].Actions
+            : state.Events.Last(eventItem => eventItem.Id == id).Actions;
         // 换图日志随地图公开，其余动作按事件的受众投影。
         if (entry.Type != "map.switch")
             entry = entry with { Audience = StoryVisibility.Intersect(entry.Audience, item.Audience) };
@@ -301,6 +304,7 @@ internal sealed partial class StoryEngine
                 AskPlacement(placement.Seat, prompt, figures, selected, candidates, timing, selectedOrigin,
                     figure is null ? null : new(figure.Id, GroupDisplay.Figure(board, figure), selected.Length + 1, figures.Length, selected),
                     // “至多几格”拆成一格一格问，当前这格就是不再推。
+                    deploymentCell: deploy && figure is not null,
                     poses: fits?.Select(fit => fit.Option(figure!.W)).ToArray(),
                     stay: placement.PushSpaces is not null && movingToken is not null ? new(movingToken.X, movingToken.Y) : null);
                 return null;
@@ -357,14 +361,15 @@ internal sealed partial class StoryEngine
 
     private void AskPlacement(string seat, string prompt, FigureView[] figures, Cell[] selected, Cell[] candidates,
         string? timing, Cell? selectedOrigin = null, PlacementChoiceView? figurePlacement = null, Cell? stay = null,
-        ChoiceOptionView[]? poses = null)
+        ChoiceOptionView[]? poses = null, bool deploymentCell = false)
     {
         var options = poses ?? candidates.Select(cell => cell == stay ? new ChoiceOptionView(PlacementOptionId(cell), "停在这里")
             : new ChoiceOptionView(PlacementOptionId(cell), CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
         var data = new PlacementChoice([.. placementFrames], SaveChoiceSignals(timing),
             figures, selected, candidates.Distinct().ToArray(), selectedOrigin);
         batch!.Ask(seat, PlacementChoiceKind, prompt, options, PlacementChoiceKind,
-            JsonSerializer.SerializeToElement(data, Database.Json), figurePlacement, source: ChoiceSource.Mission(room));
+            JsonSerializer.SerializeToElement(data, Database.Json), figurePlacement, source: ChoiceSource.Mission(room),
+            deploymentCell: deploymentCell);
     }
 
     private StoryLog MoveStoryToken(TokenView token, string reference, Cell cell)

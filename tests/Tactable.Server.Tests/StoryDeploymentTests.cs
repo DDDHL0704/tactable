@@ -2036,8 +2036,10 @@ public sealed class StoryDeploymentTests
         Assert.Contains(placing.Action.Choice!.Options!, option => option.Id == "pay");
         Assert.False(Card(placing).Exhausted);
         Assert.Null(Assert.Single(placing.Figures, figure => figure.GroupId == reserve.Id).X);
+        var beforePlacement = placing;
         while (placing.Action.Choice is { } choice)
         {
+            beforePlacement = placing;
             placing = await officer.Apply(new { type = "choice.resolve", choiceId = choice.Id,
                 optionId = choice.Options![0].Id, seq = placing.Seq, requestId = $"deploy-{choice.Id}" }, token);
         }
@@ -2047,7 +2049,18 @@ public sealed class StoryDeploymentTests
         Assert.NotNull(Assert.Single(placing.Figures, figure => figure.GroupId == reserve.Id).X);
         Assert.Equal(heroGroup.Id, placing.Activation?.GroupId);
         Assert.Equal("p2", placing.Activation?.Seat);
-        Assert.Equal(waiting.Seq, placing.Seq);
+        Assert.Equal(waiting.Seq + 1, placing.Seq);
+
+        var again = await officer.Apply(new { type = "undo" }, token);
+        Assert.Equal(beforePlacement.Action.Choice!.Id, again.Action.Choice!.Id);
+        Assert.Null(again.Activation);
+        Assert.Null(Assert.Single(again.Figures, figure => figure.GroupId == reserve.Id).X);
+        Assert.Equal(Threat(ready), Threat(again));
+        var resumed = await officer.Apply(new { type = "choice.resolve", choiceId = again.Action.Choice.Id,
+            optionId = again.Action.Choice.Options![0].Id, seq = again.Seq, requestId = "deploy-again" }, token);
+        Assert.Equal(heroGroup.Id, resumed.Activation?.GroupId);
+        Assert.Equal("p2", resumed.Activation?.Seat);
+        Assert.Equal(Threat(ready), Threat(resumed));
 
         static CardView Card(TableView view) =>
             Assert.Single(view.Zones.Single(zone => zone.Id == "p1-play").Cards, card => card.DefId == "p1-card-01");

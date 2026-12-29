@@ -9,6 +9,8 @@ namespace Tactable.Server.Table.Rules;
 internal sealed record PendingChoice(string Id, string Seat, string Kind, string Prompt,
     ChoiceOptionView[] Options, string HandlerId, JsonElement? Data)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DeploymentCell { get; init; }
     public PlacementChoiceView? Placement { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public OpenGroupSelection? OpenGroups { get; init; }
@@ -66,6 +68,7 @@ internal sealed record PendingMovement(string MapId, string? ActivationId, strin
 
 internal sealed record RuleBatch(string Id)
 {
+    public long? StoryStartSeq { get; set; }
     public PendingChoice? Choice { get; set; }
     public List<QueuedRuleHook> Queue { get; set; } = [];
     public List<RuleHookKey> Scheduled { get; init; } = [];
