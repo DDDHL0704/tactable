@@ -17,6 +17,22 @@ export function strainRoom(view: TableView): number {
 export const farCells = (all: ReachCell[], mp: number, near: { x: number; y: number }[]): MapCell[] =>
   all.filter((c) => c.canEnd && c.cost > mp && !near.some((n) => n.x === c.x && n.y === c.y)).map((c) => ({ ...c, pick: true, strain: c.cost - mp }));
 
+/** 点到的敌人既打得到、脚下又停得进去（巨型棋子会把它推开）：先问要哪一样，不能一点就走过去。 */
+export type HitOrStep = { figureId: string; cell?: { x: number; y: number }; step: { x: number; y: number }; seq: number };
+
+export function HitOrStepAsk({ onHit, onStep }: { onHit: () => void; onStep: () => void }) {
+  return (
+    <span className="hud-spare" role="alert">
+      <button className="primary" onClick={onHit}>
+        看攻击
+      </button>
+      <button className="hud-end" onClick={onStep}>
+        走过去，推开它
+      </button>
+    </span>
+  );
+}
+
 export type StrainStep = { x: number; y: number; strain: number; seq: number };
 
 export function StrainAsk({ step, onGo, onStay }: { step: StrainStep; onGo: () => void; onStay: () => void }) {

@@ -78,9 +78,9 @@ function board(seat: Seat, gunner: boolean): TableView {
   };
 }
 
-export type AttackScene = "attack" | "dice" | "confirm" | "old" | "watch" | "wound";
+export type AttackScene = "attack" | "dice" | "confirm" | "old" | "watch" | "wound" | "push";
 
-/** old 是服务器还没有攻击预览和逐步明细的样子。confirm 是效果引出的攻击停在掷骰前。watch 是坐在红方看蓝方打过来。wound 是英雄再挨一下就负伤。 */
+/** old 是服务器还没有攻击预览和逐步明细的样子。confirm 是效果引出的攻击停在掷骰前。watch 是坐在红方看蓝方打过来。wound 是英雄再挨一下就负伤。push 是还能走，打得到的敌人脚下也停得进去。 */
 export function attackView(scene: AttackScene, you: Seat): TableView {
   const seat = scene === "watch" ? "p2" : you;
   const gunner = scene === "dice";
@@ -97,6 +97,11 @@ export function attackView(scene: AttackScene, you: Seat): TableView {
   // 看着挨打的这一场打得死人。
   if (scene === "watch") return { ...view, figures: view.figures.map((f) => (f.id === "f4" ? { ...f, damage: 6 } : f)) };
   if (scene === "wound") return { ...view, figures: view.figures.map((f) => (f.id === "f9" ? { ...f, damage: 9 } : f)) };
+  if (scene === "push") {
+    const cells = [[6, 3], [7, 3], [8, 3], [9, 3]] as [number, number][];
+    const move = { id: "move", type: "figure.move", label: "花费移动点", enabled: true, cellOptions: cells, moveCosts: cells.map((_, i) => ({ cost: i + 1, difficultExtra: 0, enemyExtra: 0 })) };
+    return { ...view, action: { ...action, movementPoints: 4, available: [...action.available, move] } };
+  }
   if (scene !== "confirm") return view;
   return {
     ...view,

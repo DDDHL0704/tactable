@@ -98,7 +98,7 @@ import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
 import { PosePicker, type LandingControl } from "./PosePicker";
 import { GoalBoard } from "./GoalBoard";
 import { EndAsk, leftBehind, SpareNote, untouched, useSpare, type Spare } from "./Spare";
-import { farCells, StrainAsk, strainRoom, type StrainStep } from "./strainWalk";
+import { farCells, HitOrStepAsk, StrainAsk, strainRoom, type HitOrStep, type StrainStep } from "./strainWalk";
 import { ThreatCost, ThreatValue } from "./Threat";
 import { UndoAsk, undoTalk } from "./UndoAsk";
 import { WhyButton } from "./WhyButton";
@@ -1198,6 +1198,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const strainAsk = strainStep?.seq === view.seq ? strainStep : null;
   /** 走到标出来的一格。要补疲劳的先问一句，再点同一格也算答应。 */
   const walkTo = async (figureId: string, x: number, y: number) => {
+    setOnto(null);
     const strain = moveCells?.find((c) => c.x === x && c.y === y)?.strain;
     if (strain && !(strainAsk?.x === x && strainAsk.y === y)) return setStrainStep({ x, y, strain, seq: view.seq });
     setStrainStep(null);
@@ -1279,6 +1280,14 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   // 轮到自己动手、手上又没在选别的：现在打得到的敌人脚下描一圈，点它就看这次攻击的预估，不用先按“攻击”。
   const attackNow = actingId && !view.action?.choice && !targeting && !interacting && !doorMode && !tokenOn && !benchOn && !pickFigures.length ? option(view, "attack") : undefined;
   const inRange = attackNow?.enabled ? view.figures.filter((f) => f.owner !== view.you && attackNow.targetIds?.includes(f.id)).map((f) => f.id) : [];
+  /** 直接点圈里的敌人：当场打开这次攻击的预估。 */
+  const lookAttack = (id: string, cell?: { x: number; y: number }) => {
+    setOnto(null);
+    setTargeting(actingId);
+    attack(actingId!, { kind: "figure", id }, cell);
+  };
+  const [onto, setOnto] = useState<HitOrStep | null>(null);
+  const ontoAsk = onto?.seq === view.seq && inRange.includes(onto.figureId) ? onto : null;
   const mover = actingId && ((selectedId === actingId && !detailsHidden) || fightCells) ? view.figures.find((f) => f.id === actingId && f.x !== null) : undefined;
   const moverFocus = mover
     ? [
@@ -1668,11 +1677,15 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
               else if (targeting) {
                 if (id && id !== targeting) attack(targeting, { kind: "figure", id }, cell ?? undefined);
                 else setTargeting(null);
+              } else if (stepOnto && id && inRange.includes(id)) {
+                setStrainStep(null);
+                setOnto({ figureId: id, cell, step: stepOnto, seq: view.seq });
               } else if (stepOnto) void walkTo(movingId!, stepOnto.x, stepOnto.y);
-              else if (id && inRange.includes(id)) {
-                setTargeting(actingId);
-                attack(actingId!, { kind: "figure", id }, cell);
-              } else select(id);
+              else if (id && inRange.includes(id)) lookAttack(id, cell);
+              else {
+                setOnto(null);
+                select(id);
+              }
             },
             onCellClick: (x, y, e) => {
               if (benchOn && !e.altKey && !e.shiftKey) {
@@ -1820,6 +1833,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
           view={view}
           spare={spare}
           endAsk={endAsk !== null && endAsk === untouched(view)}
+          ontoAsk={ontoAsk !== null}
+          onOntoAnswer={(hit) => ontoAsk && (hit ? lookAttack(ontoAsk.figureId, ontoAsk.cell) : void walkTo(movingId!, ontoAsk.step.x, ontoAsk.step.y))}
           strainAsk={strainAsk}
           onStrainAnswer={(go) => (go && strainAsk && walker ? void walkTo(walker.id, strainAsk.x, strainAsk.y) : setStrainStep(null))}
           onEndAnswer={(end) => {
@@ -2428,6 +2443,8 @@ function StatusHud({
   spare,
   endAsk,
   onEndAnswer,
+  ontoAsk,
+  onOntoAnswer,
   strainAsk,
   onStrainAnswer,
   book,
@@ -2472,6 +2489,8 @@ function StatusHud({
   endAsk: boolean;
   onEndAnswer: (end: boolean) => void;
   /** 点了要补疲劳才走得到的格子，正等着确认。 */
+  ontoAsk: boolean;
+  onOntoAnswer: (hit: boolean) => void;
   strainAsk: StrainStep | null;
   onStrainAnswer: (go: boolean) => void;
   book: Storybook | null;
@@ -2762,6 +2781,7 @@ function StatusHud({
           </span>
         ))
       )}
+      {ontoAsk && <HitOrStepAsk onHit={() => onOntoAnswer(true)} onStep={() => onOntoAnswer(false)} />}
       {strainAsk && <StrainAsk step={strainAsk} onGo={() => onStrainAnswer(true)} onStay={() => onStrainAnswer(false)} />}
       {endAsk && <EndAsk onEnd={() => onEndAnswer(true)} onStay={() => onEndAnswer(false)} />}
       {spare && !ended && !view.undoRequest && <SpareNote spare={spare} onUndo={() => void run({ type: "undo", undoTargetId: spare.step, seq: view.seq })} />}

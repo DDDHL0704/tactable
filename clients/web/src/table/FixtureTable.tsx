@@ -46,7 +46,7 @@ function asSeen(v: TableView): TableView {
  * #/fixture/mission/land 是指挥官方正要放一架占两格的机枪，看整个底座的预览和换朝向；加 /p2 看另一方写着在等什么。
  */
 export function FixtureTable() {
-  const scene = /^#\/fixture\/attack(?:\/(dice|confirm|old|watch|wound))?/.exec(location.hash);
+  const scene = /^#\/fixture\/attack(?:\/(dice|confirm|old|watch|wound|push))?/.exec(location.hash);
   const check = /^#\/fixture\/check(?:\/(old|watch))?/.exec(location.hash);
   const mission = location.hash.startsWith("#/fixture/mission");
   const foe = /^#\/fixture\/foe(?:\/(hits|story|round|score))?/.exec(location.hash);
