@@ -50,6 +50,8 @@ internal sealed class RuleHooks
         BoardActions.RegisterStatusPlacement(this);
         RegisterChoice(Stories.StoryEngine.ExtraActivationChoice,
             (context, groupId, _) => context.Story!.AdvanceRound(groupId));
+        RegisterContinuation(Stories.StoryEngine.OpenGroupsKind, (rules, _) => rules.Story!.OfferOpeningGroups(rules));
+        RegisterChoice(Stories.StoryEngine.OpenGroupsKind, (rules, _, _) => rules.Story!.BeginBeforeHeroes(rules));
         Stories.OpeningAllies.Register(this);
         Stories.OpeningHeroPlacement.Register(this);
         SkirmishOpening.Register(this);

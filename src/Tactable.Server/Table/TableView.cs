@@ -174,6 +174,9 @@ public sealed record ChoiceAttack(string AttackerFigureId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WeaponCardId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Cell? Cell);
 
+public sealed record OpenGroupCandidate(string UnitDefId, int Cost, int Remaining, bool Shared);
+public sealed record OpenGroupSelection(int Count, OpenGroupCandidate[] Candidates);
+
 public sealed record ChoiceView(int OptionCount,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Id = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Kind = null,
@@ -184,6 +187,8 @@ public sealed record ChoiceView(int OptionCount,
     public PlacementChoiceView? Placement { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? WaitText { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OpenGroupSelection? OpenGroups { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Purpose { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

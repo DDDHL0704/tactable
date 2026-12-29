@@ -259,11 +259,10 @@ internal sealed partial class StoryEngine
                 ("agenda.cardDefId", agenda.CardDefId));
         batch.PendingMissionStart = new(RuleTiming.MissionStart, $"mission-start:{missionId}",
             JsonSerializer.SerializeToElement(new EffectWindow(Seat: "p1", Values: values), Database.Json));
-        // 私下分配标记时还不能看到英雄落点。若有待选，等选完再继续部署。
-        if (engine.script.Setup?.BeforeHeroPlacementEventId is { } id)
-            engine.RunEvent(engine.script.Events.Single(item => item.Id == id), offerChoice: true);
-        if (!rules.IsPaused)
-            engine.BeginOpeningHeroes(rules);
+        if (engine.NeedsOpeningGroups())
+            rules.StartOpeningGroups(batch.PendingMissionStart);
+        else
+            engine.BeginBeforeHeroes(rules);
         ActionEngine.Drain(rules, () => batch.Choice is not null, "mission.start");
         room = room with { PendingBatch = batch.Choice is null ? null : batch };
         var entries = engine.Logs.ToArray();

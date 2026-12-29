@@ -1,0 +1,69 @@
+using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
+
+namespace Tactable.Server.Stories;
+
+internal sealed partial class StoryEngine
+{
+    internal const string OpenGroupsKind = "story.openGroups";
+
+    private bool NeedsOpeningGroups() => script.Setup?.OpenGroupCount > 0
+        && !(room.Package.Effects ?? []).Any(effect => effect.Source.Kind == "scenario"
+            && effect.Source.Ref == room.ScenarioId
+            && effect.Operations.Any(op => op.Type == "selectOpenDeploymentGroups"));
+
+    internal void OfferOpeningGroups(RuleBatchContext rules)
+    {
+        var setup = script.Setup!;
+        var shared = setup.SharedOpenSlotLimits ?? [];
+        var limits = room.Package.Units.Where(unit => unit.Side == "p1" && unit.HasDeploymentCard != false
+                && (!unit.Unique || state.UnearnedUniqueUnits?.Contains(unit.Id) != true))
+            .ToDictionary(unit => unit.Id, unit => shared.GetValueOrDefault(unit.Id, unit.DeploymentCopies ?? 1));
+        var remaining = RemainingOpeningDeploymentCopies(limits);
+        var units = AvailableOpeningDeploymentUnits([.. limits.Keys], remaining);
+        var candidates = units.Select(unit => new OpenGroupCandidate(unit.Id, unit.Cost,
+            unit.Unique ? 1 : remaining[unit.Id], shared.ContainsKey(unit.Id))).ToArray();
+        // 同名的不同版本只能选其一。共享名额中的所有牌合占一格。
+        var ordinary = units.Where(unit => !shared.ContainsKey(unit.Id)).ToArray();
+        var names = ordinary.Where(unit => unit.Unique).Select(unit => unit.Name).ToHashSet();
+        var capacity = ordinary.Where(unit => !unit.Unique).Sum(unit => remaining[unit.Id]) + names.Count;
+        if (units.Any(unit => shared.ContainsKey(unit.Id) && (!unit.Unique || !names.Contains(unit.Name))))
+            capacity++;
+        var count = Math.Min(setup.OpenGroupCount!.Value, capacity);
+        if (count == 0)
+        {
+            BeginBeforeHeroes(rules);
+            return;
+        }
+        rules.Ask("p1", OpenGroupsKind, $"选择开放组（{count} 个名额）", [new("confirm", "确认开放组")],
+            OpenGroupsKind, hideOptionCount: true, openGroups: new(count, candidates));
+    }
+
+    internal void SelectOpeningGroups(OpenGroupSelection menu, string[] ids)
+    {
+        var candidates = menu.Candidates.ToDictionary(item => item.UnitDefId);
+        foreach (var (id, count) in ids.CountBy(id => id))
+        {
+            if (!candidates.TryGetValue(id, out var candidate))
+                throw new OperationError("有部署组不在本关可选名单中");
+            if (count > candidate.Remaining)
+                throw new OperationError("同一部署组超过剩余份数");
+        }
+        var shared = ids.Count(id => candidates[id].Shared);
+        if (ids.Length - shared + Math.Min(1, shared) != menu.Count)
+            throw new OperationError($"请选择恰好占用 {menu.Count} 个名额的开放组");
+        var units = ids.Select(id => room.Package.Units.Single(unit => unit.Id == id)).ToArray();
+        if (units.Where(unit => unit.Unique).CountBy(unit => unit.Name).Any(pair => pair.Value > 1))
+            throw new OperationError("同名的独有单位不能重复选择");
+        foreach (var unit in units)
+            AddOpenDeploymentGroup(unit, 0, null);
+    }
+
+    internal void BeginBeforeHeroes(RuleBatchContext rules)
+    {
+        if (script.Setup?.BeforeHeroPlacementEventId is { } id)
+            RunEvent(script.Events.Single(item => item.Id == id), offerChoice: true);
+        if (!rules.IsPaused)
+            BeginOpeningHeroes(rules);
+    }
+}

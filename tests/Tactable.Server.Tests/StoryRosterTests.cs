@@ -124,6 +124,7 @@ public sealed class StoryRosterTests
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
         var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["openGroupCount"] = 3;
         script["openDeploymentExcludedTags"] = new JsonArray("support");
         script["openDeploymentExcludedFactions"] = new JsonArray("faction-a");
         var units = package["units"]!.AsArray();
@@ -143,6 +144,11 @@ public sealed class StoryRosterTests
         var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
         var initial = await hero.Connect(room, "运输队", token);
         var view = await officer.Join(room, "守卫", "p1", token);
+        var menu = view.Action.Choice!.OpenGroups!;
+        Assert.Equal(relax ? 3 : 1, menu.Count);
+        view = await officer.Apply(new { type = "choice.resolve", choiceId = view.Action.Choice.Id,
+            seq = view.Seq, requestId = Guid.NewGuid(), optionId = "confirm",
+            unitDefIds = menu.Candidates.Select(c => c.UnitDefId).ToArray() }, token);
         Assert.Null(initial.Story!.RosterExclusions);
         Assert.Equal(relax ? Array.Empty<string>() : ["p1-unit-2", "p1-unit-3"],
             (view.Story!.RosterExclusions ?? []).Order().ToArray());
@@ -191,6 +197,7 @@ public sealed class StoryRosterTests
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
         var setup = package["scenarios"]![0]!["script"]!["setup"]!;
+        package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p1-unit-3")!["deploymentCopies"] = 2;
         setup["openGroupCount"] = 2;
         setup["sharedOpenSlotLimits"] = JsonNode.Parse("""{"p1-unit-1":2,"p1-unit-2":2}""");
         using var imported = await StoryDataTests.Import(http, package);
@@ -200,6 +207,8 @@ public sealed class StoryRosterTests
         var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
         await hero.Connect(room, "运输队", token);
         var initial = await officer.Join(room, "守卫", "p1", token);
+        await officer.Apply(new { type = "choice.resolve", choiceId = initial.Action.Choice!.Id,
+            seq = initial.Seq, requestId = Guid.NewGuid(), optionId = "confirm", unitDefIds = new[] { "p1-unit-3", "p1-unit-3" } }, token);
         var first = new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" };
         var ordinary = new { type = "group.create", unitDefId = "p1-unit-3", owner = "p1" };
         var shared = await officer.Apply(first, token);

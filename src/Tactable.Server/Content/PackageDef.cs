@@ -66,6 +66,9 @@ public sealed record UnitDef(
     SurgeDef[] Surges, int Cost, string? Notes)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DeploymentCopies { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AllySpeedBonus? AllySpeedBonus { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
