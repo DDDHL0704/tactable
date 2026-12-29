@@ -4803,6 +4803,11 @@ public sealed class AttackPipelineTests
         Assert.Equal(0, settled.Figures.Single(f => f.Id == outside.Id).Damage);
         Assert.Equal(damage, settled.Tokens.Single(t => t.Id == beacon.Id).Damage);
         Assert.Equal(0, settled.Tokens.Single(t => t.X == 5 && t.Y == 5).Damage);
+        var others = Assert.Single(settled.Rolls).Steps!.Others;
+        if (damage == 0)
+            Assert.Empty(others);
+        else
+            Assert.Equal(new StepOther(null, beacon.Label, damage, "blast"), Assert.Single(others, o => o.FigureId is null));
         if (health == 3)
             Assert.DoesNotContain(settled.Map.Edges, e => e.Id == doorId);
         else
@@ -4811,9 +4816,10 @@ public sealed class AttackPipelineTests
 
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task BlastDamagesObjectsAndFiguresSharingACellAndTheDoorOnItsEdge(bool attackToken)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task BlastDamagesObjectsAndFiguresSharingACellAndTheDoorOnItsEdge(bool attackToken, bool covered)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -4826,18 +4832,21 @@ public sealed class AttackPipelineTests
         var attacker = await Deploy(player, "p1-unit-1", "p1", 4, 4, token);
         var defender = await Deploy(enemy, "p2-unit-1", "p2", 5, 4, token);
         var behindDoor = await Deploy(enemy, "p2-unit-1", "p2", 6, 4, token);
-        var placed = await player.Apply(new { type = "token.place", defId = "beacon", x = 5, y = 4 }, token);
+        var placed = await player.Apply(new { type = "token.place", defId = "beacon", x = 5, y = 4, faceUp = !covered }, token);
         var beacon = placed.Tokens.Single(item => item.DefId == "beacon");
         var barrierView = await player.Apply(new { type = "token.place", defId = "crate", x = 5, y = 5 }, token);
         var barrier = barrierView.Tokens.Single(item => item.X == 5 && item.Y == 5);
         await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
 
-        var spending = await player.Apply(new
+        var request = new
         {
             type = "attack.declare", attackerFigureId = attacker.Id,
             target = new { kind = attackToken ? "token" : "figure", id = attackToken ? beacon.Id : defender.Id }
-        }, token);
+        };
+        Assert.True((await player.Invoke<AttackPreview>("QueryAttackPreview", [request], token)).CanSubmit);
+        var spending = await player.Apply(request, token);
         Assert.Equal("surge", spending.Action.Choice!.Kind);
+        Assert.Empty(Assert.Single(spending.Rolls).Steps!.Others);
         var settled = await player.Apply(Choose(spending, "0"), token);
 
         Assert.Null(settled.Action.Choice);
@@ -4847,6 +4856,66 @@ public sealed class AttackPipelineTests
         Assert.Equal(2, settled.Map.Edges.Single(edge => edge.Id == "v:6,4").Damage);
         Assert.Equal(2, settled.Figures.Single(item => item.Id == attacker.Id).Damage);
         Assert.Equal(0, settled.Figures.Single(item => item.Id == behindDoor.Id).Damage);
+        var otherSeat = await enemy.View(v => v.Seq == settled.Seq && v.Rolls.Any(r => r.Applied), token);
+        foreach (var view in new[] { settled, otherSeat })
+        {
+            var others = Assert.Single(view.Rolls).Steps!.Others;
+            Assert.Equal(covered && view.You == "p2" ? 3 : 4, others.Length);
+            Assert.Contains(others, o => o.FigureId == attacker.Id);
+            Assert.Equal(attackToken, others.Any(o => o.FigureId == defender.Id));
+            Assert.Contains(others, o => o.FigureId is null && o.Label == barrier.Label);
+            Assert.Contains(others, o => o.FigureId is null && o.Label.Contains("门"));
+            Assert.Equal(!attackToken && !covered, others.Any(o => o.Label == beacon.Label));
+            Assert.All(others, o =>
+            {
+                Assert.Equal(("blast", 2), (o.Reason, o.Damage));
+                Assert.Null(o.Audience);
+                Assert.Contains(view.Log, entry => entry.Text.Contains($"{o.Label} 受到 2 点爆炸伤害"));
+                if (o.FigureId is null)
+                    Assert.DoesNotContain("figureId", JsonSerializer.Serialize(o, Database.Json));
+            });
+        }
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var restored = new TableSession(restarted, enemy.PlayerId);
+        var resumed = await restored.Connect(roomId, "运输队", token);
+        Assert.Equal(otherSeat.Rolls.Single().Steps!.Others, resumed.Rolls.Single().Steps!.Others);
+        var undone = await player.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Rolls);
+        Assert.Equal(0, undone.Tokens.Single(t => t.Id == barrier.Id).Damage);
+    }
+
+    [Fact]
+    public async Task CleaveAndAfterAttackDamageToAnObjectHaveSeparateEntries()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, accuracy: 8, rerolls: 0, blastObjects: true, customize: package =>
+        {
+            var unit = package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p1-unit-1")!;
+            unit["surges"] = JsonNode.Parse("""[{"cost":1,"cleave":2}]""");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"after-wave","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["attack.after"],
+                  "operations":[{"type":"damageAroundAttackTarget","radius":1,"amount":1}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var enemy = new TableSession(app);
+        await player.Join(room, "指挥官方", "p1", token);
+        await enemy.Join(room, "英雄方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var defender = await Deploy(enemy, "p2-unit-1", "p2", 3, 1, token);
+        var placed = await player.Apply(new { type = "token.place", defId = "beacon", x = 3, y = 2 }, token);
+        var beacon = placed.Tokens.Single(t => t.DefId == "beacon");
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var spending = await player.Apply(Attack(attacker.Id, defender.Id), token);
+        var choosing = await player.Apply(Choose(spending, "0"), token);
+        var option = choosing.Action.Choice!.Options!.Single(o => o.Target?.Id == beacon.Id);
+        var settled = await player.Apply(Choose(choosing, option.Id), token);
+        Assert.Equal(3, settled.Tokens.Single(t => t.Id == beacon.Id).Damage);
+        Assert.Equal(new[] { new StepOther(null, beacon.Label, 2, "cleave"), new StepOther(null, beacon.Label, 1, "effect") },
+            Assert.Single(settled.Rolls).Steps!.Others);
     }
 
     [Theory]

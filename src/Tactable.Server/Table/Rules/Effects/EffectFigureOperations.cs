@@ -37,11 +37,12 @@ internal sealed partial class EffectExecution
         var start = Step.DamageHookStart ?? rules.AppendedHookIndex;
         if (area || target.Kind == "door")
             new BoardActions(rules.Room, Board, Seat, default, rules)
-                .ApplyAreaTargetDamage(AsAttackTarget(target)!, amount, Audience, Source.FigureId, "效果");
+                .ApplyAreaTargetDamage(AsAttackTarget(target)!, amount, Audience, Source.FigureId, "effect", state.Window.AttackId);
         else if (target.Figure is { } figure)
             ApplyFigureDamage(figure, amount);
         else
-            new BoardActions(rules.Room, Board, Seat, default, rules).ApplyEffectTokenDamage(target.Id, amount, Audience, Source.FigureId);
+            new BoardActions(rules.Room, Board, Seat, default, rules).ApplyEffectTokenDamage(
+                target.Id, amount, Audience, Source.FigureId, state.Window.AttackId);
         state.Changed = true;
         if (resolveHooks)
             WaitForAppendedHooks(start, EffectRuntime.DamageContinuationId);

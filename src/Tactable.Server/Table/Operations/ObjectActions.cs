@@ -171,11 +171,12 @@ internal sealed partial class BoardActions
         return revealed;
     }
 
-    internal int DamageEffectDoor(AttackTarget target, int damage, string? audience) =>
-        ApplyObjectAttackDamage(rules!, target, damage, "效果", audience);
+    internal int DamageEffectDoor(AttackTarget target, int damage, string? audience, string? attackId) =>
+        ApplyObjectAttackDamage(rules!, target, damage, "effect", audience, attackId: attackId);
 
     private int ApplyObjectAttackDamage(RuleBatchContext rules, AttackTarget target, int damage,
-        string source, string? audience, string? sourceFigureId = null, string? primaryAttackId = null, bool guarded = false)
+        string source, string? audience, string? sourceFigureId = null, string? primaryAttackId = null,
+        bool guarded = false, string? attackId = null)
     {
         if (damage <= 0)
             return 0;
@@ -186,8 +187,9 @@ internal sealed partial class BoardActions
         if ((token?.Health ?? state?.Health) is not { } health || token?.IsIncapacitated == true || state?.IsIncapacitated == true)
             return 0;
         var door = state is null ? null : DoorObjects.Find(board, DoorObjects.Groups(room, board), target.Id);
+        attackId ??= board.Attack?.Id;
         if (!guarded && (token?.AttackRules ?? state?.AttackRules)?.Defense?.AdjacentHeroTest is { } attribute
-            && QueueObjectGuard(rules, token, door, target, damage, source, audience, sourceFigureId, primaryAttackId, attribute))
+            && QueueObjectGuard(rules, token, door, target, damage, source, audience, sourceFigureId, primaryAttackId, attribute, attackId))
             return 0;
         if (token is not null)
             token = RevealObject(token, rules);
@@ -197,7 +199,8 @@ internal sealed partial class BoardActions
         if (retain)
             damage = Math.Min(damage, health - previous);
 
-        rules.Log("attack.damage", $"{label} 受到 {damage} 点{source}伤害", audience);
+        rules.Log("attack.damage", $"{label} 受到 {damage} 点{DamageLabel(source)}伤害", audience);
+        NoteObjectDamage(target, token, label, damage, SecondaryReason(source), audience, attackId);
         if (retain || previous + (long)damage < health)
         {
             ChangeDamage(token, door, state, damage);

@@ -233,10 +233,16 @@ public sealed class StoryTokenFacesTests
             if (automatic && guardPasses != true)
             {
                 Assert.Equal(1, near.Damage);
+                var splash = Assert.Single(attack.Steps!.Others, item => item.FigureId is null);
+                Assert.Equal((near.Label, 1, "blast"), (splash.Label, splash.Damage, splash.Reason));
                 Assert.Equal(new[] { "beacon", "crate" }, seat.Tokens.Select(item => item.DefId).Order().ToArray());
             }
             else
+            {
                 Assert.Null(near.DefId);
+                if (automatic)
+                    Assert.DoesNotContain(attack.Steps!.Others, item => item.FigureId is null);
+            }
         }
 
         var undone = await player.Apply(new { type = "undo" }, token);

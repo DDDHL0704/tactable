@@ -194,7 +194,7 @@ internal sealed record RoomState(
                 zones[hand] = zones[hand] with { BorrowedCommandIds = ids };
         }
         var rolls = Board.Rolls.Where(roll => StoryVisibility.CanSeeRoll(Board, roll, seat))
-            .Select(roll => roll with { TargetInstanceId = null, TargetAudience = null }).ToArray();
+            .Select(roll => roll with { TargetInstanceId = null, TargetAudience = null, Steps = roll.Steps?.For(seat) }).ToArray();
         var action = ActionProjection.Create(this, seat, canCompleteDeployment);
         var pending = figures.FirstOrDefault(figure => PendingBatch?.PendingDefeats.Contains(figure.Id) != true
             && FigureDamage.CanConfirmDefeat(this, Board, figure));
