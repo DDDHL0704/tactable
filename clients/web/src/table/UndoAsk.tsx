@@ -2,12 +2,10 @@
 import { useState } from "react";
 import type { Op, Seat, TableView } from "../api/types";
 
-export type UndoTalk =
-  | { kind: "answer"; id: string; what: string }
-  | { kind: "wait"; id: string; what: string }
-  | { kind: "declined" | "expired"; id: string };
+/** what 是要撤的那一步，只有请求还在时才有。 */
+export type UndoTalk = { kind: "answer" | "wait" | "declined" | "expired"; id: string; what?: string };
 
-/** 现在该说哪一句。what 是要撤的那一步，本席日志里找得到就用日志的说法，找不到用服务器给的。 */
+/** 现在该说哪一句。要撤的那一步，本席日志里找得到就用日志的说法，找不到用服务器给的。 */
 export function undoTalk(view: TableView, summary: string[] | null): UndoTalk | null {
   const r = view.undoRequest;
   if (r && view.you) return { kind: r.requester === view.you ? "wait" : "answer", id: r.requestId, what: summary?.length ? summary.join("；") : r.summary };
