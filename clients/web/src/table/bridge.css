@@ -92,6 +92,17 @@
     --edge: 8px;
   }
 }
+/* 平板横过来也是电脑的宽度，手指按：候选那排放高到 44，底座跟着高一点，四个大键不缩。 */
+@media (pointer: coarse) and (min-width: 601px) {
+  :root[data-skin="bridge"] {
+    --dock-h: 176px;
+  }
+}
+@media (pointer: coarse) and (min-width: 601px) and (max-width: 1099px), (pointer: coarse) and (min-width: 601px) and (max-height: 700px) {
+  :root[data-skin="bridge"] {
+    --dock-h: 154px;
+  }
+}
 @keyframes desk-beat {
   50% {
     box-shadow: var(--bezel), inset 0 1px 0 #ffeccb, 0 0 26px rgba(243, 166, 59, 0.85);
@@ -702,7 +713,7 @@
     --key-face: var(--plain-key);
   }
 
-  /* 底座上面一条：顺手要问的、能用的能力、手动修正。空着不占地方。 */
+  /* 底座上面一摞：对方刚做的一步，顺手要问的，能用的能力，手动修正。都排在这里，谁也不压谁；空着不占地方。 */
   .desk-strip {
     position: absolute;
     inset: auto 0 calc(100% + 10px);
@@ -730,6 +741,14 @@
     border-radius: var(--radius-l);
     background: rgba(14, 22, 25, 0.92);
     box-shadow: var(--screen), 0 10px 24px rgba(0, 0, 0, 0.5);
+  }
+  /* 等对方答时只有一个牌名：外面已经有框，里头不再套一层。 */
+  .desk-strip > .choice-panel.wait .choice-source {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font-size: 15px;
+    color: var(--lit);
   }
   .desk-strip > .hud-spare {
     gap: 12px;
@@ -923,6 +942,12 @@
     align-items: center;
     gap: 4px 12px;
     white-space: nowrap;
+  }
+  /* 有的任务要多数几样东西：一行放不下就往下折，不伸到地图上，也不把“牌”挤出去。 */
+  .desk-values {
+    flex: 1;
+    min-width: 0;
+    flex-wrap: wrap;
   }
   .desk-squad > header {
     font-size: 13px;
@@ -1306,11 +1331,10 @@
   }
 
   /* 借用旧样子的几块，挪到不挡人的地方。 */
-  .table.desk .foe-beat {
-    left: 50%;
-    bottom: calc(var(--dock-h) + 16px);
-    translate: -50%;
-    max-width: min(560px, calc(100% - 2 * var(--side-w) - 80px));
+  .desk-strip > .foe-beat {
+    position: static;
+    max-width: min(560px, calc(100% - 2 * var(--side-w)));
+    pointer-events: none;
     background: rgba(14, 22, 25, 0.94);
   }
   .table.desk .notices {
@@ -1319,7 +1343,11 @@
   }
   .table.desk > .undo-ask {
     top: auto;
-    bottom: calc(var(--dock-h) + 16px);
+    bottom: calc(var(--dock-h) + var(--squad-h) + 16px);
+  }
+  /* 问撤不撤的时候那一摞先收着：先答这一句。 */
+  .table.desk:has(> .undo-ask) .desk-strip {
+    visibility: hidden;
   }
   /* 选开放组：贴着底座摊开，地图还看得见。 */
   .modal-backdrop:has(> .open-groups) {
@@ -1532,7 +1560,7 @@
       font-size: 12px;
     }
     .desk-values {
-      flex-direction: column;
+      flex-flow: column;
       align-items: flex-start;
       gap: 1px;
     }
@@ -1739,12 +1767,8 @@
     .desk-strip > * {
       max-width: calc(100% - 16px);
     }
-    .table.desk .foe-beat {
-      inset: auto 8px calc(var(--dock-h) + 72px);
-      width: fit-content;
-      max-width: none;
-      margin-inline: auto;
-      translate: none;
+    .desk-strip > .foe-beat {
+      max-width: calc(100% - 16px);
     }
     .table.desk .board-dock,
     .table.desk .board-dock:is(.near, .far) {
@@ -1759,6 +1783,37 @@
     .table.desk .notices {
       left: 8px;
       max-width: none;
+    }
+  }
+  @media (pointer: coarse) {
+    .desk-body.act {
+      grid-template-rows: 44px minmax(0, 1fr);
+    }
+    .desk-free button {
+      height: 44px;
+    }
+    :is(.desk-cards, .desk-icon, .desk-more, .desk-shut, .desk-pop button),
+    .desk-corner .undo-wrap > button,
+    .desk-ask button:not(.choice-card),
+    .desk-strip button,
+    .table.desk > .undo-ask button {
+      min-width: 44px;
+      min-height: 44px;
+    }
+    /* 往四周的空处借地方，字和下面的队伍都不挪。 */
+    .desk-cards {
+      margin-block: -5px;
+    }
+    .desk-mission {
+      min-height: 44px;
+      margin-block: -10px;
+    }
+  }
+  /* 右上角那排键高了，对面的队伍跟着往下让。 */
+  @media (pointer: coarse) and (min-width: 601px) {
+    .desk-squad.far {
+      top: calc(var(--edge) + 57px);
+      max-height: calc(100% - var(--dock-h) - var(--edge) - 71px);
     }
   }
   @media (prefers-reduced-motion: reduce) {
