@@ -33,7 +33,7 @@ type Props = {
   onChange: (draft: LoadoutDraft | null) => void;
   /** 存方案；then 是存好以后接着去下一步。 */
   onSave: (plan: MissionLoadout, then?: boolean) => void;
-  /** 不改了，去选下一关。 */
+  /** 没有要存的，离开这一屏。 */
   onDone: () => void;
   onAside: () => void;
 };
@@ -78,7 +78,7 @@ export function Loadout({ edit, heroes, cards, units, pkg, busy, error, tools, d
     }
     if (depart) return { label: "出发", note: depart.name, go: true, act: depart.go };
     if (next) return { label: "保存方案", go: true, act: () => onSave(next, true) };
-    return { label: "选下一关", go: true, act: onDone };
+    return { label: "整理好了", go: true, act: onDone };
   };
   const key = main();
 

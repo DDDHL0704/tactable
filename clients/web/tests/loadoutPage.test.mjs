@@ -42,13 +42,23 @@ test("要少带几件：每类超几件加起来，同组只能带一件", () =>
   assert.equal(over([item("a"), item("b"), item("c")], { to: { "o-c": "h2" }, left: [], attach: {} }), 0);
 });
 
-test("主键：超限时写还要少带几件、是谁；合规了能出发就出发，不能就保存或去选关", () => {
+test("主键：超限时写还要少带几件、是谁；合规了能出发就出发，不能就保存；没改动就是整理好了", () => {
   const all = [item("a"), item("b"), item("c")], fixed = { to: {}, left: ["o-c"], attach: {} };
   assert.match(page(all), /还要少带 1 件 码头工/);
   assert.doesNotMatch(page(all, { depart: { name: "雾中货场", go: () => {} } }), /出发/);
   assert.match(page(all, { draft: fixed, depart: { name: "雾中货场", go: () => {} } }), /出发 雾中货场/);
   assert.match(page(all, { draft: fixed }), /保存方案/);
-  assert.match(page([item("a")]), /选下一关/);
+  assert.match(page([item("a")]), /整理好了/);
+});
+
+test("沿用上次：只算还能留下的，这一关必带的不算；没有能留的就不给这个键", () => {
+  const again = (items, last) => {
+    const e = editLoadout({ items, plan: null, limits: { armor: 1, weapon: 2, equipment: 2 }, lastLeftBehindCardIds: last }, owned, cards, null);
+    return renderToStaticMarkup(createElement(Loadout, { edit: e, heroes, cards, units: [], pkg: null, busy: false, onChange: () => {}, onSave: () => {}, onDone: () => {}, onAside: () => {} })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  };
+  const must = item("b", "equipment", { requiredForMission: true });
+  assert.match(again([item("a"), must], ["o-a", "o-b"]), /沿用上次 留下 1 件/);
+  assert.doesNotMatch(again([item("a"), must], ["o-b"]), /沿用上次/);
 });
 
 test("没点物品时不出现换人、留下、改装", () => {

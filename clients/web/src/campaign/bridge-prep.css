@@ -695,7 +695,7 @@
   }
   .bag-set.over h4,
   .bag-set.over h4 b {
-    color: #ff8f7c;
+    color: color-mix(in srgb, var(--red) 60%, #fff);
   }
   .bag ul {
     display: flex;
@@ -730,7 +730,7 @@
     border-radius: inherit;
     text-align: left;
     color: var(--lit);
-    background: #1a282e;
+    background: var(--card-top);
     box-shadow: 0 0 0 3px #25221d, 0 0 0 4px #0b0d0d, 0 6px 14px rgba(0, 0, 0, 0.5);
     transition: translate 0.16s, box-shadow 0.16s;
   }
@@ -751,10 +751,10 @@
     position: absolute;
     z-index: 1;
     inset: 0;
-    background: linear-gradient(to top, #10191c calc(100% - var(--cell-w) * 0.55), transparent calc(100% - var(--cell-w) * 0.34)), radial-gradient(circle at 88% calc(var(--cell-w) * 0.58), #10191c calc(var(--cell-w) * 0.27), transparent calc(var(--cell-w) * 0.38));
+    background: linear-gradient(to top, var(--panel) calc(100% - var(--cell-w) * 0.55), transparent calc(100% - var(--cell-w) * 0.34)), radial-gradient(circle at 88% calc(var(--cell-w) * 0.58), var(--panel) calc(var(--cell-w) * 0.27), transparent calc(var(--cell-w) * 0.38));
   }
   .gear-cell.atop > button::before {
-    background: linear-gradient(to top, #10191c calc(100% - var(--cell-w) * 0.55), transparent calc(100% - var(--cell-w) * 0.34));
+    background: linear-gradient(to top, var(--panel) calc(100% - var(--cell-w) * 0.55), transparent calc(100% - var(--cell-w) * 0.34));
   }
   .gear-cell :is(strong, .rack-specs) {
     position: relative;
@@ -806,7 +806,7 @@
     height: 10px;
     border-radius: 50%;
     background: #05090b;
-    box-shadow: 0 0 0 1.5px #8fa3a8;
+    box-shadow: 0 0 0 1.5px var(--muted);
   }
   .gear-slots i.full {
     background: var(--amber);
@@ -1012,8 +1012,8 @@
     font-weight: 600;
   }
   .up-team button.can b.over {
-    color: #fff;
-    background: #b3301e;
+    color: var(--key-hi);
+    background: color-mix(in srgb, var(--red) 78%, #000);
   }
   .gear-fits {
     display: flex;
@@ -1039,7 +1039,7 @@
   }
   /* 还不能出发：主键是红字的灰键，按下去带你去看是谁、哪几件。 */
   .pg-key.stop span {
-    color: #9c2413;
+    color: color-mix(in srgb, var(--red) 68%, #000);
   }
 
   /* 战役页上“去做这一步”的键，别贴着下面的星图。 */
@@ -1052,7 +1052,7 @@
     justify-content: start;
     gap: 6px;
     padding-top: 12px;
-    background: linear-gradient(color-mix(in srgb, var(--side) 34%, #15211f), #10191c 88%);
+    background: linear-gradient(color-mix(in srgb, var(--side) 34%, #15211f), var(--panel) 88%);
   }
   .pick-rack .gear-cell:has(small) > button::before {
     display: none;
@@ -1192,7 +1192,7 @@
     filter: brightness(0.62);
   }
   .pick-rack .gear-cell.got > button {
-    box-shadow: 0 0 0 3px #d9d2bd, 0 0 0 4px #0b0d0d, 0 6px 14px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 0 0 3px var(--case-hi), 0 0 0 4px #0b0d0d, 0 6px 14px rgba(0, 0, 0, 0.5);
   }
   .pick-rack .gear-cell.on > button {
     box-shadow: 0 0 0 1px #0b0d0d, 0 0 0 4px var(--amber), 0 0 24px rgba(243, 166, 59, 0.55);
@@ -1673,7 +1673,7 @@
       height: 46px;
       margin: 0;
       border-radius: 7px;
-      background: #1a282e;
+      background: var(--card-top);
       box-shadow: inset 0 0 0 1px var(--glass-line);
     }
     .pick-step.on .pick-tab {

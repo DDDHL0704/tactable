@@ -71,8 +71,8 @@ export function LoadoutPageSample({ step }: { step: "over" | "fit" | "pick" }) {
       tools={<MuteButton />}
       depart={step === "pick" ? null : { name: "雾中货场", go: () => log(`出发 ${JSON.stringify(edit.next)}`) }}
       onChange={setDraft}
-      onSave={(next, then) => (setPlan(next), setDraft(null), log(`保存${then ? "并去选关" : ""} ${JSON.stringify(next)}`))}
-      onDone={() => log("去选关")}
+      onSave={(next, then) => (setPlan(next), setDraft(null), log(`保存${then ? "并离开" : ""} ${JSON.stringify(next)}`))}
+      onDone={() => log("整理好了")}
       onAside={() => log("战役页")}
     />
   );
