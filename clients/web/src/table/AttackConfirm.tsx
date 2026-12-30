@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AttackPreview, AttackPreviewRequest, AttackTarget, Measure, MeasureTarget } from "../api/types";
 import { IconMelee, IconRanged } from "../ui/icons";
 import { BridgeCard, BridgeFrame, Key, Readout } from "./BridgeStage";
-import { aimCells, attackIds, canPickDie, cellKey, type Combatant, combatant, damageBars, defenseIds, diceRule, extras, hitOdds, hitText, keptPicks, leftAfter, type Lookup, mean, nearestCell, percent, printedDice, reachText, spelled, surgeHurts, uncounted, unquoted } from "./attackPlan";
+import { aimCells, assumedText, attackIds, canPickDie, cellKey, type Combatant, combatant, damageBars, defenseIds, diceRule, extras, hitOdds, hitText, keptPicks, leftAfter, type Lookup, mean, nearestCell, percent, printedDice, reachText, spelled, surgeHurts, uncounted, unquoted } from "./attackPlan";
 import { zhName } from "./labels";
 import type { Skin } from "./skin";
 import { covered, Extras, LifeBar, PickDie, PoolDie, Portrait, StageRow, useDuelKeys } from "./stageParts";
@@ -136,6 +136,7 @@ export function AttackConfirm(p: AttackConfirmProps) {
     </span>
   );
   const aim = cells.length > 0 && <AimGrid cells={cells} measured={measured} at={cell} onPick={setChosen} />;
+  const guess = ready && preview ? assumedText(preview.assumed, me.seat) : "";
   const notes = ready && preview && preview.notes.length > 0 && <p className="duel-notes">没算进去：{uncounted(preview.notes)}</p>;
   // 命中、电、伤害、目标四行。
   const figures = (
@@ -255,7 +256,7 @@ export function AttackConfirm(p: AttackConfirmProps) {
         }
         say={
           <p role="status" className={say ? "bad" : undefined}>
-            {say ?? (!ready ? `先在左边挑 ${rule!.count - picked.length} 颗骰子` : preview ? reachText(preview) : melee ? "近战" : distance !== null && `相距 ${distance} 格`)}
+            {say ?? (!ready ? `先在左边挑 ${rule!.count - picked.length} 颗骰子` : preview ? [reachText(preview), guess].filter(Boolean).join("；") : melee ? "近战" : distance !== null && `相距 ${distance} 格`)}
           </p>
         }
         keys={
@@ -314,6 +315,7 @@ export function AttackConfirm(p: AttackConfirmProps) {
             )}
             {figures}
           </div>
+          {guess && <p className="duel-notes">{guess}</p>}
           {notes}
         </div>
 

@@ -804,6 +804,8 @@ export type AttackPreview = {
   } | null;
   /** 这次要自己挑骰子才有：挑几颗、下一颗能挑哪几种、整组里每种最多几颗、同一颜色最多几颗。效果临时换了规则时说的是换过的。 */
   needsDiceChoice?: { count: number; options: string[]; limits: Record<string, number>; maxPerColor?: number } | null;
+  /** 开火后还有人必须选一项的能力，数字先按 option 算的。选什么不公开时不带 option。没有就不给。 */
+  assumed?: { source: string; option?: string | null; seat: Seat }[] | null;
   notes: string[];
 };
 /** 互动预览的提问（QueryInteractionPreview）：谁对什么互动。 */
