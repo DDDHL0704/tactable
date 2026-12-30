@@ -32,6 +32,7 @@ test("自己行动：写是谁，再写点哪里", () => {
 
 test("对方行动：写等谁、谁在动", () => {
   assert.deepEqual(headlineOf(acting({}, "p1"), name, { ...idle, figure: "重装兵 2" }), { seat: "p1", mine: false, who: "等红方行动", act: "重装兵 2 正在行动" });
+  assert.equal(headlineOf(acting({}, "p1"), name, { ...idle, figure: "重装兵 2", actionsLeft: 1 }).act, "重装兵 2 正在行动，还剩 1 个行动");
 });
 
 test("撤销请求压过别的，待选压过轮到谁", () => {
@@ -47,6 +48,7 @@ test("对方在选：有说明就照说明写", () => {
   const wait = (waitText) => acting({ action: { phase: "activation", activeSeat: "p1", waitingFor: "p1", available: [], actionsLeft: 1, movementPoints: 0, choice: { optionCount: 2, waitText } } }, "p1");
   assert.equal(headlineOf(wait("选重装兵的落点"), name, idle).who, "等红方选重装兵的落点");
   assert.equal(headlineOf(wait(undefined), name, idle).who, "等红方选择");
+  assert.equal(headlineOf(wait("选重装兵的落点"), name, { ...idle, figure: "步兵 1", actionsLeft: 2 }).act, "步兵 1 正在行动，还剩 2 个行动");
 });
 
 test("轮末、结局", () => {

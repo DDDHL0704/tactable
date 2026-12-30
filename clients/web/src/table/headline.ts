@@ -34,6 +34,9 @@ const actLine = (d: Doing) => {
   return d.actionsLeft > 0 ? undefined : "行动用完了";
 };
 
+/** 对方那边：谁在动，还能动几下，心里有数什么时候轮到自己。 */
+const theirs = (d: Doing) => (d.figure ? `${d.figure} 正在行动${d.actionsLeft > 0 ? `，还剩 ${d.actionsLeft} 个行动` : ""}` : undefined);
+
 /** 座位还没坐满、自己又没坐下时由底座给座位按钮，这里只写一句。 */
 export function headlineOf(view: TableView, name: (s: Seat) => string, doing: Doing): Headline {
   const you = view.you;
@@ -50,14 +53,14 @@ export function headlineOf(view: TableView, name: (s: Seat) => string, doing: Do
     const p = choice.id ? choice.placement : null;
     // 问话里本来就写着第几枚的，照原话；没有问话才自己数。
     const nth = p && p.total > 1 ? `${p.figureLabel}，第 ${p.selectedCells.length + 1}/${p.total} 个` : undefined;
-    return { seat: lead.who, mine: lead.mine, who: lead.text, act: lead.mine ? (doing.prompt ?? nth) : undefined };
+    return { seat: lead.who, mine: lead.mine, who: lead.text, act: lead.mine ? (doing.prompt ?? nth) : theirs(doing) };
   }
   if (view.story?.result) return { seat: null, mine: false, who: "任务结束" };
   if (view.statusStarting) return { seat: null, mine: false, who: "正在结算这一轮" };
   if (view.statusEnding) return { seat: null, mine: false, who: "正在换轮" };
   if (view.activation && lead) {
     if (lead.mine) return { seat: lead.who, mine: true, who: doing.figure ? `轮到你：${doing.figure}` : "轮到你", act: doing.figure || doing.prompt ? actLine(doing) : "选下一个行动的" };
-    return { seat: lead.who, mine: false, who: lead.text, act: doing.figure ? `${doing.figure} 正在行动` : undefined };
+    return { seat: lead.who, mine: false, who: lead.text, act: theirs(doing) };
   }
   if (lead) return { seat: lead.who, mine: lead.mine, who: lead.text, act: lead.mine ? (doing.prompt ?? undefined) : undefined };
   // 还没人上图时没有轮次可说；上了图又谁都不能激活，就是这一轮走完了。
