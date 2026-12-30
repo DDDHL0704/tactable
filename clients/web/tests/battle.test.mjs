@@ -97,6 +97,30 @@ test("结论一句话", () => {
   assert.equal(b.conclusion(roll({ tally: { ...TALLY, accuracy: 3, hit: false } }), "哨兵 1", null), "未命中，距离差 1，够不到");
 });
 
+test("指挥舱的结论：大数写打出多少，生命不够扣也不改口；下面写目标怎么样了", () => {
+  const say = (more, end = null, foe = "巡逻兵") => b.verdict(roll({ damageSuffered: 2, steps: steps(), ...more }), foe, end);
+  assert.equal(b.verdict(roll({ applied: false }), "巡逻兵", null), null);
+  assert.deepEqual(say({}), { big: 2, miss: false, line: "巡逻兵受到 2 点伤害" });
+  assert.equal(say({}, null, "哨兵 1").line, "哨兵 1 受到 2 点伤害");
+  const last = steps({ target: { before: 1, after: 0, max: 8, defeated: true } });
+  assert.deepEqual(say({ damageSuffered: 1, steps: last }, "负伤"), { big: 2, miss: false, line: "巡逻兵倒下，翻到负伤面" });
+  assert.deepEqual(["击败", "退出", "摧毁"].map((end) => say({ damageSuffered: 1, steps: last }, end).line), ["巡逻兵被击败", "巡逻兵倒下，退出任务", "巡逻兵被摧毁"]);
+  // 旧记录没有明细：没写原来几点，倒下了就当是不够扣。
+  assert.deepEqual(say({ damageSuffered: 1, steps: undefined }, "击败"), { big: 2, miss: false, line: "巡逻兵被击败" });
+  assert.deepEqual(say({ damageSuffered: undefined, steps: undefined }), { big: 2, miss: false, line: "巡逻兵受到 2 点伤害" });
+  assert.deepEqual(say({ steps: undefined, tally: { ...TALLY, accuracy: 3, hit: false } }), { big: "没打中", miss: true, line: "距离差 1，够不到" });
+});
+
+test("指挥舱的结论：效果减掉、免掉的写减完的数，说清减了几点；挡光的和没打出来的分开写", () => {
+  const say = (more, end = null) => b.verdict(roll({ steps: steps(), ...more }), "巡逻兵", end);
+  assert.deepEqual(say({ damageSuffered: 1 }), { big: 1, miss: false, line: "效果减掉 1 点，巡逻兵受到 1 点伤害" });
+  assert.deepEqual(say({ damageSuffered: 0 }), { big: 0, miss: false, line: "2 点伤害被效果免掉了" });
+  assert.equal(say({ damageSuffered: 0, attackDetails: ["主目标的 2 点攻击伤害改为 0。"] }).line, "2 点伤害被效果免掉了");
+  assert.deepEqual(say({ damageSuffered: 0, attackDetails: ["主目标的 2 点攻击伤害改为疲劳。"] }), { big: 0, miss: false, line: "2 点伤害改成了疲劳" });
+  assert.deepEqual(say({ damageSuffered: 0, tally: { ...TALLY, netDamage: 0 } }), { big: 0, miss: false, line: "打中了，伤害全被挡住" });
+  assert.equal(say({ damageSuffered: 0, steps: undefined, tally: { ...TALLY, damage: 0, block: 0, netDamage: 0 } }).line, "打中了，没打出伤害");
+});
+
 test("负伤要写后果，击败、退出不用", () => {
   assert.equal(b.fateNote("负伤"), "换成负伤面，再被击败就退出任务");
   assert.deepEqual(["击败", "退出", "摧毁", null].map(b.fateNote), [null, null, null, null]);

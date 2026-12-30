@@ -35,9 +35,9 @@ const TURNS: Record<Seat, Step[][]> = {
     [say("突击兵 结束激活", { action: undefined, activation: null, activationTurn: "p2" })],
   ],
   p2: [
-    [walk("f9", "巡逻兵 1", [9, 4], [9, 5], [9, 6])],
-    [say("巡逻兵 1 打开门", open("v:10,4"))],
-    [say("巡逻兵 1 的「稳住」生效，恢复 2 点伤害", heal("f9", 2)), also("巡逻兵 1 剩余生命 8/10")],
+    [walk("f9", "巡逻兵", [9, 4], [9, 5], [9, 6])],
+    [say("巡逻兵 打开门", open("v:10,4"))],
+    [say("巡逻兵 的「稳住」生效，恢复 2 点伤害", heal("f9", 2)), also("巡逻兵 剩余生命 8/10")],
     [hit("f9", { kind: "figure", id: "f12" }, "w1")],
     [walk("f7", "侦察兵 1", [11, 3], [11, 4], [10, 4], [9, 4])],
     [say("侦察兵 结束激活", { action: undefined, activation: null, activationTurn: "p1" })],
@@ -48,9 +48,9 @@ const TURNS: Record<Seat, Step[][]> = {
 const each = (changes: Record<string, (f: Figure) => Partial<Figure>>) => (v: TableView): Partial<TableView> => ({ figures: v.figures.map((f) => (changes[f.id] ? { ...f, ...changes[f.id](f) } : f)) });
 /** 头上冒字的几种：挨打带状态、恢复和去掉状态、负伤、击败、门掉生命（#/fixture/foe/hits）。 */
 const HITS: Step[][] = [
-  [say("突击兵 1 的「闪光弹」生效，巡逻兵 1 受到 2 点伤害，获得眩晕；重装兵 1 获得流血", each({ f9: (f) => ({ damage: f.damage + 2, strain: 1, conditions: ["stun"] }), f4: () => ({ conditions: ["stun", "bleed"] }) }))],
-  [say("巡逻兵 1 恢复 3 点伤害和 1 点疲劳", each({ f9: (f) => ({ damage: f.damage - 3, strain: 0, conditions: [] }) }))],
-  [say("爆炸波及：重装兵 1 被击败，巡逻兵 1 负伤，门受到 2 点伤害", (v) => ({
+  [say("突击兵 1 的「闪光弹」生效，巡逻兵 受到 2 点伤害，获得眩晕；重装兵 获得流血", each({ f9: (f) => ({ damage: f.damage + 2, strain: 1, conditions: ["stun"] }), f4: () => ({ conditions: ["stun", "bleed"] }) }))],
+  [say("巡逻兵 恢复 3 点伤害和 1 点疲劳", each({ f9: (f) => ({ damage: f.damage - 3, strain: 0, conditions: [] }) }))],
+  [say("爆炸波及：重装兵 被击败，巡逻兵 负伤，门受到 2 点伤害", (v) => ({
     ...each({ f4: (f) => ({ damage: f.damage + 6, defeated: true, x: null, y: null, conditions: [] }), f9: (f) => ({ damage: 0, flags: { ...f.flags, wounded: true } }) })(v),
     map: { ...v.map, edges: v.map.edges.map((e) => (e.id === "v:10,4" ? { ...e, damage: (e.damage ?? 0) + 2 } : e)) },
   }))],
@@ -63,7 +63,7 @@ const alarm = (v: TableView): TableView => {
   const events: StoryEvent[] = [
     { id: "alarm", seq, title: { text: "警报" }, text: { text: "三号仓的门被撬开，探照灯一盏接一盏转了过来。哨塔上有人在喊：东边，东边有人！" }, actions: ["启用部署区 北侧哨塔", "部署 突击兵 ×2 到 北侧哨塔"] },
     { id: "count", seq, title: { text: "记下警报" }, actions: ["威胁值 +2（3 → 5）"] },
-    { id: "lock", seq, title: { text: "封港" }, text: { text: "栈桥那头传来绞盘的声音。船要提前走了。" }, actions: ["重装兵 1 获得 专注", "锁上 栈桥闸门"] },
+    { id: "lock", seq, title: { text: "封港" }, text: { text: "栈桥那头传来绞盘的声音。船要提前走了。" }, actions: ["重装兵 获得 专注", "锁上 栈桥闸门"] },
   ];
   return {
     ...v,

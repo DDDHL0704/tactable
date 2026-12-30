@@ -57,6 +57,7 @@ import { OpenGroups } from "./OpenGroups";
 import { CheckConfirm } from "./CheckConfirm";
 import { AttackConfirm, type AttackConfirmProps, type AttackOrder } from "./AttackConfirm";
 import { BattleStage, BattleStrip, useBattle } from "./BattleStage";
+import { warmTray } from "./BridgeStage";
 import { useBursts } from "./bursts";
 import { RoundRecap } from "./RoundRecap";
 import { useRecap } from "./recap";
@@ -173,7 +174,11 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const scenarioNotes = scenario?.notes?.trim();
   useSeatPalette(storyBook);
   // 指挥舱：换一套摆法，选择、提交、撤销还是这里的同一份。
-  const bridge = useSkin(live.mode) === "bridge";
+  const skin = useSkin(live.mode);
+  const bridge = skin === "bridge";
+  useEffect(() => {
+    if (bridge) warmTray();
+  }, [bridge]);
   const units = useMemo(() => new Map(pkg.units.map((u) => [u.id, u])), [pkg]);
   const tokenDefs = useMemo(() => tokenDefMap(pkg.tokens), [pkg]);
   const conditions = useMemo(() => new Map(pkg.conditions.map((c) => [c.id, c])), [pkg]);
@@ -1020,28 +1025,24 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     const exact = at ? hits.filter((m) => m.x === at.x && m.y === at.y) : [];
     return onlyChoice(exact.length ? exact : hits);
   };
+  /** 交战双方占的格子，打人的在前。多格物件（#1078）按实际命中的那一格（cell），单格的就是标记本身。 */
+  const pairCells = (attackerId: string | null, target?: AttackTarget | null, cell?: { x: number; y: number } | null) => {
+    const on = (id: string | null) => {
+      const f = id ? view.figures.find((x) => x.id === id) : undefined;
+      return f ? figureCells(f) : [];
+    };
+    const token = target?.kind === "token" ? view.tokens.find((x) => x.id === target.id) : undefined;
+    const door = target?.kind === "door" ? doors.find((x) => x.id === target.id) : undefined;
+    const hit = target?.kind === "figure" ? on(target.id) : token ? [cell ?? { x: token.x, y: token.y }] : door ? [{ x: Math.floor(door.cx), y: Math.floor(door.cy) }] : [];
+    return [...on(attackerId), ...(hit.length ? hit : cell ? [cell] : [])];
+  };
   // 攻击的骰卡摆着时，攻防双方要露在骰卡和详情外面（审计第 6 条）。位置按这张骰卡记一次，之后棋子挪动、倒下都不再跟着挪地图；
   // 打完轮到别的棋子行动（骰卡收起）就不再管，和骰卡一样收起过的不再翻出来。
   const fightRoll = (view.action?.choice?.rollId && view.rolls.find((r) => r.id === view.action?.choice?.rollId)) || view.rolls[view.rolls.length - 1];
   const fightId = fightRoll?.kind === "attack" ? fightRoll.id : null;
   const fightAt = useMemo(() => {
     if (!fightRoll || !fightId) return undefined;
-    const on = (id: string | null) => {
-      const f = id ? view.figures.find((x) => x.id === id) : undefined;
-      return f ? figureCells(f) : [];
-    };
-    const t = fightRoll.target;
-    const token = t?.kind === "token" ? view.tokens.find((x) => x.id === t.id) : undefined;
-    const door = t?.kind === "door" ? doors.find((x) => x.id === t.id) : undefined;
-    // 多格物件（#1078）按实际命中的那一格（targetCell），单格的就是标记本身。
-    const target = fightRoll.targetFigureId
-      ? on(fightRoll.targetFigureId)
-      : token
-        ? [fightRoll.targetCell ?? { x: token.x, y: token.y }]
-        : door
-          ? [{ x: Math.floor(door.cx), y: Math.floor(door.cy) }]
-          : [];
-    const cells = [...on(fightRoll.attackerFigureId), ...(target.length ? target : fightRoll.targetCell ? [fightRoll.targetCell] : [])];
+    const cells = pairCells(fightRoll.attackerFigureId, fightRoll.targetFigureId ? { kind: "figure", id: fightRoll.targetFigureId } : fightRoll.target, fightRoll.targetCell);
     return cells.length ? cells : undefined;
   }, [fightId]);
   const fightDone = useRef<string | null>(null);
@@ -1100,6 +1101,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const pendingChoice = live.action?.choice;
   const mapChoice = Boolean(myChoice && (choiceCells.length || choiceMarks.length || choiceDoorIds.size)) || Boolean(pendingChoice?.attack);
   const stageOn = battle.roll !== null && (battle.review || battle.roll.applied || !mapChoice);
+  // “指挥舱”的战斗画面开着时，三维镜头推近到交战双方之间。翻旧记录不推：棋子早不在那儿了。
+  const duel = !skin || battle.review ? undefined : stageOn ? (battle.roll!.id === fightId ? fightAt : undefined) : confirming ? pairCells(confirming.props.attackerId, confirming.props.target, confirming.props.settled) : undefined;
   // 念剧情也盖着地图。攻击、检定引出来的剧情，等看完结果收起面板再念。
   const news = useStoryNews(live);
   const storyOn = news.told && !stageOn;
@@ -1915,10 +1918,10 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
           };
           return threeD ? (
             <Suspense fallback={null}>
-              <MapView3D {...mapProps} />
+              <MapView3D {...mapProps} duel={duel} />
             </Suspense>
           ) : (
-            <MapView {...mapProps} />
+            <MapView {...mapProps} {...(duel?.length ? besideStage(duel) : undefined)} />
           );
         })()}
         <MapTip point={mapPoint} tell={(p) => describe(p, { figures: view.figures, tokens: mapTokens, doors, units, tokenDefs, map: view.map, hints, zones: p1Regions, names: { units, trackers: view.trackers, seatName } })} />
@@ -2181,6 +2184,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
           onResolve={resolveChoice}
           name={seatName}
           still={performance.now() - struckAt.current < 3000}
+          skin={skin}
         />
       )}
       {checking && !checkGone && !stageOn && (
@@ -2201,6 +2205,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             return ok;
           }}
           onBack={() => setChecking(null)}
+          skin={skin}
         />
       )}
       {confirming && !stageOn && (
@@ -2210,6 +2215,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
           queryPreview={actions.queryAttackPreview}
           queryMeasure={actions.queryMeasure}
           error={failed?.text ?? null}
+          skin={skin}
           {...confirming.props}
         />
       )}
@@ -2560,6 +2566,29 @@ function useDeskSpace(on: boolean) {
     return () => window.removeEventListener("resize", read);
   }, [on]);
   return space;
+}
+
+/**
+ * 战斗画面开着时，平面地图只有骰子窗上面那一条看得见，手机上还要再去掉顶上两张牌。交战双方摆进这一条，关了照平常的留边放回去。
+ * 立体地图是把镜头推近，见 MapView3D 的 closeIn，两边留的地方一样。
+ */
+function besideStage(cells: { x: number; y: number }[]): Partial<MapViewProps> {
+  const h = window.innerHeight;
+  const [top, floor] = window.innerWidth <= 640 ? [h * 0.25, h * 0.46] : [0, h * 0.44];
+  return {
+    home: cells,
+    homeRing: 0,
+    focus: cells,
+    focusSpan: undefined,
+    focusWide: undefined,
+    bring: false,
+    glide: false,
+    topInset: top,
+    hudSpace: top,
+    bottomInset: h - floor,
+    sideInset: 0,
+    dock: { key: "duel", measure: () => [{ left: 0, right: Infinity, top: floor }] },
+  };
 }
 
 /**

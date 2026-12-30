@@ -1,7 +1,7 @@
 import type { Figure, Movement } from "../api/types";
 import { combatant, type Lookup } from "./attackPlan";
 import type { Follower } from "./follow";
-import { figureName } from "./labels";
+import { figureName, sayFigure } from "./labels";
 import type { LogBatch } from "./logBatches";
 import { isKind } from "./logKind";
 import { Portrait } from "./stageParts";
@@ -14,7 +14,10 @@ export function actorOf(step: LogBatch, { view, units }: Pick<Lookup, "view" | "
   const theirs = view.rolls.filter((r) => r.seat === step.seat);
   const rolled = (theirs.find((r) => step.lines.some((l) => l.rollId === r.id)) ?? theirs.find((r) => r.seq >= first && r.seq <= last))?.attackerFigureId;
   const id = walked ?? rolled;
-  return view.figures.find((f) => (id ? f.id === id : f.owner === step.seat && step.summary[0].startsWith(`${figureName(f, units)} `)));
+  if (id) return view.figures.find((f) => f.id === id);
+  // 单枚的单位战报里不写编号，旧战报还写；一个名字是另一个的开头时认长的那个。
+  const said = (f: Figure) => Math.max(0, ...[sayFigure(f, units, view), figureName(f, units)].filter((n) => step.summary[0].startsWith(n) && !/\d/.test(step.summary[0].charAt(n.length))).map((n) => n.length));
+  return view.figures.filter((f) => f.owner === step.seat && said(f)).sort((a, b) => said(b) - said(a))[0];
 }
 
 /** 走路写走了几格，路线地图上画着，不写坐标；别的照战报。 */
@@ -22,7 +25,7 @@ export function beatLines(step: LogBatch, { view, units }: Pick<Lookup, "view" |
   const walk = (m: Movement | undefined) => {
     const f = m?.mode === "move" && view.figures.find((x) => x.id === m.figureId);
     const cells = new Set(m?.path.map((p) => `${p.x},${p.y}`)).size - 1;
-    return f && cells > 0 ? `${figureName(f, units)} 移动 ${cells} 格` : null;
+    return f && cells > 0 ? `${sayFigure(f, units, view)} 移动 ${cells} 格` : null;
   };
   // 触发了剧情的，剧情窗口会把带来的变化逐条说，这里只留引出它的那几句。
   const story = step.from.findIndex((l) => isKind(l, "story.trigger"));

@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AttackPreview, AttackPreviewRequest, AttackTarget, Measure, MeasureTarget } from "../api/types";
 import { IconMelee, IconRanged } from "../ui/icons";
-import { aimCells, attackIds, canPickDie, cellKey, type Combatant, combatant, damageBars, defenseIds, diceRule, extras, hitOdds, hitText, keptPicks, leftAfter, type Lookup, mean, nearestCell, percent, printedDice, spelled, surgeHurts, uncounted, unquoted } from "./attackPlan";
+import { BridgeCard, BridgeFrame, Key, Readout } from "./BridgeStage";
+import { aimCells, attackIds, canPickDie, cellKey, type Combatant, combatant, damageBars, defenseIds, diceRule, extras, hitOdds, hitText, keptPicks, leftAfter, type Lookup, mean, nearestCell, percent, printedDice, reachText, spelled, surgeHurts, uncounted, unquoted } from "./attackPlan";
 import { zhName } from "./labels";
+import type { Skin } from "./skin";
 import { covered, Extras, LifeBar, PickDie, PoolDie, Portrait, StageRow, useDuelKeys } from "./stageParts";
 import { SurgeIcon } from "./UnitStats";
 
@@ -31,6 +33,7 @@ export type AttackConfirmProps = {
   /** 不打了，回到选目标；没有退路（效果规定必须打）时不给。 */
   onBack?: () => void;
   backLabel?: string;
+  skin?: Skin | null;
 };
 
 /** 刚弹出来这么久之内不收点击：双击棋子的第二下常常正好落在“攻击”上。 */
@@ -122,6 +125,154 @@ export function AttackConfirm(p: AttackConfirmProps) {
   const health = known?.targetHealth ?? foe;
   const bars = odds ? damageBars(odds.damage, health.left) : [];
   const tallest = Math.max(...bars.map((b) => b.p), 0.01);
+  const die = (id: string) => pkg.dice.find((d) => d.id === id);
+  const slots = rule ? { count: rule.count, picked, onDrop: (i: number) => setPicked(picked.filter((_, n) => n !== i)) } : undefined;
+  const [given, taken] = preview ? [extras("attack", preview), extras("defense", preview)] : [[], []];
+  const palette = rule && (
+    <span className="duel-picks">
+      {Object.keys(rule.limits).map((id) => (
+        <PickDie key={id} def={die(id)} label={`加一颗${die(id) ? zhName(die(id)!) : "骰子"}`} disabled={!canPickDie(id, picked, rule, pkg)} onClick={() => setPicked([...picked, id])} />
+      ))}
+    </span>
+  );
+  const aim = cells.length > 0 && <AimGrid cells={cells} measured={measured} at={cell} onPick={setChosen} />;
+  const notes = ready && preview && preview.notes.length > 0 && <p className="duel-notes">没算进去：{uncounted(preview.notes)}</p>;
+  // 命中、电、伤害、目标四行。
+  const figures = (
+    <>
+      {ready && (waiting || preview || distance !== null) && (
+        <StageRow name="命中" value={odds && hitOdds(odds.hit)} tone={odds ? (odds.hit >= 1 - 1e-9 ? "good" : odds.hit <= 1e-9 ? "bad" : undefined) : undefined}>
+          {preview ? hitText({ ...preview, odds: odds ?? null }) : distance !== null && `相距 ${distance} 格`}
+          {odds && odds.fullDodge > 1e-9 && <p>对方有 {percent(odds.fullDodge)} 的机会掷出大防御</p>}
+        </StageRow>
+      )}
+      {ready && waiting && <StageRow name="电" />}
+      {ready && preview && (
+        <StageRow name="电" value={odds && <About n={mean(odds.surgeMean)} unit="点" />}>
+          {preview.surges.length > 0 ? (
+            <ul className="duel-surges">
+              {preview.surges.map((s, i) => (
+                <li key={i}>
+                  <i className="s-surge" title={`花 ${s.cost} 点电`}>
+                    {Array.from({ length: s.cost }, (_, n) => (
+                      <SurgeIcon key={n} />
+                    ))}
+                  </i>
+                  {unquoted(s.label)}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            "没有能换的效果"
+          )}
+        </StageRow>
+      )}
+      {ready && waiting && (
+        <StageRow name="伤害">
+          <span className="duel-bars" />
+        </StageRow>
+      )}
+      {odds && (
+        <StageRow name="伤害" value={<About n={mean(odds.damageMean)} unit="点" />}>
+          <p>
+            掷出约 {mean(odds.damageRolledMean)}{surgeHurts(preview?.surges ?? [], odds.surgeMean) && "，加上电"}
+            {odds.blockMean > 0 && <>，<span className="duel-clause">对方挡掉约 {mean(odds.blockMean)}</span></>}
+          </p>
+          <ol className={bars.length > 10 ? "duel-bars many" : "duel-bars"} aria-label="每个伤害值的概率">
+            {bars.map((b) => (
+              <li key={b.from} className={b.kills ? "kills" : b.from === 0 ? "none" : undefined}>
+                <span>{b.p > 0 ? percent(b.p).replace("不到 ", "<") : ""}</span>
+                <i style={{ height: b.p > 0 ? Math.max(2, Math.round((b.p / tallest) * 36)) : 0 }} />
+                <b>{b.more ? `≥${b.from}` : b.from}</b>
+              </li>
+            ))}
+          </ol>
+        </StageRow>
+      )}
+      <StageRow name="目标" value={odds && odds.defeat !== null && <><small>{foe.end}</small>{percent(odds.defeat)}</>}>
+        生命 {health.left} / {health.max}
+        {odds && health.left > 0 && `，打完平均剩 ${mean(leftAfter(odds.damage, health.left))}`}
+        <LifeBar left={health.left} max={health.max} after={odds ? leftAfter(odds.damage, health.left) : undefined} />
+      </StageRow>
+    </>
+  );
+
+  if (p.skin) {
+    const say = p.error ?? refused;
+    const unknown = "–";
+    return (
+      <BridgeFrame
+        label={`${me.name}攻击${foe.name}`}
+        box={panel}
+        onLeave={back}
+        left={
+          <BridgeCard who={me} gear={p.weapons.length > 1 ? null : (only ?? (melee ? "近战攻击" : "远程攻击"))} dice={(rule ? picked : attackDice).map(die)}>
+            {p.weapons.length > 1 && (
+              <span className="duel-weapons" role="group" aria-label="武器">
+                {p.weapons.map((w) => (
+                  <button key={w.id} type="button" className={w.id === p.weaponId ? "on" : undefined} aria-pressed={w.id === p.weaponId} disabled={!w.reach} title={w.reach ? undefined : "打不到这个目标"} onClick={() => p.onWeapon(w.id)}>
+                    {w.label}
+                  </button>
+                ))}
+              </span>
+            )}
+            {rule && <Pool ids={[]} dice={pkg.dice} extra={[]} slots={slots} />}
+            {rule && !ready && palette}
+          </BridgeCard>
+        }
+        right={
+          <BridgeCard who={{ ...foe, ...health }} foe gear={defenseDice.length ? "防御" : "没有防御骰"} dice={defenseDice.map(die)}>
+            {aim}
+          </BridgeCard>
+        }
+        screen={
+          !rule && !odds && !waiting ? (
+            // 拿不到预览（旧服务器、断线），或者这样打不了：只摆要掷的骰子，不估算。
+            <div className="bt-dice flat">
+              <Pool ids={attackDice} dice={pkg.dice} extra={[]} />
+              <Pool foe ids={defenseDice} dice={pkg.dice} extra={[]} />
+            </div>
+          ) : (
+            <Readout
+              stale={stale}
+              items={[
+                { n: odds ? percent(odds.hit).replace("不到 ", "<") : unknown, label: "命中", tone: odds && odds.hit <= 1e-9 ? "bad" : undefined },
+                { n: odds ? mean(odds.damageMean) : unknown, label: "平均伤害", tone: odds && odds.damageMean <= 1e-9 ? "dim" : undefined },
+                ...(!odds || odds.defeat !== null ? [{ n: odds ? percent(odds.defeat!).replace("不到 ", "<") : unknown, label: { 负伤: "一次打到负伤", 击败: "一次打倒", 摧毁: "一次打坏" }[foe.end], tone: odds && odds.defeat! <= 1e-9 ? ("dim" as const) : undefined }] : []),
+              ]}
+            />
+          )
+        }
+        how={
+          <>
+            <div className="bt-pools">
+              <Pool ids={rule ? picked : attackDice} dice={pkg.dice} extra={given} />
+              <Pool foe ids={defenseDice} dice={pkg.dice} extra={taken} />
+            </div>
+            <div className={stale ? "duel-rows stale" : "duel-rows"}>{figures}</div>
+            {notes}
+          </>
+        }
+        say={
+          <p role="status" className={say ? "bad" : undefined}>
+            {say ?? (!ready ? `先在左边挑 ${rule!.count - picked.length} 颗骰子` : preview ? reachText(preview) : melee ? "近战" : distance !== null && `相距 ${distance} 格`)}
+          </p>
+        }
+        keys={
+          <>
+            {p.onBack && (
+              <Key onClick={back} disabled={sending}>
+                {p.backLabel ?? "换个目标"}
+              </Key>
+            )}
+            <Key tone="fire" className="duel-go" ref={go} onClick={() => void attack()} disabled={blocked || sending}>
+              {melee ? "掷骰攻击" : "掷骰开火"}
+            </Key>
+          </>
+        }
+      />
+    );
+  }
 
   return (
     <div className="modal-backdrop duel-backdrop" onClick={(e) => e.target === e.currentTarget && back()}>
@@ -146,87 +297,24 @@ export function AttackConfirm(p: AttackConfirmProps) {
               <b>{melee ? "近战" : distance === null ? "远程" : `${distance} 格`}</b>
             </span>
             <Side who={foe} foe />
-            <Pool
-              ids={attackDice}
-              dice={pkg.dice}
-              extra={preview ? extras("attack", preview) : []}
-              slots={rule ? { count: rule.count, picked, onDrop: (i) => setPicked(picked.filter((_, n) => n !== i)) } : undefined}
-            />
-            <Pool foe ids={defenseDice} dice={pkg.dice} extra={preview ? extras("defense", preview) : []} />
+            <Pool ids={attackDice} dice={pkg.dice} extra={given} slots={slots} />
+            <Pool foe ids={defenseDice} dice={pkg.dice} extra={taken} />
           </div>
 
           <div className={stale ? "duel-rows stale" : "duel-rows"}>
             {rule && !ready && (
               <StageRow name="选骰" value={`${picked.length} / ${rule.count}`}>
-                <span className="duel-picks">
-                  {Object.keys(rule.limits).map((id) => {
-                    const def = pkg.dice.find((d) => d.id === id);
-                    return <PickDie key={id} def={def} label={`加一颗${def ? zhName(def) : "骰子"}`} disabled={!canPickDie(id, picked, rule, pkg)} onClick={() => setPicked([...picked, id])} />;
-                  })}
-                </span>
+                {palette}
               </StageRow>
             )}
             {cells.length > 0 && (
               <StageRow name="瞄准">
-                <AimGrid cells={cells} measured={measured} at={cell} onPick={setChosen} />
+                {aim}
               </StageRow>
             )}
-            {ready && (waiting || preview || distance !== null) && (
-              <StageRow name="命中" value={odds && hitOdds(odds.hit)} tone={odds ? (odds.hit >= 1 - 1e-9 ? "good" : odds.hit <= 1e-9 ? "bad" : undefined) : undefined}>
-                {preview ? hitText({ ...preview, odds: odds ?? null }) : distance !== null && `相距 ${distance} 格`}
-                {odds && odds.fullDodge > 1e-9 && <p>对方有 {percent(odds.fullDodge)} 的机会掷出大防御</p>}
-              </StageRow>
-            )}
-            {ready && waiting && <StageRow name="电" />}
-            {ready && preview && (
-              <StageRow name="电" value={odds && <About n={mean(odds.surgeMean)} unit="点" />}>
-                {preview.surges.length > 0 ? (
-                  <ul className="duel-surges">
-                    {preview.surges.map((s, i) => (
-                      <li key={i}>
-                        <i className="s-surge" title={`花 ${s.cost} 点电`}>
-                          {Array.from({ length: s.cost }, (_, n) => (
-                            <SurgeIcon key={n} />
-                          ))}
-                        </i>
-                        {unquoted(s.label)}
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  "没有能换的效果"
-                )}
-              </StageRow>
-            )}
-            {ready && waiting && (
-              <StageRow name="伤害">
-                <span className="duel-bars" />
-              </StageRow>
-            )}
-            {odds && (
-              <StageRow name="伤害" value={<About n={mean(odds.damageMean)} unit="点" />}>
-                <p>
-                  掷出约 {mean(odds.damageRolledMean)}{surgeHurts(preview?.surges ?? [], odds.surgeMean) && "，加上电"}
-                  {odds.blockMean > 0 && <>，<span className="duel-clause">对方挡掉约 {mean(odds.blockMean)}</span></>}
-                </p>
-                <ol className={bars.length > 10 ? "duel-bars many" : "duel-bars"} aria-label="每个伤害值的概率">
-                  {bars.map((b) => (
-                    <li key={b.from} className={b.kills ? "kills" : b.from === 0 ? "none" : undefined}>
-                      <span>{b.p > 0 ? percent(b.p).replace("不到 ", "<") : ""}</span>
-                      <i style={{ height: b.p > 0 ? Math.max(2, Math.round((b.p / tallest) * 36)) : 0 }} />
-                      <b>{b.more ? `≥${b.from}` : b.from}</b>
-                    </li>
-                  ))}
-                </ol>
-              </StageRow>
-            )}
-            <StageRow name="目标" value={odds && odds.defeat !== null && <><small>{foe.end}</small>{percent(odds.defeat)}</>}>
-              生命 {health.left} / {health.max}
-              {odds && health.left > 0 && `，打完平均剩 ${mean(leftAfter(odds.damage, health.left))}`}
-              <LifeBar left={health.left} max={health.max} after={odds ? leftAfter(odds.damage, health.left) : undefined} />
-            </StageRow>
+            {figures}
           </div>
-          {ready && preview && preview.notes.length > 0 && <p className="duel-notes">没算进去：{uncounted(preview.notes)}</p>}
+          {notes}
         </div>
 
         <footer className="duel-foot">

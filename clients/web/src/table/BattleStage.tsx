@@ -4,12 +4,15 @@ import { IconMelee, IconRanged } from "../ui/icons";
 import { playCue } from "../ui/sound";
 import { Side } from "./AttackConfirm";
 import { combatant, nobody, removedDice, roller, unquoted, type Lookup } from "./attackPlan";
-import { conclusion, currentBattle, damageTerms, fallOf, fateNote, hitLine, isCounted, isStaged, LAST_STEP, lifeChange, surgeLine, trackSeen } from "./battle";
+import { conclusion, currentBattle, damageTerms, fallOf, fateNote, hitLine, isCounted, isStaged, LAST_STEP, lifeChange, pierceOf, suffered, surgeLine, trackSeen, verdict } from "./battle";
+import { Bolts, BRIDGE_PACE, BridgeCard, BridgeFrame, CounterBoard, GoOn, HOLD, Key, StageLip, TrayDice, Verdict } from "./BridgeStage";
 import { CheckStage } from "./CheckStage";
 import { optionParts, surgeCostOf, surgeEnd, surgeResult } from "./choiceText";
+import { counters, idleSurge } from "./counters";
 import { faceText, useRollAnimation, weaponName, type RollAnim } from "./DicePanel";
-import { attributeName, figureName, zhName } from "./labels";
-import { asking, RerollRow, StageDice, StageShell, usePickedDie, useStage } from "./StageShell";
+import { attributeName, sayFigure, zhName } from "./labels";
+import type { Skin } from "./skin";
+import { asking, RerollRow, rerollKeys, StageDice, StageShell, usePickedDie, useStage } from "./StageShell";
 import { Extras, LifeBar, StageRow, Sum } from "./stageParts";
 import { SurgeIcon } from "./UnitStats";
 import { weaponLabel } from "./weapons";
@@ -114,6 +117,7 @@ export type BattleStageProps = {
   name: (seat: Seat) => string;
   /** 刚从确认面板接过来：原地变，不再弹一次。 */
   still: boolean;
+  skin?: Skin | null;
 };
 
 /** 攻击和检定的过程：骰子落定后，命中、电、伤害、目标一行行出来，停在结论上，点“继续”才收起。双方看到的是同一份。 */
@@ -123,7 +127,7 @@ export function BattleStage(p: BattleStageProps) {
   return r.test ? <CheckStage {...p} key={r.id} roll={r} /> : <Stage {...p} key={r.id} roll={r} />;
 }
 
-function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, still, roll: r }: BattleStageProps & { roll: Roll }) {
+function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, still, skin, roll: r }: BattleStageProps & { roll: Roll }) {
   const { view, pkg } = look;
   const me = roller(r, look);
   const foe = foeOf(r, look, battle.before);
@@ -139,7 +143,10 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
   const fate = r.applied ? (fell ?? (r.steps?.target?.defeated ? (was ?? foe).end : null)) : null;
   const end = conclusion(r, foe.name, fate);
   const { step, done, settled, rolling, shell } = useStage({
-    battle, roll: r, last: LAST_STEP, still,
+    battle, roll: r, still,
+    // “指挥舱”里停下来问人时先不抵格挡、不出结果，问完再接着演。
+    last: skin && !r.applied ? BRIDGE_PACE.resume : LAST_STEP,
+    pace: skin ? { ...BRIDGE_PACE, hold: r.applied && hit.hit && (r.steps?.damage.block ?? r.tally?.block ?? 0) > pierceOf(r) ? HOLD : 0 } : undefined,
     onSettled: () => {
       if (fate) playCue("defeat");
       else if (life ? life.after < life.before : damage.net > 0) playCue("hit");
@@ -164,6 +171,124 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
     </div>
   );
 
+  if (skin) {
+    const board = counters(r, (d) => pkg.dice.find((x) => x.id === d.dieId)?.faces[d.face], step);
+    const swatch = (side: "attack" | "defense") => r.dice.filter((d) => d.pool === side).map((d) => pkg.dice.find((x) => x.id === d.dieId));
+    const missed = hit.hit === false;
+    const result = verdict(r, foe.name, fate);
+    const lost = suffered(r);
+    const thinking = done && !ask.mine && ask.waiting ? view.action?.waitingFor : undefined;
+    const rerolling = done && ask.reroll.size > 0;
+    const left = r.steps?.surge.left ?? surge.left;
+    const notes = [...diceNotes(r, "attack", look), ...diceNotes(r, "defense", look)];
+    return (
+      <BridgeFrame
+        label={`${me.name}攻击${foe.name}`}
+        box={shell.box}
+        still={shell.joined}
+        asking={done && Boolean(ask.mine)}
+        onClick={() => !done && shell.next()}
+        left={<BridgeCard who={me} busy={thinking === me.seat} gear={armed ?? (melee ? "近战攻击" : "远程攻击")} dice={swatch("attack")} />}
+        right={
+          <BridgeCard who={life ? { ...foe, left: settled ? life.after : life.before, max: life.max } : foe} was={life?.before} fate={settled ? fate : null} busy={thinking === foe.seat} foe gear={swatch("defense").length ? "防御" : "没有防御骰"} dice={swatch("defense")} />
+        }
+        above={
+          <CounterBoard c={board} step={step}>
+            {settled && result && (
+              <Verdict big={result.big} word={missed} miss={missed || result.big === 0}>
+                {result.line}
+              </Verdict>
+            )}
+          </CounterBoard>
+        }
+        screen={<TrayDice roll={r} dice={pkg.dice} rolling={rolling} reroll={done ? ask.reroll : undefined} pick={pick} sending={sending} onResolve={onResolve} empty="没有骰子" />}
+        how={
+          step > 0 && (
+            <>
+              <div className="duel-rows">
+                {notes.length > 0 && (
+                  <StageRow name="骰子">
+                    <Extras items={notes} dice={pkg.dice} />
+                  </StageRow>
+                )}
+                <StageRow name="命中">
+                  {hit.text}
+                  {hit.why && <p className="duel-why">{hit.why}</p>}
+                </StageRow>
+                {counted && (
+                  <StageRow name="电" value={<Left n={surge.left} />}>
+                    {surge.text}
+                    <Spent list={surge.spent} />
+                  </StageRow>
+                )}
+                {counted && damage.terms.length > 0 && (
+                  <StageRow name="伤害" value={<>{damage.net}<small className="unit">点</small></>}>
+                    <Sum terms={damage.terms} />
+                  </StageRow>
+                )}
+                {settled && !missed && life && lost !== null && (
+                  <StageRow name="生命" value={<><small>扣</small>{lost}<small className="unit">点</small></>}>
+                    原来有 {life.before} 点{lost < damage.net && lost >= life.before && "，扣到 0 为止"}
+                  </StageRow>
+                )}
+              </div>
+              {done && <Details lines={r.attackDetails} />}
+            </>
+          )
+        }
+        lip={<StageLip shell={shell} />}
+        say={
+          !done ? null : settled ? (
+            <>
+              {fate === "负伤" && <p>{life && life.after === life.max && "生命回满，"}再被击败就退出任务</p>}
+              <Aftermath roll={r} look={look} />
+            </>
+          ) : rerolling ? (
+            <>
+              <p>
+                {ask.by && `${ask.by}：`}
+                {ask.mine!.prompt}
+              </p>
+              {hints.map((h) => <small key={h}>{h}</small>)}
+            </>
+          ) : surging ? (
+            <p>还有 {left} 点电，花在哪？</p>
+          ) : (
+            !ask.mine && ask.waiting && <p role="status" className="bt-wait">{ask.waiting}</p>
+          )
+        }
+        keys={
+          <>
+            {rerolling && rerollKeys(ask.others, pick.ways).map((o) => (
+              <Key key={o.id} tone={o.way ? "go" : undefined} disabled={sending} onClick={() => onResolve(o.id)}>
+                {o.text}
+              </Key>
+            ))}
+            {done && surging && (
+              <span className="duel-options surge">
+                {(ask.mine!.options ?? []).map((o) => {
+                  const cost = surgeCostOf(o);
+                  return cost === null ? (
+                    <Key key={o.id} className="pass" note={left > 0 && surgeEnd(o.label, left)} disabled={sending} onClick={() => onResolve(o.id)}>
+                      不用了
+                    </Key>
+                  ) : (
+                    <Key key={o.id} tone="power" idle={idleSurge(o.label, r)} note={o.preview && surgeResult(o.preview)} disabled={sending} onClick={() => onResolve(o.id)}>
+                      {cost === 0 ? <em>免费</em> : <Bolts n={cost} />}
+                      {unquoted(optionParts(o.label, false)[1])}
+                    </Key>
+                  );
+                })}
+              </span>
+            )}
+            {done && ask.mine && !ask.reroll.size && !surging && <div className="duel-ask">{panel}</div>}
+            <GoOn shell={shell} />
+          </>
+        }
+      />
+    );
+  }
+
   return (
     <StageShell label={`${me.name}攻击${foe.name}`} shell={shell} end={end} note={fateNote(fate)} miss={hit.hit === false} waiting={ask.waiting}>
       <div className="duel-sides">
@@ -187,16 +312,7 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
         </StageRow>
         <StageRow name="电" shown={step >= 2 && counted} value={step >= 2 && counted && <Left n={surge.left} />}>
           {step >= 2 && counted && surge.text}
-          {step >= 2 && surge.spent.length > 0 && (
-            <ul className="duel-surges">
-              {surge.spent.map((s, i) => (
-                <li key={i}>
-                  <Cost n={s.cost} />
-                  {unquoted(s.label)}
-                </li>
-              ))}
-            </ul>
-          )}
+          {step >= 2 && <Spent list={surge.spent} />}
           {step >= 2 && surging && <SurgeButtons choice={ask.mine!} left={r.steps?.surge.left} sending={sending} onResolve={onResolve} />}
         </StageRow>
         <StageRow name="伤害" shown={step >= 3 && counted} value={step >= 3 && counted && <>{damage.net}<small className="unit">点</small></>}>
@@ -222,16 +338,7 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
         </StageRow>
       </div>
       {done && ask.mine && !ask.reroll.size && !surging && <div className="duel-ask">{panel}</div>}
-      {done && r.attackDetails && r.attackDetails.length > 0 && (
-        <details className="roll-details">
-          <summary>逐步明细</summary>
-          <ol>
-            {r.attackDetails.map((d, i) => (
-              <li key={i}>{d}</li>
-            ))}
-          </ol>
-        </details>
-      )}
+      {done && <Details lines={r.attackDetails} />}
     </StageShell>
   );
 }
@@ -251,6 +358,32 @@ const Cost = ({ n }: { n: number }) => (
     ))}
   </i>
 );
+
+/** 电花在了哪几项上。 */
+const Spent = ({ list }: { list: ReturnType<typeof surgeLine>["spent"] }) =>
+  list.length > 0 && (
+    <ul className="duel-surges">
+      {list.map((s, i) => (
+        <li key={i}>
+          <Cost n={s.cost} />
+          {unquoted(s.label)}
+        </li>
+      ))}
+    </ul>
+  );
+
+/** 服务器写的逐步明细，平时收着。 */
+const Details = ({ lines }: { lines: Roll["attackDetails"] }) =>
+  lines && lines.length > 0 && (
+    <details className="roll-details">
+      <summary>逐步明细</summary>
+      <ol>
+        {lines.map((d, i) => (
+          <li key={i}>{d}</li>
+        ))}
+      </ol>
+    </details>
+  );
 
 /** 花电的按钮：花几点、换什么，下面写选了以后会怎样。 */
 function SurgeButtons({ choice, left, sending, onResolve }: { choice: ChoiceView; left: number | undefined; sending: boolean; onResolve: (id: string) => void }) {
@@ -305,7 +438,7 @@ function Aftermath({ roll: r, look }: { roll: Roll; look: Lookup }) {
         const def = look.pkg.conditions.find((x) => x.id === c.conditionId);
         return (
           <li key={`c${i}`}>
-            {figureName(look.view.figures.find((f) => f.id === c.figureId), look.units)} {c.change === "gained" ? "获得" : "去掉"}
+            {sayFigure(look.view.figures.find((f) => f.id === c.figureId), look.units, look.view)} {c.change === "gained" ? "获得" : "去掉"}
             <b style={{ color: def?.color }}>{def ? zhName(def) : c.conditionId}</b>
           </li>
         );

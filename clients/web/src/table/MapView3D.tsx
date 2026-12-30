@@ -219,6 +219,9 @@ const HUD_GAP = 3;
 const LABEL_H = TAG_H / 2 + HUD_GAP + HP_H / 2;
 /** 模型没加载完时先按这么高取景（格，连头顶的空）：大多数棋子差不多就这么高，加载完镜头不用再挪。 */
 const HEAD_GUESS = 1.45;
+/** 战斗时镜头最近推到多近（一格边长是 1），和从头顶往下放低到几弧度。 */
+const CLOSE_MIN = 5.5;
+const CLOSE_TILT = 0.98;
 /** 镜头停稳这么久才重新决定生命条摆哪：转镜头、缩放途中不换位置，免得来回跳。 */
 const BAR_REST_MS = 200;
 /** 底座前沿离格子中心多远（格）：生命条放在这里不会伸进前面一格。 */
@@ -920,6 +923,83 @@ class Board3D {
     this.stepGlide(performance.now());
   }
 
+  /** 正滑着就直接摆到要滑到的地方，接着再挪才不会停在半路。 */
+  private land() {
+    if (this.gliding) {
+      this.camera.position.copy(this.gliding.to[0]);
+      this.controls.target.copy(this.gliding.to[1]);
+    }
+    this.gliding = null;
+  }
+
+  /** 正推近看着的几格，和推近以前镜头在哪。推近着的时候别的取景都先放着。 */
+  private duel: { x: number; y: number }[] | null = null;
+  private before: [THREE.Vector3, THREE.Vector3] | null = null;
+  get near() {
+    return this.before !== null;
+  }
+
+  /**
+   * 战斗时推近到交战双方之间，两边都在屏幕上方，下面留给战斗画面。传 null 就退回原来的地方，
+   * 再由 after 把这期间没顾上的取景补一遍。
+   */
+  closeUp(pair: { x: number; y: number }[] | null, after?: () => void) {
+    this.duel = pair;
+    if (!pair) {
+      const back = this.before;
+      this.before = null;
+      if (!back) return after?.();
+      return this.glide(() => {
+        this.camera.position.copy(back[0]);
+        this.controls.target.copy(back[1]);
+        after?.();
+        this.land();
+      });
+    }
+    // 刚进房间、还没量到地图区多大：量到了 resetView 会直接摆近。
+    if (this.viewHeight <= 1) return;
+    this.land();
+    this.before ??= [this.camera.position.clone(), this.controls.target.clone()];
+    this.glide(() => this.closeIn(pair));
+  }
+
+  private closeIn(pair: { x: number; y: number }[]) {
+    const [x0, x1] = [Math.min(...pair.map((p) => p.x)), Math.max(...pair.map((p) => p.x + 1))];
+    const [y0, y1] = [Math.min(...pair.map((p) => p.y)), Math.max(...pair.map((p) => p.y + 1))];
+    // 朝向不变，放低一点看，棋子才立得起来。
+    const away = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.controls.target));
+    away.phi = Math.max(away.phi, CLOSE_TILT);
+    // 两边横着占六成宽，竖着占四成高；头顶的血条伸出去了就退一点，本来就更近的不往外退。
+    const fit = Math.max((x1 - x0 + 1) / (1.2 * this.tan * this.camera.aspect), ((y1 - y0 + 1) * Math.cos(away.phi)) / (0.8 * this.tan));
+    const mid = new THREE.Vector3((x0 + x1) / 2, 0, (y0 + y1) / 2);
+    const far = away.radius;
+    const r = this.box.getBoundingClientRect();
+    // 两边的中点先放在 eye 那一高，头顶的血条伸到 lid 以上就往下挪，最多挪到 low，还不够才退远。手机上两张牌占着顶上，从牌下沿开始算。
+    const [lid, eye, low] = r.width <= 640 ? [0.25, 0.37, 0.46] : [0.02, 0.3, 0.38];
+    for (let near = Math.max(CLOSE_MIN, fit); ; near *= 1.08) {
+      away.radius = Math.min(far, near);
+      let short = 0;
+      for (const y of [eye, low]) {
+        this.controls.target.copy(mid);
+        this.camera.position.copy(mid).add(new THREE.Vector3().setFromSpherical(away));
+        this.camera.lookAt(mid);
+        this.camera.updateMatrixWorld();
+        const at = this.groundAt({ clientX: r.left + r.width / 2, clientY: r.top + r.height * Math.min(y, eye + short) });
+        if (!at) return;
+        const shift = mid.clone().sub(new THREE.Vector3(at[0], 0, at[1]));
+        this.camera.position.add(shift);
+        this.controls.target.add(shift);
+        this.camera.updateMatrixWorld();
+        const cell = this.cellPx();
+        const tops = pair.flatMap((p) => this.heads({ x: p.x, y: p.y, w: 1, h: 1 }).map((h) => ((1 - new THREE.Vector3(p.x + 0.5, h.y, p.y + 0.5 + h.z).project(this.camera).y) / 2) * r.height - h.label(cell)));
+        short = lid - Math.min(...tops) / r.height;
+        // 挪过以后差一两个像素不算。
+        if (short <= 0.004) return;
+      }
+      if (near >= far) return;
+    }
+  }
+
   private stepGlide(now: number) {
     const g = this.gliding;
     if (!g) return;
@@ -958,7 +1038,7 @@ class Board3D {
     if (this.viewTouched) return;
     // 窗口变窄后候选可能一屏放不下了，先重算要不要看整张；镜头不用动的也看一眼候选有没有被裁掉。
     this.setSpread(this.span);
-    if (!this.steady()) this.recenter();
+    if (this.before || !this.steady()) this.recenter();
     else if (this.revealing && !this.latest.current.glide) this.reveal(this.revealing.cells, this.revealing.topInset, this.revealing.covers, undefined, this.span);
   }
 
@@ -1076,7 +1156,7 @@ class Board3D {
   /** 回到默认镜头；还有要露出来的格子就接着让开（顶栏的复位视角、窗口变化时的自动复位都走这里，和 2D 一样）。 */
   recenter() {
     this.resetView();
-    if (this.revealing) this.reveal(this.revealing.cells, this.revealing.topInset, this.revealing.covers, undefined, this.span);
+    if (this.revealing && !this.before) this.reveal(this.revealing.cells, this.revealing.topInset, this.revealing.covers, undefined, this.span);
   }
 
   // ---- 地图 ----
@@ -1202,6 +1282,7 @@ class Board3D {
    * 状态条本身变了就摆；待选区盖住地图北边才摆，收起时不马上放大回去，等换了人行动、能放大一成以上或有一截挪出了画面再放。
    */
   setHud(space: number, inset: number, turnKey: string, settled: boolean, homeKey: string, bottom: number, side: number) {
+    if (this.before) return;
     const base = space !== this.hudSpace || bottom !== this.bottomInset || side !== this.sideInset;
     [this.bottomInset, this.sideInset] = [bottom, side];
     // 跟着对方看完、该自己动了：挪开的镜头放回来。
@@ -1390,6 +1471,7 @@ class Board3D {
   /** 镜头从南边斜 50° 看过去，整张图（大图是其中一块）刚好放在状态条下面。 */
   resetView() {
     this.gliding = null;
+    this.before = null;
     const map = this.map;
     // 还没量到地图区多大时不摆，量到了 resize 会来摆。
     if (!map || this.viewHeight <= 1) return;
@@ -1405,6 +1487,10 @@ class Board3D {
     this.camera.position.set(cx, Math.cos(TILT) * distance, cz + Math.sin(TILT) * distance).add(up);
     this.controls.update();
     this.viewTouched = false;
+    // 打到一半窗口变了大小、刷新后回来还在打：打完退回这里，眼下照旧推近。
+    if (!this.duel) return;
+    this.before = [this.camera.position.clone(), this.controls.target.clone()];
+    this.closeIn(this.duel);
   }
 
   /** 一块板块贴图：本体加一层压暗的错位副本当板块厚度和投影。 */
@@ -2043,12 +2129,8 @@ class Board3D {
       [this.revealing, this.span] = [null, []];
       return this.setSpread(this.span);
     }
-    // 正滑着就先摆到要滑到的地方，再看还要不要挪，免得停在半路。
-    if (this.gliding && !beat) {
-      this.camera.position.copy(this.gliding.to[0]);
-      this.controls.target.copy(this.gliding.to[1]);
-    }
-    this.gliding = null;
+    if (beat) this.gliding = null;
+    else this.land();
     if (!beat) this.setSpread((this.span = span));
     this.revealing = { cells, topInset, covers };
     const { width, height } = this.box.getBoundingClientRect();
@@ -2666,7 +2748,8 @@ function wrapOne(parent: THREE.Object3D, child: THREE.Object3D) {
 
 // ---------- React 外壳 ----------
 
-export function MapView3D(props: MapViewProps) {
+/** duel 是正在交战的两枚棋子占的格子，给了就把镜头推近到它们之间，不给就退回去。 */
+export function MapView3D(props: MapViewProps & { duel?: { x: number; y: number }[] }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const boardRef = useRef<Board3D | null>(null);
   const latest = useRef(props);
@@ -2749,19 +2832,34 @@ export function MapView3D(props: MapViewProps) {
   const [bottomInset, sideInset] = [props.bottomInset ?? 0, props.sideInset ?? 0];
   const settled = Boolean(props.settled);
   const homeKey = props.home?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
+  const placeHud = () => boardRef.current?.setHud(hudSpace, topInset, turnKey, settled, homeKey, bottomInset, sideInset);
   useEffect(() => {
-    if (ready) boardRef.current?.setHud(hudSpace, topInset, turnKey, settled, homeKey, bottomInset, sideInset);
+    if (ready) placeHud();
   }, [ready, hudSpace, topInset, turnKey, props.glide, settled, homeKey, bottomInset, sideInset]);
 
   // 待选格子、交战双方被状态条或骰卡、详情盖住时挪镜头（和 2D 一样，盖住的那块变了再挪一次）。
   const focusKey = props.focus?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
   const spanKey = props.focusSpan?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
   const dockKey = props.dock?.key ?? "";
-  useEffect(() => {
+  const showFocus = () => {
     const [cells, covers] = [focusKey ? (latest.current.focus ?? []) : [], () => latest.current.dock?.measure() ?? []];
     if (ready && (latest.current.glide || latest.current.bring) && cells.length) boardRef.current?.follow(cells, topInset, covers, cells.map((c) => linesOver(latest.current.bursts ?? [], c)), Boolean(latest.current.bring));
     else if (ready) boardRef.current?.reveal(cells, topInset, covers, undefined, latest.current.focusSpan);
+  };
+  const dueling = Boolean(props.duel?.length);
+  // 刚打完那一下由 closeUp 退回去以后再露，免得镜头在半路跳一下。
+  useEffect(() => {
+    if (!dueling && !boardRef.current?.near) showFocus();
   }, [ready, focusKey, spanKey, topInset, dockKey, props.bring]);
+
+  const duelKey = JSON.stringify(props.duel ?? null);
+  useEffect(() => {
+    if (!ready) return;
+    if (dueling) return boardRef.current?.closeUp(props.duel!);
+    // 从确认换到掷骰中间会空一下，等一等再退，镜头不来回晃。
+    const wait = window.setTimeout(() => boardRef.current?.closeUp(null, () => (placeHud(), showFocus())), 150);
+    return () => window.clearTimeout(wait);
+  }, [ready, duelKey]);
 
   // 复位视角（顶栏按钮）。
   useEffect(() => {

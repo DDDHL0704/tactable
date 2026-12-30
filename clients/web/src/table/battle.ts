@@ -64,6 +64,13 @@ export function surgeLine(r: Roll): { text: string; left: number; spent: { label
 /** 伤害算式的一项：sign 是前面的运算符号，第一项没有。 */
 export type Term = { sign?: "+" | "−"; n: number; text: string };
 
+/** 这一下有几点穿透。没有明细时，花电买来的服务器没单独写，从结果倒回去：格挡没拦满的就是被穿透的。 */
+export function pierceOf(r: Roll): number {
+  if (r.steps) return r.steps.damage.pierce;
+  const net = r.tally?.netDamage ?? 0;
+  return Math.max(r.modifiers.pierce, net > 0 ? Math.max(0, r.tally?.block ?? 0) - ((r.tally?.damage ?? 0) - net) : 0);
+}
+
 /** 伤害那一行的算式；未命中时没有算式。off 是还没定命中、按现在的骰面打不中。 */
 export function damageTerms(r: Roll, off = false): { terms: Term[]; net: number } {
   if (r.tally?.hit === false || off) return { terms: [], net: 0 };
@@ -71,8 +78,7 @@ export function damageTerms(r: Roll, off = false): { terms: Term[]; net: number 
   const rolled = d?.dice ?? r.tally?.damage ?? 0;
   const block = Math.max(0, d?.block ?? r.tally?.block ?? 0);
   const net = d?.net ?? r.tally?.netDamage ?? 0;
-  // 没有明细时，花电买来的穿透服务器没单独写，从结果倒回去：格挡没拦满的就是被穿透的。
-  const pierce = d ? d.pierce : Math.max(r.modifiers.pierce, net > 0 ? block - (rolled - net) : 0);
+  const pierce = pierceOf(r);
   const stopped = Math.max(0, block - pierce);
   const listed = d ? (r.steps!.modifiers.filter((m) => m.field === "damage" && m.amount !== 0)) : [];
   const rest = (d?.modifiers ?? 0) - listed.reduce((n, m) => n + m.amount, 0);
@@ -143,6 +149,36 @@ export function conclusion(r: Roll, foe: string, end: string | null): string | n
   // 打倒时扣到 0 为止，比算出来的少。上面刚写着 5 点，这里把两个数的关系说清楚。
   if (fate && n < net && r.steps?.target?.before === n) return `${name}只剩 ${n} 点生命，挨了 ${net} 点，${fate}`;
   return `${name}受到 ${n} 点伤害${n === net ? "" : `（算出来 ${net}）`}${fate ? `，${fate}` : ""}`;
+}
+
+const FATE: Record<string, string> = { 负伤: "倒下，翻到负伤面", 退出: "倒下，退出任务", 击败: "被击败", 摧毁: "被摧毁" };
+
+/**
+ * “指挥舱”的结论：一个大数和下面一句。数写这一下打出多少，和亮着的伤害标记对得上，目标剩的生命不够扣也照写，
+ * 实际扣几点放在“怎么算的”里。被效果减掉、免掉的才写减完的数，并说清减了几点；是谁减的服务器没给，不猜。
+ */
+export function verdict(r: Roll, foe: string, end: string | null): { big: string | number; miss: boolean; line: string } | null {
+  if (!r.applied) return null;
+  const h = hitLine(r);
+  if (h.hit === false) return { big: "没打中", miss: true, line: h.why ?? "" };
+  const real = suffered(r);
+  const net = r.tally?.netDamage ?? real ?? 0;
+  const n = real ?? net;
+  const before = r.steps?.target?.before;
+  const swapped = (r.attackDetails ?? []).find((s) => s.includes("攻击伤害改为"));
+  // 生命不够扣：扣到 0 为止，不是谁减的。没写原来几点的旧记录，倒下了就当是这样。
+  const short = !swapped && n > 0 && (before == null ? end !== null : n >= before);
+  const cut = short ? 0 : Math.max(0, net - n);
+  const name = /\d$/.test(foe) ? `${foe} ` : foe;
+  const fell = end && `${name}${FATE[end] ?? end}`;
+  const lost = cut > 0 && (swapped?.includes("疲劳") ? `${cut} 点伤害改成了疲劳` : n > 0 ? `效果减掉 ${cut} 点` : `${net} 点伤害被效果免掉了`);
+  const line =
+    lost ? `${lost}${fell ? `，${fell}` : n > 0 ? `，${name}受到 ${n} 点伤害` : ""}`
+    : fell ? fell
+    : net > 0 ? `${name}受到 ${net} 点伤害`
+    : (r.steps?.damage.block ?? r.tally?.block ?? 0) > 0 && (r.tally?.damage ?? 0) > 0 ? "打中了，伤害全被挡住"
+    : "打中了，没打出伤害";
+  return { big: cut > 0 ? n : net, miss: false, line };
 }
 
 /** 负伤的后果跟在结论下面写一句：只看“负伤”两个字不知道还能撑几次。 */

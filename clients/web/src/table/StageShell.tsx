@@ -14,12 +14,23 @@ const FAST_KEY = "battle-fast";
  * 过程面板怎么走：骰子落定后一行行出，停在结论上，点“继续”才收起。攻击和检定共用，各自只画自己的几行。
  * onSettled 在当场看完时响一声，翻旧记录、刷新后看到的不响。
  */
-export function useStage({ battle, roll, last, still, onSettled }: { battle: Battle; roll: Roll; /** 一共几步。 */ last: number; still: boolean; onSettled: () => void }) {
+type Pace = { gap: number; resume: number; hold?: number };
+
+export function useStage({ battle, roll, last, still, pace, onSettled }: {
+  battle: Battle;
+  roll: Roll;
+  /** 一共几步。 */
+  last: number;
+  still: boolean;
+  /** 每步隔多久；resume 是停下来问完人、结算下来以后从第几步接着演，不给就直接摆结论；hold 是出结论前再多等多久。 */
+  pace?: Pace;
+  onSettled: () => void;
+}) {
   const { anim, review } = battle;
   const [fast, setFast] = useState(() => localStorage.getItem(FAST_KEY) === "1");
   // 第一次画出来时是不是紧接着确认面板，之后不再变，免得又弹一次。
   const [joined] = useState(still);
-  const { step, skip } = useSteps(anim, fast || review, last);
+  const { step, skip } = useSteps(anim, fast || review, last, roll.applied, pace);
   const done = step >= last;
   const settled = roll.applied && done;
   const opened = useRef(performance.now());
@@ -41,8 +52,12 @@ export function useStage({ battle, roll, last, still, onSettled }: { battle: Bat
     return () => window.clearTimeout(t);
   }, [settled]);
   useDuelKeys(box, go, { enter: next, escape: () => (settled || review ? battle.close() : battle.fold()) });
+  const pickFast = (on: boolean) => {
+    localStorage.setItem(FAST_KEY, on ? "1" : "0");
+    setFast(on);
+  };
   // 跳过以后骰子也直接停住。
-  return { step, done, settled, rolling: step === 0 ? anim : null, shell: { battle, applied: roll.applied, joined, fast, setFast, done, settled, next, box, go } };
+  return { step, done, settled, rolling: step === 0 ? anim : null, shell: { battle, applied: roll.applied, joined, fast, pickFast, done, settled, next, box, go } };
 }
 
 /** 过程面板的外壳：底下一条是结论、快速结算和主按钮。 */
@@ -71,10 +86,7 @@ export function StageShell({ label, shell: s, end, note, miss, waiting, children
             <input
               type="checkbox"
               checked={s.fast}
-              onChange={(e) => {
-                localStorage.setItem(FAST_KEY, e.target.checked ? "1" : "0");
-                s.setFast(e.target.checked);
-              }}
+              onChange={(e) => s.pickFast(e.target.checked)}
             />
             快速结算
           </label>
@@ -135,6 +147,12 @@ export function usePickedDie(ask: Asking): PickedDie {
   return ways && ways.length > 1 ? { die, ways, pick } : { die: null, ways: [], pick };
 }
 
+/** 重掷时除了点骰子还能按的：点中的那颗有几种重掷法，和不重掷。 */
+export const rerollKeys = (options: ChoiceOption[], ways: ChoiceOption[]): { id: string; text: string; way: boolean }[] => [
+  ...wayList(ways).map((o) => ({ ...o, way: true })),
+  ...options.map((o) => ({ id: o.id, text: o.label === "结束重掷" ? "不重掷了" : o.label, way: false })),
+];
+
 /** 重掷那一行：提示和“不重掷”，要重掷就点上面的骰子；点中的骰子有几种重掷法时也摆在这里。 */
 export function RerollRow({ ask, options, ways = [], hints = [], sending, onResolve }: { ask: Asking; options: ChoiceOption[]; ways?: ChoiceOption[]; hints?: string[]; sending: boolean; onResolve: (id: string) => void }) {
   return (
@@ -149,14 +167,9 @@ export function RerollRow({ ask, options, ways = [], hints = [], sending, onReso
         </p>
       ))}
       <span className="duel-options">
-        {wayList(ways).map((o) => (
-          <button key={o.id} type="button" className="way" disabled={sending} onClick={() => onResolve(o.id)}>
+        {rerollKeys(options, ways).map((o) => (
+          <button key={o.id} type="button" className={o.way ? "way" : undefined} disabled={sending} onClick={() => onResolve(o.id)}>
             {o.text}
-          </button>
-        ))}
-        {options.map((o) => (
-          <button key={o.id} type="button" disabled={sending} onClick={() => onResolve(o.id)}>
-            {o.label === "结束重掷" ? "不重掷了" : o.label}
           </button>
         ))}
       </span>
@@ -206,24 +219,33 @@ export function StageDice({ roll: r, pool, dice, rolling, reroll, pick, sending,
   );
 }
 
+/** 正在演的一遍：从第几步起，骰子要滚多久，什么时候开始的。token 是哪一次掷骰，接着演结论的是 null。 */
+type Run = { token: number | null; from: number; land: number; at: number };
+
 /**
  * 演到第几步。骰子滚完才开始出结果，之后每隔一会儿出一行；重掷时从骰子重新来。
  * 没有动画（刷新、重连、翻旧记录、减少动态效果、快速结算）就直接在最后一步。
  */
-function useSteps(anim: RollAnim | null, instant: boolean, last: number) {
-  const [skipped, setSkipped] = useState<number | null>(null);
-  const token = anim && anim.token !== skipped && !instant && !reducedMotion() ? anim.token : null;
+function useSteps(anim: RollAnim | null, instant: boolean, last: number, applied: boolean, pace?: Pace) {
+  const [skipped, setSkipped] = useState<Run | null>(null);
+  const token = anim && anim.token !== skipped?.token && !instant && !reducedMotion() ? anim.token : null;
+  const begin = (from: number): Run => ({ token, from, land: from === 0 && anim ? Math.max(...anim.land.values()) : 0, at: performance.now() });
   // 骰子播完 anim 就清掉了，后面几行还要接着出，所以记住是哪一次。
-  const [run, setRun] = useState<number | null>(token);
-  if (token !== null && token !== run) setRun(token);
-  const [played, setPlayed] = useState<{ run: number; step: number } | null>(null);
-  const land = useRef(0);
-  if (anim) land.current = Math.max(...anim.land.values());
+  const [run, setRun] = useState<Run | null>(() => (token === null ? null : begin(0)));
+  const [played, setPlayed] = useState<{ run: Run; step: number } | null>(null);
+  const [was, setWas] = useState({ applied, last });
+  const reached = !run || run === skipped ? was.last : played?.run === run ? played.step : run.from;
+  if (token !== null && token !== run?.token) setRun(begin(0));
+  // 停在那里等人的时候结算下来了：剩下的几步补着演。还没演到停下的地方就不用管，会接着往下走。
+  else if (pace && applied && !was.applied && !instant && !reducedMotion() && reached >= was.last) setRun({ ...begin(pace.resume), token: null });
+  if (was.applied !== applied || was.last !== last) setWas({ applied, last });
   useEffect(() => {
     if (run === null) return;
-    const timers = Array.from({ length: last }, (_, i) => window.setTimeout(() => setPlayed({ run, step: i + 1 }), land.current + i * STAGE_STEP));
+    const gone = performance.now() - run.at;
+    const timers = Array.from({ length: last - run.from }, (_, i) => run.from + i + 1).map((step) =>
+      window.setTimeout(() => setPlayed((p) => (p?.run === run && p.step >= step ? p : { run, step })), run.land + (step - run.from - (run.token === null ? 0 : 1)) * (pace?.gap ?? STAGE_STEP) + (step === last ? (pace?.hold ?? 0) : 0) - gone));
     return () => timers.forEach(window.clearTimeout);
-  }, [run]);
-  const step = instant || run === null || run === skipped ? last : played?.run === run ? played.step : 0;
+  }, [run, last]);
+  const step = instant || run === null || run === skipped ? last : Math.min(last, played?.run === run ? played.step : run.from);
   return { step, skip: () => setSkipped(run) };
 }
