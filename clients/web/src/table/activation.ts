@@ -214,6 +214,13 @@ export function regionShort(o: ActionOption | undefined): { label: string; missi
   return near ? { label: near.label, missing: near.missing } : null;
 }
 
+/** 站在撤离口上差的那几点，这会儿补不补得上：还能花行动移动，或者疲劳够换。补不上就没有，不叫人白费劲。 */
+export function fillable(view: TableView): number | undefined {
+  const near = regionShort(option(view, "interact"));
+  const strain = option(view, "action.strainMove")?.enabled ? (view.action?.strainMoveRemaining ?? 0) : 0;
+  return near && (option(view, "move")?.enabled || strain >= near.missing) ? near.missing : undefined;
+}
+
 /** 点灰着的“互动”时说的那一句。 */
 export const shortText = (o: ActionOption) => {
   const near = regionShort(o);

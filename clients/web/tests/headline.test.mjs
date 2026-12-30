@@ -30,6 +30,9 @@ test("自己行动：写是谁，再写点哪里", () => {
   assert.equal(at({ prompt: "点要攻击的目标", walk: true }).act, "点要攻击的目标");
   // 停在撤离口上：接着走也行，但差的那一步先说。
   assert.equal(at({ step: "再花 1 点移动撤离，按“互动”", walk: true }).act, "再花 1 点移动撤离，按“互动”");
+  // 站在撤离口上还差移动点：不叫他“点要去的格子”，走开就白站了。
+  assert.equal(at({ short: 1, peek: true }).act, "补 1 点移动，就能按“互动”");
+  assert.equal(at({ short: 1, peek: true, hit: true }).act, "点敌人开火，或补 1 点移动按“互动”");
   assert.equal(at({ actionsLeft: 0 }).act, "行动用完了");
 });
 
