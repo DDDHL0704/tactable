@@ -6,8 +6,12 @@ import "./fonts/fonts.css";
 import "./styles.css";
 
 installNetworkRetry();
-// 只有 Windows 换成自绘的细滚动条（styles.css 的 .own-bars）；Mac 和手机的本来就细。
-if (navigator.platform.startsWith("Win")) document.documentElement.classList.add("own-bars");
+// 系统滚动条占地方的（Windows、插着鼠标的 Mac）换成自绘的细条（styles.css 的 .own-bars）；浮在内容上面的那种本来就细，不动。
+const probe = document.createElement("div");
+probe.style.cssText = "position:absolute;top:-99px;width:50px;height:50px;overflow:scroll";
+document.body.append(probe);
+document.documentElement.classList.toggle("own-bars", probe.offsetWidth > probe.clientWidth);
+probe.remove();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

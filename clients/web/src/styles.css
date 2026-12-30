@@ -62,7 +62,7 @@
   box-sizing: border-box;
 }
 
-/* Windows 的系统滚动条又粗又亮还带箭头，写了 scrollbar-width: thin 箭头也还在：换成和面板同色的细条，main.tsx 只在 Windows 上加 own-bars。
+/* Windows 的系统滚动条又粗又亮还带箭头，写了 scrollbar-width: thin 箭头也还在：换成和面板同色的细条。插着鼠标的 Mac 也一样粗，main.tsx 量过占地方才加 own-bars。
    写了标准属性的元素不认下面的自绘样式，所以先还原。Firefox 没有这套自绘样式，不动它。 */
 @supports selector(::-webkit-scrollbar) {
   .own-bars * {
