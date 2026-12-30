@@ -378,7 +378,8 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
-    object-position: 46% 20%;
+    /* 立绘的脸都在正中靠上（内容包按这个截），几处都照这个取景。 */
+    object-position: 50% 0;
   }
   .up-face > i {
     position: absolute;
@@ -439,7 +440,10 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
-    object-position: 46% 10%;
+    object-position: 50% 0;
+    /* 头像格小，凑近了只看脸。 */
+    scale: 1.6;
+    transform-origin: 50% 8%;
   }
   .up-team i {
     font-size: 24px;
@@ -485,7 +489,7 @@
     gap: 9px;
     margin: 0;
     padding: 0 12px;
-    overflow-x: auto;
+    overflow: auto hidden;
     scrollbar-width: none;
     list-style: none;
     border-radius: 6px;
@@ -737,11 +741,9 @@
       height: 104px;
       margin: 10px 10px 20px;
     }
-    /* 横条里只放得下上半身：贴着顶取景，脸才在里面；左边让出去一点，藏掉原图的角标。 */
+    /* 横条里只放得下一张脸：比贴着顶再往下一点，下巴才在里面。 */
     .up-face > img {
-      left: -12%;
-      width: 112%;
-      object-position: 50% 0;
+      object-position: 50% 12%;
     }
     .up-face figcaption {
       inset: 0;

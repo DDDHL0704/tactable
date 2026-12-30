@@ -71,7 +71,6 @@ export function Upgrade({ book, prep, side, owned, heroes, cards, units, you, bu
       name="up"
       seat={you}
       call={live ? "轮到你升级" : `等${sideName(book, you === "p1" ? "p2" : "p1")}整备`}
-      act={!acting ? null : more ? "选一张牌，花经验学会" : "经验不够再学了"}
       wait={!live}
       left={
         <button type="button" onClick={onAside}>

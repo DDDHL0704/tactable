@@ -133,7 +133,6 @@ export function Shop({ book, prep, side, owned, heroes, cards, units, you, busy,
       name="up shop"
       seat={you}
       call={hero ? "轮到你买卖" : "轮到你买议程"}
-      act={!acting ? null : more ? (hero ? "先选给谁，再选东西" : "选一张，花影响力买下") : `${unit}不够再买了`}
       left={
         <button type="button" onClick={onAside}>
           战役
