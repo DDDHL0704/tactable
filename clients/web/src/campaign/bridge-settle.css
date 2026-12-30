@@ -345,6 +345,11 @@
     justify-content: center;
     gap: 20px 28px;
   }
+  /* 牌比立绘窄一点挨着：最多六张里选一张，要在一排里放得下。 */
+  .fin-pick > div:has(> .fin-take) {
+    column-gap: 14px;
+    align-items: flex-start;
+  }
   /* 正在分的东西，箭头指着候选。 */
   .fin-prize {
     display: flex;
@@ -444,6 +449,13 @@
   .fin-read p {
     margin: 0;
     color: var(--text-2);
+  }
+  /* 挑牌时和那排牌一样宽，最长的两百多字也写得全；牌名在牌下面和键上都有，这里不再写。 */
+  .fin-pick:not(.whom) .fin-read {
+    max-width: 63em;
+    strong {
+      display: none;
+    }
   }
   .fin-pick.sent :is(.fin-who, .fin-take):not(.on) {
     opacity: 0.35;
@@ -629,6 +641,21 @@
       margin-bottom: 12px;
       font-size: 18px;
     }
+    .fin .fin-pick:not(.whom) {
+      padding-block: 12px 14px;
+      .fin-face {
+        height: 166px;
+      }
+      .fin-take strong {
+        font-size: 13px;
+      }
+      .fin-read {
+        margin-top: 10px;
+        padding: 7px 14px 8px;
+        font-size: 14px;
+        line-height: 1.5;
+      }
+    }
   }
 
   @media (max-width: 640px) {
@@ -786,9 +813,14 @@
         width: calc((100% - 8px) / 3);
       }
       .fin-face {
-        height: 120px;
+        height: 106px;
         margin-inline: auto;
       }
+    }
+    .fin-pick:not(.whom) .fin-read {
+      max-height: 232px;
+      font-size: 13px;
+      line-height: 1.45;
     }
     .fin-take strong {
       font-size: 13px;
