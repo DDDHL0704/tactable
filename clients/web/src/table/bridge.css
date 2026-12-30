@@ -1483,8 +1483,14 @@
     .desk-goal:not(.open) .desk-last > span {
       -webkit-line-clamp: 1;
     }
+    /* 640 高也要四个人都露全：行距、列表上方和底座之间各收一点，字不缩。 */
     .desk-squad.near {
-      max-height: calc(100% - var(--dock-h) - var(--edge) - 194px);
+      bottom: calc(var(--dock-h) + 10px);
+      max-height: calc(100% - var(--dock-h) - var(--edge) - 190px);
+      gap: 6px;
+    }
+    .desk-squad.near > ul {
+      gap: 4px;
     }
     .table.desk:has(.desk-squad.near .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate) .desk-goal:not(.open) {
       max-height: 140px;
