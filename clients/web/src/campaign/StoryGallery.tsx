@@ -4,7 +4,7 @@ import { api } from "../api/rest";
 import type { ContentPackage, Figure, Group, Seat, TableView, Token } from "../api/types";
 import { Table, type TableActions } from "../table/Table";
 import { zhName } from "../table/labels";
-import { deskPages, usePagesSkin } from "../table/skin";
+import { deskPages, usePages } from "../table/skin";
 import { cardIndex, PrepRound, PrepSetup } from "./Preparation";
 import { prepRound, prepSetup, type PrepStep } from "./prepFixture";
 import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
@@ -32,7 +32,7 @@ import { Shop } from "./Shop";
 //   e1 / e2   双方徽记的资源编号                c1 / c2  双方阵营色
 //   n1 / n2   双方名字                          bn       故事书名      bg  背景图资源编号
 //   why=roundLimit / heroesWounded / none  结束页因为哪一条结束（默认 objective）
-//   pay=hero / card / later / wait / full / hand / settled / none / failed / manual  指挥舱的结束页（要带 ?pages=bridge）看哪一种账，默认 full；
+//   pay=hero / card / later / wait / full / hand / settled / none / failed / manual  结束页看哪一种账，默认 full；
 //             card 指定用哪几张卡，逗号分隔；tale=1 从结局剧情那一步看起，tale=long 换成很长的一段
 //   choice=1  星图换成“英雄方从两个支线里选”的时候；登记和放宽在本页模拟
 //   choice=empty  同上，但已经登记过、登记的都不能打了
@@ -49,7 +49,7 @@ import { Shop } from "./Shop";
 //   deck=pre     星图下面摆支线牌堆，首关前还没翻牌
 //   deck=open    同上，打完首关翻开两张（每次打开本页都重播翻牌）；sd 指定用哪几张卡，逗号分隔
 //   deck=choose  英雄方挑放进牌堆的支线（seat=p1 时是指挥官方在等）
-//   step=setup / upgrade / trade  整备页看哪一步（默认 upgrade）；地址另带 ?pages=bridge 看“指挥舱”的升级屏
+//   step=setup / upgrade / trade  整备页看哪一步（默认 upgrade）；地址另带 ?pages=bridge 看“指挥舱”的买卖屏，?pages=off 看旧样子
 
 const SCREENS = [
   ["shelf", "选书"],
@@ -132,7 +132,7 @@ function realView(pkg: ContentPackage, scenarioId: string, units: Record<Seat, s
 
 export function StoryGallery() {
   const [q, setQ] = useState(readQuery);
-  const pages = usePagesSkin();
+  const screens = usePages();
   useEffect(() => {
     const onHash = () => setQ(readQuery());
     window.addEventListener("hashchange", onHash);
@@ -308,15 +308,15 @@ export function StoryGallery() {
             <div className="story-veil book-veil">
               <BookSetup book={book} pkg={pkg} onBack={() => go({ s: "shelf" })} onCreate={() => go({ s: "journey" })} />
             </div>
-          ) : screen === "prep" && pages && step === "upgrade" ? (
+          ) : screen === "prep" && screens.upgrade && step === "upgrade" ? (
             <Upgrade key={seat} {...prepRound(step, seat)} tools={<MuteButton />} onAside={() => {}} />
-          ) : screen === "prep" && pages && step === "trade" ? (
+          ) : screen === "prep" && screens.shop && step === "trade" ? (
             <Shop key={seat} {...prepRound(step, seat)} pkg={pkg} tools={<MuteButton />} onAside={() => {}} />
           ) : screen === "prep" ? (
             <div className="campaign-page">
               {step === "setup" ? <PrepSetup {...prepSetup()} you={seat} /> : <PrepRound key={`${step}${seat}`} {...prepRound(step, seat)} />}
             </div>
-          ) : pages && !aside && (!sdState || sdState.built) ? (
+          ) : screens.pick && !aside && (!sdState || sdState.built) ? (
             <MissionPick
               key={`${choice}${progress.next.join()}`}
               book={{ ...book, missions: choice === "forced" ? book.missions.map((m) => (m.id === "side-2" ? { ...m, kind: "forced" as const } : m)) : book.missions, preparation: { decks: [], sideDeck: sdConfig } }}
@@ -341,7 +341,7 @@ export function StoryGallery() {
           ) : (
             <>
               <Journey
-                now={pages && (!sdState || sdState.built) && <button className="primary" onClick={() => setAside(false)}>回到选关</button>}
+                now={screens.pick && (!sdState || sdState.built) && <button className="primary" onClick={() => setAside(false)}>回到选关</button>}
                 book={{ ...book, preparation: { decks: [], sideDeck: sdConfig } }}
                 progress={{ ...progress, you: seat }}
                 pkg={pkg}
