@@ -75,7 +75,7 @@ export function Emblem({ book, seat, className }: { book?: Storybook | null; sea
 }
 
 /** 自己这方排前面；旁观按英雄方先。 */
-const sidesFor = (seat: Seat | null): Seat[] => (seat === "p1" ? ["p1", "p2"] : ["p2", "p1"]);
+export const sidesFor = (seat: Seat | null): Seat[] => (seat === "p1" ? ["p1", "p2"] : ["p2", "p1"]);
 
 export function Paras({ text, className }: { text: string; className: string }) {
   const parts = text.split(/\n+/).filter((p) => p.trim());
@@ -444,6 +444,30 @@ export function StoryCommand(props: {
 
 export type RewardLines = Record<Seat, { label: string; delta: string }[]>;
 
+/** 确认结算：点两下才交。结算后桌面只读，点一下先变成确认问句，再点一次才交。 */
+export function useConfirm({ lines, rewardReady, onRetryRewards, onConfirm }: { lines?: RewardLines | null; rewardReady?: boolean; onRetryRewards?: () => void; onConfirm?: () => Promise<string | null> }) {
+  // 需要对照存档时，这一份明细读完才能结算。换一份明细后上一次点的确认也作废。
+  const waiting = !rewardReady && Boolean(onConfirm || onRetryRewards);
+  const [armed, setArmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  useEffect(() => setArmed(false), [lines]);
+  useEffect(() => {
+    if (!armed) return;
+    const t = setTimeout(() => setArmed(false), 4000);
+    return () => clearTimeout(t);
+  }, [armed]);
+  const confirmNow = async () => {
+    if (!onConfirm || waiting) return;
+    if (!armed) return setArmed(true);
+    setArmed(false);
+    setBusy(true);
+    setFailure(await onConfirm());
+    setBusy(false);
+  };
+  return { waiting, armed, busy, failure, confirmNow };
+}
+
 /**
  * 任务结束：胜方徽记落定、结局和尾声、双方奖励。
  * 奖励是结算预填比存档多出来的部分（已结算的看实际记下的变化）；预填在结算弹窗里双方还能再改。
@@ -480,26 +504,7 @@ export function MissionEnd(props: {
   onConfirm?: () => Promise<string | null>;
 }) {
   const { result, why, state, book, scenario, seat, settled, lines, rewardReady, rewardError, onRetryRewards, notes, calculations, onSettle, onClose, campaignHref, choice, waitingFor, grants, onConfirm } = props;
-  // 需要对照存档时，这一份明细读完才能结算。换一份明细后上一次点的确认也作废。
-  const waiting = !rewardReady && Boolean(onConfirm || onRetryRewards);
-  // 结算后桌面只读：点一下先变成确认问句，再点一次才交。
-  const [armed, setArmed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
-  useEffect(() => setArmed(false), [lines]);
-  useEffect(() => {
-    if (!armed) return;
-    const t = setTimeout(() => setArmed(false), 4000);
-    return () => clearTimeout(t);
-  }, [armed]);
-  const confirmNow = async () => {
-    if (!onConfirm || waiting) return;
-    if (!armed) return setArmed(true);
-    setArmed(false);
-    setBusy(true);
-    setFailure(await onConfirm());
-    setBusy(false);
-  };
+  const { waiting, armed, busy, failure, confirmNow } = useConfirm({ lines, rewardReady, onRetryRewards, onConfirm });
   // 结局文字长时选项在很下面：底部按钮写“先选奖励”，点了滚过去。
   const choiceBox = useRef<HTMLDivElement>(null);
   useEsc(onClose);

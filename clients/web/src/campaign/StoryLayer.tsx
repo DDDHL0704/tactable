@@ -1,13 +1,17 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, assetUrl } from "../api/rest";
-import type { ContentPackage, Seat, TableView } from "../api/types";
+import type { CampaignSides, CampaignTask, ContentPackage, Seat, TableView } from "../api/types";
+import { useDeskPages } from "../table/skin";
 import type { TableActions } from "../table/Table";
 import { endReason, guarded, standing } from "../table/goals";
+import { zhName } from "../table/labels";
 import { tokenDefMap } from "../table/tokenIcons";
+import { BridgeEnd } from "./BridgeEnd";
+import { askedGrant, heroEnds, payout } from "./payout";
 import { cardIndex, GrantList, needsHero } from "./Preparation";
 import { scriptFor } from "./scriptText";
 import { earnedLines, rewardLines, sideName, storyZh, type CampaignHero } from "./story";
-import type { StoryNews } from "./storyNews";
+import { useEndTale, type StoryNews } from "./storyNews";
 import { mapSwitchOf, MapSwitchPlan, type MapMoves } from "./MapSwitch";
 import { ScriptBook } from "./ScriptBook";
 import { Briefing, MissionEnd, StoryCommand, StoryComm, type RewardLines } from "./StoryParts";
@@ -54,6 +58,7 @@ export function StoryLayer({
   onResolveChoice: (optionId: string) => void;
   choiceSending: boolean;
 }) {
+  const bridge = useDeskPages(view.mode);
   const story = view.story ?? null;
   const book = story ? (pkg.storybooks?.find((b) => b.id === story.storybookId) ?? null) : null;
   const scenario = pkg.scenarios.find((s) => s.id === view.scenarioId);
@@ -93,7 +98,7 @@ export function StoryLayer({
   // 揭晓上的奖励：没结算时是预填比存档多出来的，结算后是这一局实际记下的变化。都要读一次存档。
   const preview = result?.rewardPreview ?? null;
   const [attempt, setAttempt] = useState(0);
-  const [rewards, setRewards] = useState<{ key: string; lines?: RewardLines; heroes?: CampaignHero[]; error?: string } | null>(null);
+  const [rewards, setRewards] = useState<{ key: string; lines?: RewardLines; heroes?: CampaignHero[]; before?: CampaignSides; task?: CampaignTask; error?: string } | null>(null);
   // 同一个 seq 下选奖励也会改预填。换了预填或存档版本就重读；读完之前上一份明细照旧摆着（免得每选一项闪一下），
   // 但不能拿它确认结算（ready）。读失败才撤掉明细、写原因。
   const rewardKey = result && view.campaignId && (preview || settled)
@@ -112,7 +117,7 @@ export function StoryLayer({
         // 永久取得的单位不在双方资料里，按结算记录（没结算时按预填）另列在指挥官方那一栏。
         const earned = (task ? task.rewardPreview : preview)?.earnedVillainUnitDefIds;
         const lines = { p1: [...rewardLines(before.p1, after.p1), ...earnedLines(earned, pkg.units)], p2: rewardLines(before.p2, after.p2) };
-        setRewards({ key: rewardKey, lines, heroes: c.story?.heroes ?? [] });
+        setRewards({ key: rewardKey, lines, heroes: c.story?.heroes ?? [], before, task });
       },
       (e) => {
         if (live) setRewards({ key: rewardKey, error: e.message });
@@ -123,6 +128,9 @@ export function StoryLayer({
     };
   }, [rewardKey]);
 
+  const cards = useMemo(() => cardIndex(pkg.cards), [pkg]);
+  const units = useMemo(() => new Map(pkg.units.map((u) => [u.id, u])), [pkg]);
+  const perCrate = book?.preparation?.supply?.creditsPerCrate;
   // 结局页上的奖励待选（campaign.reward：发给哪位英雄、现在领还是延后、几张里选一张）。轮到自己选给选项，否则在底部按钮上写在等谁。
   const choice = view.action?.choice ?? null;
   const picking = Boolean(choice?.id && choice.options?.length);
@@ -154,14 +162,19 @@ export function StoryLayer({
         cardGrants={cardGrants}
         resourceGrants={shownResources}
         heroes={rewards?.heroes ?? null}
-        cards={cardIndex(pkg.cards)}
+        cards={cards}
         seatName={(s: Seat) => sideName(book, s)}
         picks={{}}
         readOnly
         onPick={() => {}}
-        perCrate={book?.preparation?.supply?.creditsPerCrate}
+        perCrate={perCrate}
       />
     ) : null;
+  const pay = useMemo(
+    () => (bridge && rewards?.before ? payout({ before: rewards.before, after: rewards.task?.after, preview: rewards.task ? rewards.task.rewardPreview : preview, perCrate }) : null),
+    // 读回一份新的才重算，免得桌面每动一下账单都闪。
+    [bridge, rewards, preview, perCrate],
+  );
   // 还有要手选英雄的条目（手动结束的任务）：走结算弹窗；都定了才能在结局页直接确认。
   const needsPick = [...(preview?.cardGrants ?? []), ...(preview?.resourceGrants ?? [])].some(needsHero);
 
@@ -171,9 +184,33 @@ export function StoryLayer({
     if (ask?.what === "script") setScriptOpen(true);
   }, [ask]);
 
-  if (view.mode !== "campaign") return brief && !hold && scenario?.notes?.trim() ? <Briefing scenario={scenario} map={view.map} seat={seat} onStart={closeBrief} /> : null;
   // 整屏的一次只盖一层：简报 → 结局。剧情通讯在地图角上，简报关掉后才弹。
   const veil = brief ? "brief" : result && endOpen && !fresh.length && !busy ? "end" : null;
+  const tale = useEndTale(result ? `story-end:${key}:${result.id}` : null, settled, bridge && veil === "end");
+
+  if (view.mode !== "campaign") return brief && !hold && scenario?.notes?.trim() ? <Briefing scenario={scenario} map={view.map} seat={seat} onStart={closeBrief} /> : null;
+
+  const prompt = choice?.prompt ?? "";
+  const pick = picking ? { prompt, options: choice!.options!, prize: askedGrant(preview, prompt, (id) => zhName(cards.get(id) ?? { name: id })), sending: choiceSending, onPick: onResolveChoice } : null;
+  const end = result && {
+    result,
+    why: endReason(view),
+    state: standing(view, tokenDefMap(pkg.tokens), (id) => pkg.units.find((u) => u.id === id)?.strain != null, guarded(view, units)),
+    book,
+    seat,
+    settled,
+    lines: rewards?.lines,
+    rewardReady: ready,
+    rewardError: rewards?.key === rewardKey ? rewards.error : undefined,
+    onRetryRewards: rewardKey ? () => setAttempt((n) => n + 1) : undefined,
+    notes: preview?.notes,
+    calculations: preview?.calculations,
+    campaignHref: view.campaignId ? `#/campaign/${encodeURIComponent(view.campaignId)}` : undefined,
+    onSettle,
+    onClose: () => setEndOpen(false),
+    waitingFor: choice && !picking ? sideName(book, view.action?.waitingFor ?? (seat === "p1" ? "p2" : "p1")) : null,
+    onConfirm: preview && !needsPick && seat !== null ? onConfirm : undefined,
+  };
 
   return (
     <>
@@ -188,30 +225,18 @@ export function StoryLayer({
           onStart={closeBrief}
         />
       )}
-      {veil === "end" && result && (
-        <MissionEnd
-          result={result}
-          why={endReason(view)}
-          state={standing(view, tokenDefMap(pkg.tokens), (id) => pkg.units.find((u) => u.id === id)?.strain != null, guarded(view, new Map(pkg.units.map((u) => [u.id, u]))))}
-          book={book}
-          scenario={scenario}
-          seat={seat}
-          settled={settled}
-          lines={rewards?.lines}
-          rewardReady={ready}
-          rewardError={rewards?.key === rewardKey ? rewards.error : undefined}
-          onRetryRewards={rewardKey ? () => setAttempt((n) => n + 1) : undefined}
-          notes={preview?.notes}
-          calculations={preview?.calculations}
-          campaignHref={view.campaignId ? `#/campaign/${encodeURIComponent(view.campaignId)}` : undefined}
-          onSettle={onSettle}
-          onClose={() => setEndOpen(false)}
-          choice={choiceNode}
-          waitingFor={choice && !picking ? sideName(book, view.action?.waitingFor ?? (seat === "p1" ? "p2" : "p1")) : null}
-          grants={grantsNode}
-          onConfirm={preview && !needsPick && seat !== null ? onConfirm : undefined}
+      {veil === "end" && result && end && bridge && (
+        <BridgeEnd
+          {...end}
+          {...tale}
+          pay={pay}
+          heroes={heroEnds(view, pkg.units)}
+          cards={cards}
+          units={units}
+          pick={pick}
         />
       )}
+      {veil === "end" && result && end && !bridge && <MissionEnd {...end} scenario={scenario} choice={choiceNode} grants={grantsNode} />}
       {scriptOpen && story && script && !veil && <ScriptBook script={script} story={story} pkg={pkg} book={book} onClose={() => setScriptOpen(false)} />}
       {!brief && !busy && fresh.length > 0 && <StoryComm events={fresh} objectives={news.objectives} book={book} seat={seat} round={view.round} reasons={news.reasons} told={told} onDone={markRead} />}
     </>
