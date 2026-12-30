@@ -261,6 +261,24 @@
     color: var(--ink);
     background: linear-gradient(var(--case-hi), var(--case));
   }
+  /* 还没抽的议程：一张牌背，印着那一方的徽记。 */
+  .fin-face.back {
+    aspect-ratio: 5 / 7;
+    display: grid;
+    place-items: center;
+    background: radial-gradient(90% 70% at 50% 40%, color-mix(in srgb, var(--who) 55%, #1b2a31), #101b20 82%);
+    box-shadow: inset 0 0 0 5px var(--case), 0 0 0 2px var(--cut), 0 10px 20px rgba(0, 0, 0, 0.6);
+  }
+  .fin-back {
+    width: 46%;
+    opacity: 0.9;
+  }
+  .fin-pay small.fin-note {
+    color: var(--text-2);
+    max-width: 200px;
+    line-height: 1.4;
+    text-wrap: balance;
+  }
   /* 没有牌面图的牌，名字已经写在牌上，下面不再写一遍。 */
   .fin-pay:has(.fin-face.plain):not(:has(img.fin-face)) > .fin-faces + span {
     display: none;

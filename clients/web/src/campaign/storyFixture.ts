@@ -180,6 +180,8 @@ export const sampleSettlePreview: RewardPreview = {
   resourceGrants: [{ id: "supply-crates", resource: "credits", amount: 100, seat: "p2", heroId: null, chooseHero: null, label: "物资箱", editable: true, crateCount: 2 }],
 };
 
+const sampleNote = "选一名英雄获得这张奖励牌。";
+
 export type SamplePay = "hero" | "card" | "later" | "wait" | "full" | "hand" | "settled" | "none" | "failed" | "manual";
 /**
  * 结束页的几种账（样例页 pay=…）：hero 选给谁、card 几张选一张、later 现在领还是延后、wait 等对方选、full 分完等确认、
@@ -201,10 +203,11 @@ export function samplePay(kind: SamplePay, cards: string[], heroes: HeroEnd[], u
       { id: "g3", resource: "xp" as const, amount: 1, seat: "p1" as const },
     ],
     cardGrants: [
-      { id: "c1", cardDefId: first, count: 1, seat: "p2" as const, ...(open ? { chooseHero: true } : { heroId: heroes[0]?.id }) },
+      { id: "c1", cardDefId: first, count: 1, seat: "p2" as const, ...(kind === "full" ? { note: sampleNote } : {}), ...(open ? { chooseHero: true } : { heroId: heroes[0]?.id }) },
       ...(kind === "card" ? [{ id: "c2", cardDefId: second, count: 1, seat: "p2" as const, options: [first, second, third] }] : []),
       ...(kind === "later" || kind === "full" ? [{ id: "c3", cardDefId: second, count: 1, seat: "p2" as const, ...(kind === "later" ? { mayDefer: true } : { deferred: true }) }] : []),
     ],
+    ...(kind === "full" ? { agendaDrawGrants: [{ seat: "p1" as const, amount: 1, label: "额外议程牌" }, { seat: "p1" as const, amount: 2, label: "守住了灯塔", optional: true }] } : {}),
     earnedVillainUnitDefIds: units.filter((u) => u.side === "p1").slice(0, 1).map((u) => u.id),
   };
   const paid = (extra: number): CampaignSides => ({
@@ -212,7 +215,7 @@ export function samplePay(kind: SamplePay, cards: string[], heroes: HeroEnd[], u
     p2: { values: before.p2.values.map((v) => ({ ...v, value: v.value + (v.resource === "xp" ? 1 : 100 + grants.resourceGrants[1].amount) })), items: extra ? [{ name: "医疗包", count: extra }] : [] },
   });
   const empty = kind === "none";
-  const preview: RewardPreview = { sides: empty ? before : paid(0), ...(empty ? {} : grants), notes: kind === "full" ? sampleStory.result!.rewardPreview!.notes : null, calculations: empty ? null : [{ text: "英雄方 · 任务奖励「信用点」，每名英雄 50 × 2 = 100。" }, { text: "英雄方 · 物资箱 2 个 × 每箱 50 信用点 = 100。" }, { text: "指挥官方 · 任务奖励「影响力」，固定 1。" }] };
+  const preview: RewardPreview = { sides: empty ? before : paid(0), ...(empty ? {} : grants), notes: kind === "full" ? [...sampleStory.result!.rewardPreview!.notes!, sampleNote] : null, calculations: empty ? null : [{ text: "英雄方 · 任务奖励「信用点」，每名英雄 50 × 2 = 100。" }, { text: "英雄方 · 物资箱 2 个 × 每箱 50 信用点 = 100。" }, { text: "指挥官方 · 任务奖励「影响力」，固定 1。" }] };
   const settled = kind === "hand" || kind === "settled";
   const options = kind === "hero" ? heroes.map((h) => ({ id: `hero:${h.id}`, label: h.name })) : kind === "card" ? [first, second, third].map((id) => ({ id: `card:${id}`, label: id })) : kind === "later" ? [{ id: "accept", label: "现在领取" }, { id: "defer", label: "延后到下次任务结算" }] : null;
   return { before, after: settled ? paid(kind === "hand" ? 1 : 0) : null, preview, settled, options, prizeId: kind === "hero" ? first : kind === "later" ? second : null };

@@ -7,7 +7,7 @@ import { reducedMotion } from "../table/moments";
 import { useCardLook } from "./cardLook";
 import { extraNotes, type PayRow } from "./payout";
 import { sideName, storyZh, type MissionResult, type RewardCalculation, type Storybook } from "./story";
-import { Paras, sidesFor, toBody, useConfirm, useEsc, type RewardLines } from "./StoryParts";
+import { Emblem, Paras, sidesFor, toBody, useConfirm, useEsc, type RewardLines } from "./StoryParts";
 import "./bridge-settle.css";
 
 // “指挥舱”的任务结束。接在战斗画面后面：胜负摆在刚才报伤害的地方，下面还是那台机器，键也在原来的位置。
@@ -18,7 +18,7 @@ export type HeroEnd = { id: string; name: string; image?: string | null; fate: s
 /** 轮到自己定的奖励待选：问句、候选，和正在分的是什么。 */
 export type RewardPick = { prompt: string; options: { id: string; label: string }[]; prize: { cardId: string } | { amount: string; label: string } | null; sending: boolean; onPick: (id: string) => void };
 
-type Look = { cards: Map<string, CardDef>; units: Map<string, UnitDef>; heroes: HeroEnd[]; peek: ReturnType<typeof useCardLook>["look"] };
+type Look = { cards: Map<string, CardDef>; units: Map<string, UnitDef>; heroes: HeroEnd[]; book?: Storybook | null; peek: ReturnType<typeof useCardLook>["look"] };
 
 /** 数目从 0 跳到位，跳一次就停。 */
 function Tally({ text }: { text: string }) {
@@ -96,7 +96,21 @@ function Pay({ row: r, look, waitingFor }: { row: PayRow; look: Look; waitingFor
           {(r.count ?? 1) > 1 && <em>×{r.count}</em>}
         </div>
         <span>{r.cardIds.length > 2 ? `${r.cardIds.length} 张里选一张` : r.cardIds.map((id) => zhName(look.cards.get(id) ?? { name: id })).join(" 或 ")}</span>
+        {r.note && <small className="fin-note">{r.note}</small>}
         {later || asking || <To ids={r.heroIds} heroes={look.heroes} />}
+      </li>
+    );
+  if (r.draws)
+    return (
+      <li className={cls}>
+        <div className="fin-faces">
+          <b className="fin-face back">
+            <Emblem book={look.book} seat="p1" className="fin-back" />
+          </b>
+        </div>
+        <span>下次整备多抽 {r.draws} 张议程</span>
+        {r.from && <small>{r.from}</small>}
+        {r.optional && <small>到时候可以不抽</small>}
       </li>
     );
   if (r.unitId) {
@@ -159,7 +173,7 @@ function Team({ rows, look }: { rows: PayRow[]; look: Look }) {
 
 /** 一方的所得：归全队的数目排一排，英雄各自的排一排，牌和单位排一排，地方够就并在一行。 */
 function Pays({ rows, look, waitingFor }: { rows: PayRow[]; look: Look; waitingFor?: string | null }) {
-  const goods = rows.filter((r) => r.cardIds || r.unitId);
+  const goods = rows.filter((r) => r.cardIds || r.draws || r.unitId);
   // 还没定的、手动改过的单独摆，旁边那句话不能丢。
   const own = rows.filter((r) => !goods.includes(r) && !r.state && r.was === undefined && r.heroIds.some((id) => look.heroes.some((h) => h.id === id)));
   const money = rows.filter((r) => !goods.includes(r) && !own.includes(r));
@@ -294,7 +308,7 @@ export function BridgeEnd(props: {
   }, [telling]);
   useEsc(() => (open ? setOpen(null) : onClose()));
   const { look: peek, layer } = useCardLook(seat ?? "p2");
-  const look: Look = { cards, units, heroes, peek };
+  const look: Look = { cards, units, heroes, book, peek };
   // 选中的跟着这一问走，换了下一问就作废。
   const asked = pick ? pick.prompt + pick.options.map((o) => o.id).join() : "";
   const [chosen, setChosen] = useState<{ asked: string; id: string } | null>(null);
@@ -305,8 +319,9 @@ export function BridgeEnd(props: {
   const mood = !w || !seat ? "" : w === seat ? "won" : "lost";
   const colors = Object.fromEntries((["p1", "p2"] as Seat[]).flatMap((s) => (book?.sides[s].color?.trim() ? [[`--${s}`, book.sides[s].color!.trim()]] : [])));
   const tale = [...plot, result.after ? storyZh(result.after) : ""].filter((t) => t.trim());
-  const listed = pay ? [...pay.p1, ...pay.p2].flatMap((r) => r.cardIds ?? []).map((id) => zhName(cards.get(id) ?? { name: id })) : [];
-  const notes = settled || pick || telling ? [] : extraNotes(props.notes ?? [], listed);
+  const rows = pay ? [...pay.p1, ...pay.p2] : [];
+  const listed = rows.flatMap((r) => r.cardIds ?? []).map((id) => zhName(cards.get(id) ?? { name: id }));
+  const notes = settled || pick || telling ? [] : extraNotes(props.notes ?? [], listed, rows.flatMap((r) => r.note ?? []));
   const fold = (what: "math" | "tale", name: string) => (
     <button type="button" className="bt-switch" aria-expanded={open === what} onClick={() => setOpen(open === what ? null : what)}>
       {name}

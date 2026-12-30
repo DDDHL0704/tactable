@@ -89,6 +89,22 @@ test("正在分的是哪一笔：对不上问句的不摆", () => {
   assert.deepEqual(askedGrant({ ...preview, cardGrants: [] }, "确认奖励「100 信用点」", () => ""), { amount: "+100", label: "信用点" });
 });
 
+test("下次整备多抽的议程列给指挥官方，来由只是“额外议程牌”的不重复写", () => {
+  const agendaDrawGrants = [{ seat: "p1", amount: 1, label: "额外议程牌" }, { seat: "p1", amount: 2, label: "守住了灯塔", optional: true }];
+  const pay = payout({ before, preview: { sides: before, agendaDrawGrants } });
+  assert.deepEqual(pay.p1.map((r) => [r.draws, r.from, r.optional]), [[1, undefined, false], [2, "守住了灯塔", true]]);
+  assert.deepEqual(pay.p2, []);
+});
+
+test("奖励牌自己的说明跟着牌走；备注里只去掉这一句，旧存档没有就照文字认", () => {
+  const card = { id: "c1", cardDefId: "lamp", count: 1, seat: "p2", heroId: "a", note: "交给守灯人。" };
+  const pay = payout({ before, preview: { sides: before, cardGrants: [card, { ...card, id: "c2", heroId: "b" }] } });
+  assert.deepEqual(pay.p2.map((r) => [r.note, r.heroIds]), [["交给守灯人。", ["a", "b"]]]);
+  const notes = ["交给守灯人。", "提灯的油下一关还能用。"];
+  assert.deepEqual(extraNotes(notes, ["提灯"], ["交给守灯人。"]), [notes[1]]);
+  assert.deepEqual(extraNotes(notes, ["提灯"]), [notes[0]]);
+});
+
 test("备注：牌已经在账上的说明不再写，别的照留", () => {
   const notes = ["选一名英雄获得「提灯」。", "获得此奖励牌。", "下次整备可以多抽一张议程。"];
   assert.deepEqual(extraNotes(notes, ["提灯"]), [notes[2]]);

@@ -1,5 +1,5 @@
 // 任务结算的账：每一笔从哪来、给谁、多少，一笔只列一次。
-// 服务器逐笔列了的（resourceGrants、cardGrants）照着列；没逐笔列的看前后两份存档差多少；结算时手动改过的单独一笔。
+// 服务器逐笔列了的（resourceGrants、cardGrants、agendaDrawGrants）照着列；没逐笔列的看前后两份存档差多少；结算时手动改过的单独一笔。
 
 import type { CampaignSide, CampaignSides, Seat, TableView, UnitDef } from "../api/types";
 import { faceOf } from "../table/activation";
@@ -21,6 +21,11 @@ export type PayRow = {
   /** 奖励牌。还没定拿哪张时把候选都列出来。 */
   cardIds?: string[];
   count?: number;
+  /** 这张奖励牌怎么发的说明。 */
+  note?: string;
+  /** 下次整备多抽几张议程；optional 是到时候可以不抽。 */
+  draws?: number;
+  optional?: boolean;
   /** 永久取得的单位。 */
   unitId?: string;
   /** 发给哪几名英雄；空的归这一方。 */
@@ -60,7 +65,7 @@ function edits(from: CampaignSide, to: CampaignSide) {
 function merged(rows: PayRow[]): PayRow[] {
   const out = new Map<string, PayRow>();
   for (const r of rows) {
-    const key = r.heroIds.length ? JSON.stringify([r.amount, r.label, r.from, r.cardIds, r.count, r.state]) : r.id;
+    const key = r.heroIds.length ? JSON.stringify([r.amount, r.label, r.from, r.cardIds, r.count, r.note, r.state]) : r.id;
     const had = out.get(key);
     if (had && !had.heroIds.includes(r.heroIds[0])) had.heroIds.push(...r.heroIds);
     else out.set(had ? r.id : key, { ...r, heroIds: [...r.heroIds] });
@@ -114,17 +119,25 @@ export function payout(at: { before: CampaignSides; after?: CampaignSides | null
     });
     const cards = (preview?.cardGrants ?? [])
       .filter((g) => g.seat === seat)
-      .map((g): PayRow => ({ id: g.id, cardIds: g.options ?? [g.cardDefId], count: g.count, heroIds: g.heroId ? [g.heroId] : [], state: g.deferred ? "later" : !final && (g.options || waiting(g)) ? "asking" : undefined }));
+      .map((g): PayRow => ({ id: g.id, cardIds: g.options ?? [g.cardDefId], count: g.count, note: g.note ?? undefined, heroIds: g.heroId ? [g.heroId] : [], state: g.deferred ? "later" : !final && (g.options || waiting(g)) ? "asking" : undefined }));
     const units = seat === "p1" ? (preview?.earnedVillainUnitDefIds ?? []).map((id): PayRow => ({ id: `unit:${id}`, unitId: id, heroIds: [] })) : [];
+    // 来由常常就叫“额外议程牌”，和“多抽几张议程”是一句话，不写第二遍。
+    const draws = (preview?.agendaDrawGrants ?? [])
+      .filter((g) => g.seat === seat)
+      .map((g, i): PayRow => ({ id: `draw:${i}`, draws: g.amount, from: g.label?.includes("议程") ? undefined : (g.label ?? undefined), optional: Boolean(g.optional), heroIds: [] }));
     const other = rest ? rewardLines(credit(before[seat], known, like), rest).map((l, i): PayRow => ({ id: `rest:${i}:${l.label}`, amount: l.delta, label: l.label, heroIds: [] })) : [];
     const byHand = final && planned ? edits(planned, final).map((l, i): PayRow => ({ id: `hand:${i}:${l.label}`, amount: l.delta, label: l.label, heroIds: [], was: "" })) : [];
-    return [...merged(money), ...other, ...byHand, ...merged(cards), ...units].sort((a, b) => Number(a.state === "later") - Number(b.state === "later"));
+    return [...merged(money), ...other, ...byHand, ...merged(cards), ...draws, ...units].sort((a, b) => Number(a.state === "later") - Number(b.state === "later"));
   };
   return { p1: one("p1"), p2: one("p2") };
 }
 
-/** 每张奖励牌都带一句怎么发的说明（“选一名英雄获得某牌”“获得此奖励牌”）。牌已经摆在账上了，这几句就不再写；别的备注原样留着。 */
-export const extraNotes = (notes: string[], listed: string[]) => notes.filter((n) => !listed.length || !(n.includes("奖励牌") || listed.some((name) => n.includes(name))));
+/**
+ * 奖励牌怎么发的说明（“选一名英雄获得某牌”“获得此奖励牌”）也混在备注里，牌摆在账上就不再写；别的备注原样留着。
+ * hung 是已经写在牌下面的那几句，照着去掉；旧存档没有，看文字认。
+ */
+export const extraNotes = (notes: string[], listed: string[], hung: string[] = []) =>
+  hung.length ? notes.filter((n) => !hung.includes(n)) : notes.filter((n) => !listed.length || !(n.includes("奖励牌") || listed.some((name) => n.includes(name))));
 
 /** 服务器这会儿问的是哪一笔（问的顺序和服务器一样）：候选旁边摆出正在分的东西。对不上问句的不摆。 */
 export function askedGrant(preview: RewardPreview | null, prompt: string, cardName: (id: string) => string): { cardId: string } | { amount: string; label: string } | null {
