@@ -885,6 +885,9 @@
     .table.desk:has(.desk-squad.near .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate) .desk-goal:not(.open) {
       max-height: 200px;
     }
+    .table.desk:has(.desk-squad.near .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate) .desk-goal:not(.open) .desk-last > span {
+      -webkit-line-clamp: 1;
+    }
     .table.desk:has(.desk-squad.near .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate) .desk-squad.near {
       max-height: calc(100% - var(--dock-h) - var(--edge) - 216px);
     }
@@ -1391,6 +1394,10 @@
     }
     .table.desk:has(.desk-squad.near .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate) .desk-squad.near {
       max-height: calc(100% - var(--dock-h) - var(--edge) - 154px);
+    }
+    /* 五个人在矮窗口里：没带状态的不写速度和经验，点开详情里有。 */
+    .table.desk:has(.desk-squad.near .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate) .desk-squad.near .desk-mate-more:not(:has(.desk-ails i)) {
+      display: none;
     }
   }
 
