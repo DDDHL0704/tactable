@@ -858,8 +858,8 @@ class Board3D {
    * 换了皮多打两盏灯，跟着镜头转：正面一盏照亮朝着玩家的那一面，背后一盏冷光勾出轮廓，人才看得清脸和枪。
    * 两盏都放得低，平躺的地图只沾到一点。不投影子。
    */
-  private front = new THREE.DirectionalLight(0xfff6ea, 4);
-  private rim = new THREE.DirectionalLight(0x9fd2ea, 2.2);
+  private front = new THREE.DirectionalLight(0xfff6ea, 5);
+  private rim = new THREE.DirectionalLight(0x9fd2ea, 2.8);
   private mapLayer = new THREE.Group();
   private doorLayer = new THREE.Group();
   /** 门上的锁和生命小牌，单独一层：伤害变了只换小牌，不重建地图。 */
