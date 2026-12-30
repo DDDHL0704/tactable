@@ -960,11 +960,13 @@
       font-size: 14px;
       line-height: 1.5;
     }
-    /* 奖励给谁：牌的中文挨在牌右边，不压着下面的英雄。 */
-    .fin-pick.whom {
+    /* 奖励给谁：牌的中文挨在牌右边，不压着下面的英雄。中文长的时候英雄矮一点，不用滚。 */
+    .fin .fin-pick.whom {
       display: grid;
-      grid-template-columns: repeat(6, minmax(0, 1fr));
+      grid-template: auto auto / repeat(6, minmax(0, 1fr));
+      grid-auto-rows: minmax(120px, 160px);
       gap: 0 24px;
+      padding-bottom: 0;
     }
     .whom > p {
       grid-area: 1 / 1 / 2 / -1;
@@ -989,6 +991,7 @@
       grid-column: span 3;
       justify-self: center;
       width: 100%;
+      height: auto;
       margin-bottom: 24px;
     }
     .fin-pick > p {
