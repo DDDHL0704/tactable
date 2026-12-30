@@ -85,7 +85,7 @@ function readInk(el: Element): typeof PLAIN {
     far: amber.getHex(),
     pass: new THREE.Color(`rgb(${cs.getPropertyValue("--reach")})`).lerp(new THREE.Color(0x000000), 0.35).getHex(),
     hp: ["--hp-low", "--hp-mid", "--hp-high"].map(rgb),
-    life: cs.getPropertyValue("--lit").trim(),
+    life: cs.getPropertyValue("--sky").trim(),
     num: cs.getPropertyValue("--font-num"),
   };
 }

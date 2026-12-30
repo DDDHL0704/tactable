@@ -1,7 +1,7 @@
 import type { Figure, Movement } from "../api/types";
 import { combatant, type Lookup } from "./attackPlan";
 import type { Follower } from "./follow";
-import { figureName } from "./labels";
+import { figureName, pieceName } from "./labels";
 import type { LogBatch } from "./logBatches";
 import { isKind } from "./logKind";
 import { Portrait } from "./stageParts";
@@ -22,7 +22,7 @@ export function beatLines(step: LogBatch, { view, units }: Pick<Lookup, "view" |
   const walk = (m: Movement | undefined) => {
     const f = m?.mode === "move" && view.figures.find((x) => x.id === m.figureId);
     const cells = new Set(m?.path.map((p) => `${p.x},${p.y}`)).size - 1;
-    return f && cells > 0 ? `${figureName(f, units)} 移动 ${cells} 格` : null;
+    return f && cells > 0 ? `${pieceName(f, units, view.groups)} 移动 ${cells} 格` : null;
   };
   // 触发了剧情的，剧情窗口会把带来的变化逐条说，这里只留引出它的那几句。
   const story = step.from.findIndex((l) => isKind(l, "story.trigger"));

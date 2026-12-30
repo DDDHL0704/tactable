@@ -134,7 +134,7 @@ test("走路说走了几格，不写坐标；说得出是谁", () => {
   const first = foeView("p1");
   const steps = foeTurn(first);
   const { step } = beatOf(first, steps[0], "p1");
-  assert.deepEqual(beatLines(step, { view: steps[0], units }), ["巡逻兵 1 移动 3 格"]);
+  assert.deepEqual(beatLines(step, { view: steps[0], units }), ["巡逻兵 移动 3 格"]);
   assert.equal(actorOf(step, { view: steps[0], units }).id, "f9");
   const scout = beatOf(steps[3], steps[4], "p1").step;
   assert.equal(actorOf(scout, { view: steps[4], units }).id, "f7");
