@@ -455,12 +455,12 @@
   .desk-free small {
     color: #b8c3c0;
   }
-  /* 名字太长先折成两行，再长才省略；费用不跟着省。 */
+  /* 名字太长先折成两行，再长才省略；费用不跟着省。宽度刚好放下“走某某暗道（1 移动点，受 1 疲劳）”，数字和单位不拆开。 */
   .desk-free .hud-effects button > span {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
-    max-width: 14em;
+    max-width: 17.5em;
     overflow: hidden;
     white-space: normal;
     text-align: left;
@@ -475,7 +475,7 @@
     }
   }
   /* 键多到要再加一行：底座高多少，旁边的队伍就抬多少，不盖住人。各种窗口能放几个不一样，后面分别写。 */
-  .table.desk:has(.desk-free .hud-effects > :nth-child(5)) {
+  .table.desk:has(.desk-free .hud-effects > :nth-child(4)) {
     --dock-h: 190px;
   }
   .desk-keys {
@@ -1454,8 +1454,8 @@
     .table.desk:has(.desk-free .hud-effects > :nth-child(4)) {
       --dock-h: 148px;
     }
-    .table.desk:has(.desk-free .hud-effects > :nth-child(6)) {
-      --dock-h: 180px;
+    .table.desk:has(.desk-free .hud-effects > :nth-child(5)) {
+      --dock-h: 190px;
     }
     .desk-plate {
       gap: 12px;
@@ -1797,7 +1797,7 @@
     .table.desk:has(.desk-free .hud-effects > :nth-child(4)) {
       --dock-h: 278px;
     }
-    .table.desk:has(.desk-free .hud-effects > :nth-child(6)) {
+    .table.desk:has(.desk-free .hud-effects > :nth-child(5)) {
       --dock-h: 328px;
     }
     .desk-keys {
@@ -1915,10 +1915,13 @@
     .table.desk:has(.desk-free .hud-effects > :nth-child(4)) {
       --dock-h: 190px;
     }
-    .table.desk:has(.desk-free .hud-effects > :nth-child(6)) {
-      --dock-h: 240px;
+    .table.desk:has(.desk-free .hud-effects > :nth-child(5)) {
+      --dock-h: 246px;
     }
-    .table.desk:has(.desk-free .hud-effects > :nth-child(6)) .desk-squad.near .desk-mate:not(.now) .desk-mate-more {
+    .table.desk:has(.desk-free .hud-effects > :nth-child(5)) .desk-squad.near {
+      max-height: calc(100% - var(--dock-h) - var(--edge) - 262px);
+    }
+    .table.desk:has(.desk-free .hud-effects > :nth-child(5)) .desk-squad.near .desk-mate:not(.now) .desk-mate-more {
       display: none;
     }
     .desk-squad.far {
