@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { askedGrant, extraNotes, payout } = await vite.ssrLoadModule("/src/campaign/payout.ts");
+const { askedGrant, extraNotes, tellsMore, payout } = await vite.ssrLoadModule("/src/campaign/payout.ts");
 
 const xp = (heroId, value) => ({ name: "经验值", group: heroId, value, resource: "xp", heroId });
 const credits = (value) => ({ name: "信用点", value, resource: "credits" });
@@ -103,6 +103,11 @@ test("奖励牌自己的说明跟着牌走；备注里只去掉这一句，旧�
   const notes = ["交给守灯人。", "提灯的油下一关还能用。"];
   assert.deepEqual(extraNotes(notes, ["提灯"], ["交给守灯人。"]), [notes[1]]);
   assert.deepEqual(extraNotes(notes, ["提灯"]), [notes[0]]);
+});
+
+test("奖励牌的说明：只讲谁拿哪张的不写，有条件、限期的才写", () => {
+  for (const note of ["获得此奖励牌。", "选一名英雄获得「提灯」。", "把这张奖励牌交给守灯人。", "英雄获得守灯人（老兵）作为盟友。"]) assert.equal(tellsMore(note), false, note);
+  for (const note of ["获得这张牌，下一关结束时弃掉。", "天亮以前只能用一次。"]) assert.equal(tellsMore(note), true, note);
 });
 
 test("备注：牌已经在账上的说明不再写，别的照留", () => {

@@ -5,7 +5,7 @@ import { Key } from "../table/BridgeStage";
 import { zhName } from "../table/labels";
 import { reducedMotion } from "../table/moments";
 import { useCardLook } from "./cardLook";
-import { extraNotes, type PayRow } from "./payout";
+import { extraNotes, tellsMore, type PayRow } from "./payout";
 import { sideName, storyZh, type MissionResult, type RewardCalculation, type Storybook } from "./story";
 import { Emblem, Paras, sidesFor, toBody, useConfirm, useEsc, type RewardLines } from "./StoryParts";
 import "./bridge-settle.css";
@@ -96,7 +96,7 @@ function Pay({ row: r, look, waitingFor }: { row: PayRow; look: Look; waitingFor
           {(r.count ?? 1) > 1 && <em>×{r.count}</em>}
         </div>
         <span>{r.cardIds.length > 2 ? `${r.cardIds.length} 张里选一张` : r.cardIds.map((id) => zhName(look.cards.get(id) ?? { name: id })).join(" 或 ")}</span>
-        {r.note && <small className="fin-note">{r.note}</small>}
+        {r.note && tellsMore(r.note) && <small className="fin-note">{r.note}</small>}
         {later || asking || <To ids={r.heroIds} heroes={look.heroes} />}
       </li>
     );

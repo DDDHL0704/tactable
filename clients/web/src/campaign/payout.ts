@@ -132,9 +132,12 @@ export function payout(at: { before: CampaignSides; after?: CampaignSides | null
   return { p1: one("p1"), p2: one("p2") };
 }
 
+/** 奖励牌的说明值不值得写：整句只讲谁拿哪张的，牌名和头像已经说清了，不写；多出条件、限期这类话的才写。 */
+export const tellsMore = (note: string) => !/^[^，；。]*(获得|交给)[^，；。]*。?$/.test(note.trim());
+
 /**
  * 奖励牌怎么发的说明（“选一名英雄获得某牌”“获得此奖励牌”）也混在备注里，牌摆在账上就不再写；别的备注原样留着。
- * hung 是已经写在牌下面的那几句，照着去掉；旧存档没有，看文字认。
+ * hung 是牌自己带的那几句，照着去掉；旧存档没有，看文字认。
  */
 export const extraNotes = (notes: string[], listed: string[], hung: string[] = []) =>
   hung.length ? notes.filter((n) => !hung.includes(n)) : notes.filter((n) => !listed.length || !(n.includes("奖励牌") || listed.some((name) => n.includes(name))));
