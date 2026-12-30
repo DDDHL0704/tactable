@@ -478,7 +478,7 @@ internal sealed partial class BoardActions
             if (other is null)
                 return [];
             return MissionOptions(geometry, actor, target, new(target.Id, InteractionTargetKind.Figure, OccupiedCells(board, other)),
-                null, InteractWithFigure, $"互动：{other.Label}", strict, other) ?? [];
+                null, InteractWithFigure, $"互动：{GroupDisplay.InSentence(room, board, other, seat)}", strict, other) ?? [];
         }
 
         if (target.Kind != "token")
@@ -859,7 +859,7 @@ internal sealed partial class BoardActions
             // 掷骰前才付款。续跑威胁待选时保留决定，之后只扣一次。
             figure = FigureDamage.ChangeStrain(context, figure.Id, StrainMode.Pay, paid.Cost);
             candidate = candidate with { PaidSuccesses = checked(candidate.PaidSuccesses + paid.Successes) };
-            context.Log(CheckStrainBonusChoice, $"{figure.Label} 承受 {paid.Cost} 点疲劳，检定增加 {paid.Successes} 个成功", seat,
+            context.Log(CheckStrainBonusChoice, $"{GroupDisplay.InSentence(room, board, figure)}承受 {paid.Cost} 点疲劳，检定增加 {paid.Successes} 个成功", seat,
                 changes: context.TakeChanges(figure.Id));
         }
         ApplyInteraction(context, figure, selected, candidate, action);
@@ -914,7 +914,7 @@ internal sealed partial class BoardActions
         if (candidate.Rule.ResultActionId == InteractWithClosedDoor)
         {
             context.Story!.RecordDoorInteraction(door!.Id, figure, seat);
-            context.Log("interact", $"{figure.Label} 与 {DoorLabel.ForLog(room, board, door)} 互动",
+            context.Log("interact", $"{GroupDisplay.InSentence(room, board, figure)}与 {DoorLabel.ForLog(room, board, door)} 互动",
                 changes: [new("interact", DoorId: door.Id, SourceFigureId: figure.Id)]);
         }
         else if (candidate.Rule.ResultActionId == OpenDoor)
@@ -932,7 +932,7 @@ internal sealed partial class BoardActions
             if (!board.ControlFlips.Add(seat))
                 throw new OperationError("本轮已翻过计分标记");
             board.Tokens[board.Tokens.IndexOf(token)] = token with { FaceUp = !token.FaceUp };
-            context.Log("interact", $"{figure.Label} 翻转了{token.Label}",
+            context.Log("interact", $"{GroupDisplay.InSentence(room, board, figure)}翻转了{token.Label}",
                 changes: [new("interact", TokenId: token.Id, SourceFigureId: figure.Id)]);
         }
         else if (candidate.Rule.ResultActionId == ClaimSupply)
@@ -949,14 +949,14 @@ internal sealed partial class BoardActions
             var region = MissionInteractions.Region(room, board, selected.Target.Id)
                 ?? throw new OperationError("互动区域已不可用");
             cells = RegionCells(region);
-            context.Log("interact", $"{figure.Label} 与 {region.NameZh ?? region.Name} 互动");
+            context.Log("interact", $"{GroupDisplay.InSentence(room, board, figure)}与 {region.NameZh ?? region.Name} 互动");
         }
         else if (candidate.Rule.ResultActionId == InteractWithFigure)
         {
             var other = board.Figures.Find(item => item.Id == selected.Target.Id)!;
             context.Story?.InteractWithFigure(other.Id, figure, seat);
             var figureAudience = FigureDamage.Audience(board, other.Id);
-            context.Log("interact", $"{figure.Label} 与 {other.Label} 互动", figureAudience,
+            context.Log("interact", $"{GroupDisplay.InSentence(room, board, figure, figureAudience)}与{GroupDisplay.InSentence(room, board, other, figureAudience)}互动", figureAudience,
                 changes: [new("interact", other.Id, SourceFigureId: figure.Id)]);
             if (candidate.Rule.Check?.DamagePerSuccess is { } perSuccess && testSuccesses is > 0)
             {
@@ -964,7 +964,7 @@ internal sealed partial class BoardActions
                 var damage = FigureDamage.SufferedDamage(board, other, room.Package, amount, fromInteractionCheck: true);
                 if (damage > 0)
                 {
-                    context.Log("interact.damage", $"{other.Label} 受到 {damage} 点检定伤害", figureAudience,
+                    context.Log("interact.damage", $"{GroupDisplay.InSentence(room, board, other)}受到 {damage} 点检定伤害", figureAudience,
                         changes: [new("damage", other.Id, Amount: damage, SourceFigureId: figure.Id)]);
                     FigureDamage.ApplyDamage(context, other.Id, damage, figureAudience, fromInteractionCheck: true, reported: true);
                 }
@@ -973,7 +973,7 @@ internal sealed partial class BoardActions
         else
         {
             var token = RequireInteractionToken(selected.Target.Id);
-            var text = context.Story?.Interact(token.Id, figure.Id, seat) ?? $"{figure.Label} 与 {TokenLabel(token)} 互动";
+            var text = context.Story?.Interact(token.Id, figure.Id, seat) ?? $"{GroupDisplay.InSentence(room, board, figure)}与 {TokenLabel(token)} 互动";
             context.Log("interact", text, audience,
                 changes: [new("interact", TokenId: token.Id, SourceFigureId: figure.Id)]);
         }
@@ -1063,7 +1063,7 @@ internal sealed partial class BoardActions
         var context = InteractionBatch;
         var audience = TokenInteractionAudience(token.Id);
         var text = context.Story?.Interact(token.Id, figure.Id, seat, pickup: true)
-            ?? $"{figure.Label} 拾取 {TokenLabel(token)}";
+            ?? $"{GroupDisplay.InSentence(room, board, figure)}拾取 {TokenLabel(token)}";
         context.Log(PickUp, text, audience,
             changes: [new("interact", TokenId: token.Id, SourceFigureId: figure.Id)]);
         SkirmishCarry.LoseMovement(context, figure, token);
@@ -1284,9 +1284,8 @@ internal sealed partial class BoardActions
         var card = story.ClaimSupplyCrate(crate.Id, claim.FigureId, seat, discardCrate, selectedCardId);
         context.MarkTokenRemovalRecorded(crate.Id);
         var figure = board.Figures.Single(item => item.Id == claim.FigureId);
-        var hero = board.Groups.Single(group => group.Id == figure.GroupId);
         var action = discardCrate ? "弃置物资箱并抽取补给牌" : "领取物资箱";
-        context.Log(ClaimSupply, $"{hero.Label} {action}，获得「{CampaignSupply.Name(room, card)}」",
+        context.Log(ClaimSupply, $"{GroupDisplay.InSentence(room, board, figure)}{action}，获得「{CampaignSupply.Name(room, card)}」",
             changes: [new("interact", TokenId: crate.Id, SourceFigureId: figure.Id),
                 new("token.remove", TokenId: crate.Id, SourceFigureId: figure.Id)]);
         var hookStart = context.AppendedHookIndex;
@@ -1624,7 +1623,7 @@ internal sealed partial class BoardActions
         }
 
         var figure = FigureDamage.ChangeStrain(context, state.Selection.FigureId, StrainMode.Pay, state.Cost);
-        context.Log(CheckStrainRerollChoice, $"{figure.Label} 承受 {state.Cost} 点疲劳以重掷检定骰",
+        context.Log(CheckStrainRerollChoice, $"{GroupDisplay.InSentence(context.Room, context.Board, figure)}承受 {state.Cost} 点疲劳以重掷检定骰",
             changes: context.TakeChanges(figure.Id));
         actions.AskInteractionDieReroll(state);
     }
@@ -1734,7 +1733,7 @@ internal sealed partial class BoardActions
             ? $"部分成功，保留 {result.RetainedSuccesses} 点" : "失败";
         var adjustment = check.Penalty > 0 ? $"，本次扣 {check.Penalty} 点" : "";
         var successes = automatic is { } count ? $"自动取得 {count} 点" : $"掷出 {result.RolledSuccesses} 点";
-        context.Log("interact.test", $"{figure.Label} 检定「{AttributeNames.Display(attribute)}」{successes}{adjustment}，累计 {result.TotalSuccesses}/{check.RequiredSuccesses}，{outcome}", seat,
+        context.Log("interact.test", $"{GroupDisplay.InSentence(room, board, figure)}检定「{AttributeNames.Display(attribute)}」{successes}{adjustment}，累计 {result.TotalSuccesses}/{check.RequiredSuccesses}，{outcome}", seat,
             kind: "check.result", rollId: rollId);
     }
 

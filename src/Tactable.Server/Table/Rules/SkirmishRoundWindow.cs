@@ -91,7 +91,7 @@ internal sealed partial class RuleBatchContext
         foreach (var hook in abilities)
         {
             var state = EffectRuntime.Prepare(this, hook)!;
-            options.Add(OrderOption(state, options.Count));
+            options.Add(OrderOption(state, options.Count, window.Seat));
             optional &= CanSkip(state);
         }
         options.AddRange(CommandOffer.List(cards).Where(o => o.Id != EffectRuntime.Skip));

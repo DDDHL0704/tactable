@@ -162,7 +162,7 @@ internal sealed partial class BoardActions
             if (candidates.Length > 1)
             {
                 var owner = displaced.Owner is "p1" or "p2" ? displaced.Owner : mover.Owner;
-                context.Ask(owner, MassivePushChoice, $"为 {displaced.Label} 选择最近的空位",
+                context.Ask(owner, MassivePushChoice, $"为 {GroupDisplay.InSentence(context.Room, context.Board, displaced, owner)}选择最近的空位",
                     candidates.Select(candidate => candidate.Option()).ToArray(), MassivePushChoice, JsonSerializer.SerializeToElement(move, JsonSerializerOptions.Web),
                     figureId: displaced.Id);
                 return;
@@ -197,7 +197,7 @@ internal sealed partial class BoardActions
             board.Figures[index] = figure with { X = end.Cell.X, Y = end.Cell.Y, W = end.W, H = end.H };
             var pushed = placement.Placement is null;
             FigureConditionHooks.NotifyMovementPath(context, figure, [end.Cell], pushed ? "push" : "place", [end]);
-            context.Log(MassivePushChoice, $"{(pushed ? "推离" : "放置")} {figure.Label} 到 {CellLabel.For(placement.Cell.X, placement.Cell.Y)}",
+            context.Log(MassivePushChoice, $"{(pushed ? "推离" : "放置")} {GroupDisplay.InSentence(context.Room, context.Board, figure)}到 {CellLabel.For(placement.Cell.X, placement.Cell.Y)}",
                 StoryVisibility.CanSeeFigure(board, figure.Id, null) ? null : "p1",
                 pushed ? MovementView.Travel(figure, [end.Cell], [end], true, null)
                     : MovementView.Place(figure, board.Figures[index]));
@@ -219,7 +219,7 @@ internal sealed partial class BoardActions
         if (move.Inserted is not null)
             move.Inserted.CompleteMove(context, mover, move.Report);
         else if (move.Report is { } report)
-            context.Log("figure.move", $"移动 {GroupDisplay.Figure(board, mover)}{report.RouteText()}{report.CostText()}",
+            context.Log("figure.move", $"移动 {GroupDisplay.InSentence(context.Room, board, mover)}{report.RouteText()}{report.CostText()}",
                 StoryVisibility.CanSeeFigure(board, mover.Id, null) ? null : mover.Owner, report);
     }
 
@@ -229,7 +229,7 @@ internal sealed partial class BoardActions
             throw new OperationError("棋子没有可推离的空位");
         StopMovement(context.Board, mover);
         move.Inserted?.CompleteMove(context, mover);
-        context.Log(MassivePushChoice, $"{mover.Label} 留在原位，目标底座无法完成推离",
+        context.Log(MassivePushChoice, $"{GroupDisplay.InSentence(context.Room, context.Board, mover)}留在原位，目标底座无法完成推离",
             StoryVisibility.CanSeeFigure(context.Board, mover.Id, null) ? null : "p1");
     }
 

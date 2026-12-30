@@ -3072,7 +3072,7 @@ public sealed class EffectRuntimeTests
         Assert.Equal((1, 1), (room.Board.Figures[0].X, room.Board.Figures[0].Y));
         Assert.DoesNotContain(batch.Choice!.Options, option => option.Id == "cell:2:1");
         Assert.Contains(batch.Choice.Options, option => option.Id.StartsWith("cell:", StringComparison.Ordinal));
-        Assert.Equal("选择把 演习英雄 1（第 2 组） 放到哪一格", batch.Choice.Prompt);
+        Assert.Equal("选择把演习英雄 1（第 2 组）放到哪一格", batch.Choice.Prompt);
 
         var areaEffect = Effect("area-practice", "scenario", "supplies", RuleTiming.ActivationStart,
             """{"type":"blast","target":{"kind":"playerChoice","objectKind":"space"},"radius":1,"amount":1}""")
@@ -6441,11 +6441,11 @@ public sealed class EffectRuntimeTests
         Check(await red.Apply(new { type = "activation.start", groupId = group.Id }, token));
         Check(await red.Apply(new { type = "activation.end" }, token));
 
-        static void Check(TableView view)
+        void Check(TableView view)
         {
             Assert.Null(view.Action.Choice);
-            var label = Assert.Single(view.Figures).Label;
-            var report = Assert.Single(view.Log, entry => entry.Seq == view.Seq && entry.Text.Contains($"选择了「{label}"));
+            Assert.Equal(group.FigureIds[0], Assert.Single(view.Figures).Id);
+            var report = Assert.Single(view.Log, entry => entry.Seq == view.Seq && entry.Text.Contains($"选择了「{group.Label}」"));
             Assert.Contains("没有变化", report.Text);
         }
     }
@@ -12214,9 +12214,8 @@ public sealed class EffectRuntimeTests
         {
             Assert.Equal("effect", view.Action.Choice?.Kind);
             Assert.Equal(0, Threat(view));
-            var payer = view.Figures.Single(figure => figure.Id == attacker);
             var pay = Assert.Single(view.Action.Choice!.Options!, option => option.Id == "pay");
-            Assert.Equal($"{payer.Label}支付 2 点疲劳（0 → 2/2）", pay.Label);
+            Assert.Equal($"{actor.Label}支付 2 点疲劳（0 → 2/2）", pay.Label);
             Assert.Contains(view.Action.Choice.Options!, option => option.Id == "@skip");
             var other = await guard.View(item => item.Seq == view.Seq && item.Action.WaitingFor == "p2", token);
             Assert.Null(other.Action.Choice?.Options);

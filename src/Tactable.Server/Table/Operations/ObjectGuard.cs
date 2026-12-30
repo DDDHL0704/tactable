@@ -71,7 +71,7 @@ internal sealed partial class BoardActions
             var hero = FigureDamage.RequireFigure(board, guard.Heroes[guard.Index - 1]);
             var tokens = board.Groups.Single(g => g.Id == hero.GroupId).ActivationTokens;
             var reduction = Math.Min(tokens, guard.Damage);
-            context.Log(GuardObject, $"{GroupDisplay.Figure(board, hero)} 检定成功，物件伤害减少 {reduction} 点。", guard.Audience);
+            context.Log(GuardObject, $"{GroupDisplay.InSentence(context.Room, board, hero)}检定成功，物件伤害减少 {reduction} 点。", guard.Audience);
             guard = guard with { Damage = guard.Damage - reduction };
         }
 

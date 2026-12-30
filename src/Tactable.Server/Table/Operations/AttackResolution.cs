@@ -295,7 +295,7 @@ internal sealed partial class BoardActions
                 {
                     SurgeCost = ability.Cost,
                     Preview = next?.SummaryZh,
-                    Source = source is null ? null : ChoiceSource.Of(rules, source)
+                    Source = source is null ? null : ChoiceSource.Of(rules, source, seat)
                 };
             }), new(Pass, "结束花费")], SurgeChoice);
     }

@@ -61,7 +61,13 @@ public sealed class StorySampleTests
         Assert.Equal("到补给站找回遗失的补给箱。", joined.Story?.Briefing.TextZh);
         Assert.Equal("暗面标记", Assert.Single(joined.Tokens).Label);
         Assert.Equal(3, joined.Groups.Count);
-        var scout = joined.Figures.Single(figure => figure.Label == "侦察员 1");
+        static FigureView Scout(TableView view)
+        {
+            var group = view.Groups.Single(group => group.UnitDefId == "scout");
+            return view.Figures.Single(figure => figure.Id == group.FigureIds[0]);
+        }
+        var scout = Scout(joined);
+        Assert.Equal("侦察员 1", scout.Label);
         Assert.Equal((0, 2), (scout.X, scout.Y));
         var porter = joined.Figures.Single(figure => figure.UnitDefId == "porter");
         Assert.Equal((0, 3), (porter.X, porter.Y));
@@ -125,7 +131,7 @@ public sealed class StorySampleTests
             Assert.Equal("p1", sideOfficer.You);
             Assert.Equal("p2", sideStart.You);
             Assert.Equal(2, sideStart.Story?.MissionNo);
-            await hero.Apply(new { type = "token.interact", tokenId = Assert.Single(sideStart.Tokens).Id, figureId = sideStart.Figures.Single(figure => figure.Label == scout.Label).Id }, token);
+            await hero.Apply(new { type = "token.interact", tokenId = Assert.Single(sideStart.Tokens).Id, figureId = Scout(sideStart).Id }, token);
             await hero.Apply(new { type = "round.end" }, token);
             var sideEnd = await officer.Apply(new { type = "round.statusDone" }, token);
             Assert.Equal("online", sideEnd.Story?.Result?.Id);

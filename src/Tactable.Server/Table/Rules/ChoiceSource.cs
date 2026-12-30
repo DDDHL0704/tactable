@@ -19,15 +19,15 @@ internal sealed record ChoiceSource(ChoiceSourceView Shown, string? Audience = n
             ? ability : $"{source.Label}「{ability}」";
     }
 
-    internal static ChoiceSourceView Of(RuleBatchContext rules, ActiveEffect effect)
+    internal static ChoiceSourceView Of(RuleBatchContext rules, ActiveEffect effect, string? seat = null)
     {
         var source = effect.Definition.Source;
         return source.Kind switch
         {
             "card" => Card(rules.Room.Package, source.Ref),
-            // 同一种单位可能在场好几枚，名称带上编号。
+            // 待选按答题席可见的在场组区分同名，公开记录只看公开组。
             "unit" => new("unit", source.Ref, rules.Board.Figures.Find(figure => figure.Id == effect.FigureId) is { } figure
-                ? GroupDisplay.Figure(rules.Board, figure) : effect.Label) { Ability = effect.AbilityName },
+                ? GroupDisplay.InSentence(rules.Room, rules.Board, figure, seat) : effect.Label) { Ability = effect.AbilityName },
             "condition" => new("condition", source.Ref, FigureConditionHooks.ConditionName(rules.Room.Package, source.Ref)),
             _ => Mission(rules.Room).Shown
         };

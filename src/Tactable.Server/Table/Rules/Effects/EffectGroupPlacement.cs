@@ -139,8 +139,8 @@ internal sealed partial class EffectExecution
             var candidates = StoryPlacement.Fits(rules.Room, planned, nearest, null, [origin], figure,
                 measureFootprint: true);
             var selectedCells = placed.Select(item => new Cell(item.X!.Value, item.Y!.Value)).ToArray();
-            if (PickFit($"place:{figure.Id}", figure.W, candidates, $"选择 {GroupDisplay.Figure(Board, figure)} 的落点",
-                new(figure.Id, GroupDisplay.Figure(Board, figure), index + 1, figures.Length, selectedCells))
+            if (PickFit($"place:{figure.Id}", figure.W, candidates, $"选择 {GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}的落点",
+                new(figure.Id, GroupDisplay.InSentence(rules.Room, Board, figure, Seat), index + 1, figures.Length, selectedCells))
                 is not { } fit)
                 return;
             var moved = fit.Orient(figure) with { X = fit.Cell.X, Y = fit.Cell.Y };
@@ -189,11 +189,11 @@ internal sealed partial class EffectExecution
     {
         var candidates = AdjacentReinforcements().ToArray();
         var options = candidates.Select(item => new ChoiceOptionView(item.Figure.Id,
-            GroupDisplay.Figure(Board, item.Figure))).ToArray();
+            GroupDisplay.InSentence(rules.Room, Board, item.Figure, Seat))).ToArray();
         if (Pick("reinforceFigure", options, "选择要增援的已击败棋子") is not { } id)
             return;
         var (figure, cells) = candidates.Single(item => item.Figure.Id == id);
-        var label = GroupDisplay.Figure(Board, figure);
+        var label = GroupDisplay.InSentence(rules.Room, Board, figure, Seat);
         if (PickFit("reinforceCell", figure.W, cells, $"选择 {label} 的同组相邻格", new(id, label, 1, 1, [])) is not { } fit)
             return;
         var cell = fit.Cell;
@@ -241,7 +241,7 @@ internal sealed partial class EffectExecution
         var points = DefeatedDeploymentPoints(figure).ToArray();
         if (PickCell("redeployPoint", points.Select(item => item.Point).ToArray(), "选择部署点") is not { } point)
             return;
-        var label = GroupDisplay.Figure(Board, figure);
+        var label = GroupDisplay.InSentence(rules.Room, Board, figure, Seat);
         if (PickFit("redeployCell", figure.W, points.Single(item => item.Point == point).Cells, $"选择 {label} 的落点",
                 new(figure.Id, label, 1, 1, [])) is not { } fit)
             return;
@@ -353,7 +353,7 @@ internal sealed partial class EffectExecution
         {
             var cells = BoardActions.FreeDeploymentCells(rules.Room, planned, figure, figures.Length - index - 1, origin);
             if (PickFit($"freeDeploy:{figure.Id}", figure.W, cells, "选择部署格",
-                new(figure.Id, GroupDisplay.Figure(Board, figure), index + 1, figures.Length, [.. selected]),
+                new(figure.Id, GroupDisplay.InSentence(rules.Room, Board, figure, Seat), index + 1, figures.Length, [.. selected]),
                 choosingSeat: "p1") is not { } fit)
                 return;
             var cell = fit.Cell;

@@ -542,14 +542,14 @@ public sealed class StoryEngineTests
         Assert.Equal($"{first.Label}（第 1 组）", first.DisplayLabel);
         Assert.Equal($"{second.Label}（第 2 组）", second.DisplayLabel);
         var figures = new[] { first, second };
-        var moving = Assert.Single(figures, figure => pending.Action.Choice.Prompt == $"{figure.DisplayLabel} 可以插入行动");
-        Assert.Equal(moving.Id, pending.Action.Choice.FigureId);
+        var moving = Assert.Single(figures, figure => figure.Id == pending.Action.Choice.FigureId);
+        Assert.Equal($"{moving.DisplayLabel}可以插入行动", pending.Action.Choice.Prompt);
         var waiting = Assert.Single(figures, figure => figure.Id != moving.Id);
         var optionId = pending.Action.Choice.Options!.First(option => option.Id.StartsWith("cell:")).Id;
         var coordinates = optionId.Split(':');
         var next = await guard.Apply(new { type = "choice.resolve", choiceId = pending.Action.Choice.Id,
             optionId, seq = pending.Seq, requestId = "patrol" }, token);
-        Assert.Equal($"{waiting.DisplayLabel} 可以插入行动", next.Action.Choice!.Prompt);
+        Assert.Equal($"{waiting.DisplayLabel}可以插入行动", next.Action.Choice!.Prompt);
         Assert.Equal(waiting.Id, next.Action.Choice.FigureId);
         Assert.Contains(next.Log, entry => entry.Seq == pending.Seq
             && entry.Text.Contains($"移动 {moving.DisplayLabel}") && entry.Movement?.FigureId == moving.Id);
@@ -1553,7 +1553,7 @@ public sealed class StoryEngineTests
             Assert.Null(evacuated.Y);
             Assert.True(evacuated.Evacuated);
             Assert.Equal(first.Round, evacuated.EvacuatedRound);
-            Assert.Contains(first.Log, entry => entry.Seq == first.Seq && entry.Text.Contains($"撤离 {evacuated.Label}"));
+            Assert.Contains(first.Log, entry => entry.Seq == first.Seq && entry.Text.Contains($"撤离 {initial.Groups.Single(g => g.Id == evacuated.GroupId).Label}"));
             Assert.Null(first.Story!.Result);
         }
 

@@ -13,6 +13,44 @@ namespace Tactable.Server.Tests;
 public sealed class FigureWiringTests
 {
     [Fact]
+    public async Task GroupDisplayCountsOnlyVisibleNamesOnTheBoardAcrossBothSeats()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var single = package.Units.First(u => u.Figures == 1);
+        var pair = package.Units.First(u => u.Figures == 2);
+        var guard = new FigureView("a1", "a", "p2", single.Id, "警卫 1", 1, 2, 1, 1, 0, 0, [], [], false);
+        var other = guard with { Id = "b1", GroupId = "b", Owner = "p1", X = 2 };
+        var scout = guard with { Id = "c1", GroupId = "c", UnitDefId = pair.Id, Label = "巡逻队 1", X = 3 };
+        var board = new BoardState(package.Maps[0], 1, "p2")
+        {
+            Story = new("training", "supplies", 1),
+            Groups = [new("a", "p2", single.Id, "警卫", false, ["a1"]),
+                new("b", "p1", single.Id, "警卫", false, ["b1"]),
+                new("c", "p2", pair.Id, "巡逻队", false, ["c1", "c2"])],
+            Figures = [guard, scout, scout with { Id = "c2", Label = "巡逻队 2", X = null, Y = null, Defeated = true }]
+        };
+        var room = new RoomState("room", "code", "训练场", "campaign", package, "supplies", DateTimeOffset.UtcNow, [], board);
+        string Name(string? seat = null) => GroupDisplay.InSentence(room, board, guard, seat);
+
+        Assert.Equal("巡逻队 1", GroupDisplay.InSentence(room, board, scout));
+        Assert.Equal("警卫", Name());
+        board.Story.UnrevealedReserveGroups.Add("b", ["b1"]);
+        board.Figures.Add(other);
+        Assert.Equal("警卫", Name());
+        Assert.Equal("警卫", Name("p2"));
+        Assert.Equal("警卫 1", Name("p1"));
+        board.Story.UnrevealedReserveGroups.Clear();
+        Assert.Equal("警卫 1", Name());
+        Assert.Equal(Name(), Name("p1"));
+        Assert.Equal(Name(), Name("p2"));
+        board.Figures[^1] = other with { X = null, Y = null };
+        Assert.Equal("警卫", Name());
+        Assert.Equal("警卫 1", GroupDisplay.Figure(board, guard));
+    }
+
+    [Fact]
     public async Task DeferredPriorityOnlyRestrictsTheOwnersReadyGroupsUntilRecovery()
     {
         await using var app = new TactableApp();

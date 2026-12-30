@@ -53,7 +53,7 @@ internal sealed partial class RuleBatchContext
                 continue;
             }
 
-            var option = OrderOption(candidate, options.Count);
+            var option = OrderOption(candidate, options.Count, chooser);
             options.Add(candidate.Source.Seat == chooser ? BoardActions.WithAttackHint(this, candidate, option) : option);
             optional &= CanSkip(candidate);
             positions.Add(i);
@@ -89,16 +89,16 @@ internal sealed partial class RuleBatchContext
         return execution.CanStart() && execution.CanPayPreviewCosts();
     }
 
-    private ChoiceOptionView OrderOption(EffectContinuation state, int index)
+    private ChoiceOptionView OrderOption(EffectContinuation state, int index, string chooser)
     {
         var source = state.Source;
         var label = source.PromptLabel;
         if (Board.Figures.Find(item => item.Id == source.FigureId) is { } figure)
-            label = $"{GroupDisplay.Figure(Board, figure)} · {label}";
+            label = $"{GroupDisplay.InSentence(Room, Board, figure, chooser)} · {label}";
         // 点选会直接代答开头的确认。把后果放在提示之前，避免窄屏截掉。
         if (EffectRuntime.HasOptionalStart(state) && state.Steps.Any(step => DefeatsSelf(step.Operation)))
             label = $"立即自毁 · {label}";
-        return new(index.ToString(CultureInfo.InvariantCulture), label) { Source = ChoiceSource.Of(this, source) };
+        return new(index.ToString(CultureInfo.InvariantCulture), label) { Source = ChoiceSource.Of(this, source, chooser) };
     }
 
     private static bool DefeatsSelf(Content.EffectOp operation)

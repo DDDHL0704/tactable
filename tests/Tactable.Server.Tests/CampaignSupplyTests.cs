@@ -419,7 +419,7 @@ public sealed class CampaignSupplyTests
         Assert.True(drawn.FaceUp);
         Assert.Contains(HeroZone(publicView).Cards, card => card.Supply == true);
         Assert.Contains(publicView.Log, entry => entry.Text.Contains("急修包"));
-        Assert.Contains(claimed.Log, entry => entry.Text.Contains("巡线员 领取物资箱"));
+        Assert.Contains(claimed.Log, entry => entry.Text.Contains("巡线员领取物资箱"));
         Assert.Equal(2, claimed.Trackers.Single(tracker => tracker.Id == "threat").Value);
 
         Assert.False((await game.Hero.Do(claim, token)).Ok);

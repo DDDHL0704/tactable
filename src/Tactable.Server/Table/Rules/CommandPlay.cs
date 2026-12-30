@@ -255,7 +255,7 @@ internal static partial class CommandPlay
         var physical = HandCard(rules, Zone(rules, source.Seat, "hand"), source.CardId!)!;
         var card = WithCopies(rules, [physical]).First(c => c.DefId == source.Definition.Source.Ref);
         ChoiceOptionView[] users = source.CommandUsers is { } ids
-            ? [.. ids.Select(id => new ChoiceOptionView(id, GroupDisplay.Figure(rules.Board, rules.Board.Figures.Single(f => f.Id == id))))]
+            ? [.. ids.Select(id => new ChoiceOptionView(id, GroupDisplay.InSentence(rules.Room, rules.Board, rules.Board.Figures.Single(f => f.Id == id))))]
             : [new("play", "打出")];
         return new(card, source.Label, users, source.CommandUsers is not null);
     }

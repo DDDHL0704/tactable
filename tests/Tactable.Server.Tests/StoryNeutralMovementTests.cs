@@ -161,8 +161,10 @@ public sealed class StoryNeutralMovementTests
                 : "符合条件的 1 枚棋子获得 2 点移动点（因相邻的指挥官方棋子扣减 2 点）", summary);
         else
         {
-            Assert.Contains($"{neutrals.Single(f => f.Y == 4).Label}获得 2 点移动点（因相邻的指挥官方棋子扣减 2 点）", summary);
-            Assert.Contains($"{neutrals.Single(f => f.Y == 6).Label}获得 3 点移动点（因相邻的指挥官方棋子扣减 1 点）", summary);
+            var upper = neutrals.Single(f => f.Y == 4);
+            var lower = neutrals.Single(f => f.Y == 6);
+            Assert.Contains($"{upper.DisplayLabel ?? upper.Label}获得 2 点移动点（因相邻的指挥官方棋子扣减 2 点）", summary);
+            Assert.Contains($"{lower.DisplayLabel ?? lower.Label}获得 3 点移动点（因相邻的指挥官方棋子扣减 1 点）", summary);
         }
         var hidden = await officer.View(view => view.Seq == pending.Seq, token);
         Assert.Null(hidden.Action.Choice?.Options);

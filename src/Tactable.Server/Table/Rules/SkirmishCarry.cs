@@ -81,7 +81,7 @@ internal static class SkirmishCarry
         if (lost <= 0)
             return;
         board.ActionState = board.ActionState with { MovementPoints = board.ActionState.MovementPoints - lost };
-        rules.Log("token.pickup", $"{GroupDisplay.Figure(board, figure)} 因拾取标记失去 {lost} 点移动", FigureDamage.Audience(board, figure.Id));
+        rules.Log("token.pickup", $"{GroupDisplay.InSentence(rules.Room, board, figure)}因拾取标记失去 {lost} 点移动", FigureDamage.Audience(board, figure.Id));
     }
 
     // 拾取、转交、掉落和移除都可能改变生命。统一在每步结算后核对，失去加成后伤害够了就按现有流程击败。

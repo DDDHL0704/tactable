@@ -401,7 +401,7 @@ public sealed class StoryMapStageTests
         var wide = group.Figures.Single(figure => figure.W == 2).Id;
         var figures = group.Figures.Where(figure => figure.W == 1).Select(figure => figure.Id).ToArray();
         var wideMoved = await officer.Apply(new { type = "figure.move", figureId = wide, x = 6, y = 1, reason = "补记剧本布置" }, cancellation);
-        Assert.EndsWith($"手动修正 {group.Figures.Single(figure => figure.Id == wide).Label}，理由：补记剧本布置",
+        Assert.EndsWith($"手动修正 {group.Groups.Single(g => g.FigureIds.Contains(wide)).Label}，理由：补记剧本布置",
             wideMoved.Log[^1].Text);
         Assert.Equal(wide, wideMoved.Log[^1].Movement!.FigureId);
         Assert.True(wideMoved.Log[^1].Movement!.Path[^1] is { X: 6, Y: 1 });

@@ -145,7 +145,7 @@ internal static partial class CommandPlay
         else
             foreach (var figure in rules.Board.Figures)
                 if (EligibleForCard(rules, seat, figure.Id, card, def) && Matches(figure.Id))
-                    yield return new(figure.Id, GroupDisplay.Figure(rules.Board, figure));
+                    yield return new(figure.Id, GroupDisplay.InSentence(rules.Room, rules.Board, figure));
 
         bool Matches(string? figureId)
         {

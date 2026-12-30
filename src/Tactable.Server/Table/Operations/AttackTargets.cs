@@ -362,11 +362,11 @@ internal sealed partial class BoardActions
             var figure = Find(board.Figures.Where(figure => StoryVisibility.CanSeeGroup(board, figure.GroupId, seat)),
                 target.Id, figure => figure.Id, "目标棋子");
             if (!IsAttackFigure(figure))
-                return new(target, GroupDisplay.Figure(board, figure), [], "目标棋子不在场");
+                return new(target, GroupDisplay.InSentence(room, board, figure), [], "目标棋子不在场");
             if (figure.IsIncapacitated)
-                return new(target, GroupDisplay.Figure(board, figure), [], "不能攻击失去行动能力的棋子");
+                return new(target, GroupDisplay.InSentence(room, board, figure), [], "不能攻击失去行动能力的棋子");
             if (!FigureRules.CanBeAttackTarget(board, figure, attacker.Owner))
-                return new(target, GroupDisplay.Figure(board, figure), [], "任务未允许攻击中立棋子");
+                return new(target, GroupDisplay.InSentence(room, board, figure), [], "任务未允许攻击中立棋子");
 
             var cells = AttackCells(figure).ToArray();
             // 只对指定区域内的占格免查视线。距离和阵营仍按原目标判定。
@@ -378,17 +378,17 @@ internal sealed partial class BoardActions
                 MeasureTarget.ForFigureCell(figure.Id, cell), figure.Owner,
                 InSight: visibleRegion?.Cells.Any(pair => pair[0] == cell.X && pair[1] == cell.Y) == true));
             if (!IsHostileAttackTarget(attacker, figure))
-                return new(target, GroupDisplay.Figure(board, figure), [],
+                return new(target, GroupDisplay.InSentence(room, board, figure), [],
                     figure.Id == attacker.Id ? "不能攻击自己" : "目标不是敌方棋子");
             if (!suppressAbilities && EffectRuntime.BlocksFigureSight(room, board, geometry, attacker, figure))
-                return new(target, GroupDisplay.Figure(board, figure), [], "对目标棋子没有视线");
+                return new(target, GroupDisplay.InSentence(room, board, figure), [], "对目标棋子没有视线");
 
             var assessments = Targeting.Evaluate(geometry, from, candidates, ranged || ignoreRange, reach, sight,
                 allFiguresHostile: ControlsHostileAttacker(attacker));
             var positions = assessments.Select((assessment, index) => (assessment, cell: cells[index]))
                 .Where(item => item.assessment.IsLegal)
                 .Select(item => new AttackPosition(target, item.cell, item.assessment.Distance!.Value)).ToArray();
-            var figureLabel = GroupDisplay.Figure(board, figure);
+            var figureLabel = GroupDisplay.InSentence(room, board, figure);
             if (positions.Length < cells.Length && ranged && IsHostileAttackTarget(attacker, figure)
                 && !suppressAbilities && EffectRuntime.HasPassiveAttackTargets(room)
                 && EffectRuntime.HasPassiveAttackTargetRule(room, board, geometry, attacker, seat, attack.Type,
@@ -570,10 +570,18 @@ internal sealed partial class BoardActions
     private static bool CanBeAttacked(FigureView figure) =>
         IsAttackFigure(figure) && !figure.IsIncapacitated;
 
+    private string TargetChoiceLabel(AttackCandidate candidate) =>
+        candidate.Target.Kind switch
+        {
+            "token" => TokenFaces.ChoiceLabel(board, seat, candidate.Target.Id, candidate.Label),
+            "figure" when board.Figures.Find(f => f.Id == candidate.Target.Id) is { } figure =>
+                GroupDisplay.InSentence(room, board, figure, seat),
+            _ => candidate.Label
+        };
+
     private ChoiceOptionView TargetOption(AttackCandidate candidate, int index)
     {
-        var label = candidate.Target.Kind == "token"
-            ? TokenFaces.ChoiceLabel(board, seat, candidate.Target.Id, candidate.Label) : candidate.Label;
+        var label = TargetChoiceLabel(candidate);
         var option = candidate.Positions[0].Cell is { } cell
             ? Option(index, $"{label}（{CellLabel.For(cell.X, cell.Y)}）") with { Cell = cell }
             : Option(index, label);

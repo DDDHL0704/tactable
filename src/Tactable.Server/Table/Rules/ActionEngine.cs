@@ -470,7 +470,7 @@ internal static class ActionEngine
                 var startedFigure = StartFigure(board, waiting, nextFigure);
                 EnqueueActivation(rules, RuleTiming.ActivationStart, startedFigure);
                 var done = startedFigure.DoneFigureIds.Length;
-                rules.Log("activation.figure", BoardActions.StartFigureLog(board, nextFigure, done + 1, done + remainingFigures.Length));
+                rules.Log("activation.figure", BoardActions.StartFigureLog(rules.Room, board, nextFigure, done + 1, done + remainingFigures.Length));
                 previous = startedFigure;
                 continue;
             }
@@ -592,7 +592,7 @@ internal static class ActionEngine
             rules.Log("activation.start", "所选棋子当前不能激活");
             return null;
         }
-        rules.Log("activation.start", BoardActions.BeginRegularActivation(board, group, activation, figures, figure, rules.Story));
+        rules.Log("activation.start", BoardActions.BeginRegularActivation(rules.Room, board, group, activation, figures, figure, rules.Story));
         if (board.Activation is { FigureId: not null } active)
             EnqueueActivation(rules, RuleTiming.ActivationStart, active);
         return board.Activation;
@@ -628,7 +628,7 @@ internal static class ActionEngine
             return activation;
         }
         var active = StartFigure(board, activation, figures[0]);
-        rules.Log("activation.start", BoardActions.StartFigureLog(board, figures[0], 1, figures.Length));
+        rules.Log("activation.start", BoardActions.StartFigureLog(rules.Room, board, figures[0], 1, figures.Length));
         EnqueueActivation(rules, RuleTiming.ActivationStart, active);
         return active;
     }
@@ -888,7 +888,7 @@ internal static class ActionEngine
         var figure = RequireFigure(board, seat);
         var speed = Speed(room, board, figure);
         board.ActionState = board.ActionState with { MovementPoints = board.ActionState.MovementPoints + speed };
-        return $"{figure.Label} 获得 {speed} 点移动";
+        return $"{GroupDisplay.InSentence(room, board, figure)}获得 {speed} 点移动";
     }
 
     public static string BuyMovement(RuleBatchContext rules, string seat, int count = 1)
@@ -904,7 +904,7 @@ internal static class ActionEngine
             figure = FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Pay, 1);
             board.ActionState = state with { MovementPoints = state.MovementPoints + 1, StrainMoveUses = state.StrainMoveUses + 1 };
         }
-        return $"{figure.Label} 支付 {count} 点疲劳，获得 {count} 点移动";
+        return $"{GroupDisplay.InSentence(rules.Room, board, figure)}支付 {count} 点疲劳，获得 {count} 点移动";
     }
 
     internal static bool StoppedByPush(BoardState board, FigureView figure) =>

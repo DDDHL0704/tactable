@@ -7,7 +7,7 @@ namespace Tactable.Server.Table;
 internal static class LogLocation
 {
     public static string Route(Cell from, Cell to) =>
-        $" 从第 {from.Y + 1} 行第 {from.X + 1} 列到第 {to.Y + 1} 行第 {to.X + 1} 列";
+        $"从第 {from.Y + 1} 行第 {from.X + 1} 列到第 {to.Y + 1} 行第 {to.X + 1} 列";
 
     // 只用落位当时公开的区域。待选的格子和结构化路径仍保留精确坐标。
     public static string To(RoomState room, BoardState board, int x, int y, string prefix = "到") =>

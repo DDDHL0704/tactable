@@ -339,7 +339,7 @@ internal sealed partial class EffectExecution
             && Stories.StoryVisibility.CanSeeFigure(Board, targetId, choosingSeat)
             && Board.Figures.Find(figure => figure.Id == targetId) is { X: { } x, Y: { } y } figure)
         {
-            prompt = $"{GroupDisplay.Figure(Board, figure)}（{CellLabel.For(x, y)}） · {prompt}";
+            prompt = $"{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}（{CellLabel.For(x, y)}） · {prompt}";
             promptFigureId = figure.Id;
         }
         var remember = ArgText("remember");
@@ -780,7 +780,7 @@ internal sealed partial class EffectExecution
         var fromUpdated = ModePreset.SetTracker(rules.Room, Board, fromIndex, (long)from.Value - transferred);
         var to = Board.Trackers[toIndex];
         var toUpdated = ModePreset.SetTracker(rules.Room, Board, toIndex, (long)to.Value + transferred);
-        rules.Log("effect.result", $"{GroupDisplay.Figure(Board, figure)} 转移 {transferred} 胜利分，{SkirmishTrackers.Label(rules.Room, from)} {from.Value} → {fromUpdated.Value}，{SkirmishTrackers.Label(rules.Room, to)} {to.Value} → {toUpdated.Value}。",
+        rules.Log("effect.result", $"{GroupDisplay.InSentence(rules.Room, Board, figure)}转移 {transferred} 胜利分，{SkirmishTrackers.Label(rules.Room, from)} {from.Value} → {fromUpdated.Value}，{SkirmishTrackers.Label(rules.Room, to)} {to.Value} → {toUpdated.Value}。",
             Stories.StoryVisibility.Intersect(Audience, figure.Owner));
         state.Changed = true;
     }

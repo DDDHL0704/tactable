@@ -101,7 +101,7 @@ internal sealed partial class EffectExecution
             var options = Read<string[]>("attributes")!
                 .Select(id => new ChoiceOptionView(id, AttributeNames.Display(id))).ToArray();
             var prompt = role is null ? "请选择检定属性"
-                : $"请为{Board.Story!.HeroRoles[role].Label}「{figure.Label}」选择检定属性";
+                : $"请为{Board.Story!.HeroRoles[role].Label}「{GroupDisplay.InSentence(rules.Room, Board, figure, figure.Owner)}」选择检定属性";
             attribute = Pick("testAttribute", options, prompt, choosingSeat: figure.Owner);
             if (attribute is null)
                 return;
@@ -161,7 +161,7 @@ internal sealed partial class EffectExecution
                     paidSuccesses = fixedSuccesses ?? checked(cost * successesPerCost!.Value);
                     FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Pay, cost);
                     rules.Log("effect.test.strainBonus",
-                        $"{figure.Label} 承受 {cost} 点疲劳，检定增加 {paidSuccesses} 个成功", Audience);
+                        $"{GroupDisplay.InSentence(rules.Room, Board, figure)}承受 {cost} 点疲劳，检定增加 {paidSuccesses} 个成功", Audience);
                 }
             }
         }

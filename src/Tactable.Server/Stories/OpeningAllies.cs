@@ -158,7 +158,7 @@ internal static class OpeningAllies
             var options = cells.Select(fit => fit.Option(figure.W)).ToArray();
             rules.Ask(Seat, StoryEngine.PlacementChoiceKind, "选择盟友部署格", options, PlaceAlly,
                 JsonSerializer.SerializeToElement(placement with { Cells = selected, Turned = turned }, Database.Json),
-                new(figure.Id, GroupDisplay.Figure(board, figure), selected.Length + 1, figures.Length, selected));
+                new(figure.Id, GroupDisplay.InSentence(rules.Room, board, figure, "p2"), selected.Length + 1, figures.Length, selected));
             return;
         }
 

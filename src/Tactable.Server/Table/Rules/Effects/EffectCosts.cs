@@ -63,7 +63,7 @@ internal sealed partial class EffectExecution
             if (damage is null && cost.Strain is { } strain && endurance is { } max && payer is not null
                 && exhaust is null && actions == 0 && markerHolder is null && resourcePayments.Count == 0 && cost.Type != "surge")
             {
-                var name = GroupDisplay.Figure(Board, payer);
+                var name = GroupDisplay.InSentence(rules.Room, Board, payer);
                 label = CampaignSupply.Bonuses(rules.Room, Board, payer).Any(bonus => bonus.StoreStrainUntil is not null)
                     ? $"{name}支付 {strain} 点疲劳"
                     : $"{name}支付 {strain} 点疲劳（{payer.Strain} → {payer.Strain + strain}/{max}）";

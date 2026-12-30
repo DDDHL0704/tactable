@@ -257,6 +257,7 @@ internal sealed partial class EffectExecution
 
     private string TargetChoiceLabel(EffectTarget item, string chooser) => item.Kind switch
     {
+        "figure" or "hero" when item.Figure is { } figure => GroupDisplay.InSentence(rules.Room, Board, figure, chooser),
         "token" => TokenFaces.ChoiceLabel(Board, chooser, item.Id, item.Label, twoSidedRoom: rules.Room),
         "damageable" => TokenFaces.ChoiceLabel(Board, chooser, item.Id, item.Label),
         _ => item.Label
@@ -320,7 +321,7 @@ internal sealed partial class EffectExecution
     private string? PublicTargetLabel(EffectTarget target) => target.Kind switch
     {
         "figure" or "hero" when target.Figure is { } figure && StoryVisibility.CanSeeGroup(Board, figure.GroupId, null)
-            && StoryVisibility.CanSeeFigure(Board, figure.Id, null) => GroupDisplay.Figure(Board, figure),
+            && StoryVisibility.CanSeeFigure(Board, figure.Id, null) => GroupDisplay.InSentence(rules.Room, Board, figure),
         "space" or "door" => target.Label,
         "deploymentGroup" when StoryVisibility.CanSeeGroup(Board, target.Id, null)
             && Board.Groups.Find(group => group.Id == target.Id) is { } group
@@ -664,11 +665,11 @@ internal sealed partial class EffectExecution
         // 费用还未确认，待部署棋子没有落点。仅改价操作可引用它。
         if (state.Trigger.Timing == RuleTiming.DeployCost && state.Steps.FirstOrDefault()?.Operation.Type == "modifyCost"
             && id == Reference("deploy.figure") && StoryVisibility.CanSeeFigure(Board, id, Seat) && Board.Figures.Find(figure => figure.Id == id) is { } deployment)
-            return new(id, deployment.Label, "figure", deployment.Owner, default, EffectRuntime.FigureTags(rules.Room, Board, deployment), deployment);
+            return new(id, GroupDisplay.InSentence(rules.Room, Board, deployment), "figure", deployment.Owner, default, EffectRuntime.FigureTags(rules.Room, Board, deployment), deployment);
         if (state.Trigger.Timing == RuleTiming.FigureDefeated && state.Steps.FirstOrDefault()?.Operation is { Type: "modifyCost" }
             && Arg("duration").ValueKind == JsonValueKind.Object && id == Reference("defeat.figure")
             && Board.Figures.Find(figure => figure.Id == id && StoryVisibility.CanSeeGroup(Board, figure.GroupId, Seat)) is { } defeated)
-            return new(id, defeated.Label, "figure", defeated.Owner, default, EffectRuntime.FigureTags(rules.Room, Board, defeated), defeated);
+            return new(id, GroupDisplay.InSentence(rules.Room, Board, defeated), "figure", defeated.Owner, default, EffectRuntime.FigureTags(rules.Room, Board, defeated), defeated);
         foreach (var zone in Board.Zones)
         {
             var card = zone.Cards.Find(item => item.Id == id && CanSeeCard(zone, item));
@@ -711,7 +712,7 @@ internal sealed partial class EffectExecution
         {
             var hero = Board.Story?.HeroGroups.Contains(figure.GroupId) == true ||
                 rules.Room.Mode == "campaign" && Board.Story is null && figure.Owner == "p2";
-            yield return new(figure.Id, GroupDisplay.Figure(Board, figure), hero ? "hero" : "figure", figure.Owner,
+            yield return new(figure.Id, GroupDisplay.InSentence(rules.Room, Board, figure), hero ? "hero" : "figure", figure.Owner,
                 figure.IsWithdrawn ? default : MeasureTarget.ForFigure(figure.Id),
                 EffectRuntime.FigureTags(rules.Room, Board, figure), figure, UnitDefId: figure.UnitDefId);
         }

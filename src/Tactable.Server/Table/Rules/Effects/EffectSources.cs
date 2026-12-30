@@ -226,18 +226,18 @@ internal static partial class EffectRuntime
                             && surgeProvider is not null && surgeProvider.UnitDefId == source.Ref && CanUseUnitEffect(surgeProvider))
                         {
                             // 借用的是单位定义。效果和次数都记在实际攻击的同伴上。
-                            yield return Entry(attacker.Id, attacker.Label, attacker.Owner, attacker.Id, hidden:
+                            yield return Entry(attacker.Id, GroupDisplay.InSentence(rules.Room, board, attacker), attacker.Owner, attacker.Id, hidden:
                                 !StoryVisibility.CanSeeGroup(board, attacker.GroupId, Opponent(attacker.Owner)));
                         }
                         foreach (var figure in figures[source.Ref].Where(CanUseUnitEffect))
-                            yield return Entry(figure.Id, figure.Label, figure.Owner, figure.Id, hidden:
+                            yield return Entry(figure.Id, GroupDisplay.InSentence(rules.Room, board, figure), figure.Owner, figure.Id, hidden:
                                 !StoryVisibility.CanSeeGroup(board, figure.GroupId, Opponent(figure.Owner)));
                         break;
 
                         bool CanUseUnitEffect(FigureView figure) => HasUnitAbility(board, figure, definition);
                     case "condition":
                         foreach (var figure in board.Figures.Where(figure => window.Participates(figure) && figure.Conditions.Contains(source.Ref)))
-                            yield return Entry(figure.Id, figure.Label, figure.Owner, figure.Id, hidden:
+                            yield return Entry(figure.Id, GroupDisplay.InSentence(rules.Room, board, figure), figure.Owner, figure.Id, hidden:
                                 !StoryVisibility.CanSeeGroup(board, figure.GroupId, Opponent(figure.Owner)));
                         break;
                     case "card":

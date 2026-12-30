@@ -16,14 +16,14 @@ internal sealed partial class BoardActions
         if (FigureDamage.SetAsideInsteadOfDefeat(room, board, figure) is not null)
         {
             DropAfterManualDefeat(figure);
-            return $"{figure.Label} 放在一旁";
+            return $"{GroupDisplay.InSentence(room, board, figure)}放在一旁";
         }
         var result = FigureDamage.ResolveDefeat(room, board, figure);
         rules?.Note(new(result.Kind == FigureDefeatKind.Wounded ? "wound" : "defeat", figure.Id));
         GroupAttachments.AfterDefeat(board, figure.GroupId, result.Kind);
         EndLegacyDefeatActivation(result);
         DropAfterManualDefeat(figure);
-        return FigureDamage.DescribeDefeat(result);
+        return FigureDamage.DescribeDefeat(room, board, result);
     }
 
     private string DefeatFigure(bool defeated)
@@ -45,7 +45,7 @@ internal sealed partial class BoardActions
             GroupAttachments.AfterDefeat(board, figure.GroupId, FigureDefeatKind.Defeated);
             DropAfterManualDefeat(figure);
         }
-        return defeated ? $"击败 {figure.Label}，移出地图" : $"恢复 {figure.Label} 到备战区";
+        return defeated ? $"击败 {GroupDisplay.InSentence(room, board, figure)}，移出地图" : $"恢复 {GroupDisplay.InSentence(room, board, figure)}到备战区";
     }
 
     private string WoundHero(int index) => ForceHeroDefeat(index, withdraw: false);
@@ -60,7 +60,7 @@ internal sealed partial class BoardActions
         GroupAttachments.AfterDefeat(board, figure.GroupId, result.Kind);
         EndLegacyDefeatActivation(result);
         DropAfterManualDefeat(figure);
-        return FigureDamage.DescribeDefeat(result);
+        return FigureDamage.DescribeDefeat(room, board, result);
     }
 
     private void DropAfterManualDefeat(FigureView figure)

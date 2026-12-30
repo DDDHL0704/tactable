@@ -621,7 +621,7 @@ internal sealed partial class StoryEngine
             var data = new DoorPushChoice([.. placementFrames], SaveChoiceSignals(timing), [.. selected]);
             // 对方只为自己的棋子选格，后续中立棋子仍由原操作方决定。
             var owner = figure.Owner is "p1" or "p2" ? figure.Owner : batch.Seat;
-            batch.Ask(owner, DoorPushKind, $"为 {GroupDisplay.Figure(board, figure)} 选择最近空位", options,
+            batch.Ask(owner, DoorPushKind, $"为 {GroupDisplay.InSentence(room, board, figure, owner)}选择最近空位", options,
                 DoorPushKind, JsonSerializer.SerializeToElement(data, Database.Json), resumeSeat: batch.Seat,
                 source: ChoiceSource.Mission(room));
             return null;
@@ -651,7 +651,7 @@ internal sealed partial class StoryEngine
     {
         foreach (var (figure, move) in moves)
             FigureConditionHooks.MoveAlongPath(batch!, figure, [.. move.Path], true, false,
-                (end, report) => batch!.Log("door.push", $"{GroupDisplay.Figure(board, figure)} {FigureConditionHooks.ArrivalText(batch!, true, end)}",
+                (end, report) => batch!.Log("door.push", $"{GroupDisplay.InSentence(room, board, figure)}{FigureConditionHooks.ArrivalText(batch!, true, end)}",
                     FigureDamage.Audience(board, figure.Id), report));
     }
 
@@ -869,7 +869,7 @@ internal sealed partial class StoryEngine
             if (GroupAttachments.OffMap(board, groupId))
                 GroupAttachments.ReturnSupply(board, groupId);
         }
-        var labels = string.Join("、", figures.Select(figure => figure.Label));
+        var labels = string.Join("、", figures.Select(figure => GroupDisplay.InSentence(room, board, figure)));
         var audience = figures.Any(figure => !StoryVisibility.CanSeeFigure(board, figure.Id, null)) ? "p1" : null;
         return new(action.Type, figures.Length == 0 ? "没有棋子撤离" : $"撤离 {labels}", audience);
     }
@@ -990,7 +990,7 @@ internal sealed partial class StoryEngine
         if (grants.All(item => item.Points == grants[0].Points))
             return new(action.Type, $"符合条件的 {grants.Length} 枚棋子{(grants.Length > 1 ? "各" : "")}{Describe(grants[0].Points)}");
         return new(action.Type, string.Join("；", grants.Select(item =>
-            $"{item.Figure.Label}{Describe(item.Points)}")));
+            $"{GroupDisplay.InSentence(room, board, item.Figure)}{Describe(item.Points)}")));
     }
 
     private void AddActiveMovementPoints(int points) =>

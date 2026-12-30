@@ -329,6 +329,7 @@ public sealed class StoryChoiceTests
 
         var pending = await officer.Apply(new { type = "story.trigger", eventId = "volley" }, token);
         var selected = singleTarget ? figures.Single(f => f.UnitDefId == "p2-unit-3") : figures[0];
+        var selectedName = initial.Groups.Single(g => g.Id == selected.GroupId).Label;
         var resolved = pending;
         if (!singleTarget)
         {
@@ -345,9 +346,9 @@ public sealed class StoryChoiceTests
             Assert.Equal(2, roll.Dice.Length);
             var otherView = await hero.View(view => view.Seq == resolved.Seq, token);
             Assert.Empty(otherView.Rolls);
-            Assert.DoesNotContain(otherView.Log, entry => entry.Text.Contains($"{selected.Label}受到 2 点伤害"));
+            Assert.DoesNotContain(otherView.Log, entry => entry.Text.Contains($"{selectedName}受到 2 点伤害"));
         }
-        Assert.Contains(resolved.Log, entry => entry.Text.Contains($"{selected.Label}受到 2 点伤害"));
+        Assert.Contains(resolved.Log, entry => entry.Text.Contains($"{selectedName}受到 2 点伤害"));
         Assert.Equal(2, resolved.Figures.Single(figure => figure.Id == selected.Id).Damage);
         Assert.All(resolved.Figures.Where(f => f.Id != selected.Id), f => Assert.Equal(0, f.Damage));
         Assert.Null(resolved.Action.Choice);

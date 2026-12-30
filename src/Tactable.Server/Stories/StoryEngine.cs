@@ -603,7 +603,7 @@ internal sealed partial class StoryEngine
             pickedUp = tokenId;
         var label = token.FaceUp ? token.Label : "暗面标记";
         CheckOutsideBatch();
-        return pickup ? $"{figure.Label} 拾取 {label}" : $"{figure.Label} 与 {label} 互动";
+        return pickup ? $"{GroupDisplay.InSentence(room, board, figure)}拾取 {label}" : $"{GroupDisplay.InSentence(room, board, figure)}与 {label} 互动";
     }
 
     public void RecordTokenCheck(string tokenId, string figureId, string seat, bool passed)

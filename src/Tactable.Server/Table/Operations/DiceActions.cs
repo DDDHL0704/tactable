@@ -58,7 +58,7 @@ internal sealed partial class BoardActions
                 CheckManualTarget(figure, legacy);
                 var measured = geometry.Measure(from, MeasureTarget.ForFigure(figure.Id));
                 measure = new(measured.Distance, measured.Los, ranged);
-                targetLabel = figure.Label;
+                targetLabel = GroupDisplay.InSentence(room, board, figure);
             }
             else
             {
@@ -95,7 +95,7 @@ internal sealed partial class BoardActions
                     label = null;
             }
             dice = [.. Cast("attackDice", "attack"), .. Cast("defenseDice", "defense")];
-            label ??= $"{attacker.Label} 攻击 {targetLabel}";
+            label ??= $"{GroupDisplay.InSentence(room, board, attacker)}攻击 {targetLabel}";
         }
         else
         {
@@ -219,7 +219,7 @@ internal sealed partial class BoardActions
             if (!FigureDamage.CanSufferDamage(board, figure, room.Package, primaryAttackSeat: attackerSeat))
                 damage = 0;
             board.Figures[figureIndex] = figure with { Damage = checked(figure.Damage + damage) };
-            label = figure.Label;
+            label = GroupDisplay.InSentence(room, board, figure);
         }
         else
         {

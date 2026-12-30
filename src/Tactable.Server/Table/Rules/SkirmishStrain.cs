@@ -36,7 +36,7 @@ internal static class SkirmishStrain
     }
 
     internal static string Prompt(RuleBatchContext rules, FigureView figure, int amount) =>
-        $"{GroupDisplay.Figure(rules.Board, figure)} 承受 {amount} 点疲劳。可从牌堆顶弃置指令牌抵消。";
+        $"{GroupDisplay.InSentence(rules.Room, rules.Board, figure, figure.Owner)}承受 {amount} 点疲劳。可从牌堆顶弃置指令牌抵消。";
 
     // 按已确认的选项弃牌，返回抵消的点数。
     internal static int Discard(RuleBatchContext rules, FigureView figure, int count)
@@ -78,7 +78,7 @@ internal static class SkirmishStrain
         {
             var count = int.Parse(option);
             prevented = Discard(rules, figure, count);
-            rules.Log("figure.strain", $"{GroupDisplay.Figure(rules.Board, figure)} 从牌堆顶弃置 {count} 张指令牌，抵消 {prevented} 点疲劳",
+            rules.Log("figure.strain", $"{GroupDisplay.InSentence(rules.Room, rules.Board, figure)}从牌堆顶弃置 {count} 张指令牌，抵消 {prevented} 点疲劳",
                 FigureDamage.Audience(rules.Board, figure.Id));
         }
         FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Suffer, pending.Amount - prevented);

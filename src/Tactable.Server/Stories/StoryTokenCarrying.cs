@@ -48,7 +48,7 @@ internal sealed partial class StoryEngine
         var audience = StoryVisibility.Intersect(previous.Audience, current.Audience);
         if (!StoryVisibility.CanSeeFigure(board, recipient.Id, "p2"))
             audience = "p1";
-        return new(action.Type, $"{recipient.Label} 携带 {(token.FaceUp ? token.Label : "暗面标记")}", audience);
+        return new(action.Type, $"{GroupDisplay.InSentence(room, board, recipient)}携带 {(token.FaceUp ? token.Label : "暗面标记")}", audience);
     }
 
     private StoryLog DropOnToken(StoryAction action)

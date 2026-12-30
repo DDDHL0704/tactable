@@ -41,7 +41,7 @@ internal sealed partial class EffectExecution
             var actions = new BoardActions(rules.Room, Board, Seat, default);
             foreach (var token in tokens)
                 actions.RemoveBoardToken(token);
-            rules.Log("token.remove", $"{GroupDisplay.Figure(Board, figure)} 弃掉携带的 {tokens.Length} 枚{tokens[0].Label}", Audience,
+            rules.Log("token.remove", $"{GroupDisplay.InSentence(rules.Room, Board, figure)}弃掉携带的 {tokens.Length} 枚{tokens[0].Label}", Audience,
                 changes: tokens.Select(token => new LogChange("token.remove", TokenId: token.Id)).ToArray());
         }
         state.Changed = true;
@@ -60,7 +60,7 @@ internal sealed partial class EffectExecution
         if (target?.Figure is not { X: { } x, Y: { } y } figure)
             return;
         BoardActions.ChangeTokenCarrier(Board, token, new(token.Id, new(x, y), figure.Id));
-        rules.Log("token.pickup", $"{GroupDisplay.Figure(Board, figure)} 拾取 {token.Label}", Audience);
+        rules.Log("token.pickup", $"{GroupDisplay.InSentence(rules.Room, Board, figure)}拾取 {token.Label}", Audience);
         SkirmishCarry.LoseMovement(rules, figure, token);
         state.Changed = true;
     }
