@@ -13,8 +13,10 @@ namespace Tactable.Server.Tests;
 
 public sealed class EffectRuntimeTests
 {
-    [Fact]
-    public async Task OptionalMovementResponseExplainsTriggerAndBenefit()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OptionalMovementResponseExplainsTriggerAndBenefit(bool explicitHint)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -22,7 +24,8 @@ public sealed class EffectRuntimeTests
         using var http = app.CreateClient();
         var effect = Effect("watch-step", "unit", Enemy, RuleTiming.FigureEnterSpace,
             """{"type":"extraMovement","target":{"kind":"self"},"points":3,"immediateOutsideActivation":true}""")
-            with { NameZh = "巡道侧步", Hint = null, Cost = new() { Damage = 1, Optional = true } };
+            with { NameZh = "巡道侧步", Hint = explicitHint ? new("获得 3 个移动点。") : null,
+                Cost = new() { Damage = 1, Optional = true } };
         var room = await Create(http, token, [effect], demo => demo with
         {
             Units = demo.Units.Select(u => u with { Size = new(1, 1), Figures = 1 }).ToArray()
@@ -38,8 +41,10 @@ public sealed class EffectRuntimeTests
         var step = await red.Apply(new { type = "figure.move", figureId = mover.FigureIds[0], x = 2, y = 1 }, token);
         var prompt = await blue.View(v => v.Seq == step.Seq, token);
         Assert.StartsWith($"{mover.Label}刚走了一格，距{owner.Label} 1 格。", prompt.Action.Choice!.Prompt);
-        Assert.Contains($"是否使用「{owner.Label}」的「巡道侧步」", prompt.Action.Choice.Prompt);
-        Assert.Contains("3 点移动点", prompt.Action.Choice.Prompt);
+        if (!explicitHint)
+            Assert.Contains($"是否使用「{owner.Label}」的「巡道侧步」", prompt.Action.Choice.Prompt);
+        Assert.Contains(explicitHint ? "3 个移动点" : "3 点移动点", prompt.Action.Choice.Prompt);
+        Assert.Equal(2, prompt.Action.Choice.Prompt.Split("移动点").Length);
     }
 
     [Fact]
@@ -8887,7 +8892,7 @@ public sealed class EffectRuntimeTests
             """
             {"type":"choose","choiceId":"figure","source":{"kind":"enemy","objectKind":"figure"},
              "required":true,"maxCost":2,"prompt":"选择目标"}
-            """);
+            """) with { Hint = new("Choose", "指定增援费用不超过 2 点的敌方单位。") };
         var room = await Create(http, token, [effect], package => package with
         {
             Units = [.. package.Units.Select(unit => unit.Id == Enemy
@@ -8911,6 +8916,7 @@ public sealed class EffectRuntimeTests
 
         var choice = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
 
+        Assert.Contains("增援费用不超过 2 点", choice.Action.Choice!.Prompt);
         Assert.Equal([affordableFigure.Id], choice.Action.Choice!.Options!.Select(option => option.Id));
     }
 

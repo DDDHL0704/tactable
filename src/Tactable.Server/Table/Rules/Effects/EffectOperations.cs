@@ -333,6 +333,13 @@ internal sealed partial class EffectExecution
             : ChooseTargetOptions(source, IsAvailable, choosingSeat);
 
         var prompt = ArgText("prompt")!;
+        if (prompt == "选择目标" && choosingSeat == Seat)
+        {
+            // 只向发动者复述本次能力，交由另一席选择时不能带出私有来源。
+            var action = Definition.Hint?.TextZh ?? Definition.TextZh;
+            if (!string.IsNullOrWhiteSpace(action) && action != prompt)
+                prompt = $"{action.Trim()} 请选择目标。";
+        }
         string? promptFigureId = null;
         if (DefaultTarget is { } targetId
             && Stories.StoryVisibility.CanSeeFigure(Board, targetId, Seat)

@@ -475,7 +475,11 @@ public sealed class StoryAutoTests
             var result = package["scenarios"]![0]!["script"]!["results"]![0]!;
             result["mode"] = "auto";
             result["when"] = JsonNode.Parse("""{"type":"timing","timing":"round.status"}""");
+            result["rewards"]![0]!["nameZh"] = "任务奖励";
             result["rewards"]![1]!["mayDefer"] = true;
+            result["rewards"]!.AsArray().Add(JsonNode.Parse("""
+                {"seat":"p1","kind":"value","resource":"xp","name":"经验值","amount":1}
+                """));
             result["rewards"]!.AsArray().Add(JsonNode.Parse("""
                 {"seat":"p2","kind":"value","resource":"xp","name":"补给经验","amount":2,"chooseHero":true}
                 """));
@@ -508,6 +512,14 @@ public sealed class StoryAutoTests
             Assert.Equal("campaign.reward", rewardChoice.Kind);
             Assert.Contains(rewardChoice.Options!, option => option.Id == "defer");
             var other = await officer.View(view => view.Seq == seq, token);
+            foreach (var rewards in new[] { ended.Story!.Result!.RewardPreview!, other.Story!.Result!.RewardPreview! })
+            {
+                Assert.Contains(rewards.ResourceGrants!, g => g.Amount == 2 && g.Label == "任务奖励");
+                Assert.Contains(rewards.ResourceGrants!, g => g.Amount == 2 && g.Label == "补给经验");
+                Assert.Contains(rewards.ResourceGrants!, g => g.Amount == 1 && g.Label is null);
+                Assert.Contains(rewards.Calculations!, c => c.Text.StartsWith("任务奖励", StringComparison.Ordinal));
+                Assert.Contains(rewards.Calculations!, c => c.Text.StartsWith("补给经验", StringComparison.Ordinal));
+            }
             Assert.Null(other.Action.Choice!.Options);
             Assert.Null(other.Action.Choice.Id);
             Assert.DoesNotContain(other.Story!.Result!.RewardPreview!.Notes, note => note == "延后领取任务奖励");

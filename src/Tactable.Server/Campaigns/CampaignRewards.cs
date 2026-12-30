@@ -83,6 +83,11 @@ internal sealed record RewardRecipient(string GrantId, string HeroId);
 
 internal static class CampaignRewards
 {
+    private static string ResourceName(string resource) => resource switch
+    {
+        "xp" => "经验值", "credits" => "信用点", "influence" => "影响力", _ => resource
+    };
+
     internal const string RewardChoice = "campaign.reward";
     private const string DeferOption = "defer";
     private const string AcceptOption = "accept";
@@ -163,8 +168,15 @@ internal static class CampaignRewards
                 _ => $"固定 {amount}"
             };
             var recipient = reward.Seat == "p1" ? "指挥官方" : "英雄方";
+            // 老任务只写了资源名。公开的来由只取规则明写的短名，私有计数器不带出。
+            var label = prepared && reward.Resource is not null && !privateCard && tracker?.Owner is null
+                && !string.IsNullOrWhiteSpace(name) && name.Length <= 10
+                && name is not ("经验值" or "信用点" or "影响力" or "XP" or "Credits" or "Influence")
+                ? name : null;
+            var title = label is null ? $"{recipient} · {source}奖励「{name}」"
+                : $"{label} · {recipient} · {ResourceName(reward.Resource!)}";
             if (!privateCard || tracker?.Owner is null || tracker.Owner == reward.Seat)
-                calculations.Add(new($"{recipient} · {source}奖励「{name}」，{formula}。",
+                calculations.Add(new($"{title}，{formula}。",
                     privateCard ? reward.Seat : tracker?.Owner));
             if (reward.Kind == "agendaDraw")
             {
@@ -208,6 +220,7 @@ internal static class CampaignRewards
                     {
                         resourceGrants.Add(new(RoomState.NewId(), resource, amount, reward.Seat, heroRecipient, pick)
                         {
+                            Label = label,
                             MayDefer = mayDefer && reward.MayDefer == true
                         });
                     }
@@ -286,13 +299,7 @@ internal static class CampaignRewards
         var resource = preview.ResourceGrants?.FirstOrDefault(grant => !grant.Deferred && (grant.ChooseHero == true || grant.MayDefer));
         if (resource is not null)
         {
-            var label = resource.Resource switch
-            {
-                "xp" => "经验值",
-                "credits" => "信用点",
-                "influence" => "影响力",
-                _ => resource.Resource
-            };
+            var label = ResourceName(resource.Resource);
             Ask(resource.Id, resource.Seat, resource.ChooseHero == true, resource.MayDefer, $"{resource.Amount} {label}");
         }
 

@@ -2748,6 +2748,7 @@ public sealed class AttackPipelineTests
             var choice = view.Action.Choice!.Options!.Single(o => o.Id == "activate");
             Assert.Null(choice.MaxDamage);
             Assert.Contains(new AttackTarget("figure", nearby.Id), choice.BlastTargets!);
+            Assert.Contains($"各增加 {(extraBlast ? 2 : 1)} 点伤害", view.Action.Choice.Prompt);
             Assert.Equal(nearby.Id, Assert.Single(choice.CleaveTargets!).Id);
             Assert.Null(view.Action.Choice.Options!.Single(o => o.Id == "@skip").BlastTargets);
             view = await player.Apply(Choose(view, "activate"), token);
