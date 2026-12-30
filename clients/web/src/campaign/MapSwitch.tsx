@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ContentPackage, MapDef, Owner, TableView, TerrainOverride, TokenDef, Tracker, UnitDef } from "../api/types";
 import { MapDefs } from "../table/mapDefs";
 import { CELL, Edges, isVoid, Terrain, TileBase, TileImage } from "../table/MapView";
-import { figureName, figureNo, zhName } from "../table/labels";
+import { figureNo, sayFigure, zhName } from "../table/labels";
 import { skin, toBody, useEsc } from "./StoryParts";
 import { storyZh, type StoryState, type StoryText, type Storybook } from "./story";
 
@@ -336,7 +336,7 @@ export function MapSwitchPlan(props: {
             key: `f:${f.id}`,
             id: f.id,
             kind: "figure" as const,
-            name: figureName(f, units),
+            name: sayFigure(f, units, view),
             label: figureNo(f, units.get(f.unitDefId)),
             unitDefId: f.unitDefId,
             mobile: Boolean(f.mobile),
