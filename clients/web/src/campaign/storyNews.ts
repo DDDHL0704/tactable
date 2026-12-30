@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { TableView } from "../api/types";
 import { parseReadMark, readMark, unreadEvents } from "./readMark";
 import { storyZh, type Objective, type StoryEvent } from "./story";
@@ -56,4 +56,18 @@ export function useStoryNews(view: TableView): StoryNews {
     setSeen(all);
   };
   return { fresh, objectives: newObjectives, reasons, told: view.mode === "campaign" && (newObjectives.length > 0 || fresh.some((e) => !isStep(e))), markRead };
+}
+
+/**
+ * 结局剧情每人只放一遍：本机放过的、进来时就已经结算的旧局都不放。key 是哪一局的哪个结局，shown 是结算摆出来了没有。
+ * 一摆出来就记下，刷新重进直接到奖励；这一页里没读完就一直摆着，对方先结算了也不抽走。
+ */
+export function useEndTale(key: string | null, settled: boolean, shown: boolean): { telling: boolean; onTold: () => void } {
+  const [told, setTold] = useState<string | null>(null);
+  const due = useMemo(() => key !== null && !settled && !localStorage.getItem(key), [key]);
+  const telling = due && told !== key;
+  useEffect(() => {
+    if (key && shown && telling) localStorage.setItem(key, "1");
+  }, [key, shown, telling]);
+  return { telling, onTold: () => setTold(key) };
 }

@@ -1,6 +1,6 @@
 // 前后端契约的前端类型，字段和 docs/CONTRACT.md 一一对应。改契约时两边一起改。
 
-import type { CampaignHero, CampaignStory, OwnedCard, PreparationState, Storybook, StoryDoor, StoryState } from "../campaign/story";
+import type { CampaignHero, CampaignStory, OwnedCard, PreparationState, RewardPreview, Storybook, StoryDoor, StoryState } from "../campaign/story";
 
 export type Seat = "p1" | "p2";
 /** 部署组和棋子的控制方：剧本可以放中立的组（#211），没有玩家能激活它，互动目标照服务器给的。 */
@@ -714,8 +714,8 @@ export type CampaignTask = {
   missionId?: string;
   resultId?: string | null;
   winner?: Seat | null;
-  /** 结算时的奖励预览（#263）：notes 是要玩家定的事，calculations 是奖励怎么算的。旧记录没有。 */
-  rewardPreview?: { notes?: string[] | null; calculations?: { text: string }[] | null; earnedVillainUnitDefIds?: string[] | null } | null;
+  /** 结算时的奖励预览（#263）：notes 是要玩家定的事，calculations 是奖励怎么算的，cardGrants、resourceGrants 逐笔列着给了什么。旧记录没有或不全。 */
+  rewardPreview?: Partial<RewardPreview> | null;
 };
 /** preparationTurn（#665）：故事书存档正在整备、没有进行中的任务时，轮到本人是 "you"，轮到对方是 "opponent"；别的时候省略。 */
 export type CampaignSummary = {

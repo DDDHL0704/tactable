@@ -43,3 +43,12 @@ export function usePagesSkin(): Skin | null {
   const [picked] = useState(pagesSkin);
   return useMark("pages", picked);
 }
+
+/** 盖在牌桌上的那几屏（结算）：牌桌是指挥舱、预览也开着才换，牌桌退回旧样子时它们也是旧的。 */
+export const deskPages = () => tableSkin() !== null && pagesSkin() !== null;
+export function useDeskPages(mode: Mode): boolean {
+  const [picked] = useState(deskPages);
+  const on = picked && mode === "campaign";
+  useMark("pages", on ? "bridge" : null);
+  return on;
+}

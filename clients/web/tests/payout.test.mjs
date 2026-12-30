@@ -1,0 +1,96 @@
+// 任务结算的账：一笔只列一次，手动改过的单列。写法同 finishList.test.mjs。
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { createServer } from "vite";
+
+const vite = await createServer({
+  configFile: false,
+  root: fileURLToPath(new URL("..", import.meta.url)),
+  logLevel: "error",
+  appType: "custom",
+  server: { middlewareMode: true, ws: false },
+  optimizeDeps: { noDiscovery: true, include: [] },
+});
+after(() => vite.close());
+const { askedGrant, extraNotes, payout } = await vite.ssrLoadModule("/src/campaign/payout.ts");
+
+const xp = (heroId, value) => ({ name: "经验值", group: heroId, value, resource: "xp", heroId });
+const credits = (value) => ({ name: "信用点", value, resource: "credits" });
+const side = (values = [], items = []) => ({ values, items });
+const before = { p1: side([{ name: "影响力", value: 3, resource: "influence" }]), p2: side([credits(250), xp("a", 1), xp("b", 1)]) };
+const after2 = (p2, p1 = before.p1) => ({ p1, p2 });
+const money = (id, resource, amount, more) => ({ id, resource, amount, seat: "p2", ...more });
+const brief = (rows) => rows.map((r) => [r.amount ?? r.cardIds ?? r.unitId, r.label, r.from, r.heroIds.join("")].filter((x) => x !== undefined && x !== "").flat().join(" "));
+
+test("逐笔列着的照着列，叫法写在旁边，余额里不再数第二遍", () => {
+  const resourceGrants = [money("g1", "credits", 100, { label: "任务奖励" }), money("supply-crates", "credits", 100, { label: "物资箱", crateCount: 2 })];
+  const pay = payout({ before, preview: { sides: after2(side([credits(450), xp("a", 1), xp("b", 1)])), resourceGrants }, perCrate: 50 });
+  assert.deepEqual(brief(pay.p2), ["+100 信用点 任务奖励", "+100 信用点 物资箱"]);
+  assert.deepEqual(pay.p2[1].crates, { count: 2, each: 50 });
+  assert.equal(pay.p2[1].was, undefined);
+  assert.deepEqual(pay.p1, []);
+});
+
+test("每名英雄都有的并成一笔，给得不一样多的分开写", () => {
+  const each = [money("x1", "xp", 1, { heroId: "a" }), money("x2", "xp", 1, { heroId: "b" })];
+  const same = payout({ before, preview: { sides: after2(side([credits(250), xp("a", 2), xp("b", 2)])), resourceGrants: each } });
+  assert.deepEqual(brief(same.p2), ["+1 经验值 ab"]);
+  const more = payout({ before, preview: { sides: after2(side([credits(250), xp("a", 2), xp("b", 3)])), resourceGrants: [each[0], { ...each[1], amount: 2 }] } });
+  assert.deepEqual(brief(more.p2), ["+1 经验值 a", "+2 经验值 b"]);
+});
+
+test("没逐笔列的看存档差多少", () => {
+  const pay = payout({ before, preview: { sides: after2(side([credits(250), xp("a", 1), xp("b", 1), { name: "线索", value: 2 }], [{ name: "医疗包", count: 1 }])) } });
+  assert.deepEqual(brief(pay.p2), ["+2 线索", "+1 件 医疗包"]);
+  // 旧记录什么都没留，只报净变动。
+  assert.deepEqual(brief(payout({ before, after: after2(side([credits(400), xp("a", 1), xp("b", 1)])) }).p2), ["+150 信用点"]);
+});
+
+test("延后的和没选定的都写明，不加进这次；候选不当成已经拿到", () => {
+  const preview = {
+    sides: before,
+    resourceGrants: [money("g1", "credits", 100, { deferred: true }), money("g2", "xp", 2, { chooseHero: true })],
+    cardGrants: [{ id: "c1", cardDefId: "lamp", options: ["lamp", "rope"], count: 1, seat: "p2" }],
+  };
+  assert.deepEqual(payout({ before, preview }).p2.map((r) => [r.state, r.amount ?? r.cardIds]), [["asking", "+2"], ["asking", ["lamp", "rope"]], ["later", "+100"]]);
+});
+
+test("结算时手动改过的单列一笔，删掉的也算", () => {
+  const planned = side([credits(300), xp("a", 1), xp("b", 1)], [{ name: "医疗包", count: 1 }]);
+  const pay = payout({
+    before,
+    after: after2(side([credits(300), xp("a", 1), xp("b", 1), { name: "线索", value: 1 }])),
+    preview: { sides: after2(planned), resourceGrants: [money("supply-crates", "credits", 50, { label: "物资箱", crateCount: 2 })] },
+    perCrate: 50,
+  });
+  assert.deepEqual(pay.p2.map((r) => [r.amount, r.label, r.was]), [["+50", "信用点", "+100"], ["+1 件", "医疗包", undefined], ["+1", "线索", ""], ["-1 件", "医疗包", ""]]);
+});
+
+test("弹窗里选的人没记进预填，看谁多出了这么多，不当成手动改过", () => {
+  const pay = payout({
+    before,
+    after: after2(side([credits(250), xp("a", 1), xp("b", 3)])),
+    preview: { sides: before, resourceGrants: [money("g2", "xp", 2, { chooseHero: true })] },
+  });
+  assert.deepEqual(brief(pay.p2), ["+2 经验值 b"]);
+  assert.equal(pay.p2[0].state, undefined);
+});
+
+test("永久取得的单位只列给指挥官方", () => {
+  const pay = payout({ before, preview: { sides: before, earnedVillainUnitDefIds: ["heavy"] } });
+  assert.deepEqual([brief(pay.p1), pay.p2], [["heavy"], []]);
+});
+
+test("正在分的是哪一笔：对不上问句的不摆", () => {
+  const preview = { sides: before, cardGrants: [{ id: "c1", cardDefId: "lamp", count: 1, seat: "p2", chooseHero: true }], resourceGrants: [money("g1", "credits", 100, { mayDefer: true })] };
+  assert.deepEqual(askedGrant(preview, "确认奖励「提灯」", () => "提灯"), { cardId: "lamp" });
+  assert.equal(askedGrant(preview, "确认奖励「绳子」", () => "提灯"), null);
+  assert.deepEqual(askedGrant({ ...preview, cardGrants: [] }, "确认奖励「100 信用点」", () => ""), { amount: "+100", label: "信用点" });
+});
+
+test("备注：牌已经在账上的说明不再写，别的照留", () => {
+  const notes = ["选一名英雄获得「提灯」。", "获得此奖励牌。", "下次整备可以多抽一张议程。"];
+  assert.deepEqual(extraNotes(notes, ["提灯"]), [notes[2]]);
+  assert.deepEqual(extraNotes(notes, []), notes);
+});
