@@ -969,20 +969,29 @@ class Board3D {
     // 朝向不变，放低一点看，棋子才立得起来。
     const away = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.controls.target));
     away.phi = Math.max(away.phi, CLOSE_TILT);
-    // 两边横着占六成宽，竖着占四成高；本来就更近的不往外退。
+    // 两边横着占六成宽，竖着占四成高；头顶的血条伸出去了就退一点，本来就更近的不往外退。
     const fit = Math.max((x1 - x0 + 1) / (1.2 * this.tan * this.camera.aspect), ((y1 - y0 + 1) * Math.cos(away.phi)) / (0.8 * this.tan));
-    away.radius = Math.min(away.radius, Math.max(CLOSE_MIN, fit));
     const mid = new THREE.Vector3((x0 + x1) / 2, 0, (y0 + y1) / 2);
-    this.controls.target.copy(mid);
-    this.camera.position.copy(mid).add(new THREE.Vector3().setFromSpherical(away));
-    this.camera.lookAt(mid);
-    this.camera.updateMatrixWorld();
+    const far = away.radius;
     const r = this.box.getBoundingClientRect();
-    const at = this.groundAt({ clientX: r.left + r.width / 2, clientY: r.top + r.height * 0.3 });
-    if (!at) return;
-    const shift = mid.clone().sub(new THREE.Vector3(at[0], 0, at[1]));
-    this.camera.position.add(shift);
-    this.controls.target.add(shift);
+    // 手机上两张牌占着顶上，从牌下沿开始算。
+    const [lid, eye] = r.width <= 640 ? [0.25, 0.37] : [0.02, 0.3];
+    for (let near = Math.max(CLOSE_MIN, fit); ; near *= 1.08) {
+      away.radius = Math.min(far, near);
+      this.controls.target.copy(mid);
+      this.camera.position.copy(mid).add(new THREE.Vector3().setFromSpherical(away));
+      this.camera.lookAt(mid);
+      this.camera.updateMatrixWorld();
+      const at = this.groundAt({ clientX: r.left + r.width / 2, clientY: r.top + r.height * eye });
+      if (!at) return;
+      const shift = mid.clone().sub(new THREE.Vector3(at[0], 0, at[1]));
+      this.camera.position.add(shift);
+      this.controls.target.add(shift);
+      this.camera.updateMatrixWorld();
+      const cell = this.cellPx();
+      const tops = pair.flatMap((p) => this.heads({ x: p.x, y: p.y, w: 1, h: 1 }).map((h) => ((1 - new THREE.Vector3(p.x + 0.5, h.y, p.y + 0.5 + h.z).project(this.camera).y) / 2) * r.height - h.label(cell)));
+      if (near >= far || Math.min(...tops) >= r.height * lid) return;
+    }
   }
 
   private stepGlide(now: number) {
