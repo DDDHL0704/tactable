@@ -797,12 +797,12 @@
   .desk-mission[aria-expanded="true"] svg {
     transform: rotate(180deg);
   }
-  /* 里面能点的行比字宽出 8 像素，两边让出来，不然这一框总差几像素，常驻滚动条的电脑上横竖各冒一条。 */
+  /* 不当滚动框：放不下时外层自己裁，展开后整张摊开。当了的话，行比字宽出 8 像素、行高带零头，常驻滚动条的电脑上总会冒出一条。 */
   .desk-goal .goals {
     max-height: none;
     min-height: 0;
-    padding: 1px 8px;
-    margin: -1px -8px;
+    overflow: visible;
+    padding: 0;
     border: 0;
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
