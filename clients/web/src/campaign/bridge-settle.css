@@ -487,11 +487,10 @@
   /* 打完先读的结局：一屏只有它，字大、行距松。 */
   .fin .fin-plot {
     align-items: center;
-    justify-content: safe center;
-    gap: 18px;
-    --foot: 38px;
+    gap: 0;
+    --foot: 46px;
     --edge: 44px;
-    padding: 34px var(--edge) var(--foot);
+    padding: 34px var(--edge) 0;
     font-size: 20px;
     line-height: 1.9;
     animation: fin-in 0.24s ease-out;
@@ -500,19 +499,27 @@
     width: 100%;
     max-width: 38em;
   }
+  .fin-plot .fin-tale + .fin-tale {
+    margin-top: 18px;
+  }
+  /* 上下两头各分一半空地，文字短的时候居中。 */
+  .fin-plot .fin-tale:first-child,
+  .fin-plot::after {
+    margin-top: auto;
+  }
   .fin-plot p {
     text-wrap: pretty;
   }
-  /* 底下一直压暗一截：正好断在两行中间时，也看得出下面还有。 */
+  /* 底下的留白就是它：一直贴着屏幕下沿压暗一截，正好断在两行中间时，也看得出下面还有。 */
   .fin-plot::after {
     content: "";
     position: sticky;
     bottom: 0;
     flex: none;
     align-self: stretch;
-    height: calc(var(--foot) + 20px);
-    margin: -38px calc(-1 * var(--edge)) calc(-1 * var(--foot));
-    background: linear-gradient(transparent, rgba(8, 15, 18, 0.12) 34%, rgba(8, 15, 18, 0.9) 92%);
+    height: var(--foot);
+    margin-inline: calc(-1 * var(--edge));
+    background: linear-gradient(transparent, rgba(8, 15, 18, 0.9) 92%);
     pointer-events: none;
   }
   .fin-plot .fin-tale p + p {
@@ -800,9 +807,9 @@
       padding: 16px 18px;
     }
     .fin .fin-plot {
-      --foot: 28px;
+      --foot: 38px;
       --edge: 20px;
-      padding-top: 24px;
+      padding: 24px var(--edge) 0;
       font-size: 18px;
       line-height: 1.8;
     }
