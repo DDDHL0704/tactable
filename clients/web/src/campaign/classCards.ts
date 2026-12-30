@@ -4,8 +4,11 @@ import type { CardDef, Seat } from "../api/types";
 import { zhName } from "../table/labels";
 import type { OwnedCard, PreparationDeck } from "./story";
 
-/** 能学的 open 为真；学过的 owned；别的写一句原因，没轮到自己时不写。 */
-export type ClassCard = { id: string; cost: number; owned?: boolean; open?: boolean; reason?: string };
+/** 差什么：先要学的牌名，或者还差几点经验；两样都没有就是不再提供。 */
+export type Lack = { cards?: string[]; xp?: number };
+
+/** 能学的 open 为真；学过的 owned；别的写差什么，没轮到自己时不写。 */
+export type ClassCard = { id: string; cost: number; owned?: boolean; open?: boolean; lack?: Lack };
 
 export type ClassContext = {
   you: Seat;
@@ -30,10 +33,10 @@ export function classCards(deck: PreparationDeck | undefined, heroId: string | n
       if (mine.has(id)) return { id, cost, owned: true };
       if (!acting) return { id, cost };
       const missing = (deck?.prerequisites?.[id] ?? []).filter((req) => !mine.has(req));
-      if (missing.length) return { id, cost, reason: `先要${missing.map((m) => `「${nameOf(m)}」`).join("")}` };
-      if (cost > wallet) return { id, cost, reason: `差 ${cost - wallet} 经验值` };
+      if (missing.length) return { id, cost, lack: { cards: missing.map(nameOf) } };
+      if (cost > wallet) return { id, cost, lack: { xp: cost - wallet } };
       // 别的原因都排除了还不在候选里：是职业物品，卖掉了或者转给了别的英雄。
-      if (!avail.has(id)) return { id, cost, reason: "不再提供" };
+      if (!avail.has(id)) return { id, cost, lack: {} };
       return { id, cost, open: true };
     });
 }

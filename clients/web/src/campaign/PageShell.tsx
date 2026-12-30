@@ -17,7 +17,7 @@ export function PageKey({ go, note, children, ref, ...rest }: { go?: boolean; no
 
 /**
  * call 是轮到谁、做什么，act 是下一步点哪里；wait 时整句转成对方的颜色。
- * left、right 是两个上角的小键，dock 是底座里的东西。error 压在底座上沿，说刚才那一下为什么没成。
+ * left、right 是两个上角的小键，dock 是底座里的东西，没有就不摆底座。error 压在底座上沿，说刚才那一下为什么没成。
  */
 export function PageShell({ name, seat, call, act, wait, left, right, dock, error, children }: {
   name: string;
@@ -40,14 +40,16 @@ export function PageShell({ name, seat, call, act, wait, left, right, dock, erro
       </header>
       <div className="pg-corner right">{right}</div>
       <div className="pg-body">{children}</div>
-      <footer className="pg-dock">
-        {error && (
-          <p className="pg-error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="pg-plate">{dock}</div>
-      </footer>
+      {(dock || error) && (
+        <footer className="pg-dock">
+          {error && (
+            <p className="pg-error" role="alert">
+              {error}
+            </p>
+          )}
+          {dock && <div className="pg-plate">{dock}</div>}
+        </footer>
+      )}
     </main>
   );
 }

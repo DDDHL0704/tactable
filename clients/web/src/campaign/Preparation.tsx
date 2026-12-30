@@ -245,7 +245,11 @@ export function PrepRound(props: {
   const costOf = (id: string) => cards.get(id)?.cost ?? 0;
 
   const classTiles = (deck: PreparationDeck | undefined, heroId: string | null, wallet: number): Tile[] =>
-    classCards(deck, heroId, wallet, { you, owned, cards, avail, acting }).map(({ open, ...t }) => (open ? { ...t, buy: () => onBuy(t.id, heroId) } : t));
+    classCards(deck, heroId, wallet, { you, owned, cards, avail, acting }).map(({ open, lack, ...t }) => ({
+      ...t,
+      reason: lack && (lack.cards ? `先要${lack.cards.map((n) => `「${n}」`).join("")}` : lack.xp ? `差 ${lack.xp} 经验值` : "不再提供"),
+      buy: open ? () => onBuy(t.id, heroId) : undefined,
+    }));
 
   const rows: Row[] = [];
   // 还没轮到自己时照样能先看职业牌；升级做完了就收起来（指挥官方做完升级、等英雄方回应时又会排到后面）。

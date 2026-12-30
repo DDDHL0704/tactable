@@ -21,7 +21,7 @@ const { prepRound } = await vite.ssrLoadModule("/src/campaign/prepFixture.ts");
 const page = (props) => renderToStaticMarkup(createElement(Upgrade, { ...props, onAside: () => {} }));
 const text = (html) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 const dock = (html) => text(html.slice(html.indexOf('class="pg-plate"')));
-const rack = (html) => text(html.slice(html.indexOf('<ul class="rack">'), html.indexOf('class="rack-big"')));
+const rack = (html) => text(html.slice(html.indexOf('<ul class="rack">'), html.indexOf('class="rack-big')));
 
 test("先看第一个还有牌能学的人；学过的牌在底座里，不占牌架", () => {
   const html = page(prepRound("upgrade", "p2"));
@@ -31,8 +31,9 @@ test("先看第一个还有牌能学的人；学过的牌在底座里，不占�
   assert.ok(dock(html).includes("搬运钩") && dock(html).includes("扛得动"));
   // 选中的是最便宜的那张能学的，键上写花多少。
   assert.match(dock(html), /学会推开 经验 3 → 2/);
-  // 买不起的写差多少。
-  assert.match(rack(html), /人墙 4 差 1 经验值/);
+  // 架上写价钱、名字和中文效果；买不起的在价钱那里写差多少。
+  assert.match(rack(html), /1 经验 推开 使用：把一枚相邻的敌人推开 1 格/);
+  assert.match(rack(html), /差 1 经验 人墙/);
 });
 
 test("钱都不够：学的键按不动，完成亮起来", () => {
@@ -48,6 +49,9 @@ test("没轮到：看得到牌，没有学、撤销和完成", () => {
   assert.match(html, /<header class="pg-line wait"/);
   assert.ok(rack(html).includes("探照灯"));
   assert.ok(!/up-learn|up-undo|up-done/.test(html));
+  // 指挥官方的牌写在左边，底座里没东西就不摆。
+  assert.match(html, /<ul class="up-list"/);
+  assert.ok(!html.includes("pg-dock"));
 });
 
 test("什么时候摆出来：轮到自己升级，或者对方在整备自己先看", () => {
@@ -65,7 +69,8 @@ test("两人各算各的：缺前置先于经验不够", () => {
   const { book, cards, owned } = prepRound("upgrade", "p2");
   const deck = { ...book.preparation.decks[0], prerequisites: { "k-wall": ["k-brace"] } };
   const at = (heroId, xp) => classCards(deck, heroId, xp, { you: "p2", owned, cards, avail: new Set(deck.cardIds), acting: true });
-  assert.equal(at("a", 0).find((c) => c.id === "k-wall").reason, "先要「站稳」");
+  assert.deepEqual(at("a", 0).find((c) => c.id === "k-wall").lack, { cards: ["站稳"] });
+  assert.deepEqual(at("b", 0).find((c) => c.id === "k-brace").lack, { xp: 2 });
   assert.equal(at("a", 0).find((c) => c.id === "k-lift").owned, true);
   // 同一张牌在另一个人名下没有。
   assert.equal(at("b", 1).find((c) => c.id === "k-lift").open, true);

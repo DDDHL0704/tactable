@@ -6,7 +6,7 @@ import { assetUrl } from "../api/rest";
 import type { Seat, UnitDef } from "../api/types";
 import { zhName } from "../table/labels";
 import { BigCard, CardArt, CardRack } from "./CardRack";
-import { classCards, type ClassCard } from "./classCards";
+import { classCards, type ClassCard, type Lack } from "./classCards";
 import { PageKey, PageShell } from "./PageShell";
 import { balance, commanderDeck, deckTitle, EffectChoice, heroName, type PrepRound } from "./Preparation";
 import { useArm } from "./StoryParts";
@@ -21,6 +21,8 @@ export function upgradeOpen(prep: PreparationState | null, you: Seat | null): bo
   // 英雄方做完了、指挥官方还没开始：是在等英雄方回应待选，这一步不归升级屏管。
   return status[you] === "waiting" && status[you === "p1" ? "p2" : "p1"] === "inProgress";
 }
+
+const lackText = ({ cards, xp }: Lack) => (cards ? `先学 ${cards.join("、")}` : xp ? `差 ${xp} 经验` : "不再提供");
 
 type Person = { id: string; name: string; image?: string | null; deck: PreparationDeck | undefined; heroId: string | null; xp: number; list: ClassCard[]; own: OwnedCard[] };
 
@@ -62,7 +64,7 @@ export function Upgrade({ book, prep, side, owned, heroes, cards, units, you, bu
   const root = useRef<HTMLDivElement>(null);
   // 手机上选中的牌会就地变大，推到底座下面去了就滚回来。
   useLayoutEffect(() => {
-    if (picks[at]) root.current?.querySelector(".rack li.on")?.scrollIntoView({ block: "nearest" });
+    if (picks[at]) root.current?.querySelector(".rack li.on, .rack-big.off")?.scrollIntoView({ block: "nearest" });
   }, [picks, at]);
 
   const chosen = me?.list.find((c) => c.id === pick);
@@ -70,6 +72,23 @@ export function Upgrade({ book, prep, side, owned, heroes, cards, units, you, bu
   const label = def ? zhName(def) : (pick ?? "");
   const rest = me ? me.list.filter((c) => !c.owned) : [];
   const more = people.some((p) => p.list.some((c) => c.open));
+
+  /** 已经有的牌：英雄的排在底座里，指挥官方的写在左边那块屏幕上。 */
+  const own = me && (
+    <ul className={me.heroId ? "up-own" : "up-list"} aria-label={`${me.name}的牌`}>
+      {me.own.map((o) => {
+        const card = cards.get(o.cardDefId);
+        return (
+          <li key={o.id} className={learned.includes(o.id) ? "fresh" : undefined} ref={learned.includes(o.id) ? reveal : undefined}>
+            <button type="button" aria-pressed={o.cardDefId === pick} onClick={() => choose(o.cardDefId)}>
+              {me.heroId && <CardArt card={card} />}
+              <span>{card ? zhName(card) : o.cardDefId}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
 
   const learn = () => {
     choose(pick!);
@@ -90,28 +109,18 @@ export function Upgrade({ book, prep, side, owned, heroes, cards, units, you, bu
       }
       right={tools}
       error={error}
-      dock={
+      // 指挥官方等着的时候既没有键也没有底座里的牌，底座就不摆。
+      dock={(acting || me?.heroId) && (
         <>
           {acting && (
             <PageKey className="up-undo" disabled={busy || prep.canUndo === false} onClick={onUndo}>
               撤销
             </PageKey>
           )}
-          {me && (
-            <ul className="up-own" aria-label={`${me.name}的牌`}>
-              {me.own.map((o) => (
-                <li key={o.id} className={learned.includes(o.id) ? "fresh" : undefined} ref={learned.includes(o.id) ? reveal : undefined}>
-                  <button type="button" aria-pressed={o.cardDefId === pick} onClick={() => choose(o.cardDefId)}>
-                    <CardArt card={cards.get(o.cardDefId)} />
-                    <span>{cards.has(o.cardDefId) ? zhName(cards.get(o.cardDefId)!) : o.cardDefId}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+          {me?.heroId && own}
           {acting && (
             <>
-              <PageKey className="up-learn" go={chosen?.open} disabled={busy || !chosen?.open} note={chosen?.open ? `经验 ${me!.xp} → ${me!.xp - chosen.cost}` : chosen?.reason} onClick={learn}>
+              <PageKey className="up-learn" go={chosen?.open} disabled={busy || !chosen?.open} note={chosen?.open ? `经验 ${me!.xp} → ${me!.xp - chosen.cost}` : chosen?.lack && lackText(chosen.lack)} onClick={learn}>
                 {chosen && !chosen.owned ? `学会${label}` : "已经会了"}
               </PageKey>
               <PageKey className="up-done" go={!more} disabled={busy} note={armed === "finish-class" ? "这次不能再升级" : null} onClick={() => press("finish-class", onFinishClass)}>
@@ -120,7 +129,7 @@ export function Upgrade({ book, prep, side, owned, heroes, cards, units, you, bu
             </>
           )}
         </>
-      }
+      )}
     >
       {effect ? (
         <EffectChoice effect={effect} owned={owned} cards={cards} units={units} you={you} busy={busy} onPick={onEffect} />
@@ -128,8 +137,8 @@ export function Upgrade({ book, prep, side, owned, heroes, cards, units, you, bu
         me && (
           <div className="up-room" ref={root}>
             <aside className="up-who">
-              <figure className={me.heroId ? "up-face" : "up-face card"}>
-                {me.image ? <img src={assetUrl(me.image)} alt="" draggable={false} /> : <i aria-hidden>{me.name.slice(0, 1)}</i>}
+              <figure className={me.heroId ? "up-face" : "up-face class"}>
+                {me.heroId && (me.image ? <img src={assetUrl(me.image)} alt="" draggable={false} /> : <i aria-hidden>{me.name.slice(0, 1)}</i>)}
                 <figcaption>
                   <strong>{me.name}</strong>
                   <span>
@@ -139,6 +148,7 @@ export function Upgrade({ book, prep, side, owned, heroes, cards, units, you, bu
                     经验
                   </span>
                 </figcaption>
+                {!me.heroId && own}
               </figure>
               {people.length > 1 && (
                 <nav className="up-team">
@@ -151,15 +161,15 @@ export function Upgrade({ book, prep, side, owned, heroes, cards, units, you, bu
                 </nav>
               )}
             </aside>
-            <CardRack list={rest.map((c) => ({ id: c.id, price: c.cost, open: c.open, reason: c.reason }))} cards={cards} pick={pick} view={!acting} onPick={choose} />
-            {pick && <BigCard key={pick} id={pick} card={def} />}
+            <CardRack list={rest.map((c) => ({ id: c.id, tag: c.lack ? lackText(c.lack) : `${c.cost} 经验`, open: c.open }))} cards={cards} pick={pick} view={!acting} onPick={choose} />
+            {pick && <BigCard key={pick} id={pick} card={def} off={!rest.some((c) => c.id === pick)} />}
           </div>
         )
       )}
     </PageShell>
   );
 
-  /** 英雄方一人一份；指挥官方只有自己那套职业，拿起始牌当脸。 */
+  /** 英雄方一人一份；指挥官方只有自己那套职业，没有立绘。 */
   function roster(): Person[] {
     const ctx = { you, owned, cards, avail: new Set(prep.availableCardIds ?? []), acting };
     const person = (id: string, name: string, image: string | null | undefined, deck: PreparationDeck | undefined, heroId: string | null): Person => {
@@ -170,7 +180,7 @@ export function Upgrade({ book, prep, side, owned, heroes, cards, units, you, bu
     if (you === "p2")
       return heroes.map((h) => person(h.id, heroName(h), units.find((u: UnitDef) => u.id === h.unitDefId)?.image, config.decks.find((d) => d.kind === "heroClass" && d.unitDefId === h.unitDefId), h.id));
     const deck = commanderDeck(config, owned);
-    return [person("p1", (deck && deckTitle(deck, config.decks, cards)) ?? sideName(book, "p1"), deck?.startingCardIds?.map((id) => cards.get(id)?.image).find(Boolean), deck, null)];
+    return [person("p1", (deck && deckTitle(deck, config.decks, cards)) ?? sideName(book, "p1"), null, deck, null)];
   }
 }
 
