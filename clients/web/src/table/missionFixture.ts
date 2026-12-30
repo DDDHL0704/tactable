@@ -180,6 +180,21 @@ export function walkView(mp = 7): TableView {
   };
 }
 
+/** 能力一个个多起来：费用长的、名字长的、费用写在名字里的都有，看底座上那排键放不放得下。 */
+export function costsView(count: number): TableView {
+  const v = missionView("p2");
+  const skills = [
+    use("mc0-1", "突进", "1 个行动、2 疲劳"),
+    use("mc0-2", "重击", "1 个行动"),
+    use("mc0-3", "走蓝色暗道（1 移动点，受 1 疲劳）"),
+    use("mc0-4", "遥控器 · 让随队机器人插入一次移动、攻击或特殊行动", "1 个行动"),
+    use("mc0-5", "投出震荡手雷", "2 移动点"),
+    use("mc0-6", "恢复疲劳"),
+  ];
+  const own = v.action!.available.filter((o) => o.type !== "effect.activate");
+  return { ...v, rolls: [], action: { ...v.action!, strainMoveRemaining: 2, available: [...own, { id: "strain", type: "action.strainMove", label: "疲劳换移动点", enabled: true }, ...skills.slice(0, count)] } };
+}
+
 /** 受几点疲劳换几点移动，远一格的跟着能走。 */
 export function payStrain(v: TableView, points = 1): TableView {
   const mp = v.action!.movementPoints + points;
