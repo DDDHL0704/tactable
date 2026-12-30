@@ -321,7 +321,7 @@
       gap: 12px 14px;
     }
     .fin-goods:has(> :only-child) {
-      grid-template-columns: minmax(0, 260px);
+      grid-template-columns: fit-content(260px);
     }
     .fin-goods .fin-pay:not(:has(.many)) {
       grid-template-columns: auto minmax(0, 1fr);
@@ -887,6 +887,11 @@
           max-width: 8em;
           text-wrap: balance;
         }
+        /* 只有一行字的，和数字对齐中线。 */
+        &:not(:has(small)) > span {
+          grid-row: 1 / span 2;
+          align-self: center;
+        }
       }
       .fin-pay > span:not(.fin-to) {
         line-height: 1.25;
@@ -978,7 +983,7 @@
       grid-area: 2 / 3 / 3 / -1;
       position: static;
       align-self: start;
-      margin: 0;
+      margin: 0 0 14px;
     }
     .whom .fin-who {
       grid-column: span 3;
