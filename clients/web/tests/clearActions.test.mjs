@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { doorActor, regionShort, regionStep, shortText, soleInteraction, tokenUse } = await vite.ssrLoadModule("/src/table/activation.ts");
+const { doorActor, fillable, regionShort, regionStep, shortText, soleInteraction, tokenUse } = await vite.ssrLoadModule("/src/table/activation.ts");
 const { optionFace, placed } = await vite.ssrLoadModule("/src/table/choiceText.ts");
 const { errorText } = await vite.ssrLoadModule("/src/table/errorText.ts");
 const { roomEntry } = await vite.ssrLoadModule("/src/campaign/activeChoices.ts");
@@ -91,6 +91,18 @@ test("站在撤离口上移动点不够：说清是哪一处、还差几点", ()
   assert.equal(at({ enabled: true }), null);
   assert.equal(at({ regionShortfalls: null }), null);
   assert.equal(regionShort(undefined), null);
+});
+
+test("撤离口上差的点补得上才叫人补", () => {
+  const near = { type: "interact", enabled: false, regionShortfalls: [{ id: "r", label: "撤离口", cost: 2, missing: 2 }] };
+  const at = (left, ...more) => fillable({ action: { strainMoveRemaining: left, available: [near, ...more] } });
+  const strain = { type: "action.strainMove", enabled: true };
+  assert.equal(at(0, { type: "move", enabled: true }), 2);
+  assert.equal(at(2, { type: "move", enabled: false }, strain), 2);
+  // 行动用完，疲劳只够换 1 点。
+  assert.equal(at(1, { type: "move", enabled: false }, strain), undefined);
+  assert.equal(at(2, { ...strain, enabled: false }), undefined);
+  assert.equal(fillable({ action: null }), undefined);
 });
 
 test("只有同名的按钮带位置", () => {

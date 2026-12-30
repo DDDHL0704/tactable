@@ -21,6 +21,8 @@ export type Doing = {
   placing?: string;
   /** 已经走到撤离口这类地方，再花移动点就成的那一步。 */
   step?: string | null;
+  /** 人已经站在撤离口这类地方，再补几点移动就能互动；补不上时没有。 */
+  short?: number;
   /** 手里有移动点，亮着的格子点了就走。 */
   walk: boolean;
   /** 还没花行动，淡淡标出来的是花了以后能走到的。 */
@@ -34,6 +36,8 @@ const actLine = (d: Doing) => {
   if (d.prompt) return d.prompt;
   // 差的就是这一步，压过“接着走”：停在入口上看不出还没算撤离。
   if (d.step) return d.step;
+  // 人已经到了，别再叫他“点要去的格子”，走开就白站了。只说补了能做什么，不催：也可能是在等队友。
+  if (d.short) return d.hit ? `点敌人开火，或补 ${d.short} 点移动按“互动”` : `补 ${d.short} 点移动，就能按“互动”`;
   if (d.walk) return d.hit ? "点发光的格子移动，或点敌人开火" : "点发光的格子移动";
   if (d.peek) return d.hit ? "点敌人开火，或先点移动" : "先点移动，再点要去的格子";
   if (d.hit) return "点敌人开火";
