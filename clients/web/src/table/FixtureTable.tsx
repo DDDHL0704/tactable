@@ -7,7 +7,7 @@ import { answerBattle, beginBattle } from "./battleFixture";
 import { answerCheck, beginCheck, checkPreview, checkView, forcedChecks } from "./checkFixture";
 import { foePackage, foeTurn, foeView } from "./foeFixture";
 import { applyFixtureOp, fixtureCampaignView, fixtureInsertedView, fixturePackage, fixtureView } from "./fixture";
-import { costsView, landView, missionPackage, missionPurse, missionView, openGroupsView, payStrain, undoOp, undoView, walkReach, walkView, withRoute } from "./missionFixture";
+import { costsView, crowdView, landView, missionPackage, missionPurse, missionView, openGroupsView, payStrain, undoOp, undoView, walkReach, walkView, withRoute } from "./missionFixture";
 import { caughtUp, useFollow } from "./useFollow";
 
 /** 以前的服务器：不给逐步明细，等人重掷时合计也还没算出来，待选里只有文字，没写是哪颗骰、花几点；战报也只有文字，没写是哪张骰卡。 */
@@ -43,6 +43,7 @@ function asSeen(v: TableView): TableView {
  * #/fixture/mission/groups 是开局前指挥官方选开放组。
  * #/fixture/mission/strain 是移动点不够、补疲劳才走得远。
  * #/fixture/mission/costs/3 是手里有三个能力可用（1～6），看底座上那排键。
+ * #/fixture/mission/crowd/7 是指挥官方有七组（4～7），看手机上那排头像放不下时怎么划；加 /p2 从英雄方看。
  * #/fixture/mission/undo 是对方想撤销，等自己答复；自己点撤销就看等对方那一条。
  * #/fixture/mission/land 是指挥官方正要放一架占两格的机枪，看整个底座的预览和换朝向；加 /p2 看另一方写着在等什么。
  */
@@ -59,6 +60,8 @@ export function FixtureTable() {
     if (hash.endsWith("/strain")) return walkView(5);
     const costs = /\/mission\/costs\/(\d)$/.exec(hash);
     if (costs) return costsView(Number(costs[1]));
+    const crowd = /\/mission\/crowd\/(\d)/.exec(hash);
+    if (crowd) return crowdView(hash.endsWith("/p2") ? "p2" : "p1", Number(crowd[1]));
     if (hash.includes("/undo")) return undoView(hash.endsWith("/p2") ? "p2" : "p1");
     if (hash.includes("/land")) return { ...landView(), you: hash.endsWith("/p2") ? ("p2" as const) : ("p1" as const) };
     if (check) return checkView(check[1], hash.endsWith("/p2") ? "p2" : "p1");

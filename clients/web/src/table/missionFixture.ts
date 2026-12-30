@@ -42,6 +42,11 @@ missionPackage.cards.push(...cards);
 // 骰子名写短一点，和真实内容包的长度差不多。
 for (const [id, name] of [["atk-heavy", "红骰"], ["atk-precise", "蓝骰"], ["def-armor", "黑骰"], ["def-agile", "白骰"]]) missionPackage.dice.find((d) => d.id === id)!.name = name;
 missionPackage.units.push(...crew.map(([u]) => u));
+const troop = (id: string, name: string, figures: number, health: number, more: Partial<UnitDef> = {}): UnitDef => ({ ...missionPackage.units.find((u) => u.id === "u-assault")!, id, name, figures, health, ...more });
+/** 队伍多的那一局才上场，头目排最后。 */
+const crowd = [troop("u-sapper", "工兵", 2, 3), troop("u-gunner", "机枪组", 1, 6), troop("u-breacher", "破门手", 3, 3), troop("u-watchman", "哨兵", 2, 4), troop("u-chief", "守备司令", 1, 16, { unique: true })];
+const guide = troop("u-guide", "向导", 1, 6, { side: "p2" });
+missionPackage.units.push(...crowd, guide);
 missionPackage.storybooks = structuredClone(storybooks);
 missionPackage.storybooks[0].preparation = { supply: { cardIds: ["c-medkit", "c-flare"], creditsPerCrate: 50 } } as (typeof storybooks)[number]["preparation"];
 
@@ -193,6 +198,21 @@ export function costsView(count: number): TableView {
   ];
   const own = v.action!.available.filter((o) => o.type !== "effect.activate");
   return { ...v, rolls: [], action: { ...v.action!, strainMoveRemaining: 2, available: [...own, { id: "strain", type: "action.strainMove", label: "疲劳换移动点", enabled: true }, ...skills.slice(0, count)] } };
+}
+
+/** 队伍多的一局：指挥官方有 count 组，头目最后上场；英雄方多带一名盟友。刚挨打的是头目前面那一组。 */
+export function crowdView(you: Seat, count: number): TableView {
+  const v = missionView(you);
+  const extra = crowd.slice(-(count - 2));
+  const mates = [...extra.map((u, i) => ({ u, owner: "p1" as const, id: `cg${i}`, x: 6 + i * 2, y: 8 })), { u: guide, owner: "p2" as const, id: "cg-guide", x: 1, y: 7 }];
+  return {
+    ...v,
+    rolls: v.rolls.map((r) => ({ ...r, targetFigureId: extra.length > 1 ? `cg${extra.length - 2}-0` : "f1" })),
+    groups: [...v.groups, ...mates.map(({ u, owner, id }) => ({ id, owner, unitDefId: u.id, label: u.name, activated: id === "cg0", activationTokens: 1, activationsUsed: id === "cg0" ? 1 : 0, figureIds: Array.from({ length: u.figures }, (_, n) => `${id}-${n}`) }))],
+    figures: [...v.figures, ...mates.flatMap(({ u, owner, id, x, y }) => Array.from({ length: u.figures }, (_, n): Figure => ({
+      id: `${id}-${n}`, groupId: id, owner, unitDefId: u.id, label: String(n + 1), x, y: y + n, w: 1, h: 1, damage: n, strain: 0, conditions: [], flags: {}, defeated: false,
+    })))],
+  };
 }
 
 /** 受几点疲劳换几点移动，远一格的跟着能走。 */
