@@ -431,7 +431,11 @@ public sealed class InteractActionsTests
         Assert.Equal(next.Id, Assert.Single(second.Logs, line => line.Kind == "check.result").RollId);
         Assert.Empty(restored.Board.Interaction.RetainedSuccesses);
         Assert.Contains(second.Logs, log => log.Text.Contains("累计 2/2，成功"));
-        Assert.Contains(second.Logs, log => log.Text.Contains("与 终端 互动"));
+        var interaction = Assert.Single(second.Logs, log => log.Text.Contains("与 终端 互动"));
+        var recorded = RoomService.RecordOperation(restored, "p2", interaction.Text, storyActions: second.Logs);
+        var summary = Assert.Single(recorded.Log, line => line.Text.Contains("与 终端 互动"));
+        Assert.Equal(terminalId, Assert.Single(summary.Changes!).TokenId);
+        Assert.Equal(next.Id, Assert.Single(recorded.Log, line => line.Kind == "check.result").RollId);
     }
 
     [Fact]

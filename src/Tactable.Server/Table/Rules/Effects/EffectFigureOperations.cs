@@ -231,6 +231,9 @@ internal sealed partial class EffectExecution
                 Source.Definition.Source is { Kind: "card", Ref: var cardDefId } ? cardDefId : null);
         var changed = FigureDamage.RequireFigure(Board, figure.Id);
         LogFigureResult(figure, $"恢复上限 {amount}，疲劳 {figure.Strain} → {changed.Strain}，伤害 {figure.Damage} → {changed.Damage}。");
+        state.LoggedUnitRecovery = Definition.Source.Kind == "unit" && Source.AbilityName is not null
+            && Definition.Operations is [{ Type: "recover" }]
+            && StoryVisibility.Intersect(Audience, FigureDamage.Audience(Board, figure.Id)) == Audience;
         state.Changed = true;
     }
 
