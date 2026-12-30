@@ -878,6 +878,15 @@
     bottom: calc(var(--dock-h) + 14px);
     max-height: calc(100% - var(--dock-h) - var(--edge) - 262px);
   }
+  /* 带着盟友，五个人：目标那块让一点，最后一个不被切掉。再多就在队伍里滚。 */
+  @media (min-width: 601px) {
+    .table.desk:has(.desk-squad.near .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate) .desk-goal:not(.open) {
+      max-height: 200px;
+    }
+    .table.desk:has(.desk-squad.near .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate) .desk-squad.near {
+      max-height: calc(100% - var(--dock-h) - var(--edge) - 216px);
+    }
+  }
   .desk-squad.far {
     right: var(--edge);
     top: calc(var(--edge) + 48px);
@@ -1374,6 +1383,12 @@
     }
     .desk-squad.near {
       max-height: calc(100% - var(--dock-h) - var(--edge) - 194px);
+    }
+    .table.desk:has(.desk-squad.near .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate) .desk-goal:not(.open) {
+      max-height: 140px;
+    }
+    .table.desk:has(.desk-squad.near .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate) .desk-squad.near {
+      max-height: calc(100% - var(--dock-h) - var(--edge) - 154px);
     }
   }
 
