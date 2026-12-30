@@ -4,7 +4,7 @@ import { api } from "../api/rest";
 import type { ContentPackage, Figure, Group, Seat, TableView, Token } from "../api/types";
 import { Table, type TableActions } from "../table/Table";
 import { zhName } from "../table/labels";
-import { usePagesSkin } from "../table/skin";
+import { deskPages, usePagesSkin } from "../table/skin";
 import { cardIndex, PrepRound, PrepSetup } from "./Preparation";
 import { prepRound, prepSetup, type PrepStep } from "./prepFixture";
 import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
@@ -17,7 +17,6 @@ import { rewardLines, sideName, storyZh, type CampaignStory, type SideDeckConfig
 import { SettleModal } from "./SettleModal";
 import { BridgeEnd } from "./BridgeEnd";
 import { heroEnds, payout } from "./payout";
-import { useDeskPages } from "../table/skin";
 import { linkedBook, reserveEffect, samplePay, type SamplePay, sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, sampleReserveStory, sampleNewObjectives, sampleSettlePreview, sampleSides, sampleStory, storybooks, storyPackage, storyView } from "./storyFixture";
 import { LoadoutSample } from "./LoadoutSample";
 import { MuteButton } from "../ui/sound";
@@ -174,7 +173,7 @@ export function StoryGallery() {
     ? { ...choiceBase, ...asked, next: choiceBase.next.filter((id) => registered.includes(id)), sideChoices: registered }
     : { ...choiceBase, ...asked };
 
-  const bridge = useDeskPages("campaign");
+  const [bridge] = useState(deskPages);
   // “结束”页点结算：打开结算弹窗，用启用整备的预填（含可改金额的补给箱信用点）。提交只关弹窗。
   const [settling, setSettling] = useState(false);
   const [real, setReal] = useState<ContentPackage | null>(null);

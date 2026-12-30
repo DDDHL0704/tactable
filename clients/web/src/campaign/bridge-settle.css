@@ -429,16 +429,14 @@
   :is(.fin-who, .fin-take).on {
     transform: scale(1.06);
   }
-  /* 牌的中文：候选多了要滚的时候也一直露在最下面。 */
+  /* 牌的中文：候选多了要滚的时候也一直露在最下面。它自己有多长摊多长，不另外滚。 */
   .fin-read {
     position: sticky;
     bottom: 0;
     width: fit-content;
     max-width: 48em;
-    max-height: 140px;
     margin: 20px auto 0;
     padding: 9px 16px 11px;
-    overflow: hidden auto;
     font-size: 15px;
     line-height: 1.6;
     border-radius: 6px;
@@ -455,6 +453,18 @@
     max-width: 63em;
     strong {
       display: none;
+    }
+  }
+  /* 收紧一点：点开最长的那张也正好放下，不冒滚动条。 */
+  @media (min-height: 721px) and (min-width: 641px) {
+    .fin .fin-pick:not(.whom) {
+      padding-block: 14px 18px;
+    }
+    .fin-pick:not(.whom) > p {
+      margin-bottom: 14px;
+    }
+    .fin-pick:not(.whom) .fin-read {
+      margin-top: 16px;
     }
   }
   .fin-pick.sent :is(.fin-who, .fin-take):not(.on) {
@@ -637,6 +647,10 @@
       width: 122px;
       height: 172px;
     }
+    .fin .fin-more:not(.fin-plot) {
+      gap: 9px;
+      padding-block: 10px 12px;
+    }
     .fin-pick > p {
       margin-bottom: 12px;
       font-size: 18px;
@@ -742,7 +756,6 @@
     }
     .fin-read {
       width: auto;
-      max-height: 196px;
       margin-top: 12px;
       padding: 7px 12px 8px;
       font-size: 14px;
@@ -771,7 +784,6 @@
       grid-area: 2 / 3 / 3 / -1;
       position: static;
       align-self: start;
-      max-height: 128px;
       margin: 0;
     }
     .whom .fin-who {
@@ -818,7 +830,6 @@
       }
     }
     .fin-pick:not(.whom) .fin-read {
-      max-height: 232px;
       font-size: 13px;
       line-height: 1.45;
     }
