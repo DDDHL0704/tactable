@@ -423,7 +423,16 @@
   .desk-free button:hover:not(:disabled) {
     background: #35403f;
   }
-  .desk-free button[aria-pressed="true"] {
+  .desk-short {
+    flex: none;
+    align-self: center;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .desk-short > span {
+    display: inline-block;
+  }
+  .desk-free button:is([aria-pressed="true"], .go) {
     background: var(--amber);
     color: var(--accent-ink);
   }
@@ -1701,6 +1710,12 @@
     }
     .desk-top {
       grid-column: 1 / -1;
+    }
+    /* 一行放不下：哪一处、差几点各占一行，把右边的键让出来。 */
+    .desk-short {
+      flex: 0 1 auto;
+      font-size: 13px;
+      line-height: 1.3;
     }
     .desk-free button {
       height: 44px;
