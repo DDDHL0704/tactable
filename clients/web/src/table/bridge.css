@@ -200,6 +200,11 @@
     height: var(--dock-h);
     padding: 16px 34px 14px;
   }
+  /* 上排的键换行多了，底座跟着高。 */
+  .desk-plate:has(.desk-body.act) {
+    height: auto;
+    min-height: var(--dock-h);
+  }
   .desk-dock.ask .desk-plate,
   .desk-dock.deploy .desk-plate {
     height: auto;
@@ -356,16 +361,28 @@
 
   /* 行动：上排小灯和免费动作，下排四个大键，最右结束。 */
   .desk-body.act {
+    --chip-h: 26px;
+    --key-h: 48px;
     display: grid;
     grid-template-columns: minmax(0, 1fr) 104px;
-    grid-template-rows: 26px minmax(0, 1fr);
+    grid-template-rows: minmax(var(--chip-h), auto) minmax(var(--key-h), 1fr);
     gap: 8px 16px;
   }
+  /* 小灯和键排在一起，放不下就换行，不横着藏：费用、还差几点都得看得见。 */
   .desk-top {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 12px;
+    justify-content: flex-end;
+    gap: 6px;
     min-width: 0;
+  }
+  .desk-pips,
+  .desk-stuck {
+    margin-right: auto;
+  }
+  .desk-pips:has(+ .desk-stuck) {
+    margin-right: 4px;
   }
   .desk-pips {
     flex: none;
@@ -377,7 +394,7 @@
   }
   .desk-pips i,
   .desk-pips button {
-    width: 46px;
+    width: 34px;
     height: 9px;
     padding: 0;
     border: 0;
@@ -393,27 +410,26 @@
     font-size: 13px;
     color: var(--ink-2);
   }
-  .desk-free {
-    margin-left: auto;
-    min-width: 0;
-    display: flex;
-    gap: 6px;
-    overflow-x: auto;
-    scrollbar-width: none;
+  .desk-free,
+  .desk-free .hud-effects,
+  .desk-free .hud-prompt-group {
+    display: contents;
   }
   .desk-free.off {
     display: none;
   }
-  .desk-free .hud-effects,
-  .desk-free .hud-prompt-group {
-    flex: none;
-    flex-wrap: nowrap;
+  .desk-free .why-box {
+    max-width: 100%;
   }
   .desk-free button {
-    max-width: 190px;
+    max-width: 100%;
+    display: inline-flex;
     align-items: center;
-    height: 26px;
-    padding: 0 11px;
+    gap: 6px;
+    min-height: var(--chip-h);
+    padding: 2px 10px;
+    line-height: 1.3;
+    white-space: nowrap;
     border: 0;
     border-radius: 4px;
     background: var(--cut);
@@ -437,10 +453,33 @@
     color: var(--accent-ink);
   }
   .desk-free small {
-    margin-left: 5px;
     color: #b8c3c0;
   }
+  /* 名字太长先折成两行，再长才省略；费用不跟着省。宽度刚好放下“走某某暗道（1 移动点，受 1 疲劳）”，数字和单位不拆开。 */
+  .desk-free .hud-effects button > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    max-width: 17.5em;
+    overflow: hidden;
+    white-space: normal;
+    text-align: left;
+  }
+  /* 技能很多时上排占满整行，结束键缩到下排。 */
+  .desk-body.act:has(.desk-free .hud-effects > :nth-child(4)) {
+    .desk-top {
+      grid-column: 1 / -1;
+    }
+    .desk-fin {
+      grid-area: 2 / 2;
+    }
+  }
+  /* 键多到要再加一行：底座高多少，旁边的队伍就抬多少，不盖住人。各种窗口能放几个不一样，后面分别写。 */
+  .table.desk:has(.desk-free .hud-effects > :nth-child(5)) {
+    --dock-h: 190px;
+  }
   .desk-keys {
+    container-type: size;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 14px;
@@ -501,6 +540,26 @@
     stroke-width: 2;
     stroke-linecap: round;
     stroke-linejoin: round;
+  }
+  /* 上排占了两行，四个大键矮下来：图标挪到字的左边。手机上的键窄，不走这里。 */
+  @container (max-height: 78px) and (min-width: 380px) {
+    .desk-key {
+      grid-template-columns: auto auto;
+      place-content: center;
+      align-items: center;
+      gap: 0 5px;
+      padding: 2px 4px 5px;
+    }
+    .desk-key b {
+      font-size: 16px;
+    }
+    .desk-key small {
+      grid-column: 1 / -1;
+    }
+    .desk-key .desk-glyph {
+      width: 22px;
+      height: 22px;
+    }
   }
   .desk-key:hover:not(:disabled, [aria-disabled]) {
     background: var(--key-face);
@@ -1392,6 +1451,12 @@
 
   /* 窗口小一些：人和血条收窄，键照旧四个。 */
   @media (max-width: 1099px), (max-height: 700px) {
+    .table.desk:has(.desk-free .hud-effects > :nth-child(4)) {
+      --dock-h: 148px;
+    }
+    .table.desk:has(.desk-free .hud-effects > :nth-child(5)) {
+      --dock-h: 190px;
+    }
     .desk-plate {
       gap: 12px;
       padding: 13px 26px 11px;
@@ -1428,10 +1493,6 @@
     }
     .desk-act {
       font-size: 15px;
-    }
-    .desk-pips i,
-    .desk-pips button {
-      width: 34px;
     }
     .desk-pick {
       width: 112px;
@@ -1498,7 +1559,8 @@
     .table.desk:has(.desk-squad.near .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate) .desk-squad.near {
       max-height: calc(100% - var(--dock-h) - var(--edge) - 154px);
     }
-    /* 五个人在矮窗口里：只有正在行动的写疲劳、速度和经验，别人的点开详情里有。 */
+    /* 五个人，或者底座因为技能多抬高了：只有正在行动的写疲劳、速度和经验，别人的点开详情里有。 */
+    .table.desk:has(.desk-free .hud-effects > :nth-child(4)) .desk-squad.near .desk-mate:not(.now) .desk-mate-more,
     .table.desk:has(.desk-squad.near .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate) .desk-squad.near .desk-mate:not(.now) .desk-mate-more {
       display: none;
     }
@@ -1710,8 +1772,9 @@
       grid-column: 1 / -1;
     }
     .desk-body.act {
+      --chip-h: 44px;
+      --key-h: 58px;
       grid-template-columns: minmax(0, 1fr) auto;
-      grid-template-rows: 44px 58px;
       gap: 4px 11px;
     }
     .desk-top {
@@ -1723,8 +1786,19 @@
       font-size: 13px;
       line-height: 1.3;
     }
-    .desk-free button {
-      height: 44px;
+    /* 技能多了：“行动”两个字让出来，只留小灯；三个往上要换行，上面那排头像跟着抬。 */
+    .desk-top:has(.hud-effects > :nth-child(2)) .desk-pips {
+      font-size: 0;
+      gap: 6px;
+    }
+    .table.desk:has(.desk-free .hud-effects > :nth-child(3), .desk-free .hud-prompt-group ~ .hud-prompt-group, .desk-free .hud-prompt-group > :nth-child(4)) {
+      --dock-h: 228px;
+    }
+    .table.desk:has(.desk-free .hud-effects > :nth-child(4)) {
+      --dock-h: 278px;
+    }
+    .table.desk:has(.desk-free .hud-effects > :nth-child(6)) {
+      --dock-h: 328px;
     }
     .desk-keys {
       gap: 9px;
@@ -1808,10 +1882,16 @@
   }
   @media (pointer: coarse) {
     .desk-body.act {
-      grid-template-rows: 44px minmax(0, 1fr);
+      --chip-h: 44px;
     }
+    /* 键高了，费用写到名字下面，一排能多放一个。 */
     .desk-free button {
-      height: 44px;
+      flex-direction: column;
+      justify-content: center;
+      gap: 0;
+    }
+    .desk-free .hud-effects button > span {
+      text-align: center;
     }
     :is(.desk-cards, .desk-icon, .desk-more, .desk-shut, .desk-pop button),
     .desk-corner .undo-wrap > button,
@@ -1832,6 +1912,18 @@
   }
   /* 右上角那排键高了，对面的队伍跟着往下让。 */
   @media (pointer: coarse) and (min-width: 601px) {
+    .table.desk:has(.desk-free .hud-effects > :nth-child(4)) {
+      --dock-h: 190px;
+    }
+    .table.desk:has(.desk-free .hud-effects > :nth-child(5)) {
+      --dock-h: 246px;
+    }
+    .table.desk:has(.desk-free .hud-effects > :nth-child(5)) .desk-squad.near {
+      max-height: calc(100% - var(--dock-h) - var(--edge) - 262px);
+    }
+    .table.desk:has(.desk-free .hud-effects > :nth-child(5)) .desk-squad.near .desk-mate:not(.now) .desk-mate-more {
+      display: none;
+    }
     .desk-squad.far {
       top: calc(var(--edge) + 57px);
       max-height: calc(100% - var(--dock-h) - var(--edge) - 71px);
