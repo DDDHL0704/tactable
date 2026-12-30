@@ -60,6 +60,8 @@ import { BattleStage, BattleStrip, useBattle } from "./BattleStage";
 import { useBursts } from "./bursts";
 import { RoundRecap } from "./RoundRecap";
 import { useRecap } from "./recap";
+import { useSkin } from "./skin";
+import "./bridge.css";
 import { combatant, printedDice, unquoted } from "./attackPlan";
 import { armyPoints, rosterStage, sealedArmy, type RosterStage } from "./roster";
 import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, HeroCards, SUPPLY_DECK, type AgendaAction } from "./CardArea";
@@ -168,6 +170,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const scenario = pkg.scenarios.find((s) => s.id === live.scenarioId);
   const scenarioNotes = scenario?.notes?.trim();
   useSeatPalette(storyBook);
+  useSkin(live.mode);
   const units = useMemo(() => new Map(pkg.units.map((u) => [u.id, u])), [pkg]);
   const tokenDefs = useMemo(() => tokenDefMap(pkg.tokens), [pkg]);
   const conditions = useMemo(() => new Map(pkg.conditions.map((c) => [c.id, c])), [pkg]);
