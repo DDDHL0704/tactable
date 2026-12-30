@@ -1,4 +1,4 @@
-import type { ConditionDef, Figure, Group, InstanceMarker, SurgeOption, Token, TokenDef, UnitDef } from "../api/types";
+import type { ConditionDef, Figure, Group, InstanceMarker, SurgeOption, TableView, Token, TokenDef, UnitDef } from "../api/types";
 
 /**
  * 一项电做什么：有中文说明用中文，没有用原文，都没有就按数值拼。
@@ -66,11 +66,24 @@ export const figureName = (f: Figure | undefined, units: Map<string, UnitDef>, w
   return `${unit ? zhName(unit) : "?"} ${figureNo(f, unit)}${withGroup ? groupSuffix(f) : ""}`;
 };
 
-/** 一组只有一枚的（英雄、独特单位）不写编号，别的同 figureName。 */
-export const pieceName = (f: Figure, units: Map<string, UnitDef>, groups: Group[]) => {
-  const unit = units.get(f.unitDefId);
-  return unit && groups.find((g) => g.figureIds.includes(f.id))?.figureIds.length === 1 ? `${zhName(unit)}${groupSuffix(f)}` : figureName(f, units);
-};
+type InPlay = Pick<TableView, "groups" | "figures">;
+
+/**
+ * 名字后面不用写编号：这个单位一组只有一枚，桌上也没有另一组同名的在场（不分哪一方）。
+ * 一组好几枚只剩一枚的照旧写，免得中途改口。和服务器写战报用的是同一条（GroupDisplay.InSentence）。
+ */
+export function isOnlyOne(f: Figure, unit: UnitDef | undefined, view: InPlay): boolean {
+  const mine = view.groups.find((g) => g.id === f.groupId);
+  if (unit?.figures !== 1 || !mine) return false;
+  const others = new Set(view.groups.filter((g) => g.id !== mine.id && g.label === mine.label).map((g) => g.id));
+  return !view.figures.some((x) => others.has(x.groupId) && x.x !== null && !x.defeated && !x.flags.withdrawn);
+}
+
+/** 句子里怎么叫这枚棋子：只有它一枚叫这个名字时不带编号，别的照 figureName。 */
+export function sayFigure(f: Figure | undefined, units: Map<string, UnitDef>, view: InPlay): string {
+  const unit = f && units.get(f.unitDefId);
+  return unit && isOnlyOne(f, unit, view) ? zhName(unit) : figureName(f, units);
+}
 
 type Named = { name: string; nameZh?: string | null };
 

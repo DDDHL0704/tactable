@@ -15,6 +15,10 @@
     opacity: 0;
     transition: opacity 0.2s;
   }
+  /* 换轮横幅自己有动画管着透明度，直接藏起来，到点照样收。 */
+  &:has(.bt-backdrop) .round-banner {
+    visibility: hidden;
+  }
   /* 收起来看地图时留的一条，点了回去。放在顶上那句话下面：底座问话时会长高，放底下会撞上。 */
   .duel-strip {
     left: 50%;
@@ -124,6 +128,16 @@
     pointer-events: none;
     background: repeating-linear-gradient(transparent 0 2px, rgba(8, 16, 20, 0.16) 2px 3px);
     box-shadow: inset 0 0 26px rgba(4, 10, 12, 0.6);
+  }
+  /* 正等这一方拿主意：牌的内沿一明一暗，那句话后面三个点一个个走。 */
+  .bt-card.busy::after {
+    box-shadow: inset 0 0 0 3px var(--amber), inset 0 0 30px rgba(243, 166, 59, 0.55);
+    animation: bt-think 1.5s ease-in-out infinite;
+  }
+  .bt-wait::after {
+    content: "…";
+    display: inline-block;
+    animation: bt-dots 1.5s steps(4, jump-none) infinite;
   }
   .bt-gear {
     position: absolute;
@@ -383,6 +397,10 @@
   .bt-readout .good b {
     color: var(--ok);
   }
+  /* 没指望的那一项不抢眼。 */
+  .bt-readout .dim :is(b, span) {
+    opacity: 0.38;
+  }
   .bt-readout span {
     font-size: 14px;
     color: var(--sky);
@@ -480,6 +498,12 @@
     justify-content: center;
     gap: 10px 24px;
   }
+  /* 距离单占一行，下面的标记才排得成一排。 */
+  .bt-reach {
+    flex: 1 0 100%;
+    display: grid;
+    justify-items: center;
+  }
   .bt-lane {
     display: flex;
     align-items: center;
@@ -527,6 +551,22 @@
   .bt-mark:is(.block, .evade).gone,
   .bt-mark.spent {
     filter: grayscale(0.6) brightness(0.55);
+  }
+  /* 被穿透的盾划一道，和挡掉了伤害的分开。 */
+  .bt-mark.block.spent {
+    position: relative;
+  }
+  .bt-mark.block.spent::after {
+    content: "";
+    position: absolute;
+    top: calc(50% - 2px);
+    left: -8%;
+    width: 116%;
+    height: 4px;
+    border-radius: 2px;
+    background: #fff;
+    rotate: -45deg;
+    animation: bt-slash 0.22s ease-out;
   }
   .bt-mark.socket {
     color: rgba(255, 255, 255, 0.25);
@@ -825,15 +865,6 @@
     padding: 4px 20px 12px;
   }
 
-  /* 屏幕窄了，距离那一格单占一行，下面的标记才排得成一排。 */
-  @media (max-width: 1100px) {
-    .bt-reach {
-      flex: 1 0 100%;
-      display: grid;
-      justify-items: center;
-    }
-  }
-
   /* 矮屏笔记本：牌和屏幕都矮一截，大数字仍放得下。 */
   @media (max-height: 720px) and (min-width: 641px) {
     .bt {
@@ -883,13 +914,13 @@
       top: 176px;
     }
     .bt-backdrop {
-      background: linear-gradient(rgba(5, 8, 9, 0.5), rgba(5, 8, 9, 0.22) 24%, rgba(5, 8, 9, 0.3) 46%, rgba(6, 10, 12, 0.9) 58%);
+      background: linear-gradient(rgba(5, 8, 9, 0.4), rgba(5, 8, 9, 0.04) 23%, rgba(5, 8, 9, 0.04) 44%, rgba(6, 10, 12, 0.88) 62%);
     }
     .bt {
       grid-template: "me foe" auto "mid mid" 1fr / minmax(0, 1fr) minmax(0, 1fr);
       gap: 14px 22px;
       padding: calc(16px + env(safe-area-inset-top)) 16px calc(12px + env(safe-area-inset-bottom));
-      --ctl: 184px;
+      --ctl: 166px;
       align-items: stretch;
       overflow: hidden auto;
     }
@@ -990,14 +1021,14 @@
     .bt-verdict p {
       font-size: 18px;
     }
+    /* 话和键挨着屏幕往下排，空出来的留在最底下。 */
     .bt-ctl {
-      grid-template-rows: auto 1fr;
+      gap: 8px;
+      padding-top: 10px;
     }
     .bt-keys {
       width: 100%;
-      gap: 12px;
-      grid-row: 2;
-      align-self: end;
+      gap: 10px;
     }
     .bt .bt-key {
       flex: 1 1 130px;
@@ -1038,6 +1069,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .bt *,
+    .bt *::after,
     .bt {
       animation: none !important;
       transition: none !important;
@@ -1067,6 +1099,25 @@
   from {
     opacity: 0;
     transform: scale(0.3);
+  }
+}
+@keyframes bt-think {
+  from,
+  to {
+    box-shadow: inset 0 0 0 3px rgba(243, 166, 59, 0.25), inset 0 0 22px rgba(243, 166, 59, 0.1);
+  }
+}
+@keyframes bt-dots {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@keyframes bt-slash {
+  from {
+    scale: 0 1;
   }
 }
 @keyframes bt-slam {

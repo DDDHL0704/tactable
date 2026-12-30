@@ -18,7 +18,8 @@ export type Counters = {
 type Field = "damage" | "surge" | "accuracy" | "block" | "evade" | "dodge";
 
 /**
- * step 是演到哪了：1 标记刚飞出来，2 抗电抵掉电，3 格挡抵掉伤害（没打中就全灭）。
+ * step 是演到哪了：1 标记刚飞出来，2 抗电抵掉电、穿透抵掉格挡，3 剩下的格挡抵掉伤害（没打中就全灭）。
+ * 抵掉的一个对一个：最左边的格挡挡最右边的伤害，依次往里，抗电对电也是。
  * 停下来问人的时候最多到 2：伤害还会变，先不抵。
  */
 export function counters(r: Roll, faceOf: (d: RollDie) => DieFace | undefined, step: number): Counters {
@@ -53,7 +54,7 @@ export function counters(r: Roll, faceOf: (d: RollDie) => DieFace | undefined, s
     damage: row("damage", damage, (i) => (step >= 3 && (missed || i >= damage - stopped) ? "gone" : "on")),
     guard: [
       ...row("dodge", dodges, () => "on"),
-      ...row("block", block, (i) => (i >= block - pierced ? "spent" : step >= 3 && i < stopped ? "gone" : "on")),
+      ...row("block", block, (i) => (i >= block - pierced ? (step >= 2 ? "spent" : "on") : step >= 3 && i < stopped ? "gone" : "on")),
       ...row("evade", evades, (i) => (step >= 2 && i < evaded ? "gone" : "on")),
     ],
   };

@@ -4,7 +4,7 @@ import { useEffect, useState, type MutableRefObject } from "react";
 import type { Figure, Group, MapDef, Token, TokenDef, UnitDef } from "../api/types";
 import type { StoryRegion } from "../campaign/story";
 import { tokenRules } from "./hints";
-import { figureName, isTokenBack, markersText, pieceName, tokenName } from "./labels";
+import { figureName, isTokenBack, markersText, sayFigure, tokenName } from "./labels";
 import type { MapHint } from "./MapView";
 import type { DoorObject } from "./objects";
 import { tokenIconKind } from "./tokenIcons";
@@ -24,7 +24,7 @@ export type Scene = {
   /** 指挥官方现在启用的部署区。 */
   zones: StoryRegion[];
   names: Parameters<typeof tokenRules>[3];
-  /** 给了就按组认：一组只有一枚的不写编号。 */
+  /** 给了就按组认：只有它一枚叫这个名字的不写编号。 */
   groups?: Group[];
 };
 
@@ -32,7 +32,7 @@ export type Scene = {
 export function describe(p: Pick<Pointed, "kind" | "id">, s: Scene): string[] {
   if (p.kind === "figure") {
     const f = s.figures.find((x) => x.id === p.id);
-    return f ? [s.groups ? pieceName(f, s.units, s.groups) : figureName(f, s.units), ...(f.flags.incapacitated ? ["失去行动能力"] : [])] : [];
+    return f ? [s.groups ? sayFigure(f, s.units, { groups: s.groups, figures: s.figures }) : figureName(f, s.units), ...(f.flags.incapacitated ? ["失去行动能力"] : [])] : [];
   }
   if (p.kind === "door") {
     const d = s.doors.find((x) => x.id === p.id || x.edgeIds.includes(p.id));

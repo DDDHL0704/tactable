@@ -78,7 +78,7 @@ import { beatLines, FoeBeat } from "./FoeBeat";
 import type { Follower } from "./follow";
 import { doorSides } from "./frameMap";
 import { LayerMenu } from "./LayerMenu";
-import { conditionTip, figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markerText, origName, pieceName, TOKEN_BACK, tokenLook, tokenName, zhName } from "./labels";
+import { conditionTip, figureName, figureNo, groupName, groupNumber, groupSuffix, isOnlyOne, isTokenBack, markerText, origName, sayFigure, TOKEN_BACK, tokenLook, tokenName, zhName } from "./labels";
 import { useUnitPeek, ZoomArt } from "./Peek";
 import { AttributeDice, cardImage, UnitAbilities, UnitStats } from "./UnitStats";
 import { mapHints, roughHints, tokenRules } from "./hints";
@@ -1146,7 +1146,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const named = [
     ...pickTargets.flatMap((id): { target: AttackTarget; label: string; at: { x: number; y: number } | null }[] => {
       const f = view.figures.find((x) => x.id === id);
-      if (f) return [{ target: { kind: "figure", id }, label: interactName(id) ?? (bridge ? pieceName(f, units, view.groups) : figureName(f, units)), at: f.x === null || f.y === null ? null : { x: f.x, y: f.y } }];
+      if (f) return [{ target: { kind: "figure", id }, label: interactName(id) ?? (bridge ? sayFigure(f, units, view) : figureName(f, units)), at: f.x === null || f.y === null ? null : { x: f.x, y: f.y } }];
       const t = view.tokens.find((x) => x.id === id);
       if (t) return [{ target: { kind: "token", id }, label: interactName(id) ?? tokenName(t, t.defId ? tokenDefs.get(t.defId) : undefined), at: { x: t.x, y: t.y } }];
       const d = doors.find((x) => x.id === id);
@@ -1929,7 +1929,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
               <MapView3D {...mapProps} duel={duel} />
             </Suspense>
           ) : (
-            <MapView {...mapProps} />
+            <MapView {...mapProps} {...(duel?.length ? besideStage(duel) : undefined)} />
           );
         })()}
         <MapTip point={mapPoint} tell={(p) => describe(p, { figures: view.figures, tokens: mapTokens, doors, units, tokenDefs, map: view.map, hints, zones: p1Regions, names: { units, trackers: view.trackers, seatName }, groups: bridge ? view.groups : undefined })} />
@@ -2579,6 +2579,29 @@ function useDeskSpace(on: boolean) {
 }
 
 /**
+ * 战斗画面开着时，平面地图只有骰子窗上面那一条看得见，手机上还要再去掉顶上两张牌。交战双方摆进这一条，关了照平常的留边放回去。
+ * 立体地图是把镜头推近，见 MapView3D 的 closeIn，两边留的地方一样。
+ */
+function besideStage(cells: { x: number; y: number }[]): Partial<MapViewProps> {
+  const h = window.innerHeight;
+  const [top, floor] = window.innerWidth <= 640 ? [h * 0.25, h * 0.46] : [0, h * 0.44];
+  return {
+    home: cells,
+    homeRing: 0,
+    focus: cells,
+    focusSpan: undefined,
+    focusWide: undefined,
+    bring: false,
+    glide: false,
+    topInset: top,
+    hudSpace: top,
+    bottomInset: h - floor,
+    sideInset: 0,
+    dock: { key: "duel", measure: () => [{ left: 0, right: Infinity, top: floor }] },
+  };
+}
+
+/**
  * 盯着停靠区：key 在那块变了时变（骰卡掷骰动画、展开历史会自己变高变矮，所以看子元素的尺寸和增删，不靠桌面重画），
  * 地图拿它当“要不要再挪一次”的信号；真要挪时用 measure 当场量，免得用到上一刻的。
  */
@@ -2914,7 +2937,7 @@ function StatusHud({
   if (desk) {
     const current = view.activation?.figureId ? view.figures.find((f) => f.id === view.activation!.figureId) : undefined;
     const actionsLeft = view.action?.actionsLeft ?? view.activation?.actionsLeft ?? 0;
-    const nameOf = (f: Figure) => pieceName(f, units, view.groups);
+    const nameOf = (f: Figure) => sayFigure(f, units, view);
     // 要在地图上点的待选，问话写到顶上那句，眼睛不用在地图和底座之间来回；要在底座上按的，问话就写在按钮旁边。
     const mapAsk = view.action?.choice;
     const asked = mapAsk?.id && !choiceOnStage && mapAsk.options?.some((o) => optionCell(mapAsk.kind, o)) ? unquoted(mapAsk.prompt ?? "").replace(/ 1，第 1\/1 枚/, "") || null : null;
@@ -5170,7 +5193,7 @@ function Carrying({ figure, view, pkg, run }: { figure: Figure; view: TableView;
 
 function Inspector(p: {
   figure: Figure;
-  /** 指挥舱：一组只有一枚的，名字后面不写编号。 */
+  /** 指挥舱：只有它一枚叫这个名字的，后面不写编号。 */
   bare?: boolean;
   view: TableView;
   pkg: ContentPackage;
@@ -5289,7 +5312,7 @@ function Inspector(p: {
             ) : (
               name
             )}{" "}
-            <span className="muted">{p.bare && group?.figureIds.length === 1 ? "" : figureNo(figure, unit)}{groupSuffix(figure)}</span>
+            <span className="muted">{!(p.bare && isOnlyOne(figure, p.pkg.units.find((u) => u.id === figure.unitDefId), view)) && `${figureNo(figure, unit)}${groupSuffix(figure)}`}</span>
             {stateTags(figure).map((t) => (
               <span key={t.text} className="face-tag" title={t.title}>
                 {t.text}
@@ -5460,7 +5483,7 @@ function Inspector(p: {
               title={endOption && !endOption.enabled ? (endOption.reason ?? "") : "正在行动的棋子到此为止；这一组等下次轮到本方时再激活"}
               onClick={() => void p.run({ type: "activation.end" })}
             >
-              先结束{busyUnit ? (p.bare ? pieceName(busy, new Map([[busyUnit.id, busyUnit]]), view.groups) : `${zhName(busyUnit)} ${figureNo(busy, busyUnit)} `) : "正在行动的棋子"}的激活
+              先结束{busyUnit ? (p.bare ? sayFigure(busy, new Map([[busyUnit.id, busyUnit]]), view) : `${zhName(busyUnit)} ${figureNo(busy, busyUnit)} `) : "正在行动的棋子"}的激活
             </button>
           )}
           {canSwitch && (

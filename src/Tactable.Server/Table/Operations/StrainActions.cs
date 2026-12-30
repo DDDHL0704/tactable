@@ -76,9 +76,9 @@ internal sealed partial class BoardActions
         return FigureDamage.RequireFigure(board, figureId);
     }
 
-    private static string StrainDescription(FigureView before, FigureView after, string action)
+    private string StrainDescription(FigureView before, FigureView after, string action)
     {
-        var text = $"{before.Label} {action}";
+        var text = $"{GroupDisplay.InSentence(room, board, before)}{action}";
         if (after.Strain != before.Strain)
             text += $"，疲劳 {before.Strain} → {after.Strain}";
         if (after.Damage != before.Damage)

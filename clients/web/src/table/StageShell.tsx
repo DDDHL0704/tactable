@@ -14,14 +14,16 @@ const FAST_KEY = "battle-fast";
  * 过程面板怎么走：骰子落定后一行行出，停在结论上，点“继续”才收起。攻击和检定共用，各自只画自己的几行。
  * onSettled 在当场看完时响一声，翻旧记录、刷新后看到的不响。
  */
+type Pace = { gap: number; resume: number; hold?: number };
+
 export function useStage({ battle, roll, last, still, pace, onSettled }: {
   battle: Battle;
   roll: Roll;
   /** 一共几步。 */
   last: number;
   still: boolean;
-  /** 每步隔多久；resume 是停下来问完人、结算下来以后从第几步接着演，不给就直接摆结论。 */
-  pace?: { gap: number; resume: number };
+  /** 每步隔多久；resume 是停下来问完人、结算下来以后从第几步接着演，不给就直接摆结论；hold 是出结论前再多等多久。 */
+  pace?: Pace;
   onSettled: () => void;
 }) {
   const { anim, review } = battle;
@@ -224,7 +226,7 @@ type Run = { token: number | null; from: number; land: number; at: number };
  * 演到第几步。骰子滚完才开始出结果，之后每隔一会儿出一行；重掷时从骰子重新来。
  * 没有动画（刷新、重连、翻旧记录、减少动态效果、快速结算）就直接在最后一步。
  */
-function useSteps(anim: RollAnim | null, instant: boolean, last: number, applied: boolean, pace?: { gap: number; resume: number }) {
+function useSteps(anim: RollAnim | null, instant: boolean, last: number, applied: boolean, pace?: Pace) {
   const [skipped, setSkipped] = useState<Run | null>(null);
   const token = anim && anim.token !== skipped?.token && !instant && !reducedMotion() ? anim.token : null;
   const begin = (from: number): Run => ({ token, from, land: from === 0 && anim ? Math.max(...anim.land.values()) : 0, at: performance.now() });
@@ -241,7 +243,7 @@ function useSteps(anim: RollAnim | null, instant: boolean, last: number, applied
     if (run === null) return;
     const gone = performance.now() - run.at;
     const timers = Array.from({ length: last - run.from }, (_, i) => run.from + i + 1).map((step) =>
-      window.setTimeout(() => setPlayed((p) => (p?.run === run && p.step >= step ? p : { run, step })), run.land + (step - run.from - (run.token === null ? 0 : 1)) * (pace?.gap ?? STAGE_STEP) - gone));
+      window.setTimeout(() => setPlayed((p) => (p?.run === run && p.step >= step ? p : { run, step })), run.land + (step - run.from - (run.token === null ? 0 : 1)) * (pace?.gap ?? STAGE_STEP) + (step === last ? (pace?.hold ?? 0) : 0) - gone));
     return () => timers.forEach(window.clearTimeout);
   }, [run, last]);
   const step = instant || run === null || run === skipped ? last : Math.min(last, played?.run === run ? played.step : run.from);

@@ -127,7 +127,7 @@ test("触发了剧情的一步，播报只说引出它的那一句", () => {
   const steps = foeTurn(first, "story");
   const { step } = beatOf(steps[0], steps[1], "p1");
   assert.ok(step.summary.length > 3);
-  assert.deepEqual(beatLines(step, { view: steps[1], units }), ["巡逻兵 1 打开门"]);
+  assert.deepEqual(beatLines(step, { view: steps[1], units }), ["巡逻兵 打开门"]);
 });
 
 test("走路说走了几格，不写坐标；说得出是谁", () => {
