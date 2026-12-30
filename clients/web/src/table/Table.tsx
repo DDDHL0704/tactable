@@ -1114,6 +1114,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const recapOn = recap !== null && !briefOpen && !stageOn && !storyOn && !armiesShown && !live.story?.result && !live.skirmishResult?.winner;
   // 左下角说着对方刚做了什么。换轮小结说着同一件事，它在的时候让开。
   const beatOn = Boolean(foeStep) && !stageOn && !battle.folded && !recapOn;
+  const foeBeat = foeStep && beatOn && <FoeBeat step={foeStep} look={{ view: live, pkg, units, tokenDefs, doors }} follow={follow} />;
   // 只报第几回合的那一道，正播着就开打了：算说完了，不等面板收起再从头播一遍、盖住地图。
   // 只看开打的那一下；面板开着时才换的轮照旧等收起再说。
   useEffect(() => {
@@ -2001,6 +2002,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
           desk={
             bridge
               ? {
+                  beat: foeBeat,
                   told: recapOn,
                   wait: stageOn || storyOn || briefOpen,
                   doing: { prompt: promptText, step: regionStep(interactOption), walk: Boolean(walkCells?.length), peek: Boolean(ahead?.length), hit: inRange.length > 0 },
@@ -2133,7 +2135,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
         )}
         <Notices view={view} />
         <BattleStrip battle={battle} look={{ view: live, pkg, units, tokenDefs, doors }} />
-        {foeStep && beatOn && <FoeBeat step={foeStep} look={{ view: live, pkg, units, tokenDefs, doors }} follow={follow} />}
+        {!bridge && foeBeat}
         {/* 掷骰结果和棋子、标记物、门的详情叠在地图右侧：都在地图上，视线不用跳到侧栏。 */}
         <div className={bridge && details ? `board-dock ${selected?.owner === me ? "near" : "far"}` : "board-dock"} ref={dock.ref}>
           <div className="dice-slot">
@@ -2814,8 +2816,8 @@ function StatusHud({
   /** 威胁值、胜利分、剩余行动、提前结束这一阶段、手动交棒这些修正收在“手动修正”里，平时只看数。 */
   manual: boolean;
   onManual: (open: boolean) => void;
-  /** 指挥舱：同一套判断，摆成顶上一句话加底下的底座。over 是打完以后底座上该按的那个键。 */
-  desk?: { /** 换人的牌：回合横幅说过了就不亮，战斗和剧情收了再亮。 */ told: boolean; wait: boolean; doing: Omit<Doing, "figure" | "actionsLeft">; over: ReactNode };
+  /** 指挥舱：同一套判断，摆成顶上一句话加底下的底座。over 是打完以后底座上该按的那个键，beat 是对方刚做的一步。 */
+  desk?: { beat: ReactNode; /** 换人的牌：回合横幅说过了就不亮，战斗和剧情收了再亮。 */ told: boolean; wait: boolean; doing: Omit<Doing, "figure" | "actionsLeft">; over: ReactNode };
 }) {
   const hudRef = useHudBottom(onHudBottom, onHudBase);
   const firstRound = useRef(view.round);
@@ -3030,6 +3032,7 @@ function StatusHud({
         <TurnCall line={line} name={name} told={desk.told} wait={desk.wait} />
         <div className={["desk-dock", kind, line.mine && "mine"].filter(Boolean).join(" ")} data-cover>
           <div className="desk-strip">
+            {desk.beat}
             {ontoAsk && <HitOrStepAsk onHit={() => onOntoAnswer(true)} onStep={() => onOntoAnswer(false)} />}
             {strainAsk && <StrainAsk step={strainAsk} onGo={() => onStrainAnswer(true)} onStay={() => onStrainAnswer(false)} />}
             {endAsk && <EndAsk onEnd={() => onEndAnswer(true)} onStay={() => onEndAnswer(false)} />}
