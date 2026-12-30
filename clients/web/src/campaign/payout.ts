@@ -1,0 +1,146 @@
+// 任务结算的账：每一笔从哪来、给谁、多少，一笔只列一次。
+// 服务器逐笔列了的（resourceGrants、cardGrants）照着列；没逐笔列的看前后两份存档差多少；结算时手动改过的单独一笔。
+
+import type { CampaignSide, CampaignSides, Seat, TableView, UnitDef } from "../api/types";
+import { faceOf } from "../table/activation";
+import { zhName } from "../table/labels";
+import type { HeroEnd } from "./BridgeEnd";
+import { RESOURCE_NAME } from "./Preparation";
+import { rewardLines, type CardGrant, type ResourceGrant, type RewardPreview } from "./story";
+
+export type PayRow = {
+  id: string;
+  /** 数目：“+100”“+1 件”。奖励牌没有。 */
+  amount?: string;
+  /** 数目是什么：信用点、经验值、一件物品的名字。 */
+  label?: string;
+  /** 这笔怎么来的，服务器给了叫法才有。 */
+  from?: string;
+  /** 补给箱：领了几个、每个多少。 */
+  crates?: { count: number; each?: number };
+  /** 奖励牌。还没定拿哪张时把候选都列出来。 */
+  cardIds?: string[];
+  count?: number;
+  /** 永久取得的单位。 */
+  unitId?: string;
+  /** 发给哪几名英雄；空的归这一方。 */
+  heroIds: string[];
+  /** later 是延后到下次，asking 是还没选定。都没入这次的账。 */
+  state?: "later" | "asking";
+  /** 手动改过：原来是多少；整笔都是手动加减的是空串。 */
+  was?: string;
+};
+
+type Values = CampaignSide["values"];
+const rowOf = (values: Values, g: ResourceGrant, heroId: string | null) => values.find((v) => v.resource === g.resource && (v.heroId ?? null) === heroId);
+const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
+const waiting = (g: CardGrant | ResourceGrant) => Boolean(g.chooseHero);
+
+/** 把几笔加进一方的余额行。这一方还没有这一行时照 like 的叫法新开一行。 */
+function credit(side: CampaignSide, grants: { g: ResourceGrant; heroId: string | null }[], like: CampaignSide): CampaignSide {
+  const values = side.values.map((v) => ({ ...v }));
+  for (const { g, heroId } of grants) {
+    const row = rowOf(values, g, heroId);
+    if (row) row.value += g.amount;
+    else values.push({ ...(rowOf(like.values, g, heroId) ?? { name: RESOURCE_NAME[g.resource], resource: g.resource, ...(heroId ? { heroId } : {}) }), value: g.amount });
+  }
+  return { ...side, values };
+}
+
+/** 从 from 改到 to 手动动了哪些：整行删掉的也算。 */
+function edits(from: CampaignSide, to: CampaignSide) {
+  const same = (a: { name: string; group?: string | null }) => (b: { name: string; group?: string | null }) => a.name === b.name && (a.group ?? "") === (b.group ?? "");
+  return rewardLines(from, {
+    values: [...to.values, ...from.values.filter((v) => !to.values.some(same(v))).map((v) => ({ ...v, value: 0 }))],
+    items: [...to.items, ...from.items.filter((v) => !to.items.some(same(v))).map((v) => ({ ...v, count: 0 }))],
+  });
+}
+
+/** 去处不同、别的都一样的几笔并成一笔：“每名英雄 +1”不写四遍。 */
+function merged(rows: PayRow[]): PayRow[] {
+  const out = new Map<string, PayRow>();
+  for (const r of rows) {
+    const key = r.heroIds.length ? JSON.stringify([r.amount, r.label, r.from, r.cardIds, r.count, r.state]) : r.id;
+    const had = out.get(key);
+    if (had && !had.heroIds.includes(r.heroIds[0])) had.heroIds.push(...r.heroIds);
+    else out.set(had ? r.id : key, { ...r, heroIds: [...r.heroIds] });
+  }
+  return [...out.values()];
+}
+
+/**
+ * 双方这一关各得什么。没结算时 after 不传，按预填算；结算后 before、after 是存档记下的前后两份，
+ * preview 是当时的预填（旧记录可能不全）。
+ */
+export function payout(at: { before: CampaignSides; after?: CampaignSides | null; preview?: Partial<RewardPreview> | null; perCrate?: number }): Record<Seat, PayRow[]> {
+  const { before, after, preview, perCrate } = at;
+  const one = (seat: Seat): PayRow[] => {
+    const grants = (preview?.resourceGrants ?? []).filter((g) => g.seat === seat);
+    const plan = preview?.sides?.[seat] ?? null;
+    const final = after?.[seat] ?? null;
+    const like = final ?? plan ?? before[seat];
+    // 预填的余额里已经有的：去处定了、也不用再问延不延后的。
+    const inPlan = grants.filter((g) => !g.deferred && !waiting(g) && !g.mayDefer);
+    const late = grants.filter((g) => !g.deferred && !inPlan.includes(g)).sort((a, b) => b.amount - a.amount);
+    // 结算时在弹窗里选的人没记进预填，看哪名英雄多出了这么多。
+    const given: { g: ResourceGrant; heroId: string | null }[] = [];
+    if (final && plan)
+      for (const g of late) {
+        const now = credit(plan, given, like);
+        const to = waiting(g) ? final.values.find((v) => v.resource === g.resource && v.heroId && v.value - (rowOf(now.values, g, v.heroId)?.value ?? 0) >= g.amount)?.heroId : (g.heroId ?? null);
+        if (to !== undefined) given.push({ g, heroId: to });
+      }
+    const known = [...inPlan.map((g) => ({ g, heroId: g.heroId ?? null })), ...given];
+    const planned = plan && credit(plan, given, like);
+    const rest = planned ?? final;
+
+    const money = grants.flatMap((g): PayRow[] => {
+      const crates = g.id === "supply-crates" && g.crateCount != null ? { count: g.crateCount, each: perCrate } : undefined;
+      const byRule = crates?.each === undefined ? g.amount : crates.count * crates.each;
+      if (!g.amount && !byRule) return [];
+      const heroId = given.find((x) => x.g === g)?.heroId ?? g.heroId;
+      return [
+        {
+          id: g.id,
+          amount: signed(g.amount),
+          label: RESOURCE_NAME[g.resource],
+          from: g.label ?? undefined,
+          crates,
+          heroIds: heroId ? [heroId] : [],
+          state: g.deferred ? "later" : waiting(g) && !final ? "asking" : undefined,
+          was: byRule === g.amount ? undefined : signed(byRule),
+        },
+      ];
+    });
+    const cards = (preview?.cardGrants ?? [])
+      .filter((g) => g.seat === seat)
+      .map((g): PayRow => ({ id: g.id, cardIds: g.options ?? [g.cardDefId], count: g.count, heroIds: g.heroId ? [g.heroId] : [], state: g.deferred ? "later" : !final && (g.options || waiting(g)) ? "asking" : undefined }));
+    const units = seat === "p1" ? (preview?.earnedVillainUnitDefIds ?? []).map((id): PayRow => ({ id: `unit:${id}`, unitId: id, heroIds: [] })) : [];
+    const other = rest ? rewardLines(credit(before[seat], known, like), rest).map((l, i): PayRow => ({ id: `rest:${i}:${l.label}`, amount: l.delta, label: l.label, heroIds: [] })) : [];
+    const byHand = final && planned ? edits(planned, final).map((l, i): PayRow => ({ id: `hand:${i}:${l.label}`, amount: l.delta, label: l.label, heroIds: [], was: "" })) : [];
+    return [...merged(money), ...other, ...byHand, ...merged(cards), ...units].sort((a, b) => Number(a.state === "later") - Number(b.state === "later"));
+  };
+  return { p1: one("p1"), p2: one("p2") };
+}
+
+/** 每张奖励牌都带一句怎么发的说明（“选一名英雄获得某牌”“获得此奖励牌”）。牌已经摆在账上了，这几句就不再写；别的备注原样留着。 */
+export const extraNotes = (notes: string[], listed: string[]) => notes.filter((n) => !listed.length || !(n.includes("奖励牌") || listed.some((name) => n.includes(name))));
+
+/** 服务器这会儿问的是哪一笔（问的顺序和服务器一样）：候选旁边摆出正在分的东西。对不上问句的不摆。 */
+export function askedGrant(preview: RewardPreview | null, prompt: string, cardName: (id: string) => string): { cardId: string } | { amount: string; label: string } | null {
+  const open = (g: CardGrant | ResourceGrant) => !g.deferred && (waiting(g) || g.mayDefer);
+  const card = preview?.cardGrants?.find(open);
+  if (card) return prompt.includes(cardName(card.cardDefId)) ? { cardId: card.cardDefId } : null;
+  const money = preview?.resourceGrants?.find(open);
+  return money && prompt.includes(String(money.amount)) ? { amount: signed(money.amount), label: RESOURCE_NAME[money.resource] } : null;
+}
+
+/** 英雄打完是什么样子：退出、负伤（翻面后伤害会清掉，也算）、受了几点伤。编号是战役里的英雄编号，奖励按它发。 */
+export function heroEnds(view: TableView, units: UnitDef[]): HeroEnd[] {
+  return view.figures.flatMap((f): HeroEnd[] => {
+    const unit = units.find((u) => u.id === f.unitDefId);
+    if (f.owner !== "p2" || unit?.strain == null) return [];
+    const fate = f.flags.withdrawn || f.defeated ? "退出" : f.flags.wounded ? "负伤" : f.damage > 0 ? `受伤 ${f.damage}` : null;
+    return [{ id: view.groups.find((g) => g.id === f.groupId)?.heroId ?? f.id, name: zhName(unit), image: faceOf(unit, f)?.image ?? unit.image, fate }];
+  });
+}

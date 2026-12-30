@@ -1,8 +1,9 @@
 // 战役剧本的本地样例（#/fixture/story）：没有后端剧本数据时用来调仪式界面。
 // 内容全部是原创占位，不对应任何现成游戏。
 
-import type { CampaignSides, MapDef, TableView } from "../api/types";
+import type { CampaignSides, MapDef, TableView, UnitDef } from "../api/types";
 import { fixturePackage, fixtureView } from "../table/fixture";
+import type { HeroEnd } from "./BridgeEnd";
 import type { CampaignStory, Objective, PendingEvent, RewardPreview, StoryEvent, Storybook, StoryState, StoryText } from "./story";
 
 const harbor: MapDef = {
@@ -178,6 +179,44 @@ export const sampleSettlePreview: RewardPreview = {
   notes: ["游击队选一名英雄拿走船期表（任务物品）。"],
   resourceGrants: [{ id: "supply-crates", resource: "credits", amount: 100, seat: "p2", heroId: null, chooseHero: null, label: "物资箱", editable: true, crateCount: 2 }],
 };
+
+export type SamplePay = "hero" | "card" | "later" | "wait" | "full" | "hand" | "settled" | "none" | "failed" | "manual";
+/**
+ * 结束页的几种账（样例页 pay=…）：hero 选给谁、card 几张选一张、later 现在领还是延后、wait 等对方选、full 分完等确认、
+ * hand 结算时手动改过、settled 已结算、none 两边都没有、failed 读不到存档、manual 手动结束还没分。
+ */
+export function samplePay(kind: SamplePay, cards: string[], heroes: HeroEnd[], units: UnitDef[]) {
+  const [first, second, third] = cards;
+  const before: CampaignSides = {
+    p1: { values: [{ name: "经验值", value: 2, resource: "xp" }, { name: "影响力", value: 3, resource: "influence" }], items: [] },
+    p2: { values: [{ name: "信用点", value: 250, resource: "credits" }, ...heroes.map((h) => ({ name: "经验值", group: h.name, value: 1, resource: "xp" as const, heroId: h.id }))], items: [] },
+  };
+  const open = kind === "hero" || kind === "manual" || kind === "wait";
+  const grants = {
+    resourceGrants: [
+      { id: "g1", resource: "credits" as const, amount: 100, seat: "p2" as const, label: "任务奖励" },
+      { id: "supply-crates", resource: "credits" as const, amount: kind === "hand" ? 150 : 100, seat: "p2" as const, label: "物资箱", editable: true, crateCount: 2 },
+      ...heroes.map((h) => ({ id: `xp-${h.id}`, resource: "xp" as const, amount: 1, seat: "p2" as const, heroId: h.id })),
+      { id: "g2", resource: "influence" as const, amount: 1, seat: "p1" as const, label: "提前打开通道" },
+      { id: "g3", resource: "xp" as const, amount: 1, seat: "p1" as const },
+    ],
+    cardGrants: [
+      { id: "c1", cardDefId: first, count: 1, seat: "p2" as const, ...(open ? { chooseHero: true } : { heroId: heroes[0]?.id }) },
+      ...(kind === "card" ? [{ id: "c2", cardDefId: second, count: 1, seat: "p2" as const, options: [first, second, third] }] : []),
+      ...(kind === "later" || kind === "full" ? [{ id: "c3", cardDefId: second, count: 1, seat: "p2" as const, ...(kind === "later" ? { mayDefer: true } : { deferred: true }) }] : []),
+    ],
+    earnedVillainUnitDefIds: units.filter((u) => u.side === "p1").slice(0, 1).map((u) => u.id),
+  };
+  const paid = (extra: number): CampaignSides => ({
+    p1: { ...before.p1, values: before.p1.values.map((v) => ({ ...v, value: v.value + 1 })) },
+    p2: { values: before.p2.values.map((v) => ({ ...v, value: v.value + (v.resource === "xp" ? 1 : 100 + grants.resourceGrants[1].amount) })), items: extra ? [{ name: "医疗包", count: extra }] : [] },
+  });
+  const empty = kind === "none";
+  const preview: RewardPreview = { sides: empty ? before : paid(0), ...(empty ? {} : grants), notes: kind === "full" ? sampleStory.result!.rewardPreview!.notes : null, calculations: empty ? null : [{ text: "英雄方 · 任务奖励「信用点」，每名英雄 50 × 2 = 100。" }, { text: "英雄方 · 物资箱 2 个 × 每箱 50 信用点 = 100。" }, { text: "指挥官方 · 任务奖励「影响力」，固定 1。" }] };
+  const settled = kind === "hand" || kind === "settled";
+  const options = kind === "hero" ? heroes.map((h) => ({ id: `hero:${h.id}`, label: h.name })) : kind === "card" ? [first, second, third].map((id) => ({ id: `card:${id}`, label: id })) : kind === "later" ? [{ id: "accept", label: "现在领取" }, { id: "defer", label: "延后到下次任务结算" }] : null;
+  return { before, after: settled ? paid(kind === "hand" ? 1 : 0) : null, preview, settled, options, prizeId: kind === "hero" ? first : kind === "later" ? second : null };
+}
 
 export const sampleStory: StoryState = {
   storybookId: "grey-harbor",

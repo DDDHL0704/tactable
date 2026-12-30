@@ -1,0 +1,680 @@
+/* “指挥舱”的任务结束，只在预览开关打开时生效（html[data-pages="bridge"]，见 skin.ts）。
+   机壳、屏幕、键沿用战斗画面（bridge-stage.css），键的位置也不变；这里只排胜负、双方所得和分奖励。 */
+:root[data-pages="bridge"] {
+  .fin-veil {
+    z-index: 35;
+    background: linear-gradient(rgba(5, 8, 9, 0.5), rgba(5, 8, 9, 0.2) 22%, rgba(5, 8, 9, 0.42) 44%, rgba(6, 10, 12, 0.92) 78%);
+  }
+  .bt.fin {
+    grid-template: minmax(0, 1fr) / minmax(0, 1060px);
+    justify-content: center;
+  }
+  /* 从下往上排：键和屏幕贴着老位置，所得多了往上长，再多就在屏幕里滚。 */
+  .fin .bt-mid {
+    grid-area: auto;
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  .fin .bt-tray {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .fin .bt-ctl {
+    flex: none;
+  }
+
+  /* ---- 胜负 ---- */
+  .fin-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: center;
+    gap: 0 20px;
+    align-self: center;
+    padding: 6px 90px 24px;
+    text-align: center;
+    /* 后面是地图，垫暗一点，字不和血条打架。 */
+    background: radial-gradient(closest-side, rgba(5, 9, 11, 0.82) 30%, transparent);
+    text-shadow: 0 0 5px #000, 0 3px 14px #000;
+  }
+  .fin-head :is(h1, p) {
+    margin: 0;
+  }
+  .fin-head h1 {
+    font: 800 60px/1.2 var(--font-ui);
+    letter-spacing: 0.04em;
+    color: var(--lit);
+    animation: fin-land 0.24s cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+  .won .fin-head h1 {
+    color: #ffc869;
+  }
+  .lost .fin-head h1 {
+    color: #c3cfd0;
+  }
+  .fin-head p {
+    font-size: 22px;
+    font-weight: 500;
+  }
+  .fin-notes {
+    display: grid;
+    justify-items: center;
+    gap: 6px;
+    margin: -8px 0 18px;
+  }
+  .fin-notes p {
+    margin: 0;
+    padding: 6px 16px;
+    font-size: 16px;
+    border-radius: 5px;
+    color: #ffd9a0;
+    background: rgba(14, 22, 25, 0.88);
+    box-shadow: inset 0 0 0 1px rgba(243, 166, 59, 0.5);
+  }
+
+  /* ---- 双方所得 ---- */
+  .fin-sides {
+    min-height: 0;
+    display: grid;
+    /* 哪方东西多哪方宽一点，宽多少在组件里算。排不下就整块滚，不压扁哪一方。 */
+    grid-template-columns: minmax(0, var(--near, 1fr)) minmax(0, var(--far, 1fr));
+    grid-auto-rows: max-content;
+    gap: 14px;
+    padding: 3px;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+  }
+  .fin-side {
+    height: auto;
+    min-height: 236px;
+    display: flex;
+    flex-direction: column;
+    --who: var(--p2);
+  }
+  .fin-side.p1 {
+    --who: var(--p1);
+  }
+  .fin-side h2 {
+    margin: 0;
+    padding: 12px 18px 9px;
+    font: 600 16px/1.3 var(--font-ui);
+    color: color-mix(in srgb, var(--who) 55%, #fff);
+    box-shadow: inset 0 3px 0 var(--who);
+  }
+  .fin-side > p {
+    margin: auto;
+    padding-bottom: 30px;
+    font-size: 16px;
+    color: var(--text-2);
+  }
+  .fin-pays {
+    flex: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-content: center;
+    align-items: center;
+    justify-content: center;
+    gap: 18px 24px;
+    padding: 4px 14px 22px;
+  }
+  .fin-pays ul {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    justify-content: center;
+    gap: 16px 24px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .fin-pay {
+    display: grid;
+    justify-items: center;
+    gap: 3px;
+    text-align: center;
+    animation: fin-in 0.2s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+  }
+  .fin-pay:nth-child(2) {
+    animation-delay: 0.06s;
+  }
+  .fin-pay:nth-child(n + 3) {
+    animation-delay: 0.12s;
+  }
+  .fin-pay > b {
+    font: 700 62px/1 var(--font-num);
+    color: var(--lit);
+  }
+  .fin-pay > b i {
+    margin-left: 4px;
+    font: 500 18px/1 var(--font-ui);
+  }
+  .fin-pay > span:not(.fin-to) {
+    max-width: 220px;
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1.35;
+    text-wrap: balance;
+  }
+  .fin-pay small {
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  .fin-pay .fin-hand {
+    padding: 1px 9px;
+    border-radius: 3px;
+    color: var(--ink);
+    background: var(--amber);
+  }
+  /* 没入这次的账：暗下去。 */
+  .fin-pay:is(.later, .asking) > :is(b, .fin-faces) {
+    opacity: 0.45;
+  }
+  .fin-pay:is(.later, .asking) small {
+    color: #ffd9a0;
+  }
+  .fin-to {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 3px;
+    font-size: 14px;
+    color: var(--sky);
+  }
+  .fin-to i {
+    position: relative;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    overflow: hidden;
+    border-radius: 50%;
+    background: #3a5661;
+    box-shadow: 0 0 0 2px var(--case);
+  }
+  .fin-to i + i {
+    margin-left: -14px;
+  }
+  .fin-to :is(img, .bt-initial) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 12%;
+    font-size: 15px;
+  }
+
+  /* 牌和单位 */
+  .fin-faces {
+    position: relative;
+    display: flex;
+    gap: 8px;
+  }
+  .fin-faces em {
+    position: absolute;
+    right: -10px;
+    top: -8px;
+    padding: 1px 8px;
+    border-radius: 12px;
+    font: 700 20px/1.3 var(--font-num);
+    color: var(--ink);
+    background: var(--amber);
+  }
+  .fin-face {
+    display: block;
+    height: 156px;
+    width: auto;
+    border-radius: 7px;
+    box-shadow: 0 0 0 2px var(--cut), 0 10px 20px rgba(0, 0, 0, 0.6);
+  }
+  /* 还没定拿哪张：候选缩小了排开，看得见是哪几张就行。 */
+  .fin-faces.many {
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 330px;
+  }
+  .fin-faces.many .fin-face {
+    height: 98px;
+  }
+  .fin-faces.many .plain {
+    padding: 6px;
+    font-size: 13px;
+  }
+  .fin-face.plain {
+    aspect-ratio: 5 / 7;
+    display: grid;
+    place-items: center;
+    padding: 10px;
+    font-size: 17px;
+    line-height: 1.35;
+    text-align: center;
+    color: var(--ink);
+    background: linear-gradient(var(--case-hi), var(--case));
+  }
+  /* 没有牌面图的牌，名字已经写在牌上，下面不再写一遍。 */
+  .fin-pay:has(.fin-face.plain):not(:has(img.fin-face)) > .fin-faces + span {
+    display: none;
+  }
+  .fin-unit {
+    position: relative;
+    width: 124px;
+    height: 140px;
+    overflow: hidden;
+    border-radius: 7px;
+    background: radial-gradient(90% 70% at 50% 34%, color-mix(in srgb, var(--who) 45%, #7d97a2), #16252c 78%);
+    box-shadow: 0 0 0 2px var(--cut), 0 0 0 5px var(--case), 0 10px 20px rgba(0, 0, 0, 0.6);
+    margin-bottom: 6px;
+  }
+  .fin-unit img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 15%;
+  }
+  /* 英雄各得多少 */
+  .fin-pays .fin-heroes {
+    gap: 14px 10px;
+  }
+  .fin-heroes li {
+    display: grid;
+    justify-items: center;
+    gap: 2px;
+    width: 100px;
+    font-size: 14px;
+    animation: fin-in 0.2s 0.06s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+  }
+  .fin-heroes .fin-unit {
+    width: 100%;
+    height: 122px;
+  }
+  .fin-heroes strong {
+    position: absolute;
+    inset: auto 0 0;
+    padding: 20px 4px 6px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.25;
+    text-align: center;
+    text-wrap: balance;
+    background: linear-gradient(transparent, rgba(8, 15, 18, 0.9) 55%);
+  }
+  .fin-heroes li > span b {
+    margin-right: 5px;
+    font: 700 30px/1.1 var(--font-num);
+    color: var(--lit);
+  }
+  .fin-heroes small {
+    display: block;
+    font-size: 13px;
+    text-align: center;
+    color: var(--text-2);
+  }
+  :is(.fin-unit, .fin-who, .fin-team figure) .bt-initial {
+    inset: 0 0 24px;
+    font-size: 56px;
+  }
+
+  /* ---- 分奖励 ---- */
+  .fin .fin-pick {
+    height: auto;
+    min-height: 0;
+    margin: 3px;
+    padding: 18px 22px 26px;
+    overflow: hidden auto;
+  }
+  .fin-pick > p {
+    margin: 0 0 18px;
+    font-size: 20px;
+    font-weight: 600;
+    text-align: center;
+  }
+  .fin-pick > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 20px 24px;
+  }
+  /* 正在分的东西，箭头指着候选。 */
+  .fin-prize {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    margin-right: 6px;
+  }
+  .fin-prize:not(.alone)::after {
+    content: "";
+    border: 13px solid transparent;
+    border-left: 17px solid var(--amber);
+    border-right: 0;
+  }
+  .fin-prize .fin-face,
+  .fin-take .fin-face {
+    height: 224px;
+  }
+  .fin-who,
+  .fin-take {
+    position: relative;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    color: var(--lit);
+    background: none;
+    cursor: pointer;
+    transition: transform 0.12s, box-shadow 0.12s, opacity 0.15s;
+  }
+  .fin-who {
+    width: 146px;
+    height: 212px;
+    overflow: hidden;
+    background: radial-gradient(90% 70% at 50% 34%, color-mix(in srgb, var(--p2) 45%, #7d97a2), #16252c 78%);
+    box-shadow: 0 0 0 3px var(--cut), 0 0 0 7px var(--case), 0 0 0 8px var(--case-hi), 0 12px 24px rgba(0, 0, 0, 0.55);
+  }
+  .fin-who img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 15%;
+  }
+  .fin-who strong {
+    position: absolute;
+    inset: auto 0 0;
+    padding: 34px 10px 11px;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.3;
+    text-wrap: balance;
+    background: linear-gradient(transparent, rgba(8, 15, 18, 0.9) 58%);
+  }
+  :is(.fin-who, .fin-take):hover:not(:disabled) {
+    transform: translateY(-5px) scale(1.03);
+  }
+  .fin-who:is(:hover:not(:disabled), .on, :focus-visible) {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--cut), 0 0 0 7px var(--amber), 0 0 0 8px #ffd48b, 0 0 26px rgba(243, 166, 59, 0.55);
+  }
+  .fin-take:is(:hover:not(:disabled), .on, :focus-visible) {
+    outline: 4px solid var(--amber);
+    outline-offset: 3px;
+  }
+  :is(.fin-who, .fin-take).on {
+    transform: scale(1.06);
+  }
+  .fin-pick.sent :is(.fin-who, .fin-take):not(.on) {
+    opacity: 0.35;
+  }
+
+  /* ---- 点开看的 ---- */
+  .fin-folds {
+    display: flex;
+    gap: 4px;
+  }
+  .fin .fin-more {
+    height: auto;
+    min-height: 236px;
+    margin: 3px;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    padding: 20px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    font-size: 16px;
+    line-height: 1.75;
+  }
+  .fin-more :is(p, ul) {
+    margin: 0;
+  }
+  .fin-more ul {
+    padding-left: 1.2em;
+  }
+  .fin-tale {
+    max-width: 46em;
+  }
+  .fin-tale + .fin-tale {
+    padding-top: 12px;
+    border-top: 1px solid var(--line-2);
+  }
+  .fin-state {
+    font-size: 15px;
+    color: var(--sky);
+  }
+  .fin-team {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .fin-team figure {
+    position: relative;
+    width: 96px;
+    height: 122px;
+    margin: 0;
+    overflow: hidden;
+    border-radius: 6px;
+    background: #24363d;
+    box-shadow: 0 0 0 2px var(--cut), 0 0 0 4px var(--case);
+  }
+  .fin-team img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 15%;
+  }
+  .fin-team .hurt img {
+    filter: grayscale(0.7) brightness(0.7);
+  }
+  .fin-team figure > b:not(.bt-initial) {
+    position: absolute;
+    left: 50%;
+    top: 36%;
+    padding: 0 8px;
+    font: 700 17px/1.45 var(--font-ui);
+    white-space: nowrap;
+    color: #ff7d66;
+    border: 2px solid currentColor;
+    border-radius: 4px;
+    background: rgba(20, 6, 4, 0.76);
+    transform: translate(-50%, -50%) rotate(-8deg);
+  }
+  .fin-team figcaption {
+    position: absolute;
+    inset: auto 0 0;
+    padding: 16px 6px 5px;
+    font-size: 13px;
+    line-height: 1.25;
+    text-align: center;
+    background: linear-gradient(transparent, rgba(8, 15, 18, 0.9) 55%);
+  }
+  .fin a.bt-key {
+    text-decoration: none;
+  }
+  .fin-retry {
+    min-height: 32px;
+    margin-left: 10px;
+    padding: 0 14px;
+    font-size: 15px;
+  }
+
+  @media (max-height: 720px) and (min-width: 641px) {
+    .fin-head {
+      padding-bottom: 16px;
+    }
+    .fin-head h1 {
+      font-size: 46px;
+    }
+    .fin-head p {
+      font-size: 19px;
+    }
+    .fin-side {
+      min-height: 190px;
+    }
+    .fin-pay > b {
+      font-size: 50px;
+    }
+    .fin-face {
+      height: 122px;
+    }
+    .fin-unit {
+      width: 100px;
+      height: 112px;
+    }
+    .fin-heroes li {
+      width: 96px;
+    }
+    .fin-heroes .fin-unit {
+      height: 100px;
+    }
+    .fin-prize .fin-face,
+    .fin-take .fin-face {
+      height: 178px;
+    }
+    .fin-who {
+      width: 122px;
+      height: 172px;
+    }
+    .fin-pick > p {
+      margin-bottom: 12px;
+      font-size: 18px;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .fin-veil {
+      background: linear-gradient(rgba(5, 8, 9, 0.4), rgba(6, 10, 12, 0.7) 26%, rgba(6, 10, 12, 0.94) 60%);
+    }
+    .bt.fin {
+      grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+      padding-inline: 12px;
+      --ctl: 118px;
+      align-items: end;
+      overflow: hidden;
+    }
+    .fin-head {
+      display: grid;
+      padding: 4px 40px 14px;
+    }
+    .fin-head h1 {
+      font-size: 40px;
+    }
+    .fin-head p {
+      font-size: 17px;
+    }
+    .fin-notes p {
+      font-size: 15px;
+      padding: 6px 12px;
+    }
+    .fin-sides {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 11px;
+    }
+    .fin-side {
+      min-height: 0;
+    }
+    .fin-side h2 {
+      padding: 10px 14px 6px;
+    }
+    .fin-pays {
+      gap: 14px 22px;
+      padding: 2px 12px 16px;
+    }
+    .fin-pays ul {
+      gap: 12px 22px;
+    }
+    .fin-side > p {
+      padding: 8px 0 20px;
+    }
+    .fin-pay > b {
+      font-size: 46px;
+    }
+    .fin-pay > span:not(.fin-to) {
+      max-width: 150px;
+      font-size: 15px;
+    }
+    .fin-face {
+      height: 124px;
+    }
+    .fin-unit {
+      width: 92px;
+      height: 106px;
+    }
+    .fin-pays .fin-heroes {
+      gap: 12px 8px;
+    }
+    .fin-heroes li {
+      width: 74px;
+      font-size: 13px;
+    }
+    .fin-heroes .fin-unit {
+      height: 96px;
+    }
+    .fin-heroes li > span b {
+      margin-right: 3px;
+      font-size: 26px;
+    }
+    .fin .fin-pick {
+      padding: 14px 12px 20px;
+    }
+    .fin-pick > p {
+      margin-bottom: 10px;
+      font-size: 18px;
+    }
+    .fin-pick > div {
+      gap: 16px 18px;
+    }
+    /* 正在分的单独一行在上，候选两个一排在下。 */
+    .fin-prize {
+      flex: 1 0 100%;
+      flex-direction: column;
+      gap: 7px;
+      margin: 0;
+    }
+    .fin-prize:not(.alone)::after {
+      border: 11px solid transparent;
+      border-top: 14px solid var(--amber);
+      border-bottom: 0;
+    }
+    .fin-prize .fin-face {
+      height: 128px;
+    }
+    .fin-take .fin-face {
+      height: 208px;
+    }
+    .fin-who {
+      width: calc(50% - 12px);
+      max-width: 160px;
+      height: 136px;
+    }
+    .fin .fin-more {
+      min-height: 0;
+      padding: 16px 18px;
+    }
+    .fin-folds {
+      gap: 0;
+    }
+    .fin .bt-keys {
+      width: 100%;
+    }
+    .fin .bt-key.go {
+      flex: 1;
+    }
+    .fin-retry {
+      min-height: 44px;
+    }
+  }
+}
+
+@keyframes fin-land {
+  from {
+    opacity: 0;
+    transform: scale(1.3);
+  }
+}
+@keyframes fin-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}

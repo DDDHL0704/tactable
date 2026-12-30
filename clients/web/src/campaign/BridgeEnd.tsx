@@ -1,0 +1,405 @@
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { assetUrl } from "../api/rest";
+import { otherSeat, type CardDef, type Seat, type UnitDef } from "../api/types";
+import { Key } from "../table/BridgeStage";
+import { zhName } from "../table/labels";
+import { reducedMotion } from "../table/moments";
+import { extraNotes, type PayRow } from "./payout";
+import { sideName, storyZh, type MissionResult, type RewardCalculation, type Storybook } from "./story";
+import { Paras, sidesFor, toBody, useConfirm, useEsc, type RewardLines } from "./StoryParts";
+import "./bridge-settle.css";
+
+// “指挥舱”的任务结束。接在战斗画面后面：胜负摆在刚才报伤害的地方，下面还是那台机器，键也在原来的位置。
+// 一次只摆一步：要分的先分完，再把双方各得什么摆出来，最后确认。
+
+/** 一名英雄打完是什么样子：负伤翻面后伤害会清掉，也算负伤。 */
+export type HeroEnd = { id: string; name: string; image?: string | null; fate: string | null };
+/** 轮到自己定的奖励待选：问句、候选，和正在分的是什么。 */
+export type RewardPick = { prompt: string; options: { id: string; label: string }[]; prize: { cardId: string } | { amount: string; label: string } | null; sending: boolean; onPick: (id: string) => void };
+
+type Look = { cards: Map<string, CardDef>; units: Map<string, UnitDef>; heroes: HeroEnd[] };
+
+/** 数目从 0 跳到位，跳一次就停。 */
+function Tally({ text }: { text: string }) {
+  const [, sign, digits, unit] = /^([+-]?)(\d+)(.*)$/.exec(text) ?? [];
+  const goal = Number(digits ?? 0);
+  const [n, setN] = useState(() => (reducedMotion() ? goal : 0));
+  useEffect(() => {
+    if (reducedMotion()) return setN(goal);
+    const from = performance.now();
+    let frame = requestAnimationFrame(function step(now) {
+      const t = Math.min(1, (now - from) / 240);
+      setN(Math.round(goal * (1 - (1 - t) ** 2)));
+      if (t < 1) frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [goal]);
+  if (digits === undefined) return <b>{text}</b>;
+  return (
+    <b aria-label={text}>
+      {sign}
+      {n}
+      {unit && <i>{unit.trim()}</i>}
+    </b>
+  );
+}
+
+const Portrait = ({ name, image }: { name: string; image?: string | null }) => (image ? <img src={assetUrl(image)} alt="" draggable={false} /> : <b className="bt-initial">{name.slice(0, 1)}</b>);
+
+/** 发给谁：头像挨着名字；人人都有就写每名英雄。 */
+function To({ ids, heroes }: { ids: string[]; heroes: HeroEnd[] }) {
+  if (!ids.length) return null;
+  const who = ids.map((id) => heroes.find((h) => h.id === id)).filter((h) => h !== undefined);
+  if (!who.length) return null;
+  return (
+    <span className="fin-to">
+      {who.map((h) => (
+        <i key={h.id}>
+          <Portrait name={h.name} image={h.image} />
+        </i>
+      ))}
+      <span>{who.length > 1 && who.length === heroes.length ? "每名英雄" : who.map((h) => h.name).join("、")}</span>
+    </span>
+  );
+}
+
+function Card({ card, id }: { card?: CardDef; id: string }) {
+  const name = card ? zhName(card) : id;
+  return card?.image ? <img className="fin-face" src={assetUrl(card.image)} alt={name} title={card.textZh?.trim() || undefined} draggable={false} /> : <b className="fin-face plain">{name}</b>;
+}
+
+/** 一笔所得：数目、牌或者单位，下面写是什么、给谁。 */
+function Pay({ row: r, look, waitingFor }: { row: PayRow; look: Look; waitingFor?: string | null }) {
+  const cls = ["fin-pay", r.state, r.was !== undefined && "hand"].filter(Boolean).join(" ");
+  const later = r.state === "later" && <small>延后到下次任务</small>;
+  const asking = r.state === "asking" && <small>{waitingFor ? `等${waitingFor}定` : "还没定给谁"}</small>;
+  if (r.cardIds)
+    return (
+      <li className={cls}>
+        <div className={r.cardIds.length > 2 ? "fin-faces many" : "fin-faces"}>
+          {r.cardIds.map((id) => (
+            <Card key={id} id={id} card={look.cards.get(id)} />
+          ))}
+          {(r.count ?? 1) > 1 && <em>×{r.count}</em>}
+        </div>
+        <span>{r.cardIds.length > 2 ? `${r.cardIds.length} 张里选一张` : r.cardIds.map((id) => zhName(look.cards.get(id) ?? { name: id })).join(" 或 ")}</span>
+        {later || asking || <To ids={r.heroIds} heroes={look.heroes} />}
+      </li>
+    );
+  if (r.unitId) {
+    const u = look.units.get(r.unitId);
+    const name = u ? zhName(u) : r.unitId;
+    return (
+      <li className={cls}>
+        <div className="fin-unit">
+          <Portrait name={name} image={u?.image} />
+        </div>
+        <span>{name}</span>
+        <small>以后都能用</small>
+      </li>
+    );
+  }
+  return (
+    <li className={cls}>
+      <Tally text={r.amount ?? ""} />
+      <span>{r.label}</span>
+      {r.crates ? (
+        <small>
+          {r.from ?? "物资箱"} {r.crates.count} 个{r.crates.each ? `，每个 ${r.crates.each}` : ""}
+        </small>
+      ) : (
+        r.from && <small>{r.from}</small>
+      )}
+      {r.was !== undefined && <small className="fin-hand">{r.was ? `手动改过，原来 ${r.was}` : "手动修正"}</small>}
+      {later || asking || <To ids={r.heroIds} heroes={look.heroes} />}
+    </li>
+  );
+}
+
+/** 英雄各得多少：一人一张立绘，得了什么写在下面，谁多谁少一眼看得出。 */
+function Team({ rows, look }: { rows: PayRow[]; look: Look }) {
+  return (
+    <ul className="fin-heroes">
+      {look.heroes.map((h) => {
+        const mine = rows.filter((r) => r.heroIds.includes(h.id));
+        return (
+          mine.length > 0 && (
+            <li key={h.id}>
+              <div className="fin-unit">
+                <Portrait name={h.name} image={h.image} />
+                <strong>{h.name}</strong>
+              </div>
+              {mine.map((r) => (
+                <span key={r.id}>
+                  <Tally text={r.amount!} />
+                  {r.label}
+                  {r.from && <small>{r.from}</small>}
+                </span>
+              ))}
+            </li>
+          )
+        );
+      })}
+    </ul>
+  );
+}
+
+/** 一方的所得：归全队的数目排一排，英雄各自的排一排，牌和单位排一排，地方够就并在一行。 */
+function Pays({ rows, look, waitingFor }: { rows: PayRow[]; look: Look; waitingFor?: string | null }) {
+  const goods = rows.filter((r) => r.cardIds || r.unitId);
+  // 还没定的、手动改过的单独摆，旁边那句话不能丢。
+  const own = rows.filter((r) => !goods.includes(r) && !r.state && r.was === undefined && r.heroIds.some((id) => look.heroes.some((h) => h.id === id)));
+  const money = rows.filter((r) => !goods.includes(r) && !own.includes(r));
+  const line = (list: PayRow[]) =>
+    list.length > 0 && (
+      <ul>
+        {list.map((r) => (
+          <Pay key={r.id} row={r} look={look} waitingFor={waitingFor} />
+        ))}
+      </ul>
+    );
+  return (
+    <div className="fin-pays">
+      {line(money)}
+      {own.length > 0 && <Team rows={own} look={look} />}
+      {line(goods)}
+    </div>
+  );
+}
+
+/** 一方占多宽：要摆的东西明显比对面多，就占六成。 */
+function share(pay: Record<Seat, PayRow[]> | null, seat: Seat): string {
+  const size = (rows: PayRow[]) => rows.reduce((n, r) => n + Math.max(1, r.cardIds?.length ?? r.heroIds.length), 0);
+  return pay && size(pay[seat]) > size(pay[otherSeat(seat)]) + 2 ? "1.5fr" : "1fr";
+}
+
+/** 分奖励：正在分的摆左边，候选摆右边，点谁就给谁。现在领还是延后这类没有图的在底下当键。 */
+function Pick({ pick, look }: { pick: RewardPick; look: Look }) {
+  const [taken, setTaken] = useState<string | null>(null);
+  const { prize } = pick;
+  const faces = pick.options.filter((o) => o.id.startsWith("card:") || o.id.startsWith("hero:"));
+  return (
+    <div className={["bt-screen fin-pick", pick.sending && "sent"].filter(Boolean).join(" ")}>
+      <p>{prize && faces.length > 0 ? "奖励给谁" : pick.prompt}</p>
+      <div>
+        {prize && (
+          <div className={faces.length ? "fin-prize" : "fin-prize alone"}>
+            {"cardId" in prize ? (
+              <Card id={prize.cardId} card={look.cards.get(prize.cardId)} />
+            ) : (
+              <div className="fin-pay">
+                <Tally text={prize.amount} />
+                <span>{prize.label}</span>
+              </div>
+            )}
+          </div>
+        )}
+        {faces.map((o) => {
+          const [kind, id] = [o.id.slice(0, 4), o.id.slice(5)];
+          const hero = kind === "hero" ? look.heroes.find((h) => h.id === id) : undefined;
+          return (
+            <button key={o.id} type="button" className={[kind === "hero" ? "fin-who" : "fin-take", taken === o.id && "on"].filter(Boolean).join(" ")} disabled={pick.sending} onClick={() => (setTaken(o.id), pick.onPick(o.id))}>
+              {kind === "hero" ? (
+                <>
+                  <Portrait name={o.label} image={hero?.image} />
+                  <strong>{o.label}</strong>
+                </>
+              ) : (
+                <Card id={id} card={look.cards.get(id)} />
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export function BridgeEnd(props: {
+  result: MissionResult;
+  why: string | null;
+  state: string;
+  book?: Storybook | null;
+  seat: Seat | null;
+  settled?: boolean;
+  /** 双方各得什么；还没读到存档时没有。 */
+  pay: Record<Seat, PayRow[]> | null;
+  lines?: RewardLines | null;
+  rewardReady?: boolean;
+  rewardError?: string;
+  onRetryRewards?: () => void;
+  notes?: string[] | null;
+  calculations?: RewardCalculation[] | null;
+  heroes: HeroEnd[];
+  cards: Map<string, CardDef>;
+  units: Map<string, UnitDef>;
+  pick: RewardPick | null;
+  waitingFor?: string | null;
+  onSettle: () => void;
+  onClose: () => void;
+  campaignHref?: string;
+  onConfirm?: () => Promise<string | null>;
+}) {
+  const { result, why, state, book, seat, settled, pay, rewardError, onRetryRewards, calculations, heroes, cards, units, waitingFor, onSettle, onClose, campaignHref } = props;
+  const pick = settled ? null : props.pick;
+  // 自己这一下交成了就接着去战役页；对方先交的、回看旧局的留在这里，自己点“回到战役”。
+  const onConfirm = props.onConfirm && (async () => {
+    const failed = await props.onConfirm!();
+    if (!failed && campaignHref) location.hash = campaignHref;
+    return failed;
+  });
+  const { waiting, armed, busy, failure, confirmNow } = useConfirm({ ...props, onConfirm });
+  const [open, setOpen] = useState<"math" | "tale" | null>(null);
+  const box = useRef<HTMLElement>(null);
+  // 键自己要了焦点就留给键，读屏和回车都从那里开始。
+  useEffect(() => {
+    if (!box.current?.contains(document.activeElement)) box.current?.focus({ preventScroll: true });
+  }, []);
+  useEsc(() => (open ? setOpen(null) : onClose()));
+  const look = useMemo(() => ({ cards, units, heroes }), [cards, units, heroes]);
+
+  const w = result.winner;
+  const [near, far] = sidesFor(seat);
+  const mood = !w || !seat ? "" : w === seat ? "won" : "lost";
+  const colors = Object.fromEntries((["p1", "p2"] as Seat[]).flatMap((s) => (book?.sides[s].color?.trim() ? [[`--${s}`, book.sides[s].color!.trim()]] : [])));
+  const story = storyZh(result.story);
+  const epilogue = result.epilogue ? storyZh(result.epilogue) : "";
+  const tale = [story, epilogue !== story ? epilogue : "", result.after ? storyZh(result.after) : ""].filter((t) => t.trim());
+  const listed = pay ? [...pay.p1, ...pay.p2].flatMap((r) => r.cardIds ?? []).map((id) => zhName(cards.get(id) ?? { name: id })) : [];
+  const notes = settled || pick ? [] : extraNotes(props.notes ?? [], listed);
+  const loose = pick?.options.filter((o) => !o.id.startsWith("card:") && !o.id.startsWith("hero:")) ?? [];
+  const fold = (what: "math" | "tale", name: string) => (
+    <button type="button" className="bt-switch" aria-expanded={open === what} onClick={() => setOpen(open === what ? null : what)}>
+      {name}
+    </button>
+  );
+
+  let say: ReactNode = null;
+  let keys: ReactNode;
+  if (settled) {
+    keys = campaignHref && (
+      <a className="bt-key go" href={campaignHref}>
+        <span>回到战役</span>
+      </a>
+    );
+  } else if (waitingFor) {
+    keys = (
+      <Key disabled>
+        <span className="bt-wait">等{waitingFor}选奖励</span>
+      </Key>
+    );
+  } else if (pick) {
+    keys = loose.map((o) => (
+      <Key key={o.id} tone={o.id === "accept" ? "go" : undefined} disabled={pick.sending} onClick={() => pick.onPick(o.id)}>
+        {o.label}
+      </Key>
+    ));
+  } else if (!seat) {
+    keys = <Key onClick={onClose}>看看桌面</Key>;
+  } else if (onConfirm) {
+    say = failure ? <p className="bad">{failure}</p> : armed && <p>结算后，这一关的桌面就不能再动了</p>;
+    keys = (
+      <Key tone="go" autoFocus disabled={busy || waiting} onClick={() => void confirmNow()}>
+        {armed ? "再点一次，结算" : "确认结算"}
+      </Key>
+    );
+  } else {
+    keys = (
+      <Key tone="go" autoFocus disabled={waiting} onClick={onSettle}>
+        {props.pay && Object.values(props.pay).flat().some((r) => r.state === "asking") ? "分奖励" : "结算奖励"}
+      </Key>
+    );
+  }
+  if (rewardError)
+    say = (
+      <p className="bad">
+        读不到奖励明细：{rewardError}
+        <button type="button" className="fin-retry" onClick={onRetryRewards}>
+          重试
+        </button>
+      </p>
+    );
+
+  return toBody(
+    <div className={["modal-backdrop duel-backdrop bt-backdrop fin-veil", mood].filter(Boolean).join(" ")} style={colors as CSSProperties}>
+      <section className={["bt fin", pick && "asking"].filter(Boolean).join(" ")} role="dialog" aria-modal="true" aria-labelledby="fin-verdict" tabIndex={-1} ref={box}>
+        <div className="bt-mid">
+          <header className="fin-head">
+            <h1 id="fin-verdict">{w ? `${sideName(book, w)}胜利` : "任务结束"}</h1>
+            {why && <p>{why}</p>}
+          </header>
+          {notes.length > 0 && (
+            <div className="fin-notes">
+              {notes.map((n, i) => (
+                <p key={i}>{n}</p>
+              ))}
+            </div>
+          )}
+          <div className="bt-tray">
+            {open ? (
+              <div className="bt-screen fin-more">
+                {open === "math" ? (
+                  <ul>
+                    {calculations!.map((c, i) => (
+                      <li key={i}>{c.text}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <>
+                    {tale.map((t, i) => (
+                      <Paras key={i} className="fin-tale" text={t} />
+                    ))}
+                    {state && <p className="fin-state">{state}</p>}
+                    {heroes.length > 0 && (
+                      <div className="fin-team">
+                        {heroes.map((h) => (
+                          <figure key={h.id} className={h.fate ? "hurt" : undefined}>
+                            <Portrait name={h.name} image={h.image} />
+                            {h.fate && <b>{h.fate}</b>}
+                            <figcaption>{h.name}</figcaption>
+                          </figure>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            ) : pick ? (
+              <Pick key={pick.prompt + pick.options.map((o) => o.id).join()} pick={pick} look={look} />
+            ) : (
+              <div className="fin-sides" style={{ "--near": share(pay, near), "--far": share(pay, far) } as CSSProperties}>
+                {[near, far].map((s) => (
+                  <section key={s} className={`bt-screen fin-side ${s}`}>
+                    <h2>
+                      {sideName(book, s)}
+                      {settled ? "所得" : "预计所得"}
+                    </h2>
+                    {pay && !rewardError && (pay[s].length ? <Pays rows={pay[s]} look={look} waitingFor={waitingFor} /> : <p>没有奖励</p>)}
+                  </section>
+                ))}
+              </div>
+            )}
+            <div className="bt-lip">
+              <span className="fin-folds">
+                {calculations && calculations.length > 0 && fold("math", "怎么算的")}
+                {tale.length > 0 && fold("tale", "剧情与终场")}
+                {!settled && !pick && !waitingFor && props.onConfirm && (
+                  <button type="button" className="bt-switch" disabled={busy || waiting} onClick={onSettle}>
+                    手动修正
+                  </button>
+                )}
+              </span>
+              <button type="button" className="bt-switch" onClick={onClose}>
+                看看桌面
+              </button>
+            </div>
+          </div>
+          <div className="bt-ctl">
+            <div className="bt-say">{say}</div>
+            <div className="bt-keys">{keys}</div>
+          </div>
+        </div>
+      </section>
+    </div>,
+  );
+}
