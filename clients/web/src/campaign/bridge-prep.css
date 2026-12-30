@@ -55,22 +55,22 @@
     object-fit: cover;
   }
   .rack-card em {
-    position: absolute;
-    top: 0;
-    left: 0;
-    padding: 3px 9px 4px;
-    border-radius: 0 0 7px;
-    font: 700 15px/1.2 var(--font-num);
+    min-width: 26px;
+    padding: 2px 6px 3px;
+    border-radius: 5px;
+    font: 700 19px/1.1 var(--font-num);
+    text-align: center;
     color: var(--ink);
     background: var(--key-face);
-    box-shadow: 0 0 0 2px var(--cut);
   }
   .rack-card span {
     position: absolute;
     inset: auto 0 0;
     display: grid;
-    gap: 1px;
-    padding: 26px 9px 8px;
+    grid-template-columns: 1fr auto;
+    align-items: end;
+    gap: 1px 6px;
+    padding: 30px 8px 8px 10px;
     background: linear-gradient(transparent, rgba(8, 15, 18, 0.94) 44%);
   }
   .rack-card strong {
@@ -79,6 +79,7 @@
     font-weight: 600;
   }
   .rack-card small {
+    grid-column: 1 / -1;
     font-size: 13px;
     line-height: 1.3;
     color: #ffb59f;
@@ -172,7 +173,6 @@
   .up-who {
     display: grid;
     grid-template-rows: minmax(0, 1fr) auto;
-    gap: 24px;
     min-height: 0;
   }
   .up-face {
@@ -192,13 +192,19 @@
     object-fit: cover;
     object-position: 46% 20%;
   }
+  /* 指挥官方没有立绘，摆的是他那套职业的牌：整张放得下，不裁字。 */
+  .up-face.card > img {
+    height: auto;
+  }
   .up-face > i {
     position: absolute;
     inset: 0 0 90px;
     display: grid;
     place-items: center;
-    font: 600 110px/1 inherit;
+    font-size: 110px;
     font-style: normal;
+    font-weight: 600;
+    line-height: 1;
     color: rgba(255, 255, 255, 0.85);
   }
   .up-face figcaption {
@@ -231,6 +237,7 @@
     display: flex;
     justify-content: center;
     gap: 14px;
+    margin-top: 24px;
   }
   .up-team button {
     position: relative;
@@ -251,8 +258,10 @@
     object-position: 46% 10%;
   }
   .up-team i {
-    font: 600 24px/1 inherit;
+    font-size: 24px;
     font-style: normal;
+    font-weight: 600;
+    line-height: 1;
   }
   /* 没有能学的牌的人暗着，经验数还看得见。 */
   .up-team button:not(.can) :is(img, i) {
@@ -279,7 +288,10 @@
 
   /* 底座：撤销，学会的牌，学，完成。 */
   .up-own {
-    flex: 1;
+    --own-w: 70px;
+    --own-h: calc(var(--pg-dock) - 46px);
+    /* 宽正好六格，多出来的给“学会”那个键。 */
+    flex: 0 1 calc(6 * (var(--own-w) + 9px) + 15px);
     min-width: 0;
     display: flex;
     align-items: center;
@@ -290,7 +302,8 @@
     scrollbar-width: none;
     list-style: none;
     border-radius: 6px;
-    background: var(--glass);
+    /* 一格一格的空牌槽，学会的牌一张张填进去。 */
+    background: repeating-linear-gradient(90deg, rgba(165, 216, 238, 0.09) 0 var(--own-w), transparent 0 calc(var(--own-w) + 9px)) 12px 50% / 100% var(--own-h) no-repeat var(--glass);
     box-shadow: var(--bezel), inset 0 2px 12px #000;
   }
   .up-own li {
@@ -302,8 +315,8 @@
   .up-own button {
     position: relative;
     display: block;
-    height: calc(var(--pg-dock) - 46px);
-    aspect-ratio: 5 / 6;
+    width: var(--own-w);
+    height: var(--own-h);
     padding: 0;
     overflow: hidden;
     border: 0;
@@ -335,9 +348,12 @@
   .up-undo {
     background: var(--plain-key);
   }
+  /* 两个键的宽不跟着字变：换字的时候旁边的键不挪位。 */
   .up-learn {
-    min-width: 190px;
-    max-width: 250px;
+    flex: 1 0 0;
+  }
+  .up-done {
+    width: 146px;
   }
 
   .up .prep-effect {
@@ -374,9 +390,11 @@
     .rack-face {
       height: min(100%, 210px);
     }
-    .rack-card strong,
-    .rack-card em {
+    .rack-card strong {
       font-size: 14px;
+    }
+    .rack-card em {
+      font-size: 16px;
     }
     .rack-text p {
       font-size: 14px;
@@ -393,8 +411,11 @@
     .up-team button {
       height: 44px;
     }
-    .up-learn {
-      min-width: 160px;
+    .up-own {
+      flex-basis: calc(5 * (var(--own-w) + 9px) + 15px);
+    }
+    .up-done {
+      width: 134px;
     }
   }
   /* 手机：头像一排，牌两列往下滚，选中的那张就地占满一行。 */
@@ -432,7 +453,7 @@
       font-size: 20px;
     }
     .up-team {
-      margin-bottom: 16px;
+      margin: 0 0 16px;
       gap: 12px;
     }
     .up-team button {
@@ -472,19 +493,12 @@
     .rack-big {
       display: none;
     }
+    /* 撤销和学会的牌一行，学和完成一行。 */
     .up-own {
-      flex: 1 0 100%;
-      height: 74px;
-      padding: 0 9px;
-    }
-    .up-own button {
-      height: 58px;
-      min-width: 48px;
-    }
-    .up-learn {
-      flex: 1;
-      min-width: 0;
-      max-width: none;
+      --own-w: calc((100vw - 125px) / 4 - 9px);
+      --own-h: 58px;
+      flex: 1 0 calc(100% - 100px);
+      height: 72px;
     }
   }
   @media (prefers-reduced-motion: reduce) {

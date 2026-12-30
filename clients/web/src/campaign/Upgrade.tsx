@@ -33,6 +33,9 @@ function useArrived(who: string, ids: string[]): string[] {
   return last.current.fresh;
 }
 
+/** 牌多得要横着滚时，把刚学会的那张带到眼前。 */
+const reveal = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest", inline: "nearest" });
+
 type Props = Pick<Parameters<typeof PrepRound>[0], "book" | "prep" | "side" | "owned" | "heroes" | "cards" | "units" | "you" | "busy" | "effect" | "onEffect" | "onBuy" | "onUndo" | "onFinishClass"> & {
   error?: string | null;
   /** 右上角的小键（静音）。 */
@@ -97,7 +100,7 @@ export function Upgrade({ book, prep, side, owned, heroes, cards, units, you, bu
           {me && (
             <ul className="up-own" aria-label={`${me.name}的牌`}>
               {me.own.map((o) => (
-                <li key={o.id} className={learned.includes(o.id) ? "fresh" : undefined}>
+                <li key={o.id} className={learned.includes(o.id) ? "fresh" : undefined} ref={learned.includes(o.id) ? reveal : undefined}>
                   <button type="button" aria-pressed={o.cardDefId === pick} onClick={() => choose(o.cardDefId)}>
                     <CardArt card={cards.get(o.cardDefId)} />
                     <span>{cards.has(o.cardDefId) ? zhName(cards.get(o.cardDefId)!) : o.cardDefId}</span>
@@ -125,7 +128,7 @@ export function Upgrade({ book, prep, side, owned, heroes, cards, units, you, bu
         me && (
           <div className="up-room" ref={root}>
             <aside className="up-who">
-              <figure className="up-face">
+              <figure className={me.heroId ? "up-face" : "up-face card"}>
                 {me.image ? <img src={assetUrl(me.image)} alt="" draggable={false} /> : <i aria-hidden>{me.name.slice(0, 1)}</i>}
                 <figcaption>
                   <strong>{me.name}</strong>
@@ -148,7 +151,7 @@ export function Upgrade({ book, prep, side, owned, heroes, cards, units, you, bu
                 </nav>
               )}
             </aside>
-            <CardRack list={rest.map((c) => ({ id: c.id, price: `${c.cost} 经验`, open: c.open, reason: c.reason }))} cards={cards} pick={pick} view={!acting} onPick={choose} />
+            <CardRack list={rest.map((c) => ({ id: c.id, price: c.cost, open: c.open, reason: c.reason }))} cards={cards} pick={pick} view={!acting} onPick={choose} />
             {pick && <BigCard key={pick} id={pick} card={def} />}
           </div>
         )

@@ -25,7 +25,7 @@ export function CardText({ card }: { card: CardDef | undefined }) {
   );
 }
 
-export type RackCard = { id: string; /** 价钱，连单位一起写。 */ price: string; /** 这会儿拿得到。 */ open?: boolean; /** 拿不到的原因。 */ reason?: string };
+export type RackCard = { id: string; /** 价钱，只写数：单位在钱包和键上。 */ price: number; /** 这会儿拿得到。 */ open?: boolean; /** 拿不到的原因。 */ reason?: string };
 
 type TileProps = RackCard & { card: CardDef | undefined; on: boolean; dim: boolean; onPick: (id: string) => void };
 
@@ -35,9 +35,9 @@ const RackTile = memo(function RackTile({ id, price, reason, card, on, dim, onPi
     <li className={[on && "on", dim && "dim"].filter(Boolean).join(" ") || undefined}>
       <button type="button" className="rack-card" aria-pressed={on} title={card ? origName(card) : undefined} onClick={() => onPick(id)}>
         <CardArt card={card} />
-        <em>{price}</em>
         <span>
           <strong>{nameOf(card, id)}</strong>
+          <em>{price}</em>
           {reason && <small>{reason}</small>}
         </span>
       </button>
