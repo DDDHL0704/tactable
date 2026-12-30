@@ -8,25 +8,29 @@ import { useCardLook } from "./cardLook";
 import type { CardIndex } from "./Preparation";
 import { sideName, type Storybook } from "./story";
 
-/** 一关对应的牌、牌上写了什么。rewards 是奖励能翻开看的牌，note 是选它（或不选它）对指挥官方有什么影响。 */
-export type MissionCard = { def: CardDef; rewards: CardDef[]; note: string | null } & ReturnType<typeof cardBrief>;
+/**
+ * 一关对应的牌、牌上写了什么。rewards 是奖励能翻开看的牌，note 是选它（或不选它）对指挥官方有什么影响。
+ * held 是打完这关之前指挥官方一直有的，elsewhere 是打了别的支线指挥官方会得到的：都是带引号的名字，没有就是空的。
+ */
+export type MissionCard = { def: CardDef; rewards: CardDef[]; note: string | null; held: string; elsewhere: string } & ReturnType<typeof cardBrief>;
 
 /**
  * 书里标了任务牌就用那张；没标的（对方还在挑，或内容包没写），支线和威胁任务看牌堆配置，议程加进来的任务看议程牌自己写的 missionId。
  * agenda 由调用方说：同一关在有的书里是普通任务，在别的书里才是议程，不能见到牌就认。
+ * plots 是从哪些牌里找这张议程，选关屏只给已经公开的。
  */
-export function missionCard(book: Storybook, missionId: string, agenda: boolean, cards: CardIndex, units: UnitDef[]): MissionCard | null {
+export function missionCard(book: Storybook, missionId: string, agenda: boolean, cards: CardIndex, units: UnitDef[], plots: Iterable<CardDef> = cards.values()): MissionCard | null {
   const name = (list: (CardDef | UnitDef | undefined)[]) => list.flatMap((x) => (x ? `「${zhName(x)}」` : [])).join("");
   const foe = sideName(book, "p1");
   const linked = cards.get(book.missions.find((m) => m.id === missionId)?.cardDefId ?? "");
   if (agenda) {
-    const plot = [...cards.values()].find((c) => c.preparation?.missionId === missionId);
+    const plot = [...plots].find((c) => c.preparation?.missionId === missionId);
     const def = linked ?? plot;
     if (!def) return null;
     const p: Partial<CardPreparation> = plot?.preparation ?? {};
     const villains = p.otherSideMissionVillainUnitDefIds ?? (p.otherSideMissionVillainUnitDefId ? [p.otherSideMissionVillainUnitDefId] : []);
-    const prize = name([p.otherSideMissionRewardCardDefId ? cards.get(p.otherSideMissionRewardCardDefId) : undefined, ...villains.map((id) => units.find((u) => u.id === id))]);
-    return { def, ...face(def, cards, units), note: prize ? `先打别的支线，${foe}就得到${prize}` : null };
+    const elsewhere = name([p.otherSideMissionRewardCardDefId ? cards.get(p.otherSideMissionRewardCardDefId) : undefined, ...villains.map((id) => units.find((u) => u.id === id))]);
+    return { def, ...face(def, cards, units), held: "", elsewhere, note: elsewhere ? `先打别的支线，${foe}就得到${elsewhere}` : null };
   }
   const deck = book.preparation?.sideDeck;
   const threat = deck?.threat?.cards.find((c) => c.missionId === missionId);
@@ -34,7 +38,7 @@ export function missionCard(book: Storybook, missionId: string, agenda: boolean,
   const def = linked ?? (side && cards.get(side.cardDefId));
   if (!def) return null;
   const held = threat ? name([cards.get(threat.rewardCardDefId)]) : "";
-  return { def, ...face(def, cards, units), note: held ? `打完这关之前，${foe}一直有${held}` : null };
+  return { def, ...face(def, cards, units), held, elsewhere: "", note: held ? `打完这关之前，${foe}一直有${held}` : null };
 }
 
 /** 牌面上写的，加上奖励的牌。单位看它的部署牌；牌面中文没写奖励时用奖励的名字。 */

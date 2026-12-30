@@ -35,10 +35,12 @@ type Props = {
   onSave: (plan: MissionLoadout, then?: boolean) => void;
   /** 没有要存的，离开这一屏。 */
   onDone: () => void;
+  /** 左上角回哪儿：从选关屏过来的回选关，不然回战役页。 */
+  back?: string;
   onAside: () => void;
 };
 
-export function Loadout({ edit, heroes, cards, units, pkg, busy, error, tools, depart, onChange, onSave, onDone, onAside }: Props) {
+export function Loadout({ edit, heroes, cards, units, pkg, busy, error, tools, depart, onChange, onSave, onDone, back = "战役", onAside }: Props) {
   const { loadout, draft, items, mods, holder, mountedOn, load, next } = edit;
   const people: Who[] = heroes.map((h) => ({ id: h.id, name: heroName(h), image: units.find((u) => u.id === h.unitDefId)?.image, heroId: h.id }));
   const loads = new Map(heroes.map((h) => [h.id, load(h.id)]));
@@ -89,7 +91,7 @@ export function Loadout({ edit, heroes, cards, units, pkg, busy, error, tools, d
       call="轮到你整理物品"
       left={
         <button type="button" onClick={onAside}>
-          战役
+          {back}
         </button>
       }
       right={tools}
