@@ -8,12 +8,34 @@
   .bt-backdrop {
     padding: 0;
     display: block;
-    background: linear-gradient(rgba(5, 8, 9, 0.66), rgba(5, 8, 9, 0.6) 17%, rgba(5, 8, 9, 0.06) 26%, rgba(5, 8, 9, 0.06) 42%, rgba(6, 10, 12, 0.88) 76%);
+    background: linear-gradient(rgba(5, 8, 9, 0.4), rgba(5, 8, 9, 0.06) 24%, rgba(5, 8, 9, 0.06) 42%, rgba(6, 10, 12, 0.88) 76%);
   }
-  /* 状态条正好在大数字的位置上，打的时候先收起来；位置还占着，地图不会跟着挪。 */
-  &:has(.bt-backdrop) .status-hud {
+  /* 打的时候只留地图和战斗画面，桌面上的面板先淡掉；位置还占着，地图不会跟着挪。 */
+  &:has(.bt-backdrop) :is(.status-hud, .desk-line, .desk-dock, .desk-goal, .desk-squad, .desk-corner) {
     opacity: 0;
     transition: opacity 0.2s;
+  }
+  /* 收起来看地图时留的一条，点了回去。放在顶上那句话下面：底座问话时会长高，放底下会撞上。 */
+  .duel-strip {
+    left: 50%;
+    top: 108px;
+    bottom: auto;
+    translate: -50%;
+    min-height: 44px;
+    padding: 0 20px;
+    border: 0;
+    border-radius: 8px;
+    color: var(--ink);
+    white-space: nowrap;
+    background: linear-gradient(#ffd48b, var(--amber) 60%, #d98a1d);
+    box-shadow: 0 0 0 2px var(--cut), 0 8px 20px rgba(0, 0, 0, 0.5);
+  }
+  .duel-strip span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .duel-strip b {
+    color: inherit;
   }
   .bt {
     position: absolute;
@@ -856,8 +878,12 @@
 
   /* 手机：两张牌并排在上，屏幕和键在下，拇指够得着。 */
   @media (max-width: 640px) {
+    /* 手机上那句话下面还有一行队伍。 */
+    .duel-strip {
+      top: 176px;
+    }
     .bt-backdrop {
-      background: linear-gradient(rgba(5, 8, 9, 0.45), rgba(6, 10, 12, 0.88) 40%);
+      background: linear-gradient(rgba(5, 8, 9, 0.5), rgba(5, 8, 9, 0.22) 24%, rgba(5, 8, 9, 0.3) 46%, rgba(6, 10, 12, 0.9) 58%);
     }
     .bt {
       grid-template: "me foe" auto "mid mid" 1fr / minmax(0, 1fr) minmax(0, 1fr);
