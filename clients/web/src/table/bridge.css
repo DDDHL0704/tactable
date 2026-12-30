@@ -1495,7 +1495,8 @@
       gap: 0;
       height: 5px;
     }
-    .desk-drawer .seat-strip {
+    /* 给“收起”让出一行，不压住自己这边的数。 */
+    .desk-drawer {
       padding-top: 52px;
     }
     .open-groups .ghost {
