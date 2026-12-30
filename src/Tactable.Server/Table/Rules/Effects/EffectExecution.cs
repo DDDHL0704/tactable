@@ -1309,8 +1309,10 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     internal string BlastPrompt(string prompt, ChoiceOptionView option)
     {
         // 只列已按询问席过滤的对象。只计算本次新增的爆炸，不把原攻击已有的算进来。
-        if (option.BlastTargets is not { Length: > 0 } targets)
+        if (option.BlastTargets is not { } targets)
             return prompt;
+        if (targets.Length == 0)
+            return $"{prompt} 目前没有可见的爆炸波及对象。";
         static int? Amount(EffectOp op) => op.Arguments?.GetValueOrDefault("amount") switch
         {
             { ValueKind: JsonValueKind.Number } value => value.GetInt32(),
