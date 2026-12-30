@@ -454,12 +454,15 @@
     color: #b8c3c0;
   }
   /* 名字太长先折成两行，再长才省略；费用不跟着省。 */
-  .desk-free .hud-effects > button > span {
+  .desk-free .hud-effects button > span {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
+    max-width: 12em;
+    overflow: hidden;
     white-space: normal;
     text-align: left;
+    text-wrap: balance;
   }
   /* 技能很多时上排占满整行，结束键缩到下排。 */
   .desk-body.act:has(.desk-free .hud-effects > :nth-child(4)) {
@@ -469,6 +472,10 @@
     .desk-fin {
       grid-area: 2 / 2;
     }
+  }
+  /* 五个往上要占三行：底座高多少，旁边的队伍就抬多少，不盖住人。 */
+  .table.desk:has(.desk-free .hud-effects > :nth-child(5)) {
+    --dock-h: 190px;
   }
   .desk-keys {
     container-type: size;
@@ -1443,6 +1450,9 @@
 
   /* 窗口小一些：人和血条收窄，键照旧四个。 */
   @media (max-width: 1099px), (max-height: 700px) {
+    .table.desk:has(.desk-free .hud-effects > :nth-child(5)) {
+      --dock-h: 176px;
+    }
     .desk-plate {
       gap: 12px;
       padding: 13px 26px 11px;
@@ -1776,8 +1786,11 @@
       font-size: 0;
       gap: 6px;
     }
-    .table.desk:has(.desk-free .hud-effects > :nth-child(3)) {
+    .table.desk:has(.desk-free .hud-effects > :nth-child(3), .desk-free .hud-prompt-group ~ .hud-prompt-group, .desk-free .hud-prompt-group > :nth-child(4)) {
       --dock-h: 228px;
+    }
+    .table.desk:has(.desk-free .hud-effects > :nth-child(5)) {
+      --dock-h: 278px;
     }
     .desk-keys {
       gap: 9px;
@@ -1869,7 +1882,7 @@
       justify-content: center;
       gap: 0;
     }
-    .desk-free .hud-effects > button > span {
+    .desk-free .hud-effects button > span {
       text-align: center;
     }
     :is(.desk-cards, .desk-icon, .desk-more, .desk-shut, .desk-pop button),
@@ -1891,6 +1904,9 @@
   }
   /* 右上角那排键高了，对面的队伍跟着往下让。 */
   @media (pointer: coarse) and (min-width: 601px) {
+    .table.desk:has(.desk-free .hud-effects > :nth-child(5)) {
+      --dock-h: 230px;
+    }
     .desk-squad.far {
       top: calc(var(--edge) + 57px);
       max-height: calc(100% - var(--dock-h) - var(--edge) - 71px);
