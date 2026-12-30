@@ -6,6 +6,8 @@
   --case-hi: #dedbd0;
   --case-lo: #8d8a7f;
   --cut: #22282b;
+  /* 机壳的描边。在这里就算好：剧情窗自己也有一个 --cut，是切角的尺寸。 */
+  --shell: 0 0 0 3px var(--cut), 0 0 0 9px var(--case), 0 0 0 10px var(--case-hi);
   --ink: #23282a;
   --ink-2: #5b594d;
   /* 屏幕：嵌在机壳里的深色面板，和压在地图上的半透明小窗。 */
@@ -1703,7 +1705,7 @@
     translate: -50% -50%;
     border-radius: var(--radius-l);
     background: linear-gradient(#141f23, var(--glass));
-    box-shadow: 0 0 0 3px var(--cut), 0 0 0 9px var(--case), 0 0 0 10px var(--case-hi), 0 22px 50px rgba(0, 0, 0, 0.7);
+    box-shadow: var(--shell), 0 22px 50px rgba(0, 0, 0, 0.7);
     color: var(--lit);
   }
   .desk-call {
@@ -1749,6 +1751,11 @@
   .round-banner :is(.p1, .p2) {
     color: color-mix(in srgb, var(--seat) 62%, #fff);
   }
+  /* 自己先手和“轮到你”是同一个亮色。 */
+  .round-banner.skin-p1 .rb-first.p1,
+  .round-banner.skin-p2 .rb-first.p2 {
+    color: var(--amber);
+  }
 
   /* 剧情、简报、结局这几张大窗：同一块机壳，两边不再各一套外框。 */
   .story-skin:is(.sk-panel, :has(> .sk-panel)) {
@@ -1767,7 +1774,7 @@
     clip-path: none;
     border-radius: var(--radius-l);
     background: linear-gradient(#152125, #10191c 120px);
-    box-shadow: 0 0 0 3px var(--cut), 0 0 0 9px var(--case), 0 0 0 10px var(--case-hi), 0 24px 60px rgba(0, 0, 0, 0.7);
+    box-shadow: var(--shell), 0 24px 60px rgba(0, 0, 0, 0.7);
   }
   .story-skin.sk-panel::before,
   .story-skin.sk-panel::after,
@@ -1820,6 +1827,11 @@
   }
 
   /* 目标做成一项：那一行亮一下，进度条跟着涨。 */
+  /* 亮起来比字宽一点，右边留出来，不被滚动框切掉。 */
+  .desk-goal .goals {
+    padding-right: 5px;
+    margin-right: -5px;
+  }
   .desk-goal .goal-bar i {
     transition: width 0.6s ease-out;
   }
@@ -1925,6 +1937,6 @@
   0%,
   35% {
     background: rgba(243, 166, 59, 0.55);
-    box-shadow: 0 0 0 4px rgba(243, 166, 59, 0.55), 0 0 26px rgba(243, 166, 59, 0.6);
+    box-shadow: -5px 0 0 rgba(243, 166, 59, 0.55), 5px 0 0 rgba(243, 166, 59, 0.55);
   }
 }
