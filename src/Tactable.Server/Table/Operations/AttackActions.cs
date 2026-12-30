@@ -722,7 +722,7 @@ internal sealed partial class BoardActions
             state.EffectModifiers?.Pierce ?? 0, 0, []);
         var audience = AttackAudience(attacker.Id, target);
         var attackLabel = state.Weapon is { } used ? $"用「{used.Label}」攻击" : AttackLabel(attacker);
-        var label = $"{GroupDisplay.Figure(board, attacker)} {attackLabel} {assessed.Label}{currentPosition.PositionLabel}";
+        var label = $"{GroupDisplay.InSentence(room, board, attacker)} {attackLabel} {assessed.Label}{currentPosition.PositionLabel}";
         var roll = new RollView(state.Id, state.Seq, seat, "attack", label, attacker.Id, defender?.Id,
             new(currentPosition.Distance, true, attack.Type == "ranged"), dice, modifiers, null, false)
         {

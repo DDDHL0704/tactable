@@ -259,7 +259,7 @@ internal static partial class EffectRuntime
             rules.Ask(source.Seat, "effect", source.PromptLabel,
                 [BoardActions.WithAttackHint(rules, state, new("activate", "发动")), new(Skip, "跳过")], ChoiceHandlerId,
                 JsonSerializer.SerializeToElement(state, Database.Json), rollId: state.Window.AttackId,
-                source: new EffectExecution(rules, state).ChoiceSource);
+                source: new EffectExecution(rules, state).ChoiceSourceFor(source.Seat));
             return;
         }
         new EffectExecution(rules, state).Continue();
@@ -514,7 +514,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         // 循环结束后步骤已出队。汇总用实际执行席，多席共同结算只署任务名。
         var seat = state.Steps.Count == 0 && Source.Scope == RuleHookScope.Mission ? state.LoopActor ?? Seat : Seat;
         var actor = figure is not null
-            ? forPrompt ? GroupDisplay.InSentence(rules.Room, Board, figure, Seat) : GroupDisplay.Figure(Board, figure)
+            ? GroupDisplay.InSentence(rules.Room, Board, figure, forPrompt ? Seat : Audience)
             : fromMission || seat == "" ? null : rules.Room.Seats.GetValueOrDefault(seat)?.Label;
         var label = Source.AbilityName ?? (Definition.Source.Kind switch
         {
@@ -576,7 +576,9 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             or "chooseDieFace" or "chooseReplacementFace" or "removeDefenseDieResult" or "lockAttackResults"
             or "spendMarkerForRoll";
 
-    internal ChoiceSource ChoiceSource => new(Rules.ChoiceSource.Of(rules, Source), Audience, Source.FigureId);
+    internal ChoiceSource ChoiceSource => ChoiceSourceFor(Audience);
+    internal ChoiceSource ChoiceSourceFor(string? seat) =>
+        new(Rules.ChoiceSource.Of(rules, Source, seat), Audience, Source.FigureId);
 
     internal bool OnlyChangesLockedAttackResults() =>
         state.Steps.Count > 0 && state.Steps.All(step => AttackResultChangeBlocked(step.Operation.Type));
@@ -1293,7 +1295,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         state.Awaiting = key;
         rules.Ask(choosingSeat ?? Seat, "effect", prompt, options, EffectRuntime.ChoiceHandlerId,
             JsonSerializer.SerializeToElement(state, Database.Json), placement, rollId: state.Window.AttackId, movingTokenId: movingTokenId,
-            source: ChoiceSource, figureId: figureId, hideOptionCount: hideOptionCount, purpose: purpose,
+            source: ChoiceSourceFor(choosingSeat ?? Seat), figureId: figureId, hideOptionCount: hideOptionCount, purpose: purpose,
             deploymentCell: deploymentCell);
         return null;
     }

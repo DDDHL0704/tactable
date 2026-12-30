@@ -49,7 +49,7 @@ internal sealed partial class StoryEngine
         {
             DoorObjects.Remove(board, door);
             ChangeDoorReserve(rule.ReserveTrackerId, 1);
-            return $"{actor.Label} 打开并领取放置的门";
+            return $"{GroupDisplay.InSentence(room, board, actor)}打开并领取放置的门";
         }
 
         board.Map = board.Map with
@@ -62,7 +62,7 @@ internal sealed partial class StoryEngine
             AttackRules = new() { Defense = new() { Block = rule.Block } }
         });
         ChangeDoorReserve(rule.ReserveTrackerId, -1);
-        return $"{actor.Label} 放置锁门";
+        return $"{GroupDisplay.InSentence(room, board, actor)}放置锁门";
     }
 
     private FigureView? DoorPlacementActor(string? seat, StoryDoorPlacement rule)

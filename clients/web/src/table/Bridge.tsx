@@ -10,6 +10,8 @@ import { IconChevron, IconSpeed } from "../ui/icons";
 import { figureFace, maxHealth, maxStrain, nextFigures, noOwnActivation, perFigure, stateTags, tokensOf, usedOf } from "./activation";
 import { conditionTip, figureNo, groupName, markerText, zhName } from "./labels";
 import { DiceRow } from "./UnitStats";
+import { useRise } from "./GoalBoard";
+import type { Headline } from "./headline";
 import type { Face } from "./weapons";
 import { WhyButton } from "./WhyButton";
 
@@ -279,8 +281,18 @@ export function Squad({ seat, view, pkg, units, selectedId, onSelect, pickGroups
 
 const CONNECTION: Record<ConnectionState, string> = { connecting: "连接中", online: "已连接", reconnecting: "重新连接中", offline: "已断开" };
 
+/** 单独成一块：宽屏上没有它，那时涨的数不能留到窗口变窄了才亮。 */
+function Tally({ done, total }: { done: number; total: number }) {
+  const rise = useRise(done);
+  return (
+    <b className={rise.up ? "desk-tally up" : "desk-tally"} onAnimationEnd={rise.done}>
+      {done}/{total}
+    </b>
+  );
+}
+
 /** 左上：任务名、目标和进度，底下挂着最近一件事。点名字看简报和任务说明，点最近一件事看全部记录。窄屏先收成一行。 */
-export function GoalPanel({ name, connection, narrow, files, goals, last, log }: { name: string; connection: ConnectionState; narrow: boolean; files: ReactNode; goals: ReactNode; last: string[]; log: ReactNode }) {
+export function GoalPanel({ name, tally, connection, narrow, files, goals, last, log }: { name: string; /** 自己这边做到几分之几：手机上目标收着，写在任务名后面。 */ tally?: { done: number; total: number }; connection: ConnectionState; narrow: boolean; files: ReactNode; goals: ReactNode; last: string[]; log: ReactNode }) {
   const [open, setOpen] = useState<"files" | "log" | "goals" | null>(null);
   const flip = (what: "files" | "log" | "goals") => setOpen((v) => (v === what ? null : what));
   const box = useDismiss<HTMLElement>(narrow && open !== null, () => setOpen(null));
@@ -296,6 +308,7 @@ export function GoalPanel({ name, connection, narrow, files, goals, last, log }:
       <button className="desk-mission" aria-expanded={open === (narrow ? "goals" : "files")} onClick={() => flip(narrow ? "goals" : "files")}>
         <i className={`conn ${connection}`} title={CONNECTION[connection]} />
         <strong>{name}</strong>
+        {narrow && tally && <Tally {...tally} />}
         <IconChevron size={14} />
       </button>
       {(!narrow || open) && (
@@ -311,6 +324,29 @@ export function GoalPanel({ name, connection, narrow, files, goals, last, log }:
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * 换人时在图上亮一块牌：轮到谁。一秒多自己收，不接点击，底下的格子照样点得到。
+ * told：回合横幅正写着谁先手，不再说一遍。wait：战斗画面或剧情还开着，对方可能已经走完了，等它们收了再亮。
+ */
+export function TurnCall({ line, name, told, wait }: { line: Headline; name: (s: Seat) => string; told: boolean; wait: boolean }) {
+  const now = line.seat && `${line.seat} ${line.mine}`;
+  const was = useRef(now);
+  const [call, setCall] = useState<{ n: number; seat: Seat; mine: boolean; text: string } | null>(null);
+  useEffect(() => {
+    if (told || wait) setCall(null);
+    if (wait || was.current === now) return;
+    was.current = now;
+    setCall((c) => (told || !line.seat ? null : { n: (c?.n ?? 0) + 1, seat: line.seat, mine: line.mine, text: line.mine ? line.who : `轮到${name(line.seat)}` }));
+  }, [now, told, wait]);
+  if (!call) return null;
+  // 正上方那句已经念给读屏的人听了，这里只给眼睛看。
+  return (
+    <div key={call.n} className={["desk-call", call.seat, call.mine && "mine"].filter(Boolean).join(" ")} aria-hidden onAnimationEnd={(e) => e.target === e.currentTarget && setCall(null)}>
+      {call.text}
+    </div>
   );
 }
 

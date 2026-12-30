@@ -42,7 +42,7 @@ internal static class FigureDamage
         if (suffered > 0 && audience is null)
             BoardActions.NoteAttackChange(context.Board, figureId, steps => steps with
             {
-                Others = [.. steps.Others, new(figureId, GroupDisplay.Figure(context.Board, figure), suffered, attackReason)]
+                Others = [.. steps.Others, new(figureId, GroupDisplay.InSentence(context.Room, context.Board, figure), suffered, attackReason)]
             }, attackId, secondaryOnly: true);
         return ResolveDamage(context, figure, figure with { Damage = checked(figure.Damage + suffered) },
             audience, suffered > 0 ? sourceFigureId : null, halfVictoryPoints, suffered > 0 && !directDefeat,
@@ -244,7 +244,7 @@ internal static class FigureDamage
                 var damage = changed.Damage - figure.Damage;
                 var reason = endurance is null ? NoEnduranceText(damage)
                     : damage < amount ? $"疲劳已满，其中 {damage} 点改扣生命" : $"疲劳已满，{damage} 点改扣生命";
-                rules.Log("figure.strain", $"{GroupDisplay.Figure(board, figure)} {reason}",
+                rules.Log("figure.strain", $"{GroupDisplay.InSentence(rules.Room, board, figure)}{reason}",
                     StoryVisibility.Intersect(audience, Audience(board, figure.Id)));
             }
             if (changed.Damage < figure.Damage && !AllowsDamageRecovery(room, board, figure))
@@ -426,7 +426,7 @@ internal static class FigureDamage
             var carried = BoardActions.CarriedTokens(context.Board, figure.Id);
             if (carried.Length > 0)
                 BoardActions.QueueCarriedDrop(context, figure, carried);
-            context.Log("figure.setAside", $"{figure.Label} 放在一旁", audience);
+            context.Log("figure.setAside", $"{GroupDisplay.InSentence(context.Room, context.Board, figure)}放在一旁", audience);
             return removed;
         }
         var tokens = context.Board.Groups.Find(group => group.Id == figure.GroupId)?.ActivationTokens;
@@ -628,17 +628,17 @@ internal static class FigureDamage
             else
                 GroupAttachments.AfterDefeat(context.Board, before.GroupId, result.Kind);
         }
-        context.Log(RuleTiming.FigureDefeated, DescribeDefeat(result),
+        context.Log(RuleTiming.FigureDefeated, DescribeDefeat(context.Room, context.Board, result),
             StoryVisibility.Intersect(audience, Audience(context.Board, before.Id)),
             changes: [new(result.Kind == FigureDefeatKind.Wounded ? "wound" : "defeat", before.Id,
                 SourceFigureId: sourceFigureId)]);
     }
 
-    internal static string DescribeDefeat(FigureDefeatResult result) => result.Kind switch
+    internal static string DescribeDefeat(RoomState room, BoardState board, FigureDefeatResult result) => result.Kind switch
     {
-        FigureDefeatKind.Wounded => $"{result.Figure.Label} 负伤",
-        FigureDefeatKind.Withdrawn => $"{result.Figure.Label} 退出",
-        _ => $"击败 {result.Figure.Label}，移出地图"
+        FigureDefeatKind.Wounded => $"{GroupDisplay.InSentence(room, board, result.Figure)}负伤",
+        FigureDefeatKind.Withdrawn => $"{GroupDisplay.InSentence(room, board, result.Figure)}退出",
+        _ => $"击败 {GroupDisplay.InSentence(room, board, result.Figure)}，移出地图"
     };
 
     internal static AppliedCondition[] Conditions(BoardState board, FigureView figure)

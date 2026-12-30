@@ -62,7 +62,7 @@ internal sealed partial class EffectExecution
         var drawn = CampaignSupply.Draw(rules.Room, Board, recipient.HeroId);
         EffectRuntime.EnqueueDraw(rules, $"search:{state.Trigger.Key}:{selected}", Seat, drawn.Id, CampaignSupply.ZoneId);
         Board.Interaction.SearchedSupplyCrateIds.Add(selected);
-        rules.Log("supply.search", $"{recipient.Companion.Label} 搜寻物资箱并为所属英雄抽取一张补给", Audience);
+        rules.Log("supply.search", $"{GroupDisplay.InSentence(rules.Room, Board, recipient.Companion)}搜寻物资箱并为所属英雄抽取一张补给", Audience);
         state.Changed = true;
     }
 

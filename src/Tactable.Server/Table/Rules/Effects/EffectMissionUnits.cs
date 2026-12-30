@@ -38,7 +38,7 @@ internal sealed partial class EffectExecution
                 && Board.Groups.Find(group => group.Id == figure.GroupId) is { SeatCompanion: false }
                 && !FigureDamage.Unit(rules.Room.Package, figure).Unique) is not { Figure: { } target })
             return;
-        rules.Log("figure.discard", $"{EffectLabel}，弃置 {GroupDisplay.Figure(Board, target)}", Audience);
+        rules.Log("figure.discard", $"{EffectLabel}，弃置 {GroupDisplay.InSentence(rules.Room, Board, target)}", Audience);
         FigureDamage.Discard(rules, target);
         state.Changed = true;
     }
@@ -49,7 +49,7 @@ internal sealed partial class EffectExecution
         if (Target(legal: item => item.Figure is { } figure && EffectRuntime.InPlay(figure)
                 && Board.Groups.Find(group => group.Id == figure.GroupId)?.SeatCompanion == true) is not { Figure: { } figure })
             return;
-        rules.Log("unit.leave", $"{EffectLabel}，{GroupDisplay.Figure(Board, figure)} 移出地图");
+        rules.Log("unit.leave", $"{EffectLabel}，{GroupDisplay.InSentence(rules.Room, Board, figure)}移出地图");
         RemoveCompanion(Board.Groups.Single(group => group.Id == figure.GroupId));
         state.Changed = true;
     }

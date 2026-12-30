@@ -92,10 +92,10 @@ internal sealed partial class BoardActions
             return "完成遭遇战开场布置，请在效果结算后开始激活";
         if (rules is not null && ActionEngine.DeferGroupActivation(rules, new(group.Id, seat, figureId, null)))
             return $"准备激活 {GroupDisplay.Group(board, group)}";
-        return BeginRegularActivation(board, group, activation, figures, figure, rules?.Story);
+        return BeginRegularActivation(room, board, group, activation, figures, figure, rules?.Story);
     }
 
-    internal static string BeginRegularActivation(BoardState board, GroupView group, ActivationView activation,
+    internal static string BeginRegularActivation(RoomState room, BoardState board, GroupView group, ActivationView activation,
         FigureView[] figures, FigureView? figure, StoryEngine? engine)
     {
         // 先手例外只用于这一轮的第一次常规激活。
@@ -113,7 +113,7 @@ internal sealed partial class BoardActions
             return $"{GroupDisplay.Group(board, group)} 开始激活，选择先行动的棋子{ready}";
         }
         ActionEngine.StartFigure(board, activation, figure);
-        return StartFigureLog(board, figure, 1, figures.Length) + ready;
+        return StartFigureLog(room, board, figure, 1, figures.Length) + ready;
     }
 
     internal static string ActingGroupId(BoardState board, string groupId) =>
@@ -301,15 +301,15 @@ internal sealed partial class BoardActions
             throw new OperationError("这个棋子已在本次激活中行动");
         var figure = Find(figures, figureId, item => item.Id, "组内可激活棋子");
         board.ActionState = board.ActionState with { NextFigureId = figure.Id };
-        return $"选择 {GroupDisplay.Figure(board, figure)} 作为下一枚激活棋子";
+        return $"选择 {GroupDisplay.InSentence(room, board, figure)}作为下一枚激活棋子";
     }
 
     internal static IEnumerable<FigureView> RemainingActivationFigures(BoardState board, ActivationView active) =>
         ActiveGroupFigures(board, active)
             .Where(figure => figure.Id != active.FigureId && !active.DoneFigureIds.Contains(figure.Id));
 
-    internal static string StartFigureLog(BoardState board, FigureView figure, int index, int total) =>
-        $"{GroupDisplay.Figure(board, figure)} 开始行动（本组第 {index}/{total} 个）";
+    internal static string StartFigureLog(RoomState room, BoardState board, FigureView figure, int index, int total) =>
+        $"{GroupDisplay.InSentence(room, board, figure)}开始行动" + (total > 1 ? $"（本组第 {index}/{total} 个）" : "");
 
     private ActivationView CurrentActivation()
     {
@@ -329,7 +329,7 @@ internal sealed partial class BoardActions
             throw new OperationError("剩余行动必须为 0～2");
         board.Activation = activation with { ActionsLeft = actionsLeft };
         board.ActionState = board.ActionState with { ActionsSpent = false };
-        return $"调整 {GroupDisplay.Figure(board, figure)} 的剩余行动为 {actionsLeft}";
+        return $"调整 {GroupDisplay.InSentence(room, board, figure)}的剩余行动为 {actionsLeft}";
     }
 
     private string EndActivation()

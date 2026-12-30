@@ -138,7 +138,7 @@ internal static class OpeningHeroPlacement
             var options = candidates.Select(fit => fit.Option(figure.W)).ToArray();
             rules.Ask(Seat, StoryEngine.PlacementChoiceKind, "选择英雄部署格", options, PlaceHero,
                 JsonSerializer.SerializeToElement(placement with { Cells = selected, Turned = turned }, Database.Json),
-                new(figure.Id, GroupDisplay.Figure(rules.Board, figure), selected.Length + 1, figures.Length, selected));
+                new(figure.Id, GroupDisplay.InSentence(rules.Room, rules.Board, figure, "p2"), selected.Length + 1, figures.Length, selected));
             return;
         }
         for (var i = 0; i < figures.Length; i++)

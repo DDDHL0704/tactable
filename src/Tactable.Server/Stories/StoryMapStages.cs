@@ -239,7 +239,7 @@ internal sealed partial class StoryEngine
                     // 剧本强制换图优先于室内禁入。只放宽本次找位，不给后续移动增加权限。
                     cell = NearestFigureLanding(figure, origin, region, allowInterior: true);
                     if (cell is null)
-                        stowed.Add(GroupDisplay.Figure(board, figure));
+                        stowed.Add(GroupDisplay.InSentence(room, board, figure));
                 }
                 if (cell is { } nearest)
                     occupied.UnionWith(Footprint(figure, nearest.X, nearest.Y));

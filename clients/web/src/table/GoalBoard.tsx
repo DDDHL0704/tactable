@@ -1,6 +1,6 @@
 // 常驻的任务目标：双方各自怎么赢、还差多少，加上地图上打得坏的物件各剩多少生命。
 
-import type { MouseEvent, PointerEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { otherSeat, type Seat, type TableView, type Token, type TokenDef } from "../api/types";
 import { storyZh } from "../campaign/story";
 import { breakables, countedBy, type guarded, woundedHeroes } from "./goals";
@@ -28,6 +28,43 @@ function Glyph({ token, def }: { token: Token | undefined; def: TokenDef | undef
   );
 }
 
+/** 数字比上次大了就是 true，闪完用 done 收掉。刚打开桌面时已经有的进度不算。 */
+export function useRise(now: number) {
+  const was = useRef(now);
+  const [up, setUp] = useState(false);
+  useEffect(() => {
+    if (now > was.current) setUp(true);
+    was.current = now;
+  }, [now]);
+  return { up, done: () => setUp(false) };
+}
+
+/** 一条进度：涨了那一行亮一下。数的东西还在地图上就能点着找；没写是哪几个、或者全没了，就是一行字。 */
+function Count({ label, done, total, main, seek }: { label: string; done: number; total: number; main: boolean; seek?: object }) {
+  const rise = useRise(done);
+  const look = ["goal-count", main && "main", rise.up && "up"].filter(Boolean).join(" ");
+  const line = (
+    <>
+      <span>{label}</span>
+      <b>
+        {done}/{total}
+      </b>
+      <span className="goal-bar">
+        <i style={{ width: `${total > 0 ? Math.min(100, (done / total) * 100) : 0}%` }} />
+      </span>
+    </>
+  );
+  return seek ? (
+    <button className={`goal-seek ${look}`} onAnimationEnd={rise.done} {...seek}>
+      {line}
+    </button>
+  ) : (
+    <p className={look} onAnimationEnd={rise.done}>
+      {line}
+    </p>
+  );
+}
+
 /** 比较两句是不是同一句：句尾有没有句号不算。 */
 const plain = (text: string) => text.trim().replace(/。$/, "");
 
@@ -35,6 +72,8 @@ const plain = (text: string) => text.trim().replace(/。$/, "");
 export function GoalBoard({ view, me, name, tokenDefs, isHero, guard, onSeek }: { view: TableView; me: Seat; name: (s: Seat) => string; tokenDefs: Map<string, TokenDef>; isHero: (unitDefId: string) => boolean; guard?: ReturnType<typeof guarded>; onSeek: (ids: string[] | null, hold?: boolean) => void }) {
   const objectives = view.story?.objectives ?? [];
   const progress = view.story?.progress ?? [];
+  // 打开桌面时就在的目标不算新的。
+  const known = useRef(new Set(objectives.map((o) => o.id)));
   const sides = [me, otherSeat(me)].filter((s) => objectives.some((o) => o.seat === s) || progress.some((p) => p.seat === s));
   if (!sides.length) return null;
   const things = breakables(view, tokenDefs);
@@ -63,32 +102,11 @@ export function GoalBoard({ view, me, name, tokenDefs, isHero, guard, onSeek }: 
               {goals
                 .filter((o) => !same(storyZh(o), counts.map((p) => p.label)))
                 .map((o) => (
-                  <p key={o.id}>{storyZh(o)}</p>
+                  <p key={o.id} className={known.current.has(o.id) ? undefined : "goal-new"}>{storyZh(o)}</p>
                 ))}
-              {counts.map((p, i) => {
-                const main = same(storyZh(p.label), goals) ? "goal-count main" : "goal-count";
-                const line = (
-                  <>
-                    <span>{storyZh(p.label)}</span>
-                    <b>
-                      {p.done}/{p.total}
-                    </b>
-                    <span className="goal-bar">
-                      <i style={{ width: `${p.total > 0 ? Math.min(100, (p.done / p.total) * 100) : 0}%` }} />
-                    </span>
-                  </>
-                );
-                // 数的东西还在地图上就能点着找；没写是哪几个、或者全没了，就是一行字。
-                return p.tokenIds?.length ? (
-                  <button key={i} className={`goal-seek ${main}`} {...seeking(p.tokenIds)}>
-                    {line}
-                  </button>
-                ) : (
-                  <p key={i} className={main}>
-                    {line}
-                  </p>
-                );
-              })}
+              {counts.map((p, i) => (
+                <Count key={i} label={storyZh(p.label)} done={p.done} total={p.total} main={same(storyZh(p.label), goals)} seek={p.tokenIds?.length ? seeking(p.tokenIds) : undefined} />
+              ))}
             </div>
           </div>
         );

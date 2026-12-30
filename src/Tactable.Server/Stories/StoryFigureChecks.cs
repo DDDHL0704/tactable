@@ -82,7 +82,7 @@ internal sealed partial class StoryEngine
             FigureConditionHooks.ResolveRoll(batch!, figure.Id, conditions, audience);
 
         var outcome = result.Passed ? "成功" : "失败";
-        return (new("figure.test", $"{figure.Label} 检定「{AttributeNames.Display(test.Attribute)}」得到 {result.TotalSuccesses}/{test.RequiredSuccesses} 点，{outcome}",
+        return (new("figure.test", $"{GroupDisplay.InSentence(room, board, figure)}检定「{AttributeNames.Display(test.Attribute)}」得到 {result.TotalSuccesses}/{test.RequiredSuccesses} 点，{outcome}",
             audience, Kind: "check.result", RollId: rollId), result.Passed);
     }
 
@@ -123,7 +123,7 @@ internal sealed partial class StoryEngine
             }).Append(new ChoiceOptionView(SkipChoiceOption, "跳过")).ToArray();
             var data = new FigureTestTargetChoice([.. placementFrames], SaveChoiceSignals(timing),
                 figure.Id, figureIds[(index + 1)..]);
-            batch!.Ask(figure.Owner, FigureTestTargetChoiceKind, $"{GroupDisplay.Figure(board, figure)} 选择检定目标", options,
+            batch!.Ask(figure.Owner, FigureTestTargetChoiceKind, $"{GroupDisplay.InSentence(room, board, figure, figure.Owner)}选择检定目标", options,
                 FigureTestTargetChoiceKind, JsonSerializer.SerializeToElement(data, Database.Json), source: ChoiceSource.Mission(room),
                 figureId: figure.Id);
             return true;
@@ -148,7 +148,7 @@ internal sealed partial class StoryEngine
 
         if (option == SkipChoiceOption)
         {
-            RecordAction(frame, new("figure.testTargets", $"{GroupDisplay.Figure(board, figure)} 跳过检定", figure.Owner));
+            RecordAction(frame, new("figure.testTargets", $"{GroupDisplay.InSentence(room, board, figure, figure.Owner)}跳过检定", figure.Owner));
         }
         else
         {
@@ -169,7 +169,7 @@ internal sealed partial class StoryEngine
                 {
                     RemoveStoryToken(selectedToken, "removed", figure.Owner);
                     var audience = state.Tokens.GetValueOrDefault(selectedToken.Id)?.Audience;
-                    RecordAction(frame, new("token.remove", $"{figure.Label} 移除所选位置的一枚标记物", audience));
+                    RecordAction(frame, new("token.remove", $"{GroupDisplay.InSentence(room, board, figure)}移除所选位置的一枚标记物", audience));
                 }
             }
         }

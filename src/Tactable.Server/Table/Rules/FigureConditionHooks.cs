@@ -232,7 +232,7 @@ internal static class FigureConditionHooks
         // 插入移动自己写落点。效果移动被打断过的，走完在这里补写。
         var end = path.Steps[^1];
         if (path.Order is null && rules.Board.Figures.Find(f => f.Id == path.FigureId) is { } moved && moved.X == end.X && moved.Y == end.Y)
-            rules.Log("effect.result", $"{GroupDisplay.Figure(rules.Board, moved)} {ArrivalText(rules, path.Push, end, path.Report)}",
+            rules.Log("effect.result", $"{GroupDisplay.InSentence(rules.Room, rules.Board, moved)}{ArrivalText(rules, path.Push, end, path.Report)}",
                 StoryVisibility.Intersect(path.Audience, FigureDamage.Audience(rules.Board, moved.Id)), path.Report);
     }
 
@@ -362,13 +362,13 @@ internal static class FigureConditionHooks
             {
                 NotifyConditionChange(context, figure, condition.Id, applied: false);
                 context.Log("figure.conditionDiscard",
-                    $"{GroupDisplay.Figure(context.Board, figure)} 弃置{ConditionName(context.Room.Package, condition.Id)}", audience,
+                    $"{GroupDisplay.InSentence(context.Room, context.Board, figure)}弃置{ConditionName(context.Room.Package, condition.Id)}", audience,
                     changes: [new("condition.remove", figure.Id, ConditionId: condition.Id)]);
             }
         }
         if (result.SufferStrain != 0)
         {
-            context.Log("figure.strain", $"{GroupDisplay.Figure(context.Board, figure)} 因流血承受 {result.SufferStrain} 点疲劳", audience);
+            context.Log("figure.strain", $"{GroupDisplay.InSentence(context.Room, context.Board, figure)}因流血承受 {result.SufferStrain} 点疲劳", audience);
             var bleeding = figure.Conditions.First(id =>
                 ConditionEngine.CanonicalId(context.Room.Package, id) == ConditionEngine.Bleeding);
             SkirmishStrain.Suffer(context, figure, result.SufferStrain,

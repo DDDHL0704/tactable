@@ -77,7 +77,7 @@ internal sealed partial class BoardActions
                 {
                     var result = InstanceMarkers.Power.Single(item => item.Id == resultId);
                     var optionId = own && resultId == marker.Id ? marker.Id : $"payment:{payments.Count}";
-                    var label = own ? $"花费{marker.Label}" : $"借用{GroupDisplay.Figure(board, source)}的{marker.Label}";
+                    var label = own ? $"花费{marker.Label}" : $"借用{GroupDisplay.InSentence(room, board, source, defending ? figure.Owner : seat)}的{marker.Label}";
                     payments.Add(new(optionId, source.Id, marker.Id, resultId));
                     options.Add(new(optionId, $"{label}，+1【{result.ResultLabel}】"));
                 }
@@ -91,7 +91,7 @@ internal sealed partial class BoardActions
         }
         var role = defending ? "防守" : "攻击";
         options.Add(new(Pass, "不花费"));
-        rules.Ask(defending ? figure.Owner : seat, AttackPowerChoice, $"{GroupDisplay.Figure(board, figure)} {role}，可花费 1 枚强化标记",
+        rules.Ask(defending ? figure.Owner : seat, AttackPowerChoice, $"{GroupDisplay.InSentence(room, board, figure, defending ? figure.Owner : seat)}{role}，可花费 1 枚强化标记",
             options.ToArray(), AttackPowerChoice, JsonSerializer.SerializeToElement(
                 new PowerMarkerChoiceData(defending, payments.ToArray()), Database.Json), figureId: figure.Id);
     }
@@ -131,9 +131,9 @@ internal sealed partial class BoardActions
             {
                 Source = new(new("marker", marker.Id, marker.Label), FigureDamage.Audience(board, source.Id))
             });
-            var payer = GroupDisplay.Figure(board, figure);
+            var payer = GroupDisplay.InSentence(room, board, figure);
             var detail = source.Id == figure.Id ? $"{payer} 花费 1 枚{marker.Label}"
-                : $"{payer} 花费{GroupDisplay.Figure(board, source)}的 1 枚{marker.Label}";
+                : $"{payer} 花费{GroupDisplay.InSentence(room, board, source)}的 1 枚{marker.Label}";
             var audience = StoryVisibility.Intersect(AttackAudience(CurrentAttack.AttackerId, CurrentAttack.Position!.Target),
                 FigureDamage.Audience(board, source.Id));
             rules.Log(AttackPowerChoice, $"{detail}，{before} → {before - 1}，本次攻击 +1【{result.ResultLabel}】。", audience);
