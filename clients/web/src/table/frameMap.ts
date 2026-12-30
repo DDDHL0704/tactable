@@ -35,13 +35,14 @@ const lift = (p: Peak, distance: number) => p.edge * (distance - p.near) + p.up;
 /**
  * w、h 是地图几格宽几格高，tan 是纵向半视角的正切，aspect 是地图区宽高比，top 是顶上被状态条占掉的像素，height 是地图区总高，
  * heads 是站在图上的棋子：模型有一格多高，头顶还有字，站在顶排的比图的北边高出一截，得给它多让。
+ * bottom 是底下被底座常占的像素，图的南边落在它上面。
  * 斜着看时近处的南边比远处的北边大，对准中心会上面空一截、下面贴边，所以南北两条边分别算：
  * 边在屏幕上的高低 = (往上挪的距离 - 比中心高多少) ÷ 这条边的深度。两条边各贴住一头，解出距离和挪多少。
  */
-export function frameMap(w: number, h: number, tan: number, aspect: number, top: number, height: number, heads: Head[] = []): Placed {
+export function frameMap(w: number, h: number, tan: number, aspect: number, top: number, height: number, heads: Head[] = [], bottom = 0): Placed {
   const across = (h / 2) * Math.cos(TILT);
   const deep = (h / 2) * Math.sin(TILT);
-  const south = ((2 * (height - SOUTH_PAD)) / height - 1) * tan;
+  const south = ((2 * (height - bottom - SOUTH_PAD)) / height - 1) * tan;
   // 从这个点到南边正好放满要多远；宽度按最近、也最宽的南边算。取最远的那个。
   const full = (p: Peak) => (p.edge < south ? (across + p.up + deep * south - p.near * p.edge) / (south - p.edge) : Infinity);
   const wide = ((w / 2) * 1.04) / (tan * aspect) + deep;
@@ -126,7 +127,7 @@ export const spreads = (cells: Cell[], w: number, h: number) =>
   cells.length > 0 && (Math.max(...cells.map((c) => c.x)) - Math.min(...cells.map((c) => c.x)) + 1 > w || Math.max(...cells.map((c) => c.y)) - Math.min(...cells.map((c) => c.y)) + 1 > h);
 
 /** 3D 镜头停在 far 这么远时，状态条下面装得下几格宽几格高；参数同 frameMap。高度和距离成正比，宽度按最近的南边算。 */
-export function roomAt(far: number, tan: number, aspect: number, top: number, height: number) {
-  const h = far / frameMap(0, 1, tan, aspect, top, height).distance;
+export function roomAt(far: number, tan: number, aspect: number, top: number, height: number, bottom = 0) {
+  const h = far / frameMap(0, 1, tan, aspect, top, height, [], bottom).distance;
   return { w: Math.max(1, ((far - (h / 2) * Math.sin(TILT)) * tan * aspect * 2) / 1.04), h: Math.max(1, h) };
 }

@@ -34,27 +34,62 @@ function seatColors(el: Element): Record<Owner, string> {
   const pick = (s: Owner) => cs.getPropertyValue(`--${s}`).trim() || SEAT_DEFAULT[s];
   return { p1: pick("p1"), p2: pick("p2"), neutral: pick("neutral") };
 }
-const ACCENT = 0xd8b169;
-/** 地形和通行例外的提示色，和 2D 的 .map-hint 一样是淡紫。 */
-const HINT = 0xb994f0;
-/** 场景区域的点线，和 2D 的 .region-line 同色。 */
-const REGION = 0xf3ead8;
-/** 指着的那块板块、区域，和 2D 的 .choice-mark 同色。 */
-const CHOICE = 0xff4f45;
-/** 能打的目标：亮一点的红，指着的那个再亮一档。和 2D 的 .choice-mark.target 同色。 */
-const TARGET = 0xff5546;
-const TARGET_HOT = 0xffb4a8;
-/** 等我挑的候选：和“轮到你选”同一个黄，指着的那个再亮一档。和 2D 的 .choice-mark.pick 同色。 */
-const PICK = 0xf2c230;
-const PICK_HOT = 0xffe58a;
+/**
+ * 画在地图上的颜色，和 2D 的样式表同一套：accent 是选中的圈，hint 是地形和通行例外（淡紫），region 是场景区域的点线，
+ * choice 是指着的板块和区域，target 是能打的目标，pick 是等我挑的候选（带 Hot 的是正指着的那个），reach、far、pass 是能停的、
+ * 要补疲劳的、只能路过的格子，rough 是困难地形的描边。
+ */
+const PLAIN = {
+  skin: "",
+  accent: 0xd8b169,
+  hint: 0xb994f0,
+  region: 0xf3ead8,
+  choice: 0xff4f45,
+  target: 0xff5546,
+  targetHot: 0xffb4a8,
+  pick: 0xf2c230,
+  pickHot: 0xffe58a,
+  reach: 0x5fc98b,
+  far: 0xff8a3d,
+  pass: 0xe8b14a,
+  rough: 0xe8b14a,
+  hp: undefined as number[][] | undefined,
+  num: "'DIN Alternate', -apple-system, sans-serif",
+};
+let ink = PLAIN;
+/** 换了皮就从页面变量里取色，挂上地图时取一次。没换皮用上面固定的一套。 */
+function readInk(el: Element): typeof PLAIN {
+  const skin = document.documentElement.dataset.skin;
+  if (!skin) return PLAIN;
+  const cs = getComputedStyle(el);
+  const v = (name: string) => new THREE.Color(cs.getPropertyValue(name).trim());
+  const hot = (c: THREE.Color) => c.clone().lerp(new THREE.Color(0xffffff), 0.55).getHex();
+  const [amber, red, lit] = [v("--accent"), v("--danger"), v("--lit")];
+  const rgb = (name: string) => {
+    const n = v(name).getHex();
+    return [n >> 16, (n >> 8) & 255, n & 255];
+  };
+  return {
+    ...PLAIN,
+    skin,
+    accent: amber.getHex(),
+    region: lit.getHex(),
+    choice: red.getHex(),
+    target: red.getHex(),
+    targetHot: hot(red),
+    pick: amber.getHex(),
+    pickHot: hot(amber),
+    reach: new THREE.Color(`rgb(${cs.getPropertyValue("--reach")})`).getHex(),
+    far: amber.getHex(),
+    pass: new THREE.Color(`rgb(${cs.getPropertyValue("--reach")})`).lerp(new THREE.Color(0x000000), 0.35).getHex(),
+    hp: ["--hp-low", "--hp-mid", "--hp-high"].map(rgb),
+    num: cs.getPropertyValue("--font-num"),
+  };
+}
 /** 冒的字从中线到上沿有多高，连同往上飘的那一点。 */
 const HEAD_TOP = 20;
 /** 头上冒的字垫什么底色；得到状态用状态自己的颜色。 */
 const BURST_PILL = { hurt: "rgba(196,44,36,0.95)", heal: "rgba(38,128,76,0.95)", tired: "rgba(154,106,28,0.95)", rest: "rgba(38,128,76,0.95)", come: "rgba(31,111,140,0.95)", gain: "rgba(74,79,85,0.95)", lose: "rgba(74,79,85,0.95)", down: "rgba(150,24,18,0.98)" };
-/** 可落格的绿。 */
-const REACH = 0x5fc98b;
-/** 困难地形的描边和斜纹，和 2D 的 mark-hatch 同色。 */
-const ROUGH = 0xe8b14a;
 /** 地块面的高度：板块贴图摆在这个高度，棋子底座从这里起。 */
 const FLOOR = 0.03;
 
@@ -159,6 +194,7 @@ function sizeBadge(s: THREE.Sprite) {
  */
 const hudCache = new Map<string, THREE.SpriteMaterial>();
 function hudMaterial(key: string, w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
+  key = `${ink.skin}/${key}`;
   let m = hudCache.get(key);
   if (!m) {
     const c = document.createElement("canvas");
@@ -200,12 +236,12 @@ function drawLife(g: CanvasRenderingContext2D, x: number, y: number, hp: number,
   g.roundRect(x, y, HP_W, HP_H, 7);
   g.fill();
   if (hp > 0) {
-    g.fillStyle = hpBarColor(ratio);
+    g.fillStyle = hpBarColor(ratio, ink.hp);
     g.beginPath();
     g.roundRect(x + 3, y + 3, (HP_W - 6) * ratio, HP_H - 6, 5);
     g.fill();
   }
-  g.font = "bold 20px 'DIN Alternate', -apple-system, sans-serif";
+  g.font = `bold 20px ${ink.num}`;
   g.textAlign = "center";
   g.textBaseline = "middle";
   g.lineWidth = 4;
@@ -227,7 +263,7 @@ function tagMaterial(no: string, seatColor: string, conds: string[], markers = 0
     g.strokeStyle = "rgba(10,14,19,0.8)";
     g.stroke();
     g.fillStyle = "#fff";
-    g.font = "bold 21px 'DIN Alternate', -apple-system, sans-serif";
+    g.font = `bold 21px ${ink.num}`;
     g.textAlign = "center";
     g.textBaseline = "middle";
     g.fillText(no, TAG_H / 2, TAG_H / 2 + 1);
@@ -253,7 +289,7 @@ function tagMaterial(no: string, seatColor: string, conds: string[], markers = 0
       g.strokeStyle = "rgba(10,14,19,0.8)";
       g.stroke();
       g.fillStyle = "#15130a";
-      g.font = "bold 12px 'DIN Alternate', -apple-system, sans-serif";
+      g.font = `bold 12px ${ink.num}`;
       g.fillText(String(markers), x, y + 1);
     }
   });
@@ -407,7 +443,7 @@ function objectBadge(locked: boolean, hp: number | null, max: number, scale = 1,
     g.fillStyle = "#e8b14a";
     g.fill();
     g.fillStyle = "#15130a";
-    g.font = "bold 16px 'DIN Alternate', -apple-system, sans-serif";
+    g.font = `bold 16px ${ink.num}`;
     g.textAlign = "center";
     g.textBaseline = "middle";
     g.fillText(String(markers), markerX, y + 1);
@@ -525,6 +561,43 @@ function flatSquare(x: number, y: number, w: number, h: number, color: THREE.Col
   return m;
 }
 
+/** 投在格子上的框：四角加粗、中间一层淡光。能走的格子一次几十个，形状和材质共用。 */
+const frameGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+const frameMats = new Map<string, THREE.MeshBasicMaterial>();
+let frameFace: THREE.Texture | null = null;
+function framedCell(x: number, y: number, color: number, opacity: number) {
+  const key = `${color} ${opacity}`;
+  let mat = frameMats.get(key);
+  if (!mat) {
+    if (!frameFace) {
+      const c = document.createElement("canvas");
+      c.width = c.height = 128;
+      const g = c.getContext("2d")!;
+      g.fillStyle = "rgba(255,255,255,0.22)";
+      g.fillRect(11, 11, 106, 106);
+      g.strokeStyle = "rgba(255,255,255,0.45)";
+      g.lineWidth = 2;
+      g.strokeRect(12, 12, 104, 104);
+      g.strokeStyle = "#fff";
+      g.lineWidth = 7;
+      for (const [px, py, dx, dy] of [[13, 13, 1, 1], [115, 13, -1, 1], [13, 115, 1, -1], [115, 115, -1, -1]]) {
+        g.beginPath();
+        g.moveTo(px + dx * 30, py);
+        g.lineTo(px, py);
+        g.lineTo(px, py + dy * 30);
+        g.stroke();
+      }
+      frameFace = canvasTexture(c);
+    }
+    mat = new THREE.MeshBasicMaterial({ map: frameFace, color, transparent: true, opacity, depthWrite: false });
+    frameMats.set(key, mat);
+  }
+  const m = new THREE.Mesh(frameGeo, mat);
+  m.userData.shared = true;
+  m.position.set(x + 0.5, 0.05, y + 0.5);
+  return m;
+}
+
 /**
  * 棋子、标记的顶面：图没下载完先用 stand（底色加首字）顶着，到了再换上。空贴图画出来是黑的，像坏了。
  */
@@ -582,7 +655,7 @@ function dashedTube(group: THREE.Object3D, x1: number, y1: number, x2: number, y
  * 地上的一段虚线：沿 (x1,y1)→(x2,y2) 铺一串细长条（WebGL 的线宽固定 1 像素）。
  * onTop 时不做深度测试，被墙挡着也画在上面。
  */
-function dashes(group: THREE.Object3D, x1: number, y1: number, x2: number, y2: number, t: number, dash: number, gap: number, lift: number, onTop: boolean, color: THREE.ColorRepresentation = HINT) {
+function dashes(group: THREE.Object3D, x1: number, y1: number, x2: number, y2: number, t: number, dash: number, gap: number, lift: number, onTop: boolean, color: THREE.ColorRepresentation = ink.hint) {
   const len = Math.hypot(x2 - x1, y2 - y1);
   if (len === 0) return;
   const ux = (x2 - x1) / len;
@@ -716,6 +789,9 @@ class Board3D {
   private hudSpace = 0;
   /** 状态条连同展开的待选区的下沿（像素，见 MapViewProps.topInset）。 */
   private topInset = 0;
+  /** 底下被底座常占、左右让给小窗的像素（见 MapViewProps.bottomInset、sideInset）。 */
+  private bottomInset = 0;
+  private sideInset = 0;
   /** 默认镜头上次给顶上留了多少像素，镜头摆在哪（frameMap）。 */
   private fitted = 0;
   private placed: Placed = { distance: Infinity, raise: 0 };
@@ -745,6 +821,9 @@ class Board3D {
   private hoverQueued = false;
   private mapKey = "";
   private map: MapDef | null = null;
+  /** 换皮时垫在地图底下的全息台，跟着地图露出来的范围长大。 */
+  private deck = new THREE.Group();
+  private deckKey = "";
   /** 从侧栏备战区拖棋子进来时，React 外壳打开这个开关，部署区跟着显示。 */
   externalDrag = false;
   private stack = new Map<string, { dx: number; dy: number; s: number }>();
@@ -760,7 +839,10 @@ class Board3D {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     box.appendChild(this.renderer.domElement);
 
-    this.scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x2a2622, 0.55));
+    ink = readInk(box);
+    this.scene.add(ink.skin ? new THREE.HemisphereLight(0xd4e6ef, 0x1c2a30, 0.72) : new THREE.HemisphereLight(0xdfe8ff, 0x2a2622, 0.55));
+    if (ink.skin) this.sun.color.set(0xf4f7ff);
+    this.scene.add(this.deck);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0004;
@@ -768,7 +850,7 @@ class Board3D {
     this.mapLayer.add(this.doorLayer);
     this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.foeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer);
 
-    this.ghost = flatSquare(0, 0, 1, 1, ACCENT, 0.4, 0.06);
+    this.ghost = flatSquare(0, 0, 1, 1, ink.accent, 0.4, 0.06);
     this.ghost.visible = false;
     this.scene.add(this.ghost);
 
@@ -816,7 +898,7 @@ class Board3D {
     this.box.removeEventListener("wheel", this.onZoom);
     this.box.removeEventListener("lostpointercapture", this.onLost);
     this.box.removeEventListener("contextmenu", this.onContext);
-    for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.foeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer])
+    for (const layer of [this.deck, this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.foeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer])
       clearGroup(layer);
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -1019,6 +1101,7 @@ class Board3D {
     }
     this.mapLayer.add(this.grid(map));
     this.doors(map);
+    if (ink.skin) this.setDeck(map);
 
     if (first) {
       // 光照和阴影范围跟着地图走。
@@ -1034,6 +1117,60 @@ class Board3D {
       sc.updateProjectionMatrix();
       this.resetView();
     } else if (grown && !this.viewTouched) this.recenter();
+  }
+
+  /** 圆形投影台：深色台面、同心圈和刻度，外面一圈浅色机壳。只是衬底，不接点击。 */
+  private setDeck(map: MapDef) {
+    const b = mapBounds(map);
+    const key = [b.x, b.y, b.w, b.h].join();
+    if (key === this.deckKey) return;
+    this.deckKey = key;
+    clearGroup(this.deck);
+    const R = Math.hypot(b.w, b.h) * 1.02;
+    const S = 2048;
+    const c = document.createElement("canvas");
+    c.width = c.height = S;
+    const g = c.getContext("2d")!;
+    const m = S / 2;
+    const arc = (r: number, from = 0, to = Math.PI * 2) => {
+      g.beginPath();
+      g.arc(m, m, m * r, from, to);
+      g.stroke();
+    };
+    const spoke = (a: number, r0: number, r1: number) => {
+      g.beginPath();
+      g.moveTo(m + Math.cos(a) * m * r0, m + Math.sin(a) * m * r0);
+      g.lineTo(m + Math.cos(a) * m * r1, m + Math.sin(a) * m * r1);
+      g.stroke();
+    };
+    const glow = g.createRadialGradient(m, m, 0, m, m, m);
+    glow.addColorStop(0, "#1c3a46");
+    glow.addColorStop(0.6, "#0f1c21");
+    glow.addColorStop(1, "#080d0f");
+    g.fillStyle = glow;
+    g.fillRect(0, 0, S, S);
+    g.strokeStyle = "rgba(150,205,228,0.26)";
+    g.lineWidth = 3;
+    for (const r of [0.3, 0.5, 0.7, 0.86]) arc(r);
+    g.strokeStyle = "rgba(150,205,228,0.1)";
+    for (let i = 0; i < 12; i++) spoke((i / 12) * Math.PI * 2, 0.3, 0.86);
+    g.strokeStyle = "rgba(243,166,59,0.75)";
+    g.lineWidth = 6;
+    for (const [from, to] of [[0.1, 0.62], [1.7, 2.1], [3.3, 3.9], [4.9, 5.1]]) arc(0.92, from, to);
+    for (let i = 0; i < 180; i++) {
+      const big = i % 15 === 0;
+      g.strokeStyle = big ? "rgba(235,240,235,0.7)" : "rgba(150,205,228,0.35)";
+      g.lineWidth = big ? 6 : 3;
+      spoke((i / 180) * Math.PI * 2, 0.95, big ? 0.98 : 0.965);
+    }
+    const face = new THREE.Mesh(new THREE.CircleGeometry(R, 96), new THREE.MeshBasicMaterial({ map: canvasTexture(c) }));
+    face.rotation.x = -Math.PI / 2;
+    face.position.y = -0.4;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(R * 1.022, R * 0.02, 14, 160), new THREE.MeshStandardMaterial({ color: 0xa9a69b, roughness: 0.6 }));
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = -0.42;
+    this.deck.add(face, rim);
+    this.deck.position.set(b.x + b.w / 2, 0, b.y + b.h / 2);
   }
 
   /** 顶栏的转动按钮：绕地图中心转 45°。开着阻尼，转角分几帧慢慢转完，连点会接着累加。 */
@@ -1064,8 +1201,9 @@ class Board3D {
    * 状态条变高、待选区展开或收起、换人行动。没手动动过镜头时和 2D 一样重新摆：
    * 状态条本身变了就摆；待选区盖住地图北边才摆，收起时不马上放大回去，等换了人行动、能放大一成以上或有一截挪出了画面再放。
    */
-  setHud(space: number, inset: number, turnKey: string, settled: boolean, homeKey: string) {
-    const base = space !== this.hudSpace;
+  setHud(space: number, inset: number, turnKey: string, settled: boolean, homeKey: string, bottom: number, side: number) {
+    const base = space !== this.hudSpace || bottom !== this.bottomInset || side !== this.sideInset;
+    [this.bottomInset, this.sideInset] = [bottom, side];
     // 跟着对方看完、该自己动了：挪开的镜头放回来。
     const back = settled && !this.settled;
     this.settled = settled;
@@ -1124,7 +1262,7 @@ class Board3D {
 
   /** 顶上留出 top 像素时，框住这一块的镜头摆在哪。 */
   private place(b: { x: number; y: number; w: number; h: number }, top: number) {
-    return frameMap(b.w, b.h, this.tan, this.camera.aspect, top, this.viewHeight, this.heads(b));
+    return frameMap(b.w, b.h, this.tan, this.aspect, top, this.viewHeight, this.heads(b), this.bottomInset);
   }
 
   /**
@@ -1147,7 +1285,7 @@ class Board3D {
     const all = mapBounds(this.map!);
     this.camera.updateMatrixWorld();
     const [north, south] = [all.y, all.y + all.h].map((z) => ((1 - new THREE.Vector3(all.x + all.w / 2, 0, z).project(this.camera).y) / 2) * this.viewHeight);
-    return north - top > READ_CELL && south > this.viewHeight + 10;
+    return north - top > READ_CELL && south > this.floor + 10;
   }
 
   /** 让位时挪过镜头，框住的那一块有一截出了画面或压在状态条下面。 */
@@ -1158,13 +1296,23 @@ class Board3D {
       [b.y, b.y + b.h].some((z) => {
         const v = new THREE.Vector3(x, 0, z).project(this.camera);
         const y = ((1 - v.y) / 2) * this.viewHeight;
-        return Math.abs(v.x) > 1.02 || y < top - 10 || y > this.viewHeight + 10;
+        return Math.abs(v.x) > 1.02 || y < top - 10 || y > this.floor + 10;
       }),
     );
   }
 
   private get tan() {
     return Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+  }
+
+  /** 整图取景能用的宽高比：两边让给小窗的不算。 */
+  private get aspect() {
+    return this.camera.aspect * (1 - (2 * this.sideInset) / (this.viewHeight * this.camera.aspect));
+  }
+
+  /** 图的南边最低能到哪：底座上沿。 */
+  private get floor() {
+    return this.viewHeight - this.bottomInset;
   }
 
   /** 状态条本身占掉的像素。 */
@@ -1188,8 +1336,8 @@ class Board3D {
     // 裁不裁只看状态条最高时占的，状态条一高一矮、待选区一开一合时不在整张和一块之间来回跳。
     const tiny = this.fitDistance(this.baseTop) > this.farFor(TINY_CELL);
     const close = tiny && !this.whole && !this.spread;
-    const top = spreadTop(this.panelTop, this.viewHeight, this.spread) ?? shortTop(this.baseTop, this.panelTop, this.spread, close) ?? fitTop(this.baseTop, this.panelTop, (t) => 1 / this.fitDistance(t));
-    const room = roomAt(this.farFor(READ_CELL), this.tan, this.camera.aspect, top, this.viewHeight);
+    const top = spreadTop(this.panelTop, this.floor, this.spread) ?? shortTop(this.baseTop, this.panelTop, this.spread, close) ?? fitTop(this.baseTop, this.panelTop, (t) => 1 / this.fitDistance(t));
+    const room = roomAt(this.farFor(READ_CELL), this.tan, this.aspect, top, this.viewHeight, this.bottomInset);
     const { home = [], homeRing = 0 } = this.latest.current;
     const pieces = around(home, homeRing, all, room.w, room.h);
     return { b: close ? closeUp(all, room.w, room.h, pieces) : all, pieces, top, tiny, close };
@@ -1208,7 +1356,7 @@ class Board3D {
       [0, 1].every((d) => {
         const v = new THREE.Vector3(c.x + d, 0, c.y + d).project(this.camera);
         const y = ((1 - v.y) / 2) * this.viewHeight;
-        return Math.abs(v.x) <= 1 && y >= top && y <= this.viewHeight;
+        return Math.abs(v.x) <= 1 && y >= top && y <= this.floor;
       }),
     );
   }
@@ -1217,10 +1365,10 @@ class Board3D {
   private setSpread(cells: { x: number; y: number }[]) {
     if (!this.map || this.viewHeight <= 1) return;
     // 放不放得下按待选区下面真正剩的地方算，和 2D 一样。
-    const room = roomAt(this.farFor(READ_CELL), this.tan, this.camera.aspect, this.panelTop, this.viewHeight);
+    const room = roomAt(this.farFor(READ_CELL), this.tan, this.aspect, this.panelTop, this.viewHeight, this.bottomInset);
     const wide = spreads(cells, room.w, room.h);
     // 已经是整张、待选区或状态条的高矮又变了的，也重摆一次。
-    const top = spreadTop(this.panelTop, this.viewHeight, wide);
+    const top = spreadTop(this.panelTop, this.floor, wide);
     if (wide === this.spread && !(top !== undefined && Math.abs(top - this.fitted) > 1)) return;
     this.spread = wide;
     if (!this.viewTouched) this.resetView();
@@ -1236,7 +1384,7 @@ class Board3D {
   private fitDistance(top: number) {
     // 和 2D 一样按有板块的格子取景。
     const b = mapBounds(this.map!);
-    return frameMap(b.w, b.h, this.tan, this.camera.aspect, top, this.viewHeight).distance;
+    return frameMap(b.w, b.h, this.tan, this.aspect, top, this.viewHeight, [], this.bottomInset).distance;
   }
 
   /** 镜头从南边斜 50° 看过去，整张图（大图是其中一块）刚好放在状态条下面。 */
@@ -1674,13 +1822,16 @@ class Board3D {
     // 和棋子同格的画在小图标自己的外圈上（setPieces），这里不画，免得套住棋子底座，像是选中了棋子。
     const moving = movingTokenId && this.pieces.get(movingTokenId);
     if (moving && !moving.userData.mark) {
-      const ring = new THREE.Mesh(new THREE.RingGeometry(0.38, 0.46, 48), new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.95, depthWrite: false }));
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.38, 0.46, 48), new THREE.MeshBasicMaterial({ color: ink.accent, transparent: true, opacity: 0.95, depthWrite: false }));
       ring.rotation.x = -Math.PI / 2;
       ring.scale.setScalar(moving.scale.x);
       ring.position.copy(moving.userData.at as THREE.Vector3).setY(0.065);
       this.markLayer.add(ring);
     }
-    for (const c of reach ?? []) this.markLayer.add(flatSquare(c.x + 0.06, c.y + 0.06, 0.88, 0.88, c.strain ? 0xff8a3d : c.canEnd ? REACH : 0xe8b14a, 0.3, 0.05));
+    for (const c of reach ?? []) {
+      const color = c.strain ? ink.far : c.canEnd ? ink.reach : ink.pass;
+      this.markLayer.add(ink.skin ? framedCell(c.x, c.y, color, c.faint || !c.canEnd ? 0.5 : 1) : flatSquare(c.x + 0.06, c.y + 0.06, 0.88, 0.88, color, 0.3, 0.05));
+    }
     for (const c of reach ?? []) if (c.cost >= 0) this.markLayer.add(cellNote(c.x, c.y, String(c.cost), extraTags(c)));
     for (const [x1, y1, x2, y2] of los ?? []) {
       const a = new THREE.Vector3(x1, 0.42, y1);
@@ -1693,7 +1844,7 @@ class Board3D {
       if ((!chosen && !inRange?.includes(f.id)) || f.x === null) continue;
       const r = Math.min(f.w, f.h) * 0.5;
       const ring = new THREE.Group();
-      const paint = new THREE.MeshBasicMaterial({ color: chosen ? ACCENT : 0xffffff, transparent: true, opacity: 0.95, depthWrite: false });
+      const paint = new THREE.MeshBasicMaterial({ color: chosen ? ink.accent : 0xffffff, transparent: true, opacity: 0.95, depthWrite: false });
       if (chosen) ring.add(new THREE.Mesh(new THREE.RingGeometry(r * 0.98, r * 1.12, 48), paint));
       else for (let i = 0; i < 4; i++) ring.add(new THREE.Mesh(new THREE.RingGeometry(r * 1.1, r * 1.26, 16, 1, (i * Math.PI) / 2 - 0.5, 1), paint));
       ring.rotation.x = -Math.PI / 2;
@@ -1716,7 +1867,7 @@ class Board3D {
       if (m.pick || m.target) {
         const door = m.edges && doorFrame(m.edges);
         const box = door || { x: m.x + 0.06, y: m.y + 0.06, w: 0.88, h: 0.88 };
-        const color = m.target ? (m.hot ? TARGET_HOT : TARGET) : m.hot ? PICK_HOT : PICK;
+        const color = m.target ? (m.hot ? ink.targetHot : ink.target) : m.hot ? ink.pickHot : ink.pick;
         // 门框画在最上面，立着的门板不挡它。准星不能这样画：挨着的几格都是目标时，前一格的粗角会盖住后一格的整个模型，看不出打的是谁。
         const onTop = Boolean(door);
         // 几层叠在同一个高度，按先后画：淡底、浅边、深色边、亮线。
@@ -1744,7 +1895,7 @@ class Board3D {
       }
       const [x, y, s] = [m.x + 0.04, m.y + 0.04, 0.92];
       // 站着棋子的落点用可落格的绿色实线，和攻击准星区分开（2D 的 .choice-mark.cell）；目标说的那几个用强调色（.seek）。
-      const color = m.seek ? ACCENT : m.cell ? REACH : CHOICE;
+      const color = m.seek ? ink.accent : m.cell ? ink.reach : ink.choice;
       this.choiceLayer.add(flatSquare(x, y, s, s, color, m.hot ? 0.28 : 0.1, lift));
       // 线宽、虚线长短按 2D 的描边折成格子比例（一格 48 像素）；实线的横边两头各伸出半个线宽，补上四个角。
       const t = m.hot ? 0.07 : 0.045;
@@ -1766,14 +1917,14 @@ class Board3D {
     const t = 0.045;
     for (const p of picked ?? []) {
       const [x, y, s] = [p.x + 0.08, p.y + 0.08, 0.84];
-      this.pickLayer.add(flatSquare(x, y, s, s, CHOICE, 0.22, lift));
+      this.pickLayer.add(flatSquare(x, y, s, s, ink.choice, 0.22, lift));
       for (const [x1, y1, x2, y2] of [
         [x - t / 2, y, x + s + t / 2, y],
         [x + s + t / 2, y + s, x - t / 2, y + s],
         [x + s, y, x + s, y + s],
         [x, y + s, x, y],
       ])
-        dashes(this.pickLayer, x1, y1, x2, y2, t, 9, 0, lift + 0.002, false, CHOICE);
+        dashes(this.pickLayer, x1, y1, x2, y2, t, 9, 0, lift + 0.002, false, ink.choice);
       const n = textSprite(String(p.n), "rgba(255,79,69,0.92)");
       n.position.set(p.x + 0.5, lift + 0.01, p.y + 0.5);
       this.pickLayer.add(n);
@@ -1817,7 +1968,7 @@ class Board3D {
         text.material.opacity = still ? 1 : Math.min(1, k * 8, (1 - k) * 3.5);
       });
       if (!still && (b.kind === "hurt" || b.kind === "heal")) {
-        const flash = flatSquare(b.x + 0.04, b.y + 0.04, b.w - 0.08, b.h - 0.08, b.kind === "hurt" ? CHOICE : 0x46c07a, 0.75, 0.09);
+        const flash = flatSquare(b.x + 0.04, b.y + 0.04, b.w - 0.08, b.h - 0.08, b.kind === "hurt" ? ink.choice : 0x46c07a, 0.75, 0.09);
         add(flash, 500, (k) => ((flash.material as THREE.MeshBasicMaterial).opacity = 0.75 * (1 - k)));
       }
       // 挨打的棋子原地晃两下。
@@ -1830,8 +1981,8 @@ class Board3D {
         const cross = new THREE.Group();
         const e = 10 / 48;
         const [x1, y1, x2, y2] = [b.x + e, b.y + e, b.x + b.w - e, b.y + b.h - e];
-        dashes(cross, x1, y1, x2, y2, 0.08, 9, 0, 0.09, true, CHOICE);
-        dashes(cross, x2, y1, x1, y2, 0.08, 9, 0, 0.09, true, CHOICE);
+        dashes(cross, x1, y1, x2, y2, 0.08, 9, 0, 0.09, true, ink.choice);
+        dashes(cross, x2, y1, x1, y2, 0.08, 9, 0, 0.09, true, ink.choice);
         if (b.name) {
           const label = textSprite(b.name);
           label.center.set(0.5, 1);
@@ -1876,7 +2027,7 @@ class Board3D {
       const at = (x: number) => (new THREE.Vector3(x, 0, cells[0].y + 0.5).project(this.camera).x * width) / 2;
       const size = Math.abs(at(cells[0].x + 1) - at(cells[0].x));
       if (size > 0 && size < FOLLOW_CELL) this.camera.position.sub(this.controls.target).multiplyScalar(size / FOLLOW_CELL).add(this.controls.target);
-      this.reveal(cells, topInset, covers, { margin: Math.min(width * 0.12, (height - topInset) * 0.12), lines });
+      this.reveal(cells, topInset, covers, { margin: Math.min(width * 0.12, (height - this.bottomInset - topInset) * 0.12), lines });
     });
   }
 
@@ -1984,7 +2135,7 @@ class Board3D {
       const e = edgeSegment(id);
       if (!e) return null;
       const [x1, y1, x2, y2] = e;
-      return flatSquare(Math.min(x1, x2) - t / 2, Math.min(y1, y2) - t / 2, Math.abs(x2 - x1) + t, Math.abs(y2 - y1) + t, ACCENT, opacity, 0.06);
+      return flatSquare(Math.min(x1, x2) - t / 2, Math.min(y1, y2) - t / 2, Math.abs(x2 - x1) + t, Math.abs(y2 - y1) + t, ink.accent, opacity, 0.06);
     };
     for (const id of pick?.glow ?? []) {
       const m = strip(id, 0.3, 0.45);
@@ -1997,7 +2148,7 @@ class Board3D {
       const e = edgeSegment(id);
       const hit = strip(id, 0.3, 0);
       if (!e || !hit) continue;
-      dashes(this.doorPickLayer, e[0], e[1], e[2], e[3], 0.05, 0.14, 0.1, 0.06, true, ACCENT);
+      dashes(this.doorPickLayer, e[0], e[1], e[2], e[3], 0.05, 0.14, 0.1, 0.06, true, ink.accent);
       hit.userData.pick = { kind: "slot", id } satisfies Pick;
       this.doorPickLayer.add(hit);
     }
@@ -2063,7 +2214,7 @@ class Board3D {
     const inset = ZONE_INSET * 3;
     for (const r of regions ?? []) {
       if (!r.cells.length) continue;
-      for (const [x1, y1, x2, y2] of zoneShape(r.cells, inset).segs) dashes(this.regionLayer, x1, y1, x2, y2, 0.05, 0.05, 0.08, 0.13, false, REGION);
+      for (const [x1, y1, x2, y2] of zoneShape(r.cells, inset).segs) dashes(this.regionLayer, x1, y1, x2, y2, 0.05, 0.05, 0.08, 0.13, false, ink.region);
       const [lx, ly] = r.labelAt ?? regionLabelAt(r.cells);
       const label = textSprite(r.name);
       label.center.set(0, 0.5);
@@ -2081,10 +2232,10 @@ class Board3D {
     for (const h of hints ?? []) {
       if (h.cells?.length) {
         const { rects, segs } = zoneShape(h.cells, ZONE_INSET * 2);
-        for (const [x, y, w, hh] of rects) this.hintLayer.add(hintHit(flatSquare(x, y, w, hh, HINT, 0, 0.048), h.text));
+        for (const [x, y, w, hh] of rects) this.hintLayer.add(hintHit(flatSquare(x, y, w, hh, ink.hint, 0, 0.048), h.text));
         // 困难地形实线描一圈，角上写多花几点。
         for (const [x1, y1, x2, y2] of segs)
-          if (h.tag) dashes(this.hintLayer, x1, y1, x2, y2, 0.05, 99, 0, 0.05, false, ROUGH);
+          if (h.tag) dashes(this.hintLayer, x1, y1, x2, y2, 0.05, 99, 0, 0.05, false, ink.rough);
           else dashes(this.hintLayer, x1, y1, x2, y2, 0.035, 0.12, 0.1, 0.05, false);
         if (h.tag && !reach) {
           const [x, y] = regionLabelAt(h.cells);
@@ -2096,7 +2247,7 @@ class Board3D {
         const [x1, y1, x2, y2] = e;
         dashes(this.hintLayer, x1, y1, x2, y2, 0.06, 0.1, 0.1, 0.05, true);
         const t = 0.3;
-        this.hintLayer.add(hintHit(flatSquare(Math.min(x1, x2) - t / 2, Math.min(y1, y2) - t / 2, Math.abs(x2 - x1) + t, Math.abs(y2 - y1) + t, HINT, 0, 0.048), h.text));
+        this.hintLayer.add(hintHit(flatSquare(Math.min(x1, x2) - t / 2, Math.min(y1, y2) - t / 2, Math.abs(x2 - x1) + t, Math.abs(y2 - y1) + t, ink.hint, 0, 0.048), h.text));
       }
     }
   }
@@ -2116,7 +2267,7 @@ class Board3D {
     for (let i = 1; i < cells.length; i++) {
       const [ax, ay] = cells[i - 1];
       const [bx, by] = cells[i];
-      dashes(this.trailLayer, ax + 0.5, ay + 0.5, bx + 0.5, by + 0.5, 0.11, 0.14, 0.11, 0.07, false, ACCENT);
+      dashes(this.trailLayer, ax + 0.5, ay + 0.5, bx + 0.5, by + 0.5, 0.11, 0.14, 0.11, 0.07, false, ink.accent);
     }
   }
 
@@ -2126,7 +2277,7 @@ class Board3D {
     for (const p of pings) {
       if (this.pingStart.has(p.id)) continue;
       this.pingStart.set(p.id, performance.now());
-      const m = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.5, 48), new THREE.MeshBasicMaterial({ color: p.seat ? seatColors(this.box)[p.seat] : ACCENT, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+      const m = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.5, 48), new THREE.MeshBasicMaterial({ color: p.seat ? seatColors(this.box)[p.seat] : ink.accent, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
       m.rotation.x = -Math.PI / 2;
       m.position.set(p.x + 0.5, 0.08, p.y + 0.5);
       m.userData.ping = p.id;
@@ -2595,11 +2746,12 @@ export function MapView3D(props: MapViewProps) {
   const hudSpace = props.hudSpace ?? 0;
   const topInset = props.topInset ?? 0;
   const turnKey = props.turnKey ?? "";
+  const [bottomInset, sideInset] = [props.bottomInset ?? 0, props.sideInset ?? 0];
   const settled = Boolean(props.settled);
   const homeKey = props.home?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
   useEffect(() => {
-    if (ready) boardRef.current?.setHud(hudSpace, topInset, turnKey, settled, homeKey);
-  }, [ready, hudSpace, topInset, turnKey, props.glide, settled, homeKey]);
+    if (ready) boardRef.current?.setHud(hudSpace, topInset, turnKey, settled, homeKey, bottomInset, sideInset);
+  }, [ready, hudSpace, topInset, turnKey, props.glide, settled, homeKey, bottomInset, sideInset]);
 
   // 待选格子、交战双方被状态条或骰卡、详情盖住时挪镜头（和 2D 一样，盖住的那块变了再挪一次）。
   const focusKey = props.focus?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";

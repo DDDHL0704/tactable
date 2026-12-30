@@ -198,3 +198,22 @@ export function soleInteraction(o: ActionOption | undefined): string | null {
   const label = ids.length === 1 ? o?.targetLabels?.[ids[0]] : null;
   return label ? label.replace(/^互动[：\s]/, "") : null;
 }
+
+/** 光写“负伤”看不出还能撑几次。组卡上指着看，点开详情写在名字下面。 */
+export const WOUNDED = "换成负伤面，再被击败就退出任务";
+
+/**
+ * 棋子身上要写出来的状态，按轻重排：退出任务、撤离（#217）就只写这一个；失去行动能力（#192）和负伤可以同时有。
+ * 组卡上地方窄，失去行动能力写成“失能”，悬停看全称。
+ */
+export function stateTags(f: Figure | undefined, narrow = false): { text: string; title?: string }[] {
+  if (!f) return [];
+  if (f.flags.withdrawn) return [{ text: "已退出" }];
+  // 组卡上阵亡的本来就画暗，不再写字。
+  if (f.defeated) return narrow ? [] : [{ text: "已击败" }];
+  if (f.evacuated) return [{ text: f.evacuatedRound ? `第 ${f.evacuatedRound} 轮撤离` : "已撤离" }];
+  return [
+    f.flags.incapacitated && (narrow ? { text: "失能", title: "失去行动能力" } : { text: "失去行动能力" }),
+    f.flags.wounded && { text: "负伤", title: WOUNDED },
+  ].filter((t): t is { text: string; title?: string } => Boolean(t));
+}
