@@ -266,12 +266,19 @@
     aspect-ratio: 5 / 7;
     display: grid;
     place-items: center;
+    font-size: 19px;
+    color: var(--lit);
     background: radial-gradient(90% 70% at 50% 40%, color-mix(in srgb, var(--who) 55%, #1b2a31), #101b20 82%);
     box-shadow: inset 0 0 0 5px var(--case), 0 0 0 2px var(--cut), 0 10px 20px rgba(0, 0, 0, 0.6);
   }
   .fin-back {
     width: 46%;
     opacity: 0.9;
+  }
+  /* 窄窄两行，只在“下次整备”后面折，好和旁边的牌并排。 */
+  .fin-pay > span.fin-draw {
+    max-width: 112px;
+    word-break: keep-all;
   }
   .fin-pay small.fin-note {
     color: var(--text-2);

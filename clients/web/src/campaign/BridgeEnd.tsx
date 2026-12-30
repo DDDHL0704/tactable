@@ -104,11 +104,15 @@ function Pay({ row: r, look, waitingFor }: { row: PayRow; look: Look; waitingFor
     return (
       <li className={cls}>
         <div className="fin-faces">
-          <b className="fin-face back">
-            <Emblem book={look.book} seat="p1" className="fin-back" />
+          <b className="fin-face back" aria-hidden>
+            {look.book?.sides.p1.emblem ? <Emblem book={look.book} seat="p1" className="fin-back" /> : "议程"}
           </b>
         </div>
-        <span>下次整备多抽 {r.draws} 张议程</span>
+        <span className="fin-draw">
+          下次整备
+          <wbr />
+          {`多抽\u00a0${r.draws}\u00a0张议程`}
+        </span>
         {r.from && <small>{r.from}</small>}
         {r.optional && <small>到时候可以不抽</small>}
       </li>
@@ -194,9 +198,9 @@ function Pays({ rows, look, waitingFor }: { rows: PayRow[]; look: Look; waitingF
   );
 }
 
-/** 一方占多宽：要摆的东西明显比对面多，就占六成。 */
+/** 一方占多宽：要摆的东西明显比对面多，就占六成。多抽的议程窄，和别的牌并排，不算进来。 */
 function share(pay: Record<Seat, PayRow[]> | null, seat: Seat): string {
-  const size = (rows: PayRow[]) => rows.reduce((n, r) => n + Math.max(1, r.cardIds?.length ?? r.heroIds.length), 0);
+  const size = (rows: PayRow[]) => rows.reduce((n, r) => n + (r.draws ? 0 : 1) * Math.max(1, r.cardIds?.length ?? r.heroIds.length), 0);
   return pay && size(pay[seat]) > size(pay[otherSeat(seat)]) + 2 ? "1.5fr" : "1fr";
 }
 
