@@ -61,8 +61,9 @@ test("比牌：武器和身上的武器比，改装写装得上哪一把，装�
 test("一件都买不起也没得卖：买的键按不动，完成亮起来", () => {
   const p = trade();
   const html = page({ ...p, side: { ...p.side, values: p.side.values.map((v) => (v.resource === "credits" ? { ...v, value: 0 } : v)) }, sellBlock: "本轮已开始买物品，撤销买的物品后才能卖" });
-  // 顶上只有一句，差多少写在牌上。
-  assert.match(html, /<strong>轮到你买卖<\/strong><\/header>/);
+  // 还能买时顶上只有一句，都买不起才多说一句现状。
+  assert.match(html, /信用点不够再买了/);
+  assert.match(page(p), /<strong>轮到你买卖<\/strong><\/header>/);
   assert.match(html, /<button(?=[^>]* disabled="")[^>]*up-learn/);
   assert.match(html, /class="pg-key go up-done"/);
 });
