@@ -7,7 +7,7 @@ import { useEdgeFade } from "../ui/EdgeFade";
 import { IconShuffle } from "../ui/icons";
 import { usesByCard } from "./cardUses";
 import { canSubmit, cardPlay, useCommandPlays, type CardPlay } from "./commandPlays";
-import { figureName, markerText, origName, zhName } from "./labels";
+import { markerText, origName, sayFigure, zhName } from "./labels";
 import { Peek, ZhNote } from "./Peek";
 import { freeObjects } from "./manual";
 import { rosterStage } from "./roster";
@@ -138,7 +138,7 @@ export function CardArea({ view, pkg, seat, run, queryPlays, onAgenda, slotted }
           queue,
           setQueue,
           how: (c, def) => cardPlay(answer, queue, c.id, def, standing),
-          nameOf: (id) => figureName(view.figures.find((f) => f.id === id), units),
+          nameOf: (id) => sayFigure(view.figures.find((f) => f.id === id), units, view),
           play: (plays) => void run({ type: "card.playCommands", plays }),
         }
       : undefined;
@@ -338,7 +338,7 @@ function CommandQueue(p: { queue: CommandPlay[]; cards: CardInstance[]; defs: Ma
         {p.queue.map((q) => (
           <li key={q.cardId}>
             {cardName(q.cardId)}
-            {q.figureId && <small>{figureName(p.view.figures.find((f) => f.id === q.figureId), p.units)}</small>}
+            {q.figureId && <small>{sayFigure(p.view.figures.find((f) => f.id === q.figureId), p.units, p.view)}</small>}
           </li>
         ))}
       </ol>

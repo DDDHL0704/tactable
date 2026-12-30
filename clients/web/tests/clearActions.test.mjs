@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { doorActor, soleInteraction, tokenUse } = await vite.ssrLoadModule("/src/table/activation.ts");
+const { doorActor, regionStep, soleInteraction, tokenUse } = await vite.ssrLoadModule("/src/table/activation.ts");
 const { optionFace, placed } = await vite.ssrLoadModule("/src/table/choiceText.ts");
 const { errorText } = await vite.ssrLoadModule("/src/table/errorText.ts");
 const { roomEntry } = await vite.ssrLoadModule("/src/campaign/activeChoices.ts");
@@ -69,6 +69,18 @@ test("“互动”只有一个目标时写会做什么", () => {
   assert.equal(soleInteraction(interact({ targetIds: ["box", "door"], targetLabels: { box: "领取补给箱" } })), null);
   assert.equal(soleInteraction(interact({ enabled: false, targetLabels: { box: "领取补给箱" } })), null);
   assert.equal(soleInteraction(interact()), null);
+});
+
+test("走到撤离口还差那 1 点移动：服务器列了才说，说清花几点", () => {
+  const at = (o) => regionStep(interact({ targetIds: ["r"], targetRegions: [{ id: "r" }], targetLabels: { r: "撤离（1 移动点）" }, ...o }));
+  assert.equal(at(), "再花 1 点移动撤离，按“互动”");
+  // 移动点不够时服务器不列；花行动的区域互动不是差这一步。
+  assert.equal(at({ enabled: false }), null);
+  assert.equal(at({ targetLabels: { r: "搜查货舱" } }), null);
+  assert.equal(at({ targetRegions: null }), null);
+  // 两处都行时说不准是哪一处。
+  assert.equal(at({ targetRegions: [{ id: "r" }, { id: "s" }], targetLabels: { r: "撤离（1 移动点）", s: "登船（2 移动点）" } }), null);
+  assert.equal(regionStep(undefined), null);
 });
 
 test("只有同名的按钮带位置", () => {

@@ -19,6 +19,8 @@ export type Doing = {
   prompt: string | null;
   /** 正等我给谁挑上场的格子。 */
   placing?: string;
+  /** 已经走到撤离口这类地方，再花移动点就成的那一步。 */
+  step?: string | null;
   /** 手里有移动点，亮着的格子点了就走。 */
   walk: boolean;
   /** 还没花行动，淡淡标出来的是花了以后能走到的。 */
@@ -30,6 +32,8 @@ export type Doing = {
 
 const actLine = (d: Doing) => {
   if (d.prompt) return d.prompt;
+  // 差的就是这一步，压过“接着走”：停在入口上看不出还没算撤离。
+  if (d.step) return d.step;
   if (d.walk) return d.hit ? "点发光的格子移动，或点敌人开火" : "点发光的格子移动";
   if (d.peek) return d.hit ? "点敌人开火，或先点移动" : "先点移动，再点要去的格子";
   if (d.hit) return "点敌人开火";
