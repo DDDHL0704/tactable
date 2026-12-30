@@ -18,6 +18,17 @@
     translate: 90px 0;
   }
 }
+@keyframes gear-land {
+  from {
+    opacity: 0;
+    scale: 1.25;
+  }
+}
+@keyframes gear-nudge {
+  50% {
+    translate: 0 -7px;
+  }
+}
 @keyframes up-tick {
   from {
     scale: 1.7;
@@ -639,6 +650,597 @@
     width: 146px;
   }
 
+  /* 关前整理：中间是装备位，一类占几格就能带几件；空格子凹下去，超出来的一格标红。 */
+  .gear .up-room {
+    --cell-gap: 14px;
+    --cell-w: calc((100vw - 2 * var(--pg-edge) - var(--who-w) - var(--big-w) - 2 * var(--gap) - 3 * var(--cell-gap) - 12px) / 4);
+  }
+  .bag {
+    --bag-gap: 16px;
+    /* 高度先留出标题、散着的改装和留下那两条，剩下的几行平分。 */
+    --cell-h: min((100dvh - var(--pg-dock) - 272px) / var(--rows) - 48px, var(--cell-w) * 1.12);
+    display: flex;
+    flex-direction: column;
+    gap: var(--bag-gap);
+    min-height: 0;
+    padding: 6px;
+  }
+  .bag-on {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: start;
+    gap: var(--bag-gap) var(--cell-gap);
+  }
+  .bag :is(h4, ul) {
+    margin: 0;
+    padding: 0;
+  }
+  .bag h4 {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    font-size: 16px;
+    line-height: 1.25;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .bag h4 b {
+    font: 700 21px/1 var(--font-num);
+    color: var(--lit);
+  }
+  .bag-set {
+    display: grid;
+    gap: 8px;
+    max-width: 100%;
+  }
+  .bag-set.over h4,
+  .bag-set.over h4 b {
+    color: #ff8f7c;
+  }
+  .bag ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--cell-gap);
+    list-style: none;
+  }
+  :is(.gear-cell, .gear-hole) {
+    flex: none;
+    width: var(--cell-w);
+    height: var(--cell-h);
+    border-radius: 7px;
+  }
+  .gear-hole {
+    background: rgba(5, 9, 11, 0.5);
+    box-shadow: inset 0 0 0 1px var(--glass-line), inset 0 5px 16px #000;
+  }
+  .gear-cell {
+    position: relative;
+  }
+  .gear-cell > button {
+    container-type: inline-size;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    width: 100%;
+    height: 100%;
+    padding: 0 8px 7px;
+    overflow: hidden;
+    border: 0;
+    border-radius: inherit;
+    text-align: left;
+    color: var(--lit);
+    background: #1a282e;
+    box-shadow: 0 0 0 3px #25221d, 0 0 0 4px #0b0d0d, 0 6px 14px rgba(0, 0, 0, 0.5);
+    transition: translate 0.16s, box-shadow 0.16s;
+  }
+  /* 只要原牌上画的那一段：横在牌名和类型条中间，约是牌高的一到四成；改装和任务牌的画顶着牌边。底下压暗写名字，右下那枚圆章也盖掉。 */
+  .gear-cell > button > img {
+    position: absolute;
+    top: calc(var(--cell-w) * -0.265);
+    left: -15%;
+    width: 130%;
+    height: auto;
+    max-width: none;
+  }
+  .gear-cell.atop > button > img {
+    top: 0;
+  }
+  .gear-cell > button::before {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    background: linear-gradient(to top, #10191c calc(100% - var(--cell-w) * 0.55), transparent calc(100% - var(--cell-w) * 0.34)), radial-gradient(circle at 88% calc(var(--cell-w) * 0.58), #10191c calc(var(--cell-w) * 0.27), transparent calc(var(--cell-w) * 0.38));
+  }
+  .gear-cell.atop > button::before {
+    background: linear-gradient(to top, #10191c calc(100% - var(--cell-w) * 0.55), transparent calc(100% - var(--cell-w) * 0.34));
+  }
+  .gear-cell :is(strong, .rack-specs) {
+    position: relative;
+    z-index: 2;
+  }
+  .gear-cell strong {
+    font-size: max(13px, min(17px, (100cqw - 16px) / var(--len)));
+    line-height: 1.25;
+    font-weight: 600;
+    white-space: normal;
+    text-shadow: 0 1px 3px #000;
+  }
+  .gear-cell .rack-specs {
+    flex-wrap: nowrap;
+    gap: 6px;
+    margin-top: 3px;
+    font-size: 13px;
+    white-space: nowrap;
+    color: var(--text-2);
+  }
+  .gear-cell .dice-row {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  /* 格子窄时只留骰子的颜色，字在右边详情里。 */
+  @container (max-width: 120px) {
+    .gear-cell .die {
+      font-size: 0;
+    }
+    .gear-cell .die b {
+      width: 13px;
+      height: 13px;
+    }
+  }
+  /* 改装槽：几个孔就能装几件，装上的亮。 */
+  .gear-slots {
+    position: absolute;
+    z-index: 2;
+    top: 6px;
+    right: 6px;
+    display: flex;
+    gap: 5px;
+    padding: 5px 6px;
+    border-radius: 10px;
+    background: rgba(5, 9, 11, 0.78);
+  }
+  .gear-slots i {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #05090b;
+    box-shadow: 0 0 0 1.5px #8fa3a8;
+  }
+  .gear-slots i.full {
+    background: var(--amber);
+    box-shadow: 0 0 0 1.5px var(--amber), 0 0 8px rgba(243, 166, 59, 0.8);
+  }
+  .gear-cell em {
+    position: absolute;
+    z-index: 2;
+    top: 0;
+    left: 0;
+    display: grid;
+    padding: 5px 6px;
+    border-radius: 0 0 7px;
+    color: var(--ink);
+    background: var(--key-face);
+  }
+  .gear-from {
+    position: absolute;
+    z-index: 2;
+    top: 6px;
+    left: 6px;
+    width: 30px;
+    height: 30px;
+    overflow: hidden;
+    border-radius: 50%;
+    background: #24363d;
+    box-shadow: 0 0 0 2px var(--cut), 0 0 0 3px var(--sky);
+  }
+  .gear-from img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 0;
+    scale: 1.6;
+    transform-origin: 50% 8%;
+  }
+  .gear-from i {
+    display: grid;
+    place-items: center;
+    height: 100%;
+    font-size: 15px;
+    font-style: normal;
+  }
+  .gear-cell > button:hover {
+    translate: 0 -2px;
+  }
+  .gear-cell > button:focus-visible {
+    outline: 3px solid var(--sky);
+    outline-offset: 4px;
+  }
+  .gear-cell.over > button {
+    box-shadow: 0 0 0 3px var(--red), 0 0 0 4px #0b0d0d, 0 0 18px rgba(229, 68, 47, 0.45);
+  }
+  .gear-cell.on > button {
+    box-shadow: 0 0 0 1px #0b0d0d, 0 0 0 4px var(--amber), 0 0 24px rgba(243, 166, 59, 0.55);
+  }
+  .gear-cell.fresh {
+    animation: gear-land 0.2s cubic-bezier(0.3, 0.7, 0.3, 1);
+  }
+  .bag.nudge .gear-cell.over {
+    animation: gear-nudge 0.24s ease-in-out 2;
+  }
+  /* 散着的改装、留下的：不占装备位，各收成一条小牌。 */
+  .bag-row {
+    flex: none;
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr);
+    align-items: center;
+    gap: 14px;
+    padding: 0 8px 0 0;
+  }
+  .bag-row ul {
+    gap: 10px;
+  }
+  .bag-row .gear-cell {
+    width: auto;
+    max-width: 100%;
+    height: 46px;
+  }
+  .bag-row .gear-cell > button {
+    container-type: normal;
+    justify-content: center;
+    padding: 0 13px 0 64px;
+  }
+  .bag-row .gear-cell > button:not(:has(img)) {
+    padding-left: 13px;
+  }
+  .bag-row .gear-cell > button > img {
+    top: -21px;
+    left: -27px;
+    width: 108px;
+    clip-path: inset(0 27px);
+  }
+  .bag-row .gear-cell.atop > button > img {
+    top: 0;
+  }
+  .bag-row .gear-cell > button::before,
+  .bag-row :is(.rack-specs, .gear-slots) {
+    display: none;
+  }
+  .bag-row .gear-cell strong {
+    font-size: 15px;
+    white-space: nowrap;
+  }
+  .bag-row .gear-from {
+    position: static;
+    order: 1;
+    width: 26px;
+    height: 26px;
+    margin: 0 0 0 9px;
+  }
+  .bag-row .gear-cell > button:has(.gear-from) {
+    flex-direction: row;
+    align-items: center;
+  }
+  /* 留下的收在底下一条槽里，压暗，看得出不跟着走。 */
+  .bag-row.left {
+    min-height: 62px;
+    margin-top: auto;
+    padding: 8px 8px 8px 14px;
+    border-radius: 9px;
+  }
+  .bag-row.left .gear-cell > button > img {
+    filter: brightness(0.6) saturate(0.5);
+  }
+  :is(.bag-row.left, .gear-rest) {
+    background: rgba(5, 9, 11, 0.5);
+    box-shadow: inset 0 0 0 1px var(--glass-line), inset 0 5px 16px #000;
+  }
+  .gear-rest {
+    border-radius: 8px;
+  }
+  /* 右边：原牌缩在角上，点了放大；正文用满整个宽度，高了自己滚。 */
+  :is(.gear, .pick) .rack-big:has(> h3) {
+    display: grid;
+    grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr) auto;
+    gap: 0 12px;
+  }
+  :is(.gear, .pick) .rack-big > * {
+    grid-column: 1 / -1;
+  }
+  :is(.gear, .pick) .rack-big > :is(h3, .rack-specs) {
+    grid-column: 1;
+    justify-content: start;
+    text-align: left;
+  }
+  /* 牌名和骰子挨着，一起对着小图居中。 */
+  :is(.gear, .pick) .rack-big > h3 {
+    align-self: end;
+  }
+  :is(.gear, .pick) .rack-big > .rack-specs {
+    align-self: start;
+    margin-top: 7px;
+  }
+  :is(.gear, .pick) .rack-face {
+    grid-area: 1 / 2 / 3 / 3;
+    width: 76px;
+    height: 112px;
+    min-height: 0;
+  }
+  :is(.gear, .pick) .rack-big > .rack-text {
+    grid-row: 3;
+    align-self: start;
+    max-height: 100%;
+    margin-top: 12px;
+  }
+  .gear-acts {
+    flex: none;
+    display: grid;
+    gap: 12px;
+    grid-row: 4;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--glass-line);
+  }
+  .gear-acts p {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 14px;
+    color: var(--text-2);
+  }
+  .gear-acts p svg {
+    flex: none;
+  }
+  /* 谁带、留不留是一组里挑一个：几个人一行，留下在底下横着一格。 */
+  .gear-to {
+    flex-wrap: wrap;
+    margin: 0;
+    padding: 5px;
+    gap: 13px 11px;
+  }
+  .gear-to button {
+    flex: 1 1 0;
+    max-width: 72px;
+  }
+  .gear-to .gear-leave {
+    flex: 1 0 100%;
+    max-width: none;
+    height: 46px;
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .up-team button.can b.over {
+    color: #fff;
+    background: #b3301e;
+  }
+  .gear-fits {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .gear-fits p {
+    flex: 1 0 100%;
+  }
+  .gear-fits button {
+    min-height: 40px;
+    padding: 4px 13px;
+    border: 0;
+    border-radius: 7px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--lit);
+    background: #24363d;
+    box-shadow: inset 0 0 0 1px var(--glass-line);
+  }
+  .gear-fits button[aria-pressed="true"] {
+    box-shadow: inset 0 0 0 2px var(--amber);
+  }
+  /* 还不能出发：主键是红字的灰键，按下去带你去看是谁、哪几件。 */
+  .pg-key.stop span {
+    color: #9c2413;
+  }
+
+  /* 战役页上“去做这一步”的键，别贴着下面的星图。 */
+  .campaign-page > .primary {
+    margin-bottom: 14px;
+  }
+
+  /* 开局组牌：左边要挑几样就几格，中间是牌架，牌多了在架子里往下滚。职业牌和议程牌上没有画，牌面写里面有哪几张。 */
+  .pick-rack .gear-cell:has(small) > button {
+    justify-content: start;
+    gap: 6px;
+    padding-top: 12px;
+    background: linear-gradient(color-mix(in srgb, var(--side) 34%, #15211f), #10191c 88%);
+  }
+  .pick-rack .gear-cell:has(small) > button::before {
+    display: none;
+  }
+  .pick-rack .gear-cell small {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 6;
+    line-clamp: 6;
+    font-size: 14px;
+    line-height: 1.45;
+    white-space: normal;
+    color: var(--text-2);
+  }
+  .pick-rack .gear-cell.got:has(small) strong {
+    padding-left: 26px;
+  }
+  .pick .up-room {
+    --cell-gap: 14px;
+    --mid-w: calc(100vw - 2 * var(--pg-edge) - var(--who-w) - var(--big-w) - 2 * var(--gap));
+  }
+  .pick-side {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-height: 0;
+    padding: 6px;
+  }
+  .pick-step ul,
+  .pick-deck ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .pick-step ul {
+    display: grid;
+    gap: 10px;
+  }
+  .pick-tab {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 0;
+    margin-bottom: 10px;
+    border: 0;
+    font-size: 17px;
+    font-weight: 600;
+    color: var(--text-2);
+    background: none;
+  }
+  .pick-tab b {
+    font: 700 21px/1 var(--font-num);
+    color: var(--lit);
+  }
+  .pick-step.on .pick-tab {
+    color: var(--amber);
+  }
+  .pick-step :is(.gear-cell, .gear-hole) {
+    width: 100%;
+    height: 46px;
+  }
+  .pick-step.alone :is(.gear-cell, .gear-hole) {
+    height: 72px;
+  }
+  .pick-step .gear-cell > button {
+    justify-content: center;
+    padding: 0 10px 0 calc(38% + 10px);
+  }
+  .pick-step .gear-cell > button > img {
+    top: 0;
+    left: -20%;
+    width: 78%;
+    clip-path: inset(0 25.6%);
+  }
+  .pick-step .gear-cell > button:not(:has(img)) {
+    padding-left: 13px;
+  }
+  .pick-step .gear-cell > button::before {
+    display: none;
+  }
+  .pick-step .gear-cell strong {
+    font-size: 15px;
+  }
+  .pick-side.nudge .on .gear-hole {
+    animation: gear-nudge 0.24s ease-in-out 2;
+  }
+  .pick-mid {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+    min-height: 0;
+  }
+  .pick-mid input {
+    flex: none;
+    align-self: center;
+    width: min(340px, 100%);
+    height: 44px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 7px;
+    font-size: 16px;
+    color: var(--lit);
+    background: rgba(5, 9, 11, 0.6);
+    box-shadow: inset 0 0 0 1px var(--glass-line), inset 0 4px 12px #000;
+  }
+  .pick-rack {
+    --cell-w: calc((var(--mid-w) - 12px - (var(--cols) - 1) * var(--cell-gap) - 10px) / var(--cols));
+    --cell-h: max(var(--cell-w) * 0.86, min((100dvh - var(--pg-dock) - 150px) / var(--rows) - var(--cell-gap), var(--cell-w) * 1.45));
+    flex: 1 1 auto;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-content: safe center;
+    gap: var(--cell-gap);
+    min-height: 0;
+    margin: 0;
+    padding: 6px 6px 24px;
+    overflow: hidden auto;
+    list-style: none;
+  }
+  /* 不止一行的靠左对齐成列；底下淡出去，看得出还能往下滚。 */
+  .pick-rack.rows {
+    justify-content: start;
+    mask-image: linear-gradient(to top, transparent, #000 24px);
+  }
+  /* 一套三张牌的名字要写得下三行。 */
+  .pick-rack:has(small) {
+    --cell-h: max(118px, min((100dvh - var(--pg-dock) - 150px) / var(--rows) - var(--cell-gap), var(--cell-w) * 1.45));
+  }
+  .pick-rack.rows .gear-cell small {
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+  .pick-rack .gear-cell.dim > button {
+    filter: brightness(0.62);
+  }
+  .pick-rack .gear-cell.got > button {
+    box-shadow: 0 0 0 3px #d9d2bd, 0 0 0 4px #0b0d0d, 0 6px 14px rgba(0, 0, 0, 0.5);
+  }
+  .pick-rack .gear-cell.on > button {
+    box-shadow: 0 0 0 1px #0b0d0d, 0 0 0 4px var(--amber), 0 0 24px rgba(243, 166, 59, 0.55);
+  }
+  .pick-look {
+    display: grid;
+    min-height: 0;
+  }
+  .pick-deck ul {
+    display: grid;
+    align-content: start;
+    grid-row: 2 / 4;
+    gap: 14px;
+    margin-top: 14px;
+    padding-bottom: 20px;
+    min-height: 0;
+    mask-image: linear-gradient(to top, transparent, #000 20px);
+    overflow-y: auto;
+  }
+  .pick-deck h4 {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 0 0 3px;
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .pick-deck h4 b {
+    font: 700 19px/1 var(--font-num);
+    color: var(--amber);
+  }
+  .pick-deck h4 span {
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--text-2);
+  }
+  .pick-deck .rack-text {
+    max-height: none;
+    overflow: visible;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--text-2);
+  }
+  .pick-key {
+    width: 224px;
+  }
+
   .up .prep-effect {
     align-self: center;
     justify-self: center;
@@ -717,6 +1319,61 @@
     }
     .up-done {
       width: 134px;
+    }
+  }
+  @media (max-width: 1099px), (max-height: 700px) {
+    .gear .up-room {
+      --cell-gap: 11px;
+    }
+    .bag {
+      --bag-gap: 11px;
+      --cell-h: min((100dvh - var(--pg-dock) - 238px) / var(--rows) - 36px, var(--cell-w) * 1.12);
+    }
+    .bag h4 {
+      font-size: 14px;
+    }
+    .bag h4 b {
+      font-size: 18px;
+    }
+    .bag-set {
+      gap: 6px;
+    }
+    .gear-cell > button {
+      padding: 0 7px 6px;
+    }
+    .gear-cell strong {
+      font-size: max(13px, min(15px, (100cqw - 14px) / var(--len)));
+    }
+    .bag-row.left {
+      min-height: 58px;
+      padding-block: 6px;
+    }
+    :is(.gear, .pick) .rack-face {
+      width: 58px;
+      height: 86px;
+    }
+    .gear-acts {
+      gap: 9px;
+      margin-top: 9px;
+      padding-top: 9px;
+    }
+    .gear-to {
+      gap: 11px 9px;
+    }
+    .pick-side {
+      gap: 14px;
+    }
+    .pick-step ul {
+      gap: 8px;
+    }
+    .pick-step:not(.alone) :is(.gear-cell, .gear-hole) {
+      height: 37px;
+    }
+    .gear-to button {
+      height: 48px;
+    }
+    .gear-to .gear-leave {
+      height: 42px;
     }
   }
   /* 小窗口的格子窄，八个字以上的名字还是要折行：正文让出一行。 */
@@ -921,6 +1578,150 @@
       padding: 0;
       border: 0;
     }
+    /* 整理物品：一行三格；点开的那件贴在底座上沿，手指够得着，底下的格子照样能滚上来。 */
+    .gear .up-room {
+      --cell-gap: 10px;
+      --cell-w: calc((100vw - 2 * var(--pg-edge) - 12px - 2 * var(--cell-gap)) / 3);
+    }
+    .gear .up-team:not(.gear-to) {
+      margin-bottom: 10px;
+    }
+    .bag {
+      --bag-gap: 14px;
+      --cell-h: 104px;
+    }
+    /* 三格一行：武器带多了自己就占满一行，放最前；去掉一件，底下的不挪。 */
+    .bag-set {
+      flex: 1 0 100%;
+    }
+    .bag-set.weapon {
+      order: -1;
+    }
+    .gear-cell {
+      scroll-margin: 40px 0 420px;
+    }
+    .gear-rest {
+      display: none;
+    }
+    .gear .rack-big.off {
+      position: sticky;
+      z-index: 3;
+      bottom: -16px;
+      order: 3;
+      margin: 14px -4px -16px;
+      padding: 12px 14px 6px;
+      border-radius: 12px 12px 0 0;
+      box-shadow: inset 0 0 0 1px var(--glass-line), 0 -14px 34px rgba(0, 0, 0, 0.75);
+    }
+    :is(.gear, .pick) .rack-big.off:has(> h3) {
+      display: grid;
+      min-height: 0;
+    }
+    :is(.gear, .pick) .rack-big.off .rack-face {
+      position: static;
+      width: 58px;
+      height: 86px;
+    }
+    :is(.gear, .pick) .rack-big.off:has(.rack-face) :is(h3, .rack-text) {
+      padding-right: 0;
+    }
+    /* 长的正文在这一块里滚，别把底下的物品全盖住。 */
+    .gear .rack-big.off .rack-text {
+      max-height: 118px;
+    }
+    .gear-acts {
+      margin-top: 12px;
+    }
+    .gear-to {
+      flex-wrap: nowrap;
+    }
+    .gear-to button {
+      max-width: none;
+      height: 52px;
+    }
+    .gear-to .gear-leave {
+      flex: 1.2 1 0;
+      height: 52px;
+    }
+    .gear-fits button {
+      min-height: 44px;
+    }
+    .gear .up-undo {
+      flex: 1 1 0;
+    }
+    /* 开局组牌：左边只剩几个切换，挑了的在牌上打钩。 */
+    .pick .up-room {
+      min-height: 100%;
+      --cell-gap: 10px;
+      --mid-w: calc(100vw - 2 * var(--pg-edge));
+    }
+    .pick-side {
+      flex-direction: row;
+      gap: 8px;
+      padding: 0 0 10px;
+    }
+    .pick-step {
+      flex: 1 1 0;
+    }
+    .pick-step ul {
+      display: none;
+    }
+    .pick-tab {
+      justify-content: center;
+      align-items: center;
+      width: 100%;
+      height: 46px;
+      margin: 0;
+      border-radius: 7px;
+      background: #1a282e;
+      box-shadow: inset 0 0 0 1px var(--glass-line);
+    }
+    .pick-step.on .pick-tab {
+      box-shadow: inset 0 0 0 2px var(--amber);
+    }
+    .pick-side.nudge .on .pick-tab {
+      animation: gear-nudge 0.24s ease-in-out 2;
+    }
+    .pick-mid input {
+      width: 100%;
+    }
+    .pick-rack:not(.rows) .gear-cell small {
+      -webkit-line-clamp: 5;
+      line-clamp: 5;
+    }
+    .pick-rack {
+      --cell-w: calc((var(--mid-w) - 12px - 2 * var(--cell-gap)) / 3);
+      --cell-h: 118px;
+      justify-content: start;
+      padding-bottom: 6px;
+      overflow: visible;
+      mask-image: none;
+    }
+    .pick-look {
+      position: sticky;
+      z-index: 3;
+      bottom: -16px;
+      order: 3;
+      margin-top: auto;
+    }
+    .pick-look.idle {
+      display: none;
+    }
+    .pick-look .rack-big.off {
+      max-height: 36dvh;
+      margin: 14px -4px -16px;
+      padding-bottom: 22px;
+      border-radius: 12px 12px 0 0;
+      box-shadow: inset 0 0 0 1px var(--glass-line), 0 -14px 34px rgba(0, 0, 0, 0.75);
+    }
+    .pick-key {
+      flex: 1 1 0;
+      width: auto;
+    }
+    .pick .up-learn {
+      order: 0;
+      flex: 1 1 0;
+    }
     /* 撤销、小图、完成一行，“学会”独占下面一行。小图不写名字，点了再看。 */
     .up-own {
       --own-w: 46px;
@@ -950,10 +1751,14 @@
     .rack-zoom,
     .up-own li.fresh,
     .up-list li.fresh,
-    .up-face b.tick {
+    .up-face b.tick,
+    .gear-cell.fresh,
+    .pick-side.nudge .on :is(.gear-hole, .pick-tab),
+    .bag.nudge .gear-cell.over {
       animation: none;
     }
-    .rack-card {
+    .rack-card,
+    .gear-cell > button {
       transition: none;
     }
   }

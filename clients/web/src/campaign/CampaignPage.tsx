@@ -13,6 +13,9 @@ import { Journey, Sides } from "./StoryCampaign";
 import { Paras, skin, SkipTale, useSeatPalette } from "./StoryParts";
 import { bookName, earnedLines, linkedMissions, reserving, sideName, storyZh, type MissionLoadout, type SkippedStep, type Storybook } from "./story";
 import { Upgrade, upgradeOpen } from "./Upgrade";
+import { Loadout } from "./Loadout";
+import { CommanderOpening, SideDeckOpening } from "./Opening";
+import type { Picks } from "./PickTable";
 import { Shop, shopOpen } from "./Shop";
 import { onCampaignVersion } from "./versionPing";
 import { campaignWaits, choosingIn, type ActiveChoice } from "./activeChoices";
@@ -114,6 +117,10 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   const pages = usePagesSkin();
   // 从升级屏回来看整张战役页：记着是在哪一步离开的，轮到自己了又会自己摆出来。
   const [aside, setAside] = useState<string | null>(null);
+  // 关前整理屏：null 是还没碰过（有人带多了就自己摆出来），离开这一步又归零。
+  const [gearing, setGearing] = useState<boolean | null>(null);
+  // 开局组牌挑到一半的：回战役页看一眼再进来还在。
+  const [picks, setPicks] = useState<Picks>({});
   const [, setSkipsRead] = useState(0);
 
   /** 收下一份最新存档：草稿按 rebase 跟上，对方动了自己正改着的那一方就标出来。 */
@@ -234,6 +241,10 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   const owned = campaign?.ownedCards ?? [];
   const loadout = config && prep?.loadout && you === "p2" ? editLoadout(prep.loadout, owned, cards, loadoutDraft) : null;
   const loadoutDirty = Boolean(loadout?.next);
+  const gear = Boolean(pages && loadout?.items.length);
+  useEffect(() => {
+    if (!gear) setGearing(null);
+  }, [gear]);
   // 手动改回原样或这关已经开了，就不再拿旧草稿覆盖轮询读到的方案。
   useEffect(() => {
     if (!loadoutDirty) setLoadoutDraft(null);
@@ -593,6 +604,17 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   };
   // 对方还没入席时留在战役页：邀请链接在那里。
   const stage = !pages || !round || !joined ? null : upgradeOpen(round.prep, you) ? "upgrade" : shopOpen(round.prep, you) ? "shop" : null;
+  // 整理到不超了也留在这一屏，等玩家自己出发或保存。
+  const story = campaign.story;
+  if (gear && !effectChoice && gearing === null && heroes.some((h) => loadout!.load(h.id).over > 0)) setGearing(true);
+  // 只有一关可去、这一席开得了房：整理完直接出发。
+  const only = story && !hold && !story.choicesBy && story.next.length === 1 ? book?.missions.find((m) => m.id === story.next[0] && pkg?.scenarios.some((x) => x.id === m.scenarioId)) : undefined;
+  const setup = (commanderDeckId: string, agendaSetIds: string[]) => void prepare("setup", { commanderDeckId, agendaSetIds, ...(storyChoice?.kind === "campaign.agendaSetup" && storyChoice.id ? { choiceId: storyChoice.id } : {}) });
+  const chooseSide = (chosenCardDefIds: string[]) => void prepare("side-deck", { chosenCardDefIds });
+  const settingUp = Boolean(book && config && prep && you === "p1" && !prep.setupComplete), choosingSide = Boolean(book && prep?.setupComplete && deck?.needsChoice && !deck.built && you === "p2");
+  const opening = !pages ? null : settingUp ? "setup" : choosingSide ? "side" : null;
+  // 对方还没入席时先留在战役页，邀请链接在那里；自己点进来的照样开。
+  const opened = opening && (joined ? aside !== opening : aside === `in:${opening}`);
   // 现在要做的那一步（开局设置、挑支线、整备买卖）排在书名下面、星图上面，打开页面第一眼就看到，不用往下翻。
   const current = (
     <>
@@ -601,14 +623,15 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
           {stage === "upgrade" ? "回到升级" : you === "p2" ? "回到买卖" : "回到买议程"}
         </button>
       )}
+      {opening && (
+        <button className="primary" onClick={() => setAside(joined ? null : `in:${opening}`)}>
+          {opening === "setup" ? "挑职业和议程" : "挑支线"}
+        </button>
+      )}
       {/* 开局设置只有指挥官方做；英雄方等的那句话已经写在星图的下一站上，这里不再重复。 */}
-      {book && config && prep && you === "p1" && !prep.setupComplete && (
-        <PrepSetup book={book} prep={prep} cards={cards} you={you} busy={busy} onSetup={(commanderDeckId, agendaSetIds) => void prepare("setup", { commanderDeckId, agendaSetIds, ...(storyChoice?.kind === "campaign.agendaSetup" && storyChoice.id ? { choiceId: storyChoice.id } : {}) })} />
-      )}
+      {settingUp && !opening && <PrepSetup book={book!} prep={prep!} cards={cards} you="p1" busy={busy} onSetup={setup} />}
       {/* 挑支线只有英雄方做；指挥官方等的那句话写在星图的下一站上，这里同样不再重复。 */}
-      {book && prep?.setupComplete && deck?.needsChoice && !deck.built && you === "p2" && (
-        <SideDeckChoice deck={deck} config={config?.sideDeck ?? null} cards={cards} busy={busy} onChoose={(chosenCardDefIds) => void prepare("side-deck", { chosenCardDefIds })} />
-      )}
+      {choosingSide && !opening && <SideDeckChoice deck={deck!} config={config?.sideDeck ?? null} cards={cards} busy={busy} onChoose={chooseSide} />}
       {book && you && nextMission && <MissionPicks book={book} effect={nextMission} cards={cards} units={pkg?.units ?? []} you={you} busy={busy} onPick={choose} />}
       {/* 整备轮里的待选摆在整备台里；没有整备轮时（开局发的牌带的待选，#826）单独摆在这里。 */}
       {prep?.setupComplete && !prep.status && effectChoice && (
@@ -624,8 +647,12 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
           )}
         </section>
       )}
-      {loadout && (
-        <LoadoutPanel edit={loadout} heroes={heroes} cards={cards} busy={busy} onChange={setLoadoutDraft} onSave={(plan) => void guard(() => saveLoadout(campaign, plan))} />
+      {gear ? (
+        <button className="primary" onClick={() => setGearing(true)}>
+          整理物品
+        </button>
+      ) : (
+        loadout && <LoadoutPanel edit={loadout} heroes={heroes} cards={cards} busy={busy} onChange={setLoadoutDraft} onSave={(plan) => void guard(() => saveLoadout(campaign, plan))} />
       )}
       {round && <PrepRound {...round} />}
     </>
@@ -651,6 +678,43 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
       </>
     );
   }
+
+  if (opened) {
+    const shell = { cards, busy, error: notice, tools: <MuteButton />, picks, onPicks: setPicks, onAside: () => setAside(joined ? opening : null) };
+    return (
+      <>
+        {opening === "setup" ? <CommanderOpening {...shell} book={book!} prep={prep!} onSetup={setup} /> : <SideDeckOpening {...shell} deck={deck!} config={config?.sideDeck ?? null} onChoose={chooseSide} />}
+        {tale}
+      </>
+    );
+  }
+
+  if (gear && !effectChoice && gearing)
+    return (
+      <>
+        <Loadout
+          edit={loadout!}
+          heroes={heroes}
+          cards={cards}
+          units={pkg?.units ?? []}
+          pkg={pkg ?? null}
+          busy={busy}
+          error={notice}
+          tools={<MuteButton />}
+          depart={only && { name: scenarioName(only.scenarioId), go: () => startMission(only.id) }}
+          onChange={setLoadoutDraft}
+          onSave={(plan, then) =>
+            void guard(async () => {
+              await saveLoadout(campaign, plan);
+              if (then) setGearing(false);
+            })
+          }
+          onDone={() => setGearing(false)}
+          onAside={() => setGearing(false)}
+        />
+        {tale}
+      </>
+    );
 
   return (
     <div className="campaign-page">
