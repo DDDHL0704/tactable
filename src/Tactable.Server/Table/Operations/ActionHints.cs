@@ -13,6 +13,7 @@ internal sealed partial class BoardActions
     private int? nearestEnemy;
     private (int Distance, string Label)? nearestObject;
     private string? interactionBlock;
+    internal List<RegionShortfall> RegionShortfalls { get; } = [];
 
     internal string AttackHint => attackBlock ?? (noSight ? "视线里没有可攻击的敌人"
         : nearestEnemy is { } distance ? $"近战范围内没有敌人，最近的相距 {distance} 格" : "没有可攻击的敌人");

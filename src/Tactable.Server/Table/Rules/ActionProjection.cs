@@ -212,6 +212,7 @@ internal static class ActionProjection
                 attackReason ?? (attacks.Length == 0 ? actions.AttackHint : null), attacks) with { Weapons = weapons },
             Option("interact", "互动", interactions.Length == 0 ? interactReason ?? actions.InteractionHint : null, interactions)
                 with { TargetRegions = targetRegions, TargetLabels = targetLabels,
+                    RegionShortfalls = actions.RegionShortfalls.Count == 0 ? null : [.. actions.RegionShortfalls.Distinct()],
                     ReasonKind = interactions.Length != 0 ? null : interactReason is null ? actions.InteractionHintKind : "blocked" },
             .. rest,
             .. discardable.Length > 0
