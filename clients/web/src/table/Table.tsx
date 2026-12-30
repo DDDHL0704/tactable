@@ -1047,7 +1047,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   }, [fightId]);
   const fightDone = useRef<string | null>(null);
   if (fightRoll?.applied && actingFigureId && actingFigureId !== fightRoll.attackerFigureId) fightDone.current = fightRoll.id;
-  const fightCells = fightId && fightDone.current !== fightId ? fightAt : undefined;
+  // 指挥舱打的时候镜头自己推近，结果算完就放下：手机上不会为了露出两边一直停在整张图。
+  const fightCells = fightId && fightDone.current !== fightId && !(bridge && fightRoll?.applied) ? fightAt : undefined;
   // 选攻击目标时：服务器给的合法目标（攻击选项的 targetIds）画准星，点别的就当取消。
   // 选互动目标时同样标出服务器给的棋子和标记物（门有自己的门标，不再画准星）；只有正在行动的棋子才有这份目标。
   const attackOption = targeting && view.action ? option(view, "attack") : undefined;
