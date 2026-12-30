@@ -8,7 +8,7 @@ export function ThreatValue({ value, level, gain }: { value: number; level?: Tra
   return (
     <span className="hud-threat" title={`用来部署和增援${level ? `（威胁等级 ${level.value}）` : ""}`}>
       <IconThreat size={13} /> 威胁 <b>{value}</b>
-      {gain == null ? "" : gain ? `，每轮 +${gain}` : "，本轮不涨"}
+      {gain != null && <span className="hud-gain">{gain ? `，每轮 +${gain}` : "，本轮不涨"}</span>}
     </span>
   );
 }

@@ -1,7 +1,7 @@
 // 指挥舱桌面上的摆设：底座上的屏幕和按键、两边的队伍、目标窗、工具和聊天入口。
 // 只管样子。能不能点、点了发什么由 Table 算好传进来，和旧桌面用的是同一份。
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { ConnectionState } from "../api/hub";
 import { assetUrl } from "../api/rest";
 import type { ContentPackage, Figure, Group, Seat, TableView, UnitDef } from "../api/types";
@@ -12,6 +12,7 @@ import { conditionTip, figureNo, groupName, markerText, zhName } from "./labels"
 import { DiceRow } from "./UnitStats";
 import { useRise } from "./GoalBoard";
 import type { Headline } from "./headline";
+import { reducedMotion } from "./moments";
 import type { Face } from "./weapons";
 import { WhyButton } from "./WhyButton";
 
@@ -162,6 +163,15 @@ export function DeskPick({ face, name, note, on, onClick, onHover }: { face: Fac
   );
 }
 
+/** 手机上队伍是横着划的一排：把第 at 个划到中间。已经整个看得见就不动；只划这一排，不带着页面滚。 */
+function reveal(row: HTMLElement | null, at: number) {
+  const mate = row?.children[at];
+  if (!row || !mate || row.scrollWidth <= row.clientWidth || mate.matches(".boss")) return;
+  const [box, here, pinned] = [row.getBoundingClientRect(), mate.getBoundingClientRect(), row.querySelector(".boss")?.clientWidth ?? 0];
+  if (here.left >= box.left + pinned && here.right <= box.right) return;
+  row.scrollTo({ left: row.scrollLeft + here.left - box.left - (box.width + pinned - here.width) / 2, behavior: reducedMotion() ? "auto" : "smooth" });
+}
+
 /**
  * 一方的队伍：头像、名字、逐枚血条，这一轮用没用过；英雄多写疲劳、速度和经验。
  * 点头像看卡牌、能力和装备。还没上场的收成一行，点开才列。
@@ -190,6 +200,19 @@ export function Squad({ seat, view, pkg, units, selectedId, onSelect, pickGroups
   const act = view.activation;
   const waiting = perFigure(act) ? new Set(nextFigures(view).map((f) => f.id)) : null;
   const info = view.seats[seat];
+  const shown = all ? groups : groups.filter(here);
+  // 头目：没有英雄的那一方里的独特单位。手机上排不下时它在最前面，划的时候也不走。
+  const boss = groups.some((g) => g.heroId) ? undefined : shown.find((g) => units.get(g.unitDefId)?.unique);
+  // 被打的、点中的、正在行动的，换了就划过去看得见；同时换了几样，听最后一个。
+  const row = useRef<HTMLUListElement>(null);
+  const shot = view.rolls.filter((r) => r.kind === "attack").at(-1);
+  const hit = shown.findIndex((g) => shot?.targetFigureId && g.figureIds.includes(shot.targetFigureId));
+  const chosen = shown.findIndex((g) => selectedId && g.figureIds.includes(selectedId));
+  const doing = shown.findIndex((g) => act?.actingGroupId === g.id);
+  const acting = doing >= 0 ? doing : shown.findIndex((g) => act?.groupId === g.id);
+  useEffect(() => reveal(row.current, hit), [shot?.id, hit]);
+  useEffect(() => reveal(row.current, chosen), [chosen]);
+  useEffect(() => reveal(row.current, acting), [acting]);
   return (
     <section className={`desk-squad ${seat} ${seat === (view.you ?? "p1") ? "near" : "far"}`} data-cover>
       <header>
@@ -203,8 +226,8 @@ export function Squad({ seat, view, pkg, units, selectedId, onSelect, pickGroups
           </button>
         )}
       </header>
-      <ul>
-        {(all ? groups : groups.filter(here)).map((g) => {
+      <ul ref={row} style={{ "--n": shown.length } as CSSProperties}>
+        {shown.map((g) => {
           const unit = units.get(g.unitDefId);
           const figures = g.figureIds.flatMap((id) => at(id) ?? []).filter((f) => !f.evacuated);
           const first = figures.find((f) => !f.defeated) ?? figures[0];
@@ -217,7 +240,7 @@ export function Squad({ seat, view, pkg, units, selectedId, onSelect, pickGroups
           const pick = pickGroups?.has(g.id) ? onPickGroup : undefined;
           const name = groupName(g, unit);
           return (
-            <li key={g.id} className={["desk-mate", hero && "hero", now && "now", spent && !now && "spent", gone && "gone", pick && "pickable", figures.some((f) => f.id === selectedId) && "chosen"].filter(Boolean).join(" ")}>
+            <li key={g.id} className={["desk-mate", hero && "hero", g === boss && "boss", now && "now", spent && !now && "spent", gone && "gone", pick && "pickable", figures.some((f) => f.id === selectedId) && "chosen"].filter(Boolean).join(" ")}>
               <button className="desk-mate-hit" aria-label={name} disabled={!pick && !first} onClick={() => (pick ? pick(g.id) : onSelect(first.id))} />
               <Art face={face} className="desk-art" />
               <span className="desk-mate-name">
