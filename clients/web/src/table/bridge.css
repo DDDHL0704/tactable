@@ -797,10 +797,12 @@
   .desk-mission[aria-expanded="true"] svg {
     transform: rotate(180deg);
   }
+  /* 里面能点的行比字宽出 8 像素，两边让出来，不然这一框总差几像素，常驻滚动条的电脑上横竖各冒一条。 */
   .desk-goal .goals {
     max-height: none;
     min-height: 0;
-    padding: 0;
+    padding: 1px 8px;
+    margin: -1px -8px;
     border: 0;
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
@@ -1900,11 +1902,6 @@
   }
 
   /* 目标做成一项：那一行亮一下，进度条跟着涨。 */
-  /* 亮起来比字宽一点，右边留出来，不被滚动框切掉。 */
-  .desk-goal .goals {
-    padding-right: 5px;
-    margin-right: -5px;
-  }
   .desk-goal .goal-bar i {
     transition: width 0.6s ease-out;
   }

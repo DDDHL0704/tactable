@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { TableView } from "../api/types";
+import { inStatusPhase } from "./activation";
 
 /** left 是剩下没用的行动；before 是结束之前能撤的那一步，step 是“结束激活”自己那一步。 */
 export type Spare = { left: number; before?: string; step?: string };
@@ -22,7 +23,8 @@ export function useSpare(view: TableView) {
   const [spare, setSpare] = useState<Spare | null>(null);
   const top = view.undoTarget?.id;
   useEffect(() => setSpare((s) => onStep(s, top)), [top]);
-  return [spare?.step ? spare : null, setSpare] as const;
+  // 本轮最后一次激活接着就进状态阶段，中间没有新的一步；那时该做的是部署，这句不再说，撤销在右上角。
+  return [spare?.step && !inStatusPhase(view) ? spare : null, setSpare] as const;
 }
 
 /**
