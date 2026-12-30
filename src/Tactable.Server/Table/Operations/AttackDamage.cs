@@ -37,10 +37,10 @@ internal sealed partial class BoardActions
         FigureConditionHooks.ResolveRoll(rules, state.AttackerId, conditions, audience);
 
         if (attacker is not null && IsAttackFigure(attacker))
-            RecoverFromAttack(rules, attacker.Id, outcome, audience);
+            outcome = RecoverFromAttack(rules, attacker.Id, outcome, audience);
         var damagedFigures = new HashSet<string>();
         var damageSuffered = 0;
-        var summary = resolution.SummaryZh;
+        var summary = AttackResolver.Describe(outcome, resolution.Surges);
         if (outcome.Damage > 0)
         {
             damageSuffered = state.DamageReplacement switch
@@ -374,7 +374,7 @@ internal sealed partial class BoardActions
         return applied.ToArray();
     }
 
-    private void RecoverFromAttack(RuleBatchContext rules, string attackerId, AttackOutcome outcome, string? audience)
+    private AttackOutcome RecoverFromAttack(RuleBatchContext rules, string attackerId, AttackOutcome outcome, string? audience)
     {
         var figure = FigureDamage.RequireFigure(board, attackerId);
         var next = FigureDamage.RecoverDamage(rules, attackerId, outcome.RecoverDamage);
@@ -383,6 +383,8 @@ internal sealed partial class BoardActions
         if (next.Damage != figure.Damage || next.Strain != figure.Strain)
             rules.Log("attack.recover", $"{GroupDisplay.Figure(board, figure)} 恢复 {figure.Damage - next.Damage} 点伤害和 {figure.Strain - next.Strain} 点疲劳", audience,
                 changes: rules.TakeChanges(figure.Id));
+        // 恢复疲劳可以转为恢复伤害，结论只报实际变化。
+        return outcome with { RecoverDamage = figure.Damage - next.Damage, RecoverStrain = figure.Strain - next.Strain };
     }
 
     private int ApplyAttackStrain(RuleBatchContext rules, AttackTarget target, int amount, string? audience)

@@ -52,6 +52,13 @@ test("哪边都放不下时给出要缩到多小", () => {
   assert.equal(clearShift([20, 740, 80, 310], laptop, [dock, beat])[2], 1);
 });
 
+test("压在角上的小窗：从它下面或旁边让开，放不下时不为它缩图", () => {
+  const corner = { left: 0, right: 250, top: 20, bottom: 180 };
+  assert.deepEqual(clearShift([200, 234, 140, 174], laptop, [corner]), [0, 48, 1]);
+  assert.deepEqual(clearShift([230, 264, 100, 134], laptop, [corner]), [28, 0, 1]);
+  assert.deepEqual(clearShift([10, 750, 80, 300], laptop, [corner]), [0, 0, 1]);
+});
+
 test("跟着对方看：靠上沿的棋子头上留出冒字的高度", () => {
   // 摞三行，每行 22.4 像素；四周多留 31。
   assert.deepEqual(followShift([420, 454, 75, 109], 8, laptop, [dock, beat], 31), [0, 85, 1]);
