@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { askedGrant, extraNotes, payout } = await vite.ssrLoadModule("/src/campaign/payout.ts");
+const { askedGrant, extraNotes, tellsMore, payout } = await vite.ssrLoadModule("/src/campaign/payout.ts");
 
 const xp = (heroId, value) => ({ name: "经验值", group: heroId, value, resource: "xp", heroId });
 const credits = (value) => ({ name: "信用点", value, resource: "credits" });
@@ -87,6 +87,27 @@ test("正在分的是哪一笔：对不上问句的不摆", () => {
   assert.deepEqual(askedGrant(preview, "确认奖励「提灯」", () => "提灯"), { cardId: "lamp" });
   assert.equal(askedGrant(preview, "确认奖励「绳子」", () => "提灯"), null);
   assert.deepEqual(askedGrant({ ...preview, cardGrants: [] }, "确认奖励「100 信用点」", () => ""), { amount: "+100", label: "信用点" });
+});
+
+test("下次整备多抽的议程列给指挥官方，来由只是“额外议程牌”的不重复写", () => {
+  const agendaDrawGrants = [{ seat: "p1", amount: 1, label: "额外议程牌" }, { seat: "p1", amount: 2, label: "守住了灯塔", optional: true }];
+  const pay = payout({ before, preview: { sides: before, agendaDrawGrants } });
+  assert.deepEqual(pay.p1.map((r) => [r.draws, r.from, r.optional]), [[1, undefined, false], [2, "守住了灯塔", true]]);
+  assert.deepEqual(pay.p2, []);
+});
+
+test("奖励牌自己的说明跟着牌走；备注里只去掉这一句，旧存档没有就照文字认", () => {
+  const card = { id: "c1", cardDefId: "lamp", count: 1, seat: "p2", heroId: "a", note: "交给守灯人。" };
+  const pay = payout({ before, preview: { sides: before, cardGrants: [card, { ...card, id: "c2", heroId: "b" }] } });
+  assert.deepEqual(pay.p2.map((r) => [r.note, r.heroIds]), [["交给守灯人。", ["a", "b"]]]);
+  const notes = ["交给守灯人。", "提灯的油下一关还能用。"];
+  assert.deepEqual(extraNotes(notes, ["提灯"], ["交给守灯人。"]), [notes[1]]);
+  assert.deepEqual(extraNotes(notes, ["提灯"]), [notes[0]]);
+});
+
+test("奖励牌的说明：只讲谁拿哪张的不写，有条件、限期的才写", () => {
+  for (const note of ["获得此奖励牌。", "选一名英雄获得「提灯」。", "把这张奖励牌交给守灯人。", "英雄获得守灯人（老兵）作为盟友。"]) assert.equal(tellsMore(note), false, note);
+  for (const note of ["获得这张牌，下一关结束时弃掉。", "天亮以前只能用一次。"]) assert.equal(tellsMore(note), true, note);
 });
 
 test("备注：牌已经在账上的说明不再写，别的照留", () => {

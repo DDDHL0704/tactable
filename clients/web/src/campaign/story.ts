@@ -359,10 +359,14 @@ export type RewardPreview = {
   campaignVersion?: number;
   cardGrants?: CardGrant[] | null;
   resourceGrants?: ResourceGrant[] | null;
+  /** 下次整备多抽的议程，一笔一行；私有的已按座位过滤，没有就省略。 */
+  agendaDrawGrants?: AgendaDrawGrant[] | null;
 };
+/** label 是来由的短名，没有就省略；optional 是到时候可以不抽。 */
+export type AgendaDrawGrant = { seat: Seat; amount: number; label?: string | null; optional?: boolean | null };
 export type RewardCalculation = { text: string };
-/** deferred：选了延后，这次不入账，下一场任务结算时再出现；mayDefer：可以延后（服务器在奖励待选里给“延后”）。 */
-export type CardGrant = { id: string; cardDefId: string; count: number; seat: Seat; heroId?: string | null; chooseHero?: boolean | null; deferred?: boolean | null; mayDefer?: boolean | null; options?: string[] | null };
+/** deferred：选了延后，这次不入账，下一场任务结算时再出现；mayDefer：可以延后（服务器在奖励待选里给“延后”）；note：这张牌怎么发的说明，notes 里也有同一句，旧存档没有。 */
+export type CardGrant = { id: string; cardDefId: string; count: number; seat: Seat; heroId?: string | null; chooseHero?: boolean | null; deferred?: boolean | null; mayDefer?: boolean | null; options?: string[] | null; note?: string | null };
 /** label 是这项奖励的叫法（如“补给箱”）；editable 的金额结算时可以改，用 resourceAmounts 提交。 */
 export type ResourceGrant = {
   id: string;
