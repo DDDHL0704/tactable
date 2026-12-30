@@ -96,6 +96,8 @@ body {
   background: var(--bg);
   color: var(--text);
   font: 14px/1.45 var(--font-ui);
+  /* 汉字挨着数字、字母时留一条细缝：战报里的“步兵 2开始行动”读得清。 */
+  text-autospace: normal;
 }
 
 .p1 {
