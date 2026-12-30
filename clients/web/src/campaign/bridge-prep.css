@@ -500,6 +500,8 @@
     flex: none;
   }
   .up-own li.fresh {
+    /* 放大时往左撑：往右会把这一排撑出滚动条，闪一下。 */
+    transform-origin: 100% 50%;
     animation: own-drop 0.24s cubic-bezier(0.3, 0.7, 0.3, 1);
   }
   .up-own button {
@@ -558,7 +560,7 @@
     min-height: 0;
     margin: 0;
     padding: 0;
-    overflow-y: auto;
+    overflow: hidden auto;
     scrollbar-width: none;
     list-style: none;
   }
