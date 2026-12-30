@@ -19,7 +19,7 @@ const vite = await createServer({
 after(() => vite.close());
 // 进房键上写什么要看本机读没读过简报。
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-const { MissionPick, overloaded, wire } = await vite.ssrLoadModule("/src/campaign/MissionPick.tsx");
+const { MissionPick, fitTrail, goKey, overloaded, promptRest, wire } = await vite.ssrLoadModule("/src/campaign/MissionPick.tsx");
 const { nextStep } = await vite.ssrLoadModule("/src/campaign/nextStep.ts");
 const { sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, samplePlot, samplePlotStory, sampleReserveStory, storybooks, storyPackage } = await vite.ssrLoadModule("/src/campaign/storyFixture.ts");
 
@@ -36,6 +36,8 @@ const page = (progress, more = {}) =>
   );
 const text = (html) => html.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
 const call = (html) => /<header class="pg-line[^"]*"[^>]*><strong>(.*?)<\/strong>/.exec(html)[1];
+/** 顶上第二行，没有就是 undefined。 */
+const act = (html) => /<header class="pg-line[^"]*"[^>]*><strong>.*?<\/strong><span>(.*?)<\/span>/.exec(html)?.[1];
 /** 底座上的键：名字，按不了的加 ×，这一步该按的加 *。 */
 const keys = (html) =>
   [...(html.split('class="pg-dock"')[1] ?? "").matchAll(/<button([^>]*)><span>(.*?)<\/span>(?:<small>(.*?)<\/small>)?/g)].map(
@@ -45,12 +47,13 @@ const keys = (html) =>
 test("轮到自己选：还没点时主键是灰的，几张牌都摆着；对方只能看，没有主键", () => {
   const mine = page({ ...sampleChoiceStory, you: "p2" });
   assert.equal(call(mine), "轮到你选下一关");
-  assert.deepEqual(keys(mine), ["登记翻开的", "×先选一张任务牌"]);
+  assert.equal(act(mine), undefined);
+  assert.deepEqual(keys(mine), ["支线牌堆（登记翻开的）", "×先选一张任务牌"]);
   assert.equal(mine.split("data-goal=").length - 1, 2);
   const other = page({ ...sampleChoiceStory, you: "p1" });
   assert.equal(call(other), "等游击队选下一关");
   assert.match(other, /pg-line wait/);
-  assert.deepEqual(keys(other), ["登记翻开的"]);
+  assert.deepEqual(keys(other), ["支线牌堆（登记翻开的）"]);
   // 有牌堆的存档候选由牌堆定，不登记，换成看牌堆。
   assert.deepEqual(keys(page({ ...sampleChoiceStory, you: "p1" }, { pile: { left: 10, view: null } })), ["支线牌堆（剩 10 张）"]);
 });
@@ -70,7 +73,9 @@ test("只有一关：直接摆开，主键就是出发；带多了、内容包�
 test("当场定下一关：只认本席收到的选项，跳过也在", () => {
   const html = page(sampleReserveStory("p2"));
   assert.equal(call(html), "现在定下一关");
-  assert.match(html, /请选择要插入的任务，或跳过/);
+  // 服务器的提示和顶上那句一个意思就不写，只留新的。
+  assert.equal(act(html), undefined);
+  assert.equal(promptRest("请选择下一张剧情任务，选定后不能更改"), "选定后不能更改");
   assert.deepEqual(keys(html), ["跳过", "×先选一张任务牌"]);
   assert.deepEqual([...html.matchAll(/data-goal="([^"]+)"/g)].map((m) => m[1]), ["broken-bridge", "lighthouse"]);
 });
@@ -101,6 +106,33 @@ test("有任务在打：写正在打哪一关，主键是进房，旁边能放�
   assert.deepEqual(keys(html), ["放弃", "*进房"]);
 });
 
+test("选中的那关自己能不能出发：归对方出发的写由谁，带多了、没有地图各写原因", () => {
+  const goal = { name: "盐仓暗哨", ready: true };
+  const at = { solo: false, reserve: false, by: null, over: [] };
+  assert.deepEqual(goKey(goal, at), { label: "出发去「盐仓暗哨」" });
+  assert.deepEqual(goKey(goal, { ...at, by: "游击队" }), { label: "出发去「盐仓暗哨」", note: "由游击队出发", off: true });
+  assert.deepEqual(goKey(goal, { ...at, over: ["码头工"] }), { label: "出发去「盐仓暗哨」", note: "先把带多的物品放下", off: true });
+  assert.equal(goKey({ ...goal, ready: false }, at).off, true);
+  assert.deepEqual(goKey(goal, { ...at, reserve: true, by: "游击队" }), { label: "就定「盐仓暗哨」" });
+  // 指挥官方选关时，议程支线仍归英雄方；别的关归选的一方。
+  const step = nextStep(book, { ...samplePlotStory, choicesBy: "p1", you: "p1" }, {});
+  assert.deepEqual([step.opens("side-1"), step.opener("side-1")], [false, "p2"]);
+  assert.deepEqual([step.opens("old-store"), step.opener("old-store")], [true, "p1"]);
+});
+
+test("议程支线开了房，两席都还看得到那张牌；只有自己看得到的不摆", () => {
+  // 房一开，服务器不再把它列进 agendaSideMissionIds。
+  const open = { ...samplePlotStory, active: "side-1", next: [], choicesBy: null, agendaSideMissionIds: null };
+  for (const you of ["p1", "p2"]) {
+    const html = page({ ...open, you }, { activeRoomId: "r", owned: [samplePlot.owned], cards: [samplePlot.card] });
+    assert.match(html, /新来的不看海，只看路/);
+    assert.match(html, /守备军的议程支线/);
+    // 已经在打了，不再写“先打别的”。
+    assert.doesNotMatch(html, /先打别的支线/);
+  }
+  assert.doesNotMatch(page({ ...open, you: "p1" }, { activeRoomId: "r", owned: [{ ...samplePlot.owned, visibility: "owner" }], cards: [samplePlot.card] }), /新来的不看海/);
+});
+
 test("选它对指挥官方的影响：威胁任务交回哪张牌，另打支线让对方拿到什么；议程看不见就不写", () => {
   const threat = { ...book, preparation: { decks: [], sideDeck: { personal: [], chosen: [], random: [], chooseCount: 0, randomCount: 0, drawAfterFirst: 1, drawAfterSide: 1, threat: { cards: [{ cardDefId: "m-fog-yard", missionId: "fog-yard", rewardCardDefId: "c-rush" }], drawAfterFirst: 1 } } } };
   assert.match(page({ ...sampleChoiceStory, next: ["fog-yard"], you: "p2" }, { book: threat }), /打完这关，守备军交回「快速推进」/);
@@ -111,13 +143,23 @@ test("选它对指挥官方的影响：威胁任务交回哪张牌，另打支�
   assert.doesNotMatch(plot([{ ...samplePlot.owned, visibility: "owner" }]), /火力压制/);
 });
 
-test("路过的几站：最近四站，谁赢的写在提示里；候选多了排成短名单，不画缠在一起的线", () => {
+test("走过的路：摆得下就全摆，摆不下只留最近几站，前面收成一个能点开的“前 N 关”", () => {
+  // 每站 80 加四个字 60；“前 N 关”自己也占一格。
+  const names = ["码头夜袭", "旧仓库的", "雾中货场", "断桥之夜"];
+  assert.equal(fitTrail(names, 560, 15, 80), 4);
+  assert.equal(fitTrail(names, 559, 15, 80), 3);
+  assert.equal(fitTrail(names, 300, 15, 80), 1);
+  assert.equal(fitTrail(names, 0, 15, 80), 0);
+  assert.equal(fitTrail([], 0, 15, 80), 0);
   const played = ["night-dock", "old-store", "fog-yard", "broken-bridge", "lighthouse"].map((missionId, i) => ({ missionId, winner: i % 2 ? "p1" : "p2", status: "settled" }));
   const html = page({ ...sampleCampaignStory, played, next: ["side-1"] });
   const route = html.slice(html.indexOf("pick-route"), html.indexOf("</ol>"));
-  assert.equal(route.split("<li").length - 1, 5);
+  assert.match(text(route), /前 1 关/);
   assert.doesNotMatch(route, /码头夜袭/);
   assert.match(route, /title="守备军胜"/);
+});
+
+test("候选多了排成短名单", () => {
   assert.match(page({ ...sampleCrowdedStory, you: "p2" }), /pick-cards long/);
 });
 

@@ -10,7 +10,7 @@ import { useDismiss } from "../ui/dismiss";
 import { roomEntry } from "./activeChoices";
 import { CardArt } from "./CardRack";
 import { missionCard, type MissionCard } from "./MissionFace";
-import { nextStep } from "./nextStep";
+import { DROPPED, nextStep } from "./nextStep";
 import { PageKey, PageShell } from "./PageShell";
 import { cardIndex, heroName, type editLoadout } from "./Preparation";
 import { reserving, sideName, type CampaignHero, type CampaignStory, type OwnedCard, type Storybook } from "./story";
@@ -23,8 +23,6 @@ export type Goal = { id: string; name: string; orig?: string; card: MissionCard 
 
 /** 牌多到两排摆不下，改成一条条的短名单。 */
 const LONG = 8;
-/** 上面那一行最多摆几站走过的，窄的时候样式里再收。 */
-const TRAIL = 4;
 /** 线在牌顶上面多高的地方横过去：两排牌之间的缝也够它走。 */
 const DROP = 11;
 
@@ -41,6 +39,29 @@ export function wire(from: { x: number; y: number }, to: { x: number; y: number 
   const s = Math.sign(across);
   return `M${x0} ${y0}V${lane - cut}L${x0 + s * cut} ${lane}H${x1 - s * cut}L${x1} ${lane + cut}V${y1}`;
 }
+
+/** 走过的几站从最近的往前数，free 这么宽摆得下几站；摆不下的收成“前 N 关”，它自己也占一格。stop 是名字以外的圆点和连线。 */
+export function fitTrail(names: string[], free: number, px: number, stop: number): number {
+  const wide = (s: string) => stop + [...s].reduce((n, c) => n + (c > "\u00ff" ? px : px * 0.6), 0);
+  let left = free;
+  for (let i = names.length - 1; i >= 0; i--) {
+    left -= wide(names[i]);
+    if (left < (i ? wide(`前 ${i} 关`) : 0)) return names.length - 1 - i;
+  }
+  return names.length;
+}
+
+/** 选中一关以后主键写什么。by 是这一关归别人出发时那一方的名字。 */
+export function goKey(sel: Pick<Goal, "name" | "ready">, at: { solo: boolean; reserve: boolean; by: string | null; over: string[] }): { label: string; note?: string; off?: boolean } {
+  if (at.reserve) return { label: `就定「${sel.name}」` };
+  if (!sel.ready) return { label: `去不了「${sel.name}」`, note: "内容包里没有这一关的地图", off: true };
+  const label = at.solo ? "出发" : `出发去「${sel.name}」`;
+  if (at.by) return { label, note: `由${at.by}出发`, off: true };
+  return at.over.length ? { label, note: "先把带多的物品放下", off: true } : { label };
+}
+
+/** 服务器的提示里，“请选择……”“或跳过”顶上那句和底座的键已经说了，只留别的，比如选定后不能更改。 */
+export const promptRest = (prompt: string) => prompt.split(/[，。]/).filter((s) => s && !/^(请选择|或跳过)/.test(s)).join("，");
 
 /** 谁带多了：超过上限的方案开不了任务，在出发键上先说。和关前整理那一栏同一个算法。 */
 export function overloaded(edit: ReturnType<typeof editLoadout>, heroes: CampaignHero[]): string[] {
@@ -86,6 +107,30 @@ function useWires(room: RefObject<HTMLDivElement | null>, watch: string) {
     return () => ro.disconnect();
   }, [room, watch]);
   return wires;
+}
+
+/** 上面那一行摆得下几站。右边大屏要占的地方先留出来，点开牌时这一行不变。 */
+function useTrail(room: RefObject<HTMLDivElement | null>, played: string[], rest: string[], beside: boolean) {
+  const [n, setN] = useState(4);
+  const names = played.join("\n");
+  const tail = rest.join("\n");
+  useLayoutEffect(() => {
+    const el = room.current!;
+    const fit = () => {
+      const css = getComputedStyle(el);
+      const size = (name: string) => parseFloat(css.getPropertyValue(name)) || 0;
+      const px = parseFloat(getComputedStyle(el.querySelector(".pick-route")!).fontSize);
+      const stop = size("--stop");
+      const taken = tail.split("\n").reduce((sum, s) => sum + stop + s.length * px, 0);
+      const free = el.clientWidth - size("padding-left") - size("padding-right") - (beside ? size("--big-w") + size("--gap") : 0) - taken;
+      setN(fitTrail(names ? names.split("\n") : [], free, px, stop));
+    };
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    fit();
+    return () => ro.disconnect();
+  }, [room, names, tail, beside]);
+  return n;
 }
 
 /** 牌上的画：原牌上面三成是画，下面是外文，只截画；议程牌的画上沿还压着一条外文，截得更靠里。开场和强制任务没有牌，用这一关的地图；再没有就写头一个字。 */
@@ -199,6 +244,8 @@ export function MissionPick(props: Props) {
   const { book, progress, pkg, owned, activeRoomId, choosing, busy, error, hold, pile, gear, paused, tools } = props;
   const { you } = progress;
   const { armed, press } = useArm();
+  // 放弃的后果有一行字要读，等久一点。
+  const leave = useArm(undefined, 6000);
   const step = nextStep(book, progress, { activeRoomId, hold, sideDeck: Boolean(pile) });
   // 当场定下一关：只认本席收到的选项，任务以外的（跳过）照样给键。
   const options = !activeRoomId && reserving(progress) ? (progress.choice?.options ?? []) : [];
@@ -211,12 +258,12 @@ export function MissionPick(props: Props) {
   const [marks, setMarks] = useState<ReadonlySet<string> | null>(null);
   const [zoom, setZoom] = useState<CardDef | null>(null);
   const [piling, setPiling] = useState(false);
+  const [past, setPast] = useState(false);
   const [going, setGoing] = useState(false);
   const solo = goals.length === 1;
   const sel = solo ? goals[0] : (goals.find((g) => g.id === pick) ?? null);
   const narrow = usePhone();
   const room = useRef<HTMLDivElement>(null);
-  const wires = useWires(room, `${key}|${sel?.id}|${narrow}`);
   // 手机上摊开的那段要是在底座下面，滚上来。
   useLayoutEffect(() => {
     if (narrow && pick) room.current?.querySelector(".pick-under")?.scrollIntoView({ block: "nearest" });
@@ -225,6 +272,9 @@ export function MissionPick(props: Props) {
   const mine = reserve.length > 0 || goals.some((g) => step.opens(g.id));
   const over = gear?.over ?? [];
   const later = progress.reservedMissionId && progress.reservedMissionId !== progress.active && !progress.next.includes(progress.reservedMissionId) ? progress.reservedMissionId : null;
+  const kept = useTrail(room, progress.played.map((p) => titleOf(p.missionId)), ["现在", ...(later ? [titleOf(later)] : [])], !solo && !narrow);
+  const folded = Math.max(0, progress.played.length - kept);
+  const wires = useWires(room, `${key}|${sel?.id}|${narrow}|${folded}`);
   const long = goals.length > LONG;
   const cols = goals.length <= 4 ? goals.length : Math.ceil(goals.length / 2);
   const onPick = useMemo(
@@ -267,12 +317,14 @@ export function MissionPick(props: Props) {
           {lit && going && busy && <path className="run" pathLength={1} d={lit.d} />}
         </svg>
         <ol className="pick-route">
-          {progress.played.slice(-TRAIL).map((p, i) => (
-            <li key={i} className={p.status === "abandoned" ? "left" : p.winner ? `won ${p.winner}` : undefined} title={p.status === "abandoned" ? "放弃" : p.winner ? `${sideName(book, p.winner)}胜` : undefined}>
-              <i>{p.status === "settled" && p.winner && <Emblem book={book} seat={p.winner} className="pick-emblem" />}</i>
-              <span>{titleOf(p.missionId)}</span>
+          {folded > 0 && (
+            <li className="before">
+              <button type="button" onClick={() => setPast(true)}>
+                {`前 ${folded} 关`}
+              </button>
             </li>
-          ))}
+          )}
+          {progress.played.slice(folded).map((p, i) => stop(p, i))}
           <li className="here">
             <i />
             <span>现在</span>
@@ -320,8 +372,27 @@ export function MissionPick(props: Props) {
           {pile.view}
         </Cover>
       )}
+      {past && (
+        <Cover className="pick-pile" onClose={() => setPast(false)}>
+          <ol className="pick-past" style={{ "--rows": progress.played.length > LONG ? Math.ceil(progress.played.length / 2) : progress.played.length } as CSSProperties}>
+            {progress.played.map((p, i) => stop(p, i, true))}
+          </ol>
+        </Cover>
+      )}
     </PageShell>
   );
+
+  /** 走过的一站：胜方的徽记和名字；展开的单子里再写谁赢的。 */
+  function stop(p: CampaignStory["played"][number], at: number, full?: boolean) {
+    const end = p.status === "abandoned" ? "放弃" : p.winner ? `${sideName(book, p.winner)}胜` : undefined;
+    return (
+      <li key={at} className={p.status === "abandoned" ? "left" : p.winner ? `won ${p.winner}` : undefined} title={full ? undefined : end}>
+        <i>{p.status === "settled" && p.winner && <Emblem book={book} seat={p.winner} className="pick-emblem" />}</i>
+        <span>{titleOf(p.missionId)}</span>
+        {full && <em>{end}</em>}
+      </li>
+    );
+  }
 
   function titleOf(id: string) {
     const s = pkg?.scenarios.find((x) => x.id === book.missions.find((m) => m.id === id)?.scenarioId);
@@ -333,7 +404,10 @@ export function MissionPick(props: Props) {
     const cards = cardIndex(pkg?.cards);
     const units = pkg?.units ?? [];
     const plots = owned.flatMap((o) => (o.visibility === "all" ? (cards.get(o.cardDefId) ?? []) : []));
-    const faceOf = (id: string) => missionCard(book, id, step.agendas.has(id) || step.kind(id) === "forced", cards, units, plots);
+    // 房一开，服务器就不再把这关列进议程支线；桌上摆着的那张议程还在，照它认。
+    const laid = new Set(plots.flatMap((c) => c.preparation?.missionId ?? []));
+    const agenda = (id: string) => step.agendas.has(id) || laid.has(id);
+    const faceOf = (id: string) => missionCard(book, id, agenda(id) || step.kind(id) === "forced", cards, units, plots);
     const foe = sideName(book, "p1");
     // 议程支线摆着没打，英雄方打完别的支线，指挥官方就拿走这张议程的奖励。
     const lost = (id: string) => (step.kind(id) === "side" ? [...step.agendas].flatMap((a) => (a === id ? [] : (faceOf(a)?.elsewhere ?? []))).join("") : "");
@@ -350,12 +424,12 @@ export function MissionPick(props: Props) {
         map: pkg?.maps.find((m) => m.id === scenario?.mapId),
         whose: card?.hero
           ? { label: `${card.hero}的个人支线`, image: units.find((u) => u.id === heroDef)?.image }
-          : step.agendas.has(id)
+          : agenda(id) && step.kind(id) !== "forced"
             ? { label: `${foe}的议程支线`, image: book.sides.p1.emblem, foe: true }
             : undefined,
         stakes: [
           ...(card?.held ? [`打完这关，${foe}交回${card.held}`] : []),
-          ...(card?.elsewhere ? [`先打别的支线，${foe}就得到${card.elsewhere}`] : []),
+          ...(card?.elsewhere && !activeRoomId ? [`先打别的支线，${foe}就得到${card.elsewhere}`] : []),
           ...(gain ? [`打这关，${foe}就得到${gain}`] : []),
         ],
         ready: Boolean(scenario),
@@ -365,8 +439,8 @@ export function MissionPick(props: Props) {
 
   /** 最上面那句：轮到谁、做什么。 */
   function said(): { call: string; act?: string | null; wait?: boolean } {
-    if (activeRoomId) return { call: solo ? `正在打「${sel!.name}」` : "任务进行中" };
-    if (reserve.length) return { call: "现在定下一关", act: progress.choice?.prompt };
+    if (activeRoomId) return { call: solo ? `正在打「${sel!.name}」` : "任务进行中", act: leave.armed && DROPPED };
+    if (reserve.length) return { call: "现在定下一关", act: promptRest(progress.choice?.prompt ?? "") };
     if (typeof hold === "string") return { call: hold, wait: true };
     if (marks) return { call: "登记翻开的支线", act: "只点桌上翻开的那几张" };
     const other = step.chooser && step.chooser !== you ? sideName(book, step.chooser) : null;
@@ -377,15 +451,15 @@ export function MissionPick(props: Props) {
     }
     if (other) return { call: `等${other}选下一关`, wait: true };
     if (solo) return { call: "可以出发了" };
-    return { call: "轮到你选下一关", act: goals.every((g) => step.kind(g.id) === "side") ? "选一关支线" : "选一关任务" };
+    return { call: "轮到你选下一关" };
   }
 
   /** 底座左边的小键：不是每次都有，都不是这一步该按的。 */
   function small(): ReactNode[] {
     const list: ReactNode[] = [];
-    const add = (id: string, label: string, act: () => void, more: { note?: string; go?: boolean; idle?: boolean } = {}) =>
+    const add = (id: string, label: string, act: () => void, more: { note?: string; go?: boolean; idle?: boolean; className?: string } = {}) =>
       list.push(
-        <PageKey key={id} note={more.note} go={more.go} disabled={!more.idle && busy} onClick={act}>
+        <PageKey key={id} className={more.className} note={more.note} go={more.go} disabled={!more.idle && busy} onClick={act}>
           {label}
         </PageKey>,
       );
@@ -393,12 +467,13 @@ export function MissionPick(props: Props) {
       add("cancel", "取消", () => setMarks(null));
       return list;
     }
-    if (activeRoomId) add("abandon", "放弃", props.onAbandon);
+    if (activeRoomId) add("abandon", leave.armed ? "再点一次放弃" : "放弃", () => leave.press("abandon", props.onAbandon), { className: leave.armed ? "pick-drop sure" : "pick-drop" });
     if (paused && you === "p1") add("undo", "撤销购买", props.onUndo);
     if (gear && !activeRoomId && !reserve.length) add("gear", "整理物品", props.onAside, { note: over.length ? `${over.join("、")}带多了` : undefined, go: over.length > 0, idle: true });
     if (pile) add("pile", "支线牌堆", () => setPiling(true), { note: `剩 ${pile.left} 张`, idle: true });
-    if (step.canRegister) add("mark", "登记翻开的", () => (setPick(null), setMarks(new Set())), { idle: true });
-    if (step.canWiden && goals.length > 0) add("widen", "放宽回全部", () => props.onChoices([]));
+    // 没有电子牌堆的书，桌上翻开了哪几张要登记；和看牌堆同一个键，两样不会同时有。
+    if (step.canRegister) add("mark", "支线牌堆", () => (setPick(null), setMarks(new Set())), { note: "登记翻开的", idle: true });
+    if (step.canWiden && goals.length > 0) add("widen", "支线牌堆", () => props.onChoices([]), { note: "放宽回全部" });
     // 跳过收不回来，点两下。没有别的能按时它就是主键，见 big。
     if (goals.length > 0) {
       for (const o of options.filter((x) => !reserve.includes(x))) add(o.id, armed === o.id ? "再点一次" : o.label, () => press(o.id, () => props.onChoose(o.id)));
@@ -427,9 +502,9 @@ export function MissionPick(props: Props) {
       if (reserve.length) props.onChoose(`mission:${sel.id}`);
       else props.onStart(sel.id);
     };
-    if (reserve.length) return main(`就定「${sel.name}」`, depart);
-    if (!sel.ready) return main(`去不了「${sel.name}」`, () => {}, { off: true, note: "内容包里没有这一关的地图" });
-    return main(solo ? "出发" : `出发去「${sel.name}」`, depart, { off: over.length > 0, note: over.length ? "先把带多的物品放下" : null });
+    const opener = step.opener(sel.id);
+    const { label, ...more } = goKey(sel, { solo, reserve: reserve.length > 0, by: step.opens(sel.id) || !opener ? null : sideName(book, opener), over });
+    return main(label, depart, more);
   }
 }
 

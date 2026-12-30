@@ -25,6 +25,8 @@
     --big-w: 390px;
     --gap: 30px;
     --between: 24px;
+    /* 路上一站名字以外的宽：圆点、连线和缝，算摆得下几站时用。 */
+    --stop: 95px;
     /* 牌的宽按右边大屏已经摆出来时算：点开第一张，牌只是挪个位置，不跟着变小。 */
     --card-w: min(330px, (100vw - 2 * var(--pg-edge) - var(--big-w) - var(--gap) - (var(--cols) - 1) * var(--between)) / var(--cols));
     position: relative;
@@ -69,7 +71,23 @@
     margin: 0 3px 0 12px;
     background: #6f8d99;
   }
-  .pick-route i {
+  .pick-route button {
+    padding: 1px 11px;
+    border: 1px solid var(--glass-line);
+    border-radius: 6px;
+    font-size: inherit;
+    line-height: inherit;
+    color: var(--text);
+    background: var(--glass-soft);
+  }
+  .pick-route button:hover {
+    border-color: var(--sky);
+  }
+  .pick-route button:focus-visible {
+    outline: 3px solid var(--sky);
+    outline-offset: 3px;
+  }
+  :is(.pick-route, .pick-past) i {
     flex: none;
     display: grid;
     place-items: center;
@@ -79,20 +97,20 @@
     background: #46606b;
     box-shadow: 0 0 0 2px var(--cut), 0 0 0 4px #6f8d99;
   }
-  .pick-route .won i {
+  :is(.pick-route, .pick-past) .won i {
     background: color-mix(in srgb, var(--won) 72%, #10181b);
     box-shadow: 0 0 0 2px var(--cut), 0 0 0 4px color-mix(in srgb, var(--won) 70%, #fff);
   }
-  .pick-route .p1 {
+  :is(.pick-route, .pick-past) .p1 {
     --won: var(--p1);
   }
-  .pick-route .p2 {
+  :is(.pick-route, .pick-past) .p2 {
     --won: var(--p2);
   }
-  .pick-route .left {
+  :is(.pick-route, .pick-past) .left span {
     text-decoration: line-through;
   }
-  .pick-route .left i {
+  :is(.pick-route, .pick-past) .left i {
     background: none;
   }
   .pick-emblem {
@@ -229,6 +247,10 @@
     flex: 0 1 47%;
     min-height: 44px;
     aspect-ratio: auto;
+  }
+  /* 地图上没有板块的空格露出这层底，压到和屏一样暗。 */
+  .pick-scene:has(svg) {
+    background: var(--well);
   }
   .pick-scene svg {
     display: block;
@@ -527,6 +549,23 @@
     overflow-wrap: anywhere;
   }
 
+  /* 第二行只在有新信息时才有，位置先留着，下面的牌不跟着跳。 */
+  .pick .pg-line {
+    min-height: 86px;
+    align-content: start;
+  }
+
+  /* 放弃收不回来，和旁边的键不是一个颜色；点了第一下整个变红。 */
+  .pick-drop {
+    width: 148px;
+    color: #8d1f10;
+  }
+  .pick-drop.sure {
+    color: #fff;
+    background: linear-gradient(#f0604a, #c5301c 62%, #9f2212);
+    box-shadow: var(--bezel), inset 0 1px 0 #ffb9ad, inset 0 -5px 7px rgba(80, 12, 4, 0.4);
+  }
+
   /* 点开的原牌：旁边摆中文全文。 */
   .pick-zoom {
     background: rgba(5, 9, 11, 0.94);
@@ -564,6 +603,39 @@
     border-radius: 9px;
     background: var(--glass);
     box-shadow: var(--shell);
+  }
+  .pick-past {
+    display: grid;
+    grid-template: repeat(var(--rows), auto) / none;
+    grid-auto-flow: column;
+    gap: 14px 40px;
+    max-width: 100%;
+    max-height: 100%;
+    margin: 0;
+    padding: 26px 32px;
+    list-style: none;
+    font-size: 17px;
+    border-radius: 9px;
+    color: var(--lit);
+    background: var(--glass);
+    box-shadow: var(--shell);
+  }
+  .pick-past .pick-emblem {
+    width: 18px;
+    height: 18px;
+    border-radius: 0;
+  }
+  .pick-past li {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+  }
+  .pick-past em {
+    margin-left: auto;
+    padding-left: 18px;
+    font-style: normal;
+    font-size: 15px;
+    color: var(--text-2);
   }
   .pick-pile :is(.sd-pile, .sd-card) {
     width: 150px;
@@ -608,8 +680,8 @@
     .pick-route {
       font-size: 14px;
     }
-    .pick-route li:nth-last-child(n + 5) {
-      display: none;
+    .pick .pg-line {
+      min-height: 70px;
     }
     .pick-cards {
       row-gap: 26px;
@@ -658,18 +730,19 @@
     }
     .pick-room {
       --between: 12px;
+      --stop: 66px;
       display: flex;
       flex-direction: column;
       gap: 24px;
       padding: 4px var(--pg-edge) 18px;
       transition: none;
     }
-    /* 只留最近两站和“现在”。 */
-    .pick-route li:nth-last-child(n + 4) {
-      display: none;
+    .pick .pg-line {
+      min-height: 0;
     }
-    .pick-route li:nth-last-child(3)::before {
-      display: none;
+    .pick-route button {
+      min-height: 44px;
+      margin-block: -4px;
     }
     .pick-route li {
       min-width: 0;
@@ -815,6 +888,21 @@
     }
     .pick .pg-plate:has(.pg-key:nth-child(3)) > .pick-go {
       flex: 1 0 100%;
+    }
+    /* 放弃离主键远一点，免得按错。 */
+    .pick .pg-plate:has(.pick-drop) {
+      gap: 24px 40px;
+    }
+    .pick-drop {
+      width: 122px;
+    }
+    .pick-past {
+      grid-template: none;
+      grid-auto-flow: row;
+      gap: 13px;
+      overflow-y: auto;
+      padding: 20px 18px;
+      font-size: 16px;
     }
     .pick-zoom {
       grid-auto-flow: row;

@@ -3,6 +3,9 @@
 import type { Seat } from "../api/types";
 import type { CampaignStory, StoryMissionKind, Storybook } from "./story";
 
+/** 放弃任务的后果，旧页面的确认框和选关屏写同一句。 */
+export const DROPPED = "房间会归档，战役资源和牌退回任务开始时，带理由的手动修正保留";
+
 export type NextStep = {
   kind: (missionId: string) => StoryMissionKind;
   /** 议程加进来的支线：不是翻出来的牌，不登记，只有英雄方能开。 */
@@ -19,6 +22,8 @@ export type NextStep = {
   /** 轮到这一席开任务（议程支线另算，见 opens）。 */
   mayStart: boolean;
   opens: (missionId: string) => boolean;
+  /** 这一关归哪一方出发；谁都能开时是空的。 */
+  opener: (missionId: string) => Seat | null;
   /** 选关这一步一关能打的都没有，也没登记过：只能跳过。 */
   stuck: boolean;
   canRegister: boolean;
@@ -49,6 +54,7 @@ export function nextStep(book: Storybook, progress: CampaignStory, at: { activeR
     finished: idle && !chooser && !claiming && next.length === 0 && progress.played.some((p) => p.status === "settled"),
     mayStart,
     opens: (id) => (agendas.has(id) ? you === "p2" && !at.hold : mayStart),
+    opener: (id) => (agendas.has(id) ? "p2" : chooser),
     stuck: idle && Boolean(chooser) && next.length === 0 && !registered,
     // 登记和放宽都是选关这一步、没有进行中的任务时，任一方都能做。
     // 登记只用于支线选关；主线选关的候选全是主线，书上没有翻牌这一步。

@@ -10,6 +10,7 @@ import { boughtItemsThisRound, cardIndex, discountedBuys, editLoadout, EffectCho
 import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
 import { MissionPicks } from "./MissionFace";
 import { MissionPick, overloaded } from "./MissionPick";
+import { DROPPED } from "./nextStep";
 import { Journey, Sides } from "./StoryCampaign";
 import { Paras, skin, SkipTale, useSeatPalette } from "./StoryParts";
 import { bookName, earnedLines, linkedMissions, reserving, sideName, storyZh, type MissionLoadout, type SkippedStep, type Storybook } from "./story";
@@ -511,14 +512,13 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
     const sid = book?.missions.find((m) => m.id === missionId)?.scenarioId;
     if (sid) void start(sid, missionId);
   };
-  const abandon = () => {
-    // 后端 #580：任务里得到的战役资源和牌退回开局，带理由的手动修正保留。
-    if (!confirm("放弃这次任务？房间会归档，战役资源和牌退回任务开始时，带理由的手动修正保留。")) return;
+  // 后端 #580：任务里得到的战役资源和牌退回开局，带理由的手动修正保留。
+  const drop = () =>
     void guard(async () => {
       await api.archiveRoom(campaign.activeRoomId!);
       adopt(await api.campaign(campaign.id));
     });
-  };
+  const abandon = () => confirm(`放弃这次任务？${DROPPED}。`) && drop();
   // 跳过失败（409 流程已推进、有房间在打、强制任务没清完；403 座位不对）：提示后端的原话，再按最新存档重画。
   const skip = (stepId: string) =>
     campaign.story?.choice?.options?.some((o) => o.id === "skip") ? choose("skip") : void guard(async () => {
@@ -680,7 +680,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
           tools={<MuteButton />}
           onStart={startMission}
           onChoose={choose}
-          onAbandon={abandon}
+          onAbandon={drop}
           onChoices={registerChoices}
           onSkip={skip}
           onUndo={() => void prepare("undo")}

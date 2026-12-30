@@ -40,6 +40,8 @@ import { Shop } from "./Shop";
 //   choice=main  主线两选一，牌面是书里标的
 //   choice=reserve  打完一关当场定下一关：英雄方选，指挥官方在等
 //   choice=started  英雄方已经开了其中一个支线，候选撤下
+//   choice=plotted  上面那关议程支线已经开了房
+//   past=9  前面已经打过九关，看路怎么收
 //   choice=plot / threat / forced / skip / stuck / editing  多一关议程支线、有一关是威胁任务、强制任务、能跳过、没有能打的、英雄在整理物品
 //   gear=1 / over  关前能整理物品 / 有人带多了（只有选关屏用）
 //   以上地址另带 ?pages=bridge 看“指挥舱”的选关屏
@@ -152,7 +154,8 @@ export function StoryGallery() {
   const deckMode = q.get("deck");
   const reserve = q.get("choice") === "reserve";
   const choice = q.get("choice");
-  const started = q.get("choice") === "started";
+  const plotted = choice === "plotted";
+  const started = choice === "started" || plotted;
   const choiceBase =
     deckMode === "pre" || deckMode === "choose"
       ? { ...sampleCampaignStory, played: [], next: [sampleCampaignStory.played[0].missionId] }
@@ -165,7 +168,7 @@ export function StoryGallery() {
             : reserve
               ? sampleReserveStory(seat)
               : started
-                ? { ...sampleChoiceStory, active: "fog-yard", next: [], choicesBy: null }
+                ? { ...sampleChoiceStory, active: plotted ? "side-1" : "fog-yard", next: [], choicesBy: null }
                 : choice === "plot"
                   ? samplePlotStory
                   : choice === "forced"
@@ -224,6 +227,10 @@ export function StoryGallery() {
     sides: { p1: side("p1", "1"), p2: side("p2", "2") },
     background: q.get("bg"),
     missions: real ? base.missions.map((m, i) => ({ ...m, scenarioId: picks[i % picks.length].id })) : (reserve || q.get("choice") === "main" ? linkedBook : base).missions,
+  };
+  const walked = Number(q.get("past"));
+  const past = walked > 0 && {
+    played: Array.from({ length: walked }, (_, i) => ({ missionId: book.missions[i % 5].id, winner: (i % 3 ? "p2" : "p1") as Seat, status: i === 3 ? ("abandoned" as const) : ("settled" as const) })),
   };
   const books = [book, ...storybooks.slice(1)];
 
@@ -313,9 +320,9 @@ export function StoryGallery() {
             <MissionPick
               key={`${choice}${progress.next.join()}`}
               book={{ ...book, missions: choice === "forced" ? book.missions.map((m) => (m.id === "side-2" ? { ...m, kind: "forced" as const } : m)) : book.missions, preparation: { decks: [], sideDeck: sdConfig } }}
-              progress={{ ...progress, you: seat }}
-              pkg={choice === "plot" ? { ...pkg, cards: [...pkg.cards, samplePlot.card] } : pkg}
-              owned={choice === "plot" ? [samplePlot.owned] : []}
+              progress={{ ...progress, ...past, you: seat }}
+              pkg={choice?.startsWith("plot") ? { ...pkg, cards: [...pkg.cards, samplePlot.card] } : pkg}
+              owned={choice?.startsWith("plot") ? [samplePlot.owned] : []}
               activeRoomId={started ? "fixture" : null}
               busy={false}
               hold={choice === "editing" && seat === "p1" ? "英雄正在整理装备" : null}
