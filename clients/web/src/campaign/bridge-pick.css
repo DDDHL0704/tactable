@@ -866,6 +866,11 @@
       border-radius: 0;
       box-shadow: none;
     }
+    /* 议程牌上沿的外文横幅裁在外面，和 .plot 一个截法。 */
+    .solo .pick-face.agenda img {
+      width: max(110%, 533px);
+      margin-top: calc(max(110%, 533px) * -0.128);
+    }
     .solo .pick-read {
       flex: none;
       padding: 15px 16px 18px;

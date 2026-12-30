@@ -169,7 +169,7 @@ function Sheet({ goal, kind, brief, onZoom }: { goal: Goal; kind: "only" | "side
   return (
     <article className={kind === "only" ? "pick-sheet solo" : face ? "pick-sheet" : "pick-more"} data-goal={kind === "only" ? goal.id : undefined}>
       {face && card?.def.image ? (
-        <button type="button" className="pick-face" aria-label="看原牌" onClick={() => onZoom(card.def)}>
+        <button type="button" className={card.def.preparation?.missionId ? "pick-face agenda" : "pick-face"} aria-label="看原牌" onClick={() => onZoom(card.def)}>
           {kind === "only" ? <CardArt card={card.def} /> : <Scene goal={goal} />}
         </button>
       ) : (
