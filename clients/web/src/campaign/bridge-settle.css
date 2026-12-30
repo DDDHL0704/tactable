@@ -760,6 +760,16 @@
       margin-bottom: 12px;
       font-size: 18px;
     }
+    /* 牌的中文最长三行，也不压着上面的英雄。 */
+    .fin .fin-pick.whom {
+      padding-block: 12px 16px;
+      .fin-face {
+        height: 154px;
+      }
+      .fin-who {
+        height: 150px;
+      }
+    }
     .fin .fin-pick:not(.whom) {
       padding-block: 12px 14px;
       .fin-face {
