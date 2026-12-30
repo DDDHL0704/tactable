@@ -1043,7 +1043,7 @@
   }
 
   /* 战役页上“去做这一步”的键，别贴着下面的星图。 */
-  .campaign-page > .primary {
+  .journey > .primary {
     margin-bottom: 14px;
   }
 
