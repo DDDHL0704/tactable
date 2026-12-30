@@ -213,6 +213,7 @@ function Pick({ pick, chosen, onChoose, look }: { pick: RewardPick; chosen: stri
         {faces.map((o) => {
           const [kind, id] = [o.id.slice(0, 4), o.id.slice(5)];
           const hero = kind === "hero" ? look.heroes.find((h) => h.id === id) : undefined;
+          const card = look.cards.get(id);
           return (
             <button key={o.id} type="button" className={[kind === "hero" ? "fin-who" : "fin-take", chosen === o.id && "on"].filter(Boolean).join(" ")} aria-pressed={chosen === o.id} disabled={pick.sending} onClick={() => onChoose(o.id)}>
               {kind === "hero" ? (
@@ -221,7 +222,10 @@ function Pick({ pick, chosen, onChoose, look }: { pick: RewardPick; chosen: stri
                   <strong>{o.label}</strong>
                 </>
               ) : (
-                <Card id={id} card={look.cards.get(id)} />
+                <>
+                  <Card id={id} card={card} />
+                  {card?.image && <strong>{zhName(card)}</strong>}
+                </>
               )}
             </button>
           );

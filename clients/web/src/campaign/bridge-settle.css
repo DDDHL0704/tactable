@@ -373,6 +373,17 @@
     cursor: pointer;
     transition: transform 0.12s, box-shadow 0.12s, opacity 0.15s;
   }
+  .fin-take strong {
+    display: block;
+    width: min-content;
+    min-width: 100%;
+    padding: 5px 2px 4px;
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1.3;
+    text-align: center;
+    text-wrap: balance;
+  }
   .fin-who {
     width: 146px;
     height: 212px;
@@ -401,11 +412,12 @@
   :is(.fin-who, .fin-take):hover:not(:disabled) {
     transform: translateY(-5px) scale(1.03);
   }
-  .fin-who:is(:hover:not(:disabled), .on, :focus-visible) {
+  /* 金框只给选中的，指着的只抬一下，不会看着像选了两个。 */
+  .fin-who:is(.on, :focus-visible) {
     outline: none;
     box-shadow: 0 0 0 3px var(--cut), 0 0 0 7px var(--amber), 0 0 0 8px #ffd48b, 0 0 26px rgba(243, 166, 59, 0.55);
   }
-  .fin-take:is(:hover:not(:disabled), .on, :focus-visible) {
+  .fin-take:is(.on, :focus-visible) {
     outline: 4px solid var(--amber);
     outline-offset: 3px;
   }
@@ -659,9 +671,11 @@
     }
     .fin-read {
       width: auto;
-      max-height: 150px;
-      margin-top: 14px;
-      padding-inline: 12px;
+      max-height: 196px;
+      margin-top: 12px;
+      padding: 7px 12px 8px;
+      font-size: 14px;
+      line-height: 1.5;
     }
     /* 奖励给谁：牌的中文挨在牌右边，不压着下面的英雄。 */
     .fin-pick.whom {
@@ -696,7 +710,7 @@
       margin-bottom: 16px;
     }
     .fin-pick > p {
-      margin-bottom: 10px;
+      margin-bottom: 8px;
       font-size: 18px;
     }
     .fin-pick > div {
@@ -718,7 +732,23 @@
       height: 128px;
     }
     .fin-take .fin-face {
-      height: 208px;
+      height: 200px;
+    }
+    /* 候选多了三张一排，中文整段排在牌下面，都不用滚。 */
+    .fin-pick > div:has(> .fin-take:nth-child(3)) {
+      gap: 9px 4px;
+      align-items: flex-start;
+      .fin-take {
+        width: calc((100% - 8px) / 3);
+      }
+      .fin-face {
+        height: 120px;
+        margin-inline: auto;
+      }
+    }
+    .fin-take strong {
+      font-size: 13px;
+      padding-block: 3px;
     }
     :is(.fin-who, .fin-take):is(:hover:not(:disabled), .on) {
       transform: none;
