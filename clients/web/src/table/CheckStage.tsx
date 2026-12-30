@@ -3,18 +3,19 @@ import { playCue } from "../ui/sound";
 import { Side } from "./AttackConfirm";
 import { nobody, roller, checkTarget } from "./attackPlan";
 import type { BattleStageProps } from "./BattleStage";
+import { BRIDGE_PACE, BridgeCard, BridgeFrame, GoOn, Key, StageLip, Successes, TrayDice, Verdict } from "./BridgeStage";
 import { diceUse } from "./choiceDice";
 import { CHECK_STEPS, checkConclusion, checkResults, checkTerms, keptText } from "./checkPlan";
 import { attributeName } from "./labels";
-import { asking, RerollRow, StageDice, StageShell, usePickedDie, useStage } from "./StageShell";
+import { asking, RerollRow, rerollKeys, StageDice, StageShell, usePickedDie, useStage } from "./StageShell";
 import { Pips, StageRow, Sum } from "./stageParts";
 import { SurgeIcon } from "./UnitStats";
 
 /** 检定过程：骰子落定后，成功数怎么来的、够不够、带来什么，一行行出来。和攻击用同一个外壳。 */
-export function CheckStage({ look, battle, choice, panel, sending, onResolve, name, still, roll: r }: BattleStageProps & { roll: Roll }) {
+export function CheckStage({ look, battle, choice, panel, sending, onResolve, name, still, skin, roll: r }: BattleStageProps & { roll: Roll }) {
   const { view, pkg } = look;
   const t = r.test!;
-  const { step, done, settled, rolling, shell } = useStage({ battle, roll: r, last: CHECK_STEPS, still, onSettled: () => t.passed && playCue("pass") });
+  const { step, done, settled, rolling, shell } = useStage({ battle, roll: r, last: skin && !r.applied ? BRIDGE_PACE.resume : CHECK_STEPS, still, pace: skin ? BRIDGE_PACE : undefined, onSettled: () => t.passed && playCue("pass") });
   const me = roller(r, look);
   // 对自己做的检定、效果和剧情引出的检定没有对象。
   const on = r.target && !(r.target.kind === "figure" && r.target.id === r.attackerFigureId) ? r.target : null;
@@ -28,6 +29,72 @@ export function CheckStage({ look, battle, choice, panel, sending, onResolve, na
   const kept = keptText(t);
   const short = t.required - t.total;
 
+  const empty = t.automaticSuccesses === undefined ? "没有骰子" : "没有这项属性的骰子，按固定成功数算";
+
+  if (skin) {
+    const asked = done && (ask.reroll.size > 0 || paying);
+    return (
+      <BridgeFrame
+        label={foe ? `${me.name}对${foe.name}做${what}` : `${me.name}做${what}`}
+        box={shell.box}
+        still={shell.joined}
+        asking={done && Boolean(ask.mine)}
+        onClick={() => !done && shell.next()}
+        left={<BridgeCard who={me} gear={what} dice={r.dice.map((d) => pkg.dice.find((x) => x.id === d.dieId))} />}
+        right={foe ? <BridgeCard who={foe} foe gear={`要 ${t.required} 个成功`} /> : <span className="bt-card none" />}
+        above={
+          <div className="bt-count">
+            {settled && (
+              <Verdict big={t.passed ? "检定通过" : "没过"} word miss={!t.passed}>
+                {t.passed ? null : `还差 ${short} 个成功`}
+                {kept && <span>{kept}</span>}
+              </Verdict>
+            )}
+            {step >= 1 && <Successes have={t.total} need={t.required} terms={checkTerms(t)} />}
+          </div>
+        }
+        screen={<TrayDice roll={r} dice={pkg.dice} rolling={rolling} reroll={done ? ask.reroll : undefined} pick={pick} sending={sending} onResolve={onResolve} empty={empty} />}
+        how={
+          step > 0 && (
+            <div className="duel-rows">
+              <StageRow name="成功" value={<>{t.total}<small className="unit">个</small></>}>
+                <Sum terms={checkTerms(t)} />
+              </StageRow>
+              <StageRow name="要求" value={<>{t.required}<small className="unit">个</small></>} />
+            </div>
+          )
+        }
+        lip={<StageLip shell={shell} />}
+        say={
+          !done ? null : settled ? (
+            <div className="bt-after">
+              {results.lines.map((l, i) => <p key={i}>{l}</p>)}
+              {results.more > 0 && <small>战报里还有 {results.more} 条</small>}
+            </div>
+          ) : asked ? (
+            <p>
+              {ask.by && `${ask.by}：`}
+              {ask.mine!.prompt}
+            </p>
+          ) : (
+            !ask.mine && <p role="status">{ask.waiting}</p>
+          )
+        }
+        keys={
+          <>
+            {asked && rerollKeys(paying ?? ask.others, pick.ways).map((o) => (
+              <Key key={o.id} tone={o.way ? "go" : undefined} disabled={sending} onClick={() => onResolve(o.id)}>
+                {o.text}
+              </Key>
+            ))}
+            {done && ask.mine && !asked && <div className="duel-ask">{panel}</div>}
+            <GoOn shell={shell} />
+          </>
+        }
+      />
+    );
+  }
+
   return (
     <StageShell label={foe ? `${me.name}对${foe.name}做${what}` : `${me.name}做${what}`} shell={shell} end={checkConclusion(r)} miss={!t.passed} waiting={ask.waiting}>
       <div className={foe ? "duel-sides" : "duel-sides alone"}>
@@ -40,7 +107,7 @@ export function CheckStage({ look, battle, choice, panel, sending, onResolve, na
         </span>
         {foe && <Side who={foe} foe />}
         <div className="duel-pool wide">
-          <StageDice roll={r} pool="test" dice={pkg.dice} rolling={rolling} reroll={step > 0 ? ask.reroll : undefined} pick={pick} sending={sending} onResolve={onResolve} empty={t.automaticSuccesses === undefined ? "没有骰子" : "没有这项属性的骰子，按固定成功数算"} />
+          <StageDice roll={r} pool="test" dice={pkg.dice} rolling={rolling} reroll={step > 0 ? ask.reroll : undefined} pick={pick} sending={sending} onResolve={onResolve} empty={empty} />
         </div>
       </div>
 

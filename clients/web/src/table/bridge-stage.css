@@ -1,0 +1,1095 @@
+/* “指挥舱”的战斗画面，只在 html[data-skin="bridge"] 下生效。颜色都读 bridge.css 的变量。
+   三块贴着屏幕下沿：左右是两张牌，中间是标记、屏幕、键。地图留在后面，越往下越暗。 */
+:root[data-skin="bridge"] {
+  --mark-power: radial-gradient(circle at 36% 26%, #f8d885, #dba32c 62%, #9a6c10);
+  --mark-hurt: radial-gradient(circle at 36% 26%, #ea6e60, #cf2c1e 62%, #8a1812);
+  --mark-guard: radial-gradient(circle at 36% 26%, #6b7680, #333b43 62%, #1c2126);
+
+  .bt-backdrop {
+    padding: 0;
+    display: block;
+    background: linear-gradient(rgba(5, 8, 9, 0.4), rgba(5, 8, 9, 0.06) 24%, rgba(5, 8, 9, 0.06) 42%, rgba(6, 10, 12, 0.88) 76%);
+  }
+  /* 打的时候只留地图和战斗画面，桌面上的面板先淡掉；位置还占着，地图不会跟着挪。 */
+  &:has(.bt-backdrop) :is(.status-hud, .desk-line, .desk-dock, .desk-goal, .desk-squad, .desk-corner) {
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  /* 收起来看地图时留的一条，点了回去。放在顶上那句话下面：底座问话时会长高，放底下会撞上。 */
+  .duel-strip {
+    left: 50%;
+    top: 108px;
+    bottom: auto;
+    translate: -50%;
+    min-height: 44px;
+    padding: 0 20px;
+    border: 0;
+    border-radius: 8px;
+    color: var(--ink);
+    white-space: nowrap;
+    background: linear-gradient(#ffd48b, var(--amber) 60%, #d98a1d);
+    box-shadow: 0 0 0 2px var(--cut), 0 8px 20px rgba(0, 0, 0, 0.5);
+  }
+  .duel-strip span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .duel-strip b {
+    color: inherit;
+  }
+  .bt {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-columns: 246px minmax(0, 620px) 246px;
+    justify-content: space-between;
+    align-items: end;
+    gap: 28px;
+    padding: 22px 34px;
+    /* 屏幕下面那块的高度：说一句、摆一排键。定死了，换步骤时屏幕才不上下跳。 */
+    --ctl: 142px;
+    pointer-events: none;
+  }
+  .bt > * {
+    pointer-events: auto;
+  }
+  .bt:focus {
+    outline: none;
+  }
+
+  /* ---- 两张牌 ---- */
+  .bt-card {
+    position: relative;
+    height: 300px;
+    overflow: hidden;
+    border-radius: 9px;
+    color: var(--lit);
+    background: radial-gradient(90% 70% at 50% 34%, color-mix(in srgb, var(--seat, #5d7f8e) 45%, #7d97a2), #16252c 78%);
+    box-shadow: 0 0 0 4px var(--cut), 0 0 0 10px var(--case), 0 0 0 11px var(--case-hi), 0 18px 40px rgba(0, 0, 0, 0.6);
+    animation: bt-from-left 0.26s cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+  .bt-card.foe {
+    animation-name: bt-from-right;
+  }
+  .bt-card.none {
+    visibility: hidden;
+  }
+  .bt.still .bt-card,
+  .bt.still .bt-mid {
+    animation: none;
+  }
+  .bt-card > img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 15%;
+  }
+  .bt-initial {
+    position: absolute;
+    inset: 0 0 90px;
+    display: grid;
+    place-items: center;
+    font-size: 96px;
+    color: rgba(255, 255, 255, 0.9);
+    text-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+  }
+  /* 负伤、击败盖一个印；倒下的图也灰掉。 */
+  .bt-fell {
+    position: absolute;
+    z-index: 1;
+    left: 50%;
+    top: 32%;
+    padding: 2px 16px;
+    font: 700 46px/1.25 var(--font-ui);
+    letter-spacing: 0.08em;
+    text-indent: 0.08em;
+    white-space: nowrap;
+    color: #ff7d66;
+    border: 4px solid currentColor;
+    border-radius: 6px;
+    background: rgba(20, 6, 4, 0.72);
+    transform: translate(-50%, -50%) rotate(-9deg);
+    animation: bt-stamp 0.26s 0.12s cubic-bezier(0.3, 0, 0.4, 1) backwards;
+  }
+  .bt-card.down :is(img, .bt-initial) {
+    filter: grayscale(1) brightness(0.5);
+  }
+  /* 显示器的细横纹，盖在图上。 */
+  .bt-card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: repeating-linear-gradient(transparent 0 2px, rgba(8, 16, 20, 0.16) 2px 3px);
+    box-shadow: inset 0 0 26px rgba(4, 10, 12, 0.6);
+  }
+  .bt-gear {
+    position: absolute;
+    z-index: 2;
+    inset: 12px 12px auto;
+    display: grid;
+    gap: 8px;
+  }
+  .bt-plate {
+    position: absolute;
+    z-index: 1;
+    inset: auto 0 50px;
+    display: grid;
+    gap: 2px;
+    padding: 40px 14px 7px;
+    background: linear-gradient(transparent, rgba(8, 15, 18, 0.88) 62%);
+  }
+  .bt-card:not(:has(.bt-life)) .bt-plate {
+    bottom: 0;
+    padding-bottom: 14px;
+  }
+  .bt-plate strong {
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 1.3;
+    text-wrap: balance;
+  }
+  .bt-plate small {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  .bt-swatch {
+    width: 13px;
+    height: 13px;
+    border-radius: 3px;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.4);
+  }
+  .bt-plate small > .bt-swatch:first-of-type {
+    margin-left: 3px;
+  }
+  .bt-conds {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 3px;
+  }
+  .bt-conds span {
+    padding: 0 8px;
+    font-size: 12px;
+    line-height: 21px;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--c) 40%, var(--glass));
+    box-shadow: inset 3px 0 0 var(--c);
+  }
+  .bt-life {
+    position: absolute;
+    z-index: 1;
+    inset: auto 0 0;
+    height: 50px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+    background: rgba(8, 15, 18, 0.88);
+    --hp: var(--hp-high);
+  }
+  .bt-life.mid {
+    --hp: var(--hp-mid);
+  }
+  .bt-life.low {
+    --hp: var(--hp-low);
+  }
+  .bt-life b {
+    font: 700 28px/1 var(--font-num);
+    white-space: nowrap;
+  }
+  .bt-life b i {
+    font-style: normal;
+    font-size: 16px;
+    opacity: 0.6;
+  }
+  .bt-cells {
+    flex: 1;
+    height: 11px;
+    display: flex;
+    gap: 2px;
+  }
+  .bt-cells i {
+    flex: 1;
+    min-width: 2px;
+    background: rgba(255, 255, 255, 0.15);
+  }
+  .bt-cells i.on {
+    background: var(--hp);
+    box-shadow: 0 0 6px color-mix(in srgb, var(--hp) 45%, transparent);
+  }
+  /* 刚掉的几格：先亮红，再留一层暗红，看得出是这一下打掉的。 */
+  .bt-cells i.lost {
+    background: rgba(229, 68, 47, 0.45);
+    animation: bt-lost 0.9s ease-out;
+  }
+  .bt-cells.whole {
+    position: relative;
+    background: rgba(255, 255, 255, 0.15);
+  }
+  .bt-cells.whole i {
+    position: absolute;
+    inset: 0 auto 0 0;
+  }
+
+  /* 牌上能选的：武器、怎么做、骰子、瞄准哪一格。 */
+  .bt .duel-weapons {
+    gap: 6px;
+  }
+  .bt .duel-weapons button {
+    min-height: 34px;
+    padding: 5px 10px;
+    font-size: 14px;
+    color: var(--text-2);
+    background: rgba(10, 18, 21, 0.82);
+    border: 1px solid var(--glass-line);
+    border-radius: 4px;
+    text-shadow: none;
+  }
+  .bt .duel-weapons button.on {
+    color: var(--ink);
+    font-weight: 600;
+    background: linear-gradient(var(--case-hi), var(--case));
+    border-color: var(--case-hi);
+  }
+  .bt-gear :is(.duel-picks, .duel-dice, .duel-aim) {
+    width: fit-content;
+    padding: 7px;
+    border-radius: 6px;
+    background: rgba(10, 18, 21, 0.82);
+    box-shadow: inset 0 0 0 1px var(--glass-line);
+  }
+  .bt-gear .duel-pool {
+    padding: 0;
+  }
+  .bt-gear .duel-die {
+    width: 40px;
+    height: 40px;
+  }
+  .bt-gear .duel-aim button {
+    background: var(--panel-2);
+  }
+  .bt-gear .duel-aim button.on {
+    color: var(--ink);
+    background: var(--case-hi);
+  }
+
+  /* ---- 中间 ---- */
+  .bt-mid {
+    display: grid;
+    min-width: 0;
+    color: var(--lit);
+    animation: bt-rise 0.26s cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+  .bt-above {
+    position: relative;
+    display: grid;
+    align-content: end;
+    padding-bottom: 24px;
+  }
+  .bt-tray {
+    position: relative;
+    border-radius: 10px;
+    background: linear-gradient(var(--case-hi), var(--case) 12%, var(--case) 80%, var(--case-lo));
+    box-shadow: 0 0 0 1px var(--case-hi), 0 18px 40px rgba(0, 0, 0, 0.6);
+    padding: 8px 8px 0;
+  }
+  .bt-screen {
+    position: relative;
+    height: 172px;
+    overflow: hidden;
+    border-radius: 6px;
+    background: radial-gradient(90% 130% at 50% 30%, #24363d, #10191c 75%);
+    box-shadow: 0 0 0 3px var(--cut), inset 0 6px 22px rgba(0, 0, 0, 0.6);
+    transition: box-shadow 0.2s;
+  }
+  .bt.asking .bt-screen {
+    box-shadow: 0 0 0 3px var(--cut), inset 0 0 0 2px var(--amber), inset 0 0 34px rgba(243, 166, 59, 0.22);
+  }
+  .bt-lip {
+    position: relative;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    height: 34px;
+  }
+  .bt-lip > :first-child {
+    margin-right: auto;
+  }
+  .bt-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 9px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .bt-switch:hover:not(:disabled, [aria-expanded="true"]) {
+    background: rgba(35, 40, 42, 0.1);
+  }
+  .bt-switch[aria-expanded="true"] {
+    background: var(--ink);
+    color: var(--lit);
+  }
+  /* 小灯：开着是橙的。 */
+  .bt-switch input {
+    appearance: none;
+    width: 22px;
+    height: 9px;
+    margin: 0;
+    border-radius: 5px;
+    background: #6e6b61;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6);
+    cursor: pointer;
+  }
+  .bt-switch input:checked {
+    background: var(--amber);
+    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.6), 0 0 8px rgba(243, 166, 59, 0.9);
+  }
+
+  .bt-readout {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(20px, 5vw, 56px);
+  }
+  .bt-readout div {
+    display: grid;
+    justify-items: center;
+    gap: 5px;
+  }
+  .bt-readout b {
+    font: 700 60px/1 var(--font-num);
+    color: var(--lit);
+  }
+  .bt-readout .bad b {
+    color: var(--danger);
+  }
+  .bt-readout .good b {
+    color: var(--ok);
+  }
+  .bt-readout span {
+    font-size: 14px;
+    color: var(--sky);
+  }
+  .bt-readout.stale b {
+    opacity: 0.4;
+    transition: opacity 0.15s 0.2s;
+  }
+  .bt-word {
+    height: 100%;
+    margin: 0;
+    display: grid;
+    place-items: center;
+    font-size: 30px;
+    font-weight: 600;
+  }
+
+  /* 骰子 */
+  .bt-dice {
+    position: absolute;
+    inset: 0;
+  }
+  .bt-dice canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .bt-dice em {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-style: normal;
+    color: var(--text-2);
+  }
+  .bt-dice.flat {
+    display: flex;
+    align-items: center;
+    justify-content: space-evenly;
+    gap: 20px;
+  }
+  .bt-dice.flat .duel-pool {
+    padding: 0;
+  }
+  .bt-dice.flat em {
+    position: static;
+  }
+  .bt-dice.flat .duel-die {
+    width: 58px;
+    height: 58px;
+    font-size: 22px;
+  }
+  .bt-spot {
+    position: absolute;
+    transform: translate(-50%, -50%);
+  }
+  .bt-spot.duel-reroll {
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    outline: 3px solid var(--amber);
+    outline-offset: 5px;
+    animation: bt-beat 1.2s ease-in-out infinite;
+    cursor: pointer;
+  }
+  .bt-spot.duel-reroll:hover:not(:disabled) {
+    background: rgba(243, 166, 59, 0.18);
+    animation: none;
+  }
+  .bt-spot.duel-reroll[aria-pressed="true"] {
+    background: rgba(243, 166, 59, 0.28);
+    outline-width: 5px;
+    animation: none;
+  }
+
+  /* ---- 标记 ---- */
+  .bt-count {
+    display: grid;
+    justify-items: center;
+    gap: 16px;
+    --mark: 50px;
+  }
+  .bt-count.middle {
+    --mark: 42px;
+  }
+  .bt-count.small {
+    --mark: 34px;
+  }
+  .bt-lanes {
+    min-height: 54px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px 24px;
+  }
+  .bt-lane {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .bt-lane b {
+    font: 700 34px/1 var(--font-num);
+    text-shadow: 0 2px 6px #000;
+  }
+  .bt-mark {
+    width: var(--mark);
+    height: var(--mark);
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    color: #fff;
+    box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35), 0 8px 14px rgba(0, 0, 0, 0.5), inset 0 0 0 3px rgba(255, 255, 255, 0.26);
+    transition: opacity 0.2s, filter 0.2s;
+    animation: bt-mark-in 0.24s cubic-bezier(0.2, 1.5, 0.4, 1);
+  }
+  .bt-mark .glyph {
+    width: 62%;
+    height: 62%;
+  }
+  .bt-mark.surge {
+    color: #2a1c08;
+    background: var(--mark-power);
+  }
+  .bt-mark.damage {
+    background: var(--mark-hurt);
+  }
+  .bt-mark:is(.block, .evade, .dodge) {
+    background: var(--mark-guard);
+    --cut-line: #333b43;
+  }
+  .bt-mark.dodge {
+    width: calc(var(--mark) * 1.2);
+    height: calc(var(--mark) * 1.2);
+    box-shadow: 0 0 0 3px var(--sky), 0 0 18px rgba(165, 216, 238, 0.6);
+  }
+  .bt-mark.gone {
+    filter: grayscale(1) brightness(0.4);
+  }
+  /* 用掉的格挡、抗电留个暗的：看得出那几点伤害、那几个电是被谁抵掉的。 */
+  .bt-mark:is(.block, .evade).gone,
+  .bt-mark.spent {
+    filter: grayscale(0.6) brightness(0.55);
+  }
+  .bt-mark.socket {
+    color: rgba(255, 255, 255, 0.25);
+    background: rgba(8, 15, 18, 0.7);
+    box-shadow: inset 0 0 0 2px var(--glass-line);
+  }
+  .bt-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 13px 5px 9px;
+    font-size: 15px;
+    border-radius: 4px;
+    background: rgba(10, 17, 20, 0.88);
+    box-shadow: inset 0 0 0 1px var(--glass-line);
+    animation: bt-rise 0.2s ease-out;
+  }
+  .bt-chip.good {
+    color: #a6e795;
+  }
+  .bt-chip.bad {
+    color: #ff8a73;
+  }
+  .bt-chip b {
+    font: 700 25px/1 var(--font-num);
+  }
+  .bt-chip .glyph {
+    width: 20px;
+    height: 20px;
+  }
+
+  /* ---- 结果 ---- */
+  .bt-verdict {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    text-align: center;
+    animation: bt-slam 0.32s cubic-bezier(0.2, 1.5, 0.4, 1);
+  }
+  /* 数字底下垫一团暗，压在棋子和血条上也读得清。 */
+  .bt-verdict::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -30px -90px -14px;
+    background: radial-gradient(closest-side, rgba(5, 8, 9, 0.82), rgba(5, 8, 9, 0.5) 60%, transparent);
+  }
+  .bt-verdict b {
+    font: 700 clamp(96px, 21dvh, 168px) / 0.82 var(--font-num);
+    text-shadow: 0 0 34px rgba(255, 80, 50, 0.85), 0 4px 10px #000;
+  }
+  .bt-verdict b.word {
+    font: 700 clamp(48px, 10dvh, 78px) / 1.1 var(--font-ui);
+    text-shadow: 0 0 34px rgba(134, 208, 114, 0.6), 0 4px 10px #000;
+  }
+  .bt-verdict.miss {
+    animation: bt-rise 0.3s ease-out;
+  }
+  .bt-verdict.miss b {
+    color: #c9d6d5;
+    text-shadow: 0 4px 10px #000;
+  }
+  .bt-verdict p {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.35;
+    text-wrap: balance;
+    text-shadow: 0 0 4px #000, 0 2px 8px #000;
+  }
+  .bt-verdict p:empty {
+    display: none;
+  }
+  .bt-verdict p span {
+    display: block;
+    font-size: 16px;
+    font-weight: 500;
+  }
+
+  /* ---- 键 ---- */
+  .bt-ctl {
+    display: grid;
+    justify-items: center;
+    align-content: start;
+    gap: 12px;
+    min-height: var(--ctl);
+    padding-top: 14px;
+  }
+  .bt-say {
+    min-height: 26px;
+    display: grid;
+    justify-items: center;
+    gap: 3px;
+    text-align: center;
+    font-size: 17px;
+    line-height: 1.5;
+    text-shadow: 0 1px 4px #000;
+  }
+  /* 待选区自己带着问题，不用再空一行。 */
+  .bt-say:empty:has(+ .bt-keys .duel-ask) {
+    display: none;
+  }
+  .bt-say p {
+    margin: 0;
+    text-wrap: balance;
+  }
+  /* 后果一条挨一条横着排，多了也只有两行，屏幕不会被顶上去。 */
+  .bt-after {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: baseline;
+    gap: 0 20px;
+  }
+  .bt-say .bad {
+    color: #ff9a88;
+  }
+  .bt-say small {
+    font-size: 14px;
+    color: var(--text-2);
+  }
+  .bt-say .duel-after {
+    margin: 0;
+    justify-content: center;
+    font-size: 15px;
+  }
+  .bt-keys {
+    max-width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: stretch;
+    gap: 12px 14px;
+    padding: 4px;
+  }
+  .bt-keys .duel-options {
+    display: contents;
+  }
+  .bt .bt-key,
+  .bt .duel-ask .choice-options button {
+    min-height: 48px;
+    padding: 7px 22px 9px;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 1px;
+    border: 0;
+    border-radius: 7px;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: normal;
+    text-shadow: none;
+    color: var(--ink);
+    background: linear-gradient(var(--key-hi), var(--key) 55%, var(--key-lo));
+    box-shadow: 0 0 0 3px var(--cut), 0 0 0 4px var(--case-hi), inset 0 -4px 6px rgba(120, 100, 60, 0.35), inset 0 2px 1px rgba(255, 255, 255, 0.9), 0 9px 16px rgba(0, 0, 0, 0.5);
+    transition: filter 0.1s, transform 0.06s;
+  }
+  .bt .bt-key span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .bt .bt-key small {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink-2);
+  }
+  .bt .bt-key em {
+    font-style: normal;
+    font-size: 14px;
+    opacity: 0.75;
+  }
+  .bt .bt-key:hover:not(:disabled),
+  .bt .duel-ask .choice-options button:hover:not(:disabled) {
+    filter: brightness(1.06) saturate(1.1);
+  }
+  .bt .bt-key:active:not(:disabled),
+  .bt .duel-ask .choice-options button:active:not(:disabled) {
+    transform: translateY(2px);
+    filter: brightness(0.92);
+  }
+  .bt .bt-key:focus-visible {
+    outline: 3px solid var(--sky);
+    outline-offset: 5px;
+  }
+  .bt .bt-key.fire {
+    min-width: 150px;
+    color: #fff;
+    background: linear-gradient(#ff8269, var(--red) 55%, #c22f1d);
+    box-shadow: 0 0 0 3px var(--cut), 0 0 0 4px var(--case-hi), inset 0 -4px 6px rgba(90, 10, 0, 0.4), inset 0 2px 1px rgba(255, 220, 210, 0.7), 0 9px 16px rgba(0, 0, 0, 0.5);
+  }
+  .bt .bt-key.go {
+    min-width: 150px;
+    background: linear-gradient(#ffd48b, var(--amber) 60%, #d98a1d);
+  }
+  .bt .bt-key.power {
+    background: linear-gradient(#ffe6a6, #f6c04d);
+  }
+  .bt .bt-key.power small {
+    color: #5c4413;
+  }
+  .bt .bt-key.idle {
+    color: #4a4a43;
+    background: linear-gradient(#a4a195, #97948a);
+  }
+  .bt .bt-key.idle small {
+    color: #4a4a43;
+  }
+  .bt .bt-key:disabled {
+    opacity: 1;
+    color: #5a5a53;
+    background: linear-gradient(#a4a195, #97948a);
+    box-shadow: 0 0 0 3px var(--cut), 0 0 0 4px var(--case-lo), inset 0 2px 3px rgba(0, 0, 0, 0.3);
+  }
+  .bt-bolts {
+    display: inline-flex;
+    margin-right: 1px;
+  }
+  .bt-bolts .glyph {
+    width: 17px;
+    height: 17px;
+  }
+
+  /* 别的待选：沿用平常的待选区，去掉它自己的底，字和键都摆到中间。 */
+  .bt .duel-ask {
+    max-width: 100%;
+  }
+  .bt .duel-ask .choice-panel {
+    margin: 0;
+    padding: 0;
+    flex-direction: column;
+    gap: 6px;
+    background: none;
+    box-shadow: none;
+    animation: none;
+    text-align: center;
+    text-shadow: 0 1px 4px #000;
+  }
+  .bt .duel-ask :is(.choice-prompt, .choice-preview, .choice-source) {
+    justify-content: center;
+    font: 500 17px/1.45 var(--font-ui);
+  }
+  .bt .duel-ask .choice-source {
+    padding: 0;
+    border: 0;
+    color: var(--amber);
+    background: none;
+  }
+  .bt .duel-ask .choice-preview {
+    font-size: 14px;
+  }
+  .bt .duel-ask .choice-options {
+    margin: 4px 0 0;
+    justify-content: center;
+    gap: 12px 14px;
+    padding: 4px;
+  }
+
+  /* ---- 怎么算的 ---- */
+  .bt-how {
+    position: absolute;
+    z-index: 3;
+    inset: auto 8px 34px;
+    min-height: calc(100% - 42px);
+    max-height: calc(100dvh - var(--ctl) - 76px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 6px 4px;
+    border-radius: 6px;
+    background: #121d21;
+    box-shadow: 0 0 0 3px var(--cut), 0 0 0 11px var(--case), 0 0 0 12px var(--case-hi), 0 24px 40px rgba(0, 0, 0, 0.6);
+    animation: bt-rise 0.16s ease-out;
+  }
+  .bt-how .duel-row:first-child {
+    border-top: 0;
+  }
+  .bt-pools {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--line-2);
+  }
+  .bt-pools .duel-pool {
+    grid-column: auto;
+    padding: 0;
+  }
+  .bt-how .duel-die {
+    width: 38px;
+    height: 38px;
+  }
+  .bt-how .roll-details {
+    padding: 4px 20px 12px;
+  }
+
+  /* 屏幕窄了，距离那一格单占一行，下面的标记才排得成一排。 */
+  @media (max-width: 1100px) {
+    .bt-reach {
+      flex: 1 0 100%;
+      display: grid;
+      justify-items: center;
+    }
+  }
+
+  /* 矮屏笔记本：牌和屏幕都矮一截，大数字仍放得下。 */
+  @media (max-height: 720px) and (min-width: 641px) {
+    .bt {
+      grid-template-columns: 206px minmax(0, 520px) 206px;
+      gap: 22px;
+      padding: 18px 26px;
+      --ctl: 118px;
+    }
+    .bt-card {
+      height: 244px;
+    }
+    .bt-initial {
+      font-size: 72px;
+    }
+    .bt-screen {
+      height: 136px;
+    }
+    .bt-readout b {
+      font-size: 50px;
+    }
+    .bt-above {
+      padding-bottom: 18px;
+    }
+    .bt-count {
+      --mark: 44px;
+      gap: 10px;
+    }
+    .bt-count.middle {
+      --mark: 36px;
+    }
+    .bt-count.small {
+      --mark: 30px;
+    }
+    .bt-ctl {
+      padding-top: 10px;
+      gap: 8px;
+    }
+    .bt-verdict p {
+      font-size: 19px;
+    }
+  }
+
+  /* 手机：两张牌并排在上，屏幕和键在下，拇指够得着。 */
+  @media (max-width: 640px) {
+    /* 手机上那句话下面还有一行队伍。 */
+    .duel-strip {
+      top: 176px;
+    }
+    .bt-backdrop {
+      background: linear-gradient(rgba(5, 8, 9, 0.5), rgba(5, 8, 9, 0.22) 24%, rgba(5, 8, 9, 0.3) 46%, rgba(6, 10, 12, 0.9) 58%);
+    }
+    .bt {
+      grid-template: "me foe" auto "mid mid" 1fr / minmax(0, 1fr) minmax(0, 1fr);
+      gap: 14px 22px;
+      padding: calc(16px + env(safe-area-inset-top)) 16px calc(12px + env(safe-area-inset-bottom));
+      --ctl: 184px;
+      align-items: stretch;
+      overflow: hidden auto;
+    }
+    /* 一边有东西要挑、长高了，另一边跟着一样高。 */
+    .bt-card {
+      height: auto;
+      min-height: 172px;
+      grid-area: me;
+      box-shadow: 0 0 0 3px var(--cut), 0 0 0 7px var(--case), 0 0 0 8px var(--case-hi);
+    }
+    .bt-card.foe,
+    .bt-card.none {
+      grid-area: foe;
+    }
+    .bt-card .bt-gear {
+      position: relative;
+      inset: auto;
+      padding: 10px 10px 108px;
+    }
+    .bt-initial {
+      font-size: 60px;
+    }
+    .bt-fell {
+      font-size: 27px;
+      border-width: 3px;
+      padding: 1px 10px;
+      top: 27%;
+    }
+    .bt-plate {
+      inset-block-end: 40px;
+      padding: 26px 11px 5px;
+    }
+    .bt-plate strong {
+      font-size: 16px;
+    }
+    .bt-life {
+      height: 40px;
+      padding: 0 11px;
+      gap: 8px;
+    }
+    .bt-life b {
+      font-size: 23px;
+    }
+    .bt .duel-weapons button {
+      min-height: 44px;
+    }
+    .bt-gear .duel-die {
+      width: 44px;
+      height: 44px;
+    }
+    .bt-mid {
+      grid-area: mid;
+      grid-template-rows: 1fr auto auto;
+    }
+    .bt-above {
+      padding-bottom: 14px;
+    }
+    .bt-screen {
+      height: 128px;
+    }
+    .bt-lip {
+      height: 44px;
+    }
+    .bt-switch {
+      height: 44px;
+    }
+    .bt-readout {
+      gap: 26px;
+    }
+    .bt-readout b {
+      font-size: 46px;
+    }
+    .bt-readout span {
+      font-size: 13px;
+    }
+    .bt-count {
+      --mark: 38px;
+      gap: 12px;
+    }
+    .bt-count.middle {
+      --mark: 32px;
+    }
+    .bt-count.small {
+      --mark: 27px;
+    }
+    .bt-lanes {
+      gap: 8px 14px;
+    }
+    .bt-lane {
+      gap: 4px;
+    }
+    .bt-verdict b {
+      font-size: 100px;
+    }
+    .bt-verdict b.word {
+      font-size: 54px;
+    }
+    .bt-verdict p {
+      font-size: 18px;
+    }
+    .bt-ctl {
+      grid-template-rows: auto 1fr;
+    }
+    .bt-keys {
+      width: 100%;
+      gap: 12px;
+      grid-row: 2;
+      align-self: end;
+    }
+    .bt .bt-key {
+      flex: 1 1 130px;
+      padding-inline: 12px;
+    }
+    /* 问能力：来源和问题连着写，两个键并排，地方才够，屏幕不用往上让。 */
+    .bt .duel-ask,
+    .bt .duel-ask .choice-options {
+      width: 100%;
+    }
+    .bt .duel-ask .choice-panel {
+      gap: 4px;
+    }
+    .bt .duel-ask .choice-prompt {
+      display: block;
+      font-size: 16px;
+    }
+    .bt .duel-ask .choice-source {
+      display: inline;
+      margin-right: 6px;
+      font-size: 16px;
+    }
+    .bt .duel-ask .choice-options:not(:has(:nth-child(3))) {
+      flex-wrap: nowrap;
+    }
+    .bt .duel-ask .choice-options button {
+      flex: 1 1 auto;
+      padding-inline: 12px;
+      font-size: 16px;
+    }
+    .bt-how {
+      bottom: 44px;
+      min-height: calc(100% - 52px);
+    }
+    .bt-pools {
+      padding: 10px 14px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .bt *,
+    .bt {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+}
+
+@keyframes bt-from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-60px);
+  }
+}
+@keyframes bt-from-right {
+  from {
+    opacity: 0;
+    transform: translateX(60px);
+  }
+}
+@keyframes bt-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes bt-mark-in {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+}
+@keyframes bt-slam {
+  from {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+}
+@keyframes bt-stamp {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(-9deg) scale(2.2);
+  }
+}
+@keyframes bt-lost {
+  0%,
+  40% {
+    background: #ff6a50;
+    box-shadow: 0 0 12px #ff5a43;
+  }
+}
+@keyframes bt-beat {
+  50% {
+    outline-color: rgba(243, 166, 59, 0.45);
+  }
+}

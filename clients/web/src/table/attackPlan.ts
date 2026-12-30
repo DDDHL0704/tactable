@@ -251,6 +251,17 @@ export function hitText(p: Pick<AttackPreview, "weapon" | "distance" | "required
   return [near, need, p.odds ? `平均掷出${need ? "" : "距离"} ${mean(p.odds.accuracyMean)}` : ""].filter(Boolean).join("，");
 }
 
+/** 确认时键上面那一句：隔多远，够不够得着。大防御能把打得着的也挡空，不算在“够得着”里。 */
+export function reachText(p: Pick<AttackPreview, "weapon" | "distance" | "requiredAccuracy" | "odds">): string {
+  const melee = p.weapon.type === "melee";
+  const far = melee ? "近战" : p.distance === null ? "" : `相距 ${p.distance} 格`;
+  if (p.requiredAccuracy === null) return far;
+  const need = melee || p.requiredAccuracy !== p.distance ? `要掷出距离 ${p.requiredAccuracy}` : "";
+  const open = p.odds ? 1 - p.odds.fullDodge : 0;
+  const reach = p.odds && open > 1e-9 ? p.odds.hit / open : null;
+  return [far, need, reach === null ? "" : reach >= 1 - 1e-6 ? "够得着" : reach <= 1e-6 ? "够不着" : "不一定够得着"].filter(Boolean).join("，");
+}
+
 /** 命中率那一格：一定中、一定不中用字，其余写百分数。 */
 export const hitOdds = (hit: number) => (hit >= 1 - 1e-9 ? "必中" : hit <= 1e-9 ? "打不中" : percent(hit));
 

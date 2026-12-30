@@ -15,7 +15,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { aimCells, attackIds, canPickDie, combatant, damageBars, defenseIds, diceRule, extras, hitOdds, hitText, keptPicks, leftAfter, mean, nearestCell, percent, printedDice, removedDice, spelled, surgeHurts, uncounted, unquoted } = await vite.ssrLoadModule("/src/table/attackPlan.ts");
+const { aimCells, attackIds, canPickDie, combatant, damageBars, defenseIds, diceRule, extras, hitOdds, hitText, keptPicks, leftAfter, mean, nearestCell, percent, printedDice, reachText, removedDice, spelled, surgeHurts, uncounted, unquoted } = await vite.ssrLoadModule("/src/table/attackPlan.ts");
 const { attackPackage, attackPreview, attackView } = await vite.ssrLoadModule("/src/table/attackFixture.ts");
 const { Extras } = await vite.ssrLoadModule("/src/table/stageParts.tsx");
 
@@ -232,4 +232,13 @@ test("服务器的规则文字：去掉【】，没算进去的不写两遍", ()
   assert.equal(unquoted("+1【伤害】"), "+1伤害");
   assert.equal(uncounted(["未计入可选重掷和双方可选的响应。", "巡逻兵可以重掷 1 颗骰"]), "可选重掷和双方可选的响应；巡逻兵可以重掷 1 颗骰");
   assert.equal(uncounted(["指挥官方可花费 1 威胁减少 1 个成功，概率未计入。", "可承受 1 点疲劳重掷，概率未计入。"]), "指挥官方可花费 1 威胁减少 1 个成功；可承受 1 点疲劳重掷");
+});
+
+test("键上面那一句：隔多远、够不够得着，大防御不算在“够得着”里", () => {
+  const odds = (hit, fullDodge = 0) => ({ hit, fullDodge });
+  const far = (hit, dodge) => reachText({ weapon: { type: "ranged" }, distance: 4, requiredAccuracy: 4, odds: odds(hit, dodge) });
+  assert.deepEqual([far(1), far(0.9, 0.1), far(0.6), far(0)], ["相距 4 格，够得着", "相距 4 格，够得着", "相距 4 格，不一定够得着", "相距 4 格，够不着"]);
+  assert.equal(reachText({ weapon: { type: "ranged" }, distance: 4, requiredAccuracy: 6, odds: odds(0.5) }), "相距 4 格，要掷出距离 6，不一定够得着");
+  assert.equal(reachText({ weapon: { type: "melee" }, distance: 1, requiredAccuracy: null, odds: odds(1) }), "近战");
+  assert.equal(reachText({ weapon: { type: "ranged" }, distance: 4, requiredAccuracy: 4, odds: null }), "相距 4 格");
 });
