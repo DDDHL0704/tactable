@@ -24,6 +24,7 @@ internal sealed record EffectContinuation(ActiveEffect Source, RuleTrigger Trigg
     public bool UseActualThreat { get; set; }
     public bool LoggedPublicAttackModifier { get; set; }
     public bool LoggedAttachment { get; set; }
+    public bool LoggedUnitRecovery { get; set; }
     public bool HasAutomaticTarget { get; set; }
     public int StepsRun { get; set; }
     public bool Changed { get; set; }
@@ -693,6 +694,10 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     private void LogCompletion()
     {
         var summary = state.UseActualThreat ? null : Definition.LogZh?.Trim().TrimEnd('。', '.');
+        // 恢复明细已写明能力和实际变化。另有规则说明或受众不同的，仍保留原记录。
+        if (state.LoggedUnitRecovery && state.Details.Count == 0
+            && (string.IsNullOrEmpty(summary) || summary == $"结算「{Source.AbilityName}」"))
+            return;
         // 附牌或公开修正已单列。附属牌还有其他结算说明时仍按原受众保留。
         if ((state.LoggedPublicAttackModifier || state.LoggedAttachment) && state.Details.Count == 0
             && (string.IsNullOrEmpty(summary) || summary == $"结算「{Source.Label}」"))

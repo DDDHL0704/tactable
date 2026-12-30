@@ -648,7 +648,7 @@ internal sealed partial class RoomService
         return audience;
     }
 
-    private static RoomState RecordOperation(RoomState room, string seat, string text, long? undoneSeq = null,
+    internal static RoomState RecordOperation(RoomState room, string seat, string text, long? undoneSeq = null,
         IReadOnlyList<StoryLog>? storyActions = null, string? audience = null, string? batchId = null,
         bool continuing = false, MovementView? movement = null, string? kind = null, LogChange[]? changes = null,
         int? order = null)
@@ -666,13 +666,14 @@ internal sealed partial class RoomService
             Movement = movement
         };
         var details = (storyActions ?? []).TakeLast(199).ToArray();
-        // 公开互动的结果已写进操作摘要，同一条明细不重复显示。
-        if (audience is null && details is [{ Type: "interact" or "token.pickup" or "token.claimSupply", Audience: null } first, ..]
-            && first.Text == text)
+        // 检定可能排在互动结果前。只合并摘要引用的那条公开明细，保留检定和变化顺序。
+        var duplicate = Array.FindIndex(details, detail => detail.Audience is null
+            && detail.Type is "interact" or "token.pickup" or "token.claimSupply" && detail.Text == text);
+        if (audience is null && duplicate >= 0)
         {
-            if (first.Changes is not null)
-                entry = entry with { Changes = [.. changes ?? [], .. first.Changes] };
-            details = details[1..];
+            if (details[duplicate].Changes is { } interaction)
+                entry = entry with { Changes = [.. changes ?? [], .. interaction] };
+            details = [.. details[..duplicate], .. details[(duplicate + 1)..]];
         }
         var log = room.Log.TakeLast(199 - details.Length).Select(item => item.Seq == undoneSeq ? item with { Undone = true } : item).ToList();
         log.Add(entry);

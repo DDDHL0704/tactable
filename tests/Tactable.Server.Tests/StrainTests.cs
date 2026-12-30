@@ -414,8 +414,10 @@ public sealed class StrainTests
         };
     }
 
-    [Fact]
-    public async Task CampaignHeroCanSpendOneSurgeToRecoverStrainWithoutAWeaponAbility()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CampaignHeroCanSpendOneSurgeToRecoverStrainWithoutAWeaponAbility(bool noStrain)
     {
         await using var app = new TactableApp();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -445,7 +447,10 @@ public sealed class StrainTests
         var target = created.Groups[^1].FigureIds[0];
         await hero.Apply(new { type = "figure.move", figureId = figure.Id, x = 1, y = 1, reason = "布置测试棋子" }, token);
         await opponent.Apply(new { type = "figure.move", figureId = target, x = 3, y = 1, reason = "补记剧本布置" }, token);
-        await hero.Apply(new { type = "figure.strain", figureId = figure.Id, amount = 2, mode = "pay" }, token);
+        if (noStrain)
+            await hero.Apply(new { type = "figure.adjust", figureId = figure.Id, damage = 2 }, token);
+        else
+            await hero.Apply(new { type = "figure.strain", figureId = figure.Id, amount = 2, mode = "pay" }, token);
         await hero.Apply(new { type = "activation.start", groupId = figure.GroupId }, token);
 
         var attack = await hero.Apply(new
@@ -465,7 +470,14 @@ public sealed class StrainTests
         Assert.False(roll.Tally!.Hit);
         Assert.Equal(1, roll.Modifiers.SurgeSpent);
         Assert.Null(settled.Action.Choice);
-        Assert.Equal(1, settled.Figures.Single(item => item.Id == figure.Id).Strain);
+        var observed = await opponent.View(v => v.Seq == settled.Seq && v.Rolls.Any(r => r.Applied), token);
+        foreach (var seat in new[] { settled, observed })
+        {
+            var after = seat.Figures.Single(item => item.Id == figure.Id);
+            Assert.Equal(noStrain ? (1, 0) : (0, 1), (after.Damage, after.Strain));
+            var expected = noStrain ? "攻击者恢复 1 点伤害" : "攻击者恢复 1 点疲劳";
+            Assert.Contains(seat.Log, line => line.Text.Contains(expected));
+        }
     }
 
     [Fact]

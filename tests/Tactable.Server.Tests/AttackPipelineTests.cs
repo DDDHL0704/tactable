@@ -1841,6 +1841,7 @@ public sealed class AttackPipelineTests
                   "mode":"triggered","timing":["attack.beforeSurges"],
                   "operations":[{"type":"modifyRoll","roll":"current","field":"surge","delta":1}]},
                  {"id":"recover-from-dice","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "nameZh":"临场修复","logZh":"结算「临场修复」。",
                   "mode":"activated","timing":["attack.surgeSpend"],"cost":{"type":"surge","amount":1},
                   "operations":[{"type":"recover","resource":"damage","target":{"kind":"self"},
                                  "amount":{"ref":"attack.rolled.attack.surge"}}]},
@@ -1879,6 +1880,8 @@ public sealed class AttackPipelineTests
             view = await player.Apply(Choose(view, "0"), token);
         }
         Assert.Null(view.Action.Choice);
+        Assert.Single(view.Log, line => line.Text.Contains("临场修复") && line.Text.Contains("恢复上限"));
+        Assert.DoesNotContain(view.Log, line => line.Text.Contains("生效，结算「临场修复」"));
         Assert.Equal(1, view.Figures.Single(figure => figure.Id == attacker.Id).Damage);
         Assert.Equal(3 - block, view.Figures.Single(figure => figure.Id == target.Id).Damage);
         Assert.Equal(block == 2 ? 2 : 0, view.Figures.Single(figure => figure.Id == adjacent.Id).Damage);
