@@ -1,0 +1,954 @@
+/* “指挥舱”的选下一关：上面一行走过的路，从“现在”分岔接到任务牌，选中的在右边大屏上讲清楚。
+   外壳在 bridge-pages.css，纸和铺满看的大图在 bridge-prep.css。 */
+@keyframes wire-lit {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes wire-run {
+  from {
+    stroke-dashoffset: 0.2;
+  }
+  to {
+    stroke-dashoffset: -1;
+  }
+}
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    translate: 24px 0;
+  }
+}
+
+:root[data-pages="bridge"] {
+  .pick-room {
+    --big-w: 390px;
+    --gap: 30px;
+    --between: 24px;
+    /* 路上一站名字以外的宽：圆点、连线和缝，算摆得下几站时用。 */
+    --stop: 95px;
+    /* 牌的宽按右边大屏已经摆出来时算：点开第一张，牌只是挪个位置，不跟着变小。 */
+    --card-w: min(330px, (100vw - 2 * var(--pg-edge) - var(--big-w) - var(--gap) - (var(--cols) - 1) * var(--between)) / var(--cols));
+    position: relative;
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 0px;
+    gap: 34px 0;
+    min-height: 0;
+    padding: 6px var(--pg-edge) 34px;
+    transition: grid-template-columns 0.18s ease-out;
+  }
+  .pick-room.open {
+    grid-template-columns: minmax(0, 1fr) calc(var(--big-w) + var(--gap));
+  }
+  .pick-room.solo {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* 走过的路：一站一个圆点，胜方的颜色；“现在”是亮着的那个。 */
+  .pick-route {
+    grid-area: 1 / 1;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 15px;
+    line-height: 26px;
+  }
+  .pick-route li {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    white-space: nowrap;
+    color: var(--text-2);
+  }
+  .pick-route li + li::before {
+    content: "";
+    width: 34px;
+    height: 3px;
+    margin: 0 3px 0 12px;
+    background: #6f8d99;
+  }
+  .pick-route button {
+    padding: 1px 11px;
+    border: 1px solid var(--glass-line);
+    border-radius: 6px;
+    font-size: inherit;
+    line-height: inherit;
+    color: var(--text);
+    background: var(--glass-soft);
+  }
+  .pick-route button:hover {
+    border-color: var(--sky);
+  }
+  .pick-route button:focus-visible {
+    outline: 3px solid var(--sky);
+    outline-offset: 3px;
+  }
+  :is(.pick-route, .pick-past) i {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: #46606b;
+    box-shadow: 0 0 0 2px var(--cut), 0 0 0 4px #6f8d99;
+  }
+  :is(.pick-route, .pick-past) .won i {
+    background: color-mix(in srgb, var(--won) 72%, #10181b);
+    box-shadow: 0 0 0 2px var(--cut), 0 0 0 4px color-mix(in srgb, var(--won) 70%, #fff);
+  }
+  :is(.pick-route, .pick-past) .p1 {
+    --won: var(--p1);
+  }
+  :is(.pick-route, .pick-past) .p2 {
+    --won: var(--p2);
+  }
+  :is(.pick-route, .pick-past) .left span {
+    text-decoration: line-through;
+  }
+  :is(.pick-route, .pick-past) .left i {
+    background: none;
+  }
+  .pick-emblem {
+    width: 18px;
+    height: 18px;
+    object-fit: contain;
+    filter: brightness(0) invert(1);
+  }
+  .pick-route .here {
+    font-weight: 600;
+    color: var(--amber);
+  }
+  .pick-route .here i {
+    background: radial-gradient(circle, #fff3dc 0 22%, var(--amber) 26% 60%, #7a4a0c);
+    box-shadow: 0 0 0 2px var(--cut), 0 0 0 4px var(--amber), 0 0 16px 4px rgba(243, 166, 59, 0.55);
+  }
+  /* 已经定下、还没轮到的那关。 */
+  .pick-route .later::before {
+    background: repeating-linear-gradient(90deg, #6f8d99 0 6px, transparent 6px 11px);
+  }
+  .pick-route .later i {
+    background: none;
+  }
+
+  .pick-wires {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+    fill: none;
+    stroke: #6f8d99;
+    stroke-width: 3px;
+  }
+  .pick-wires .lit {
+    stroke: var(--amber);
+    stroke-width: 5px;
+    stroke-dasharray: 1;
+    filter: drop-shadow(0 0 6px rgba(243, 166, 59, 0.8));
+    animation: wire-lit 0.18s ease-out;
+  }
+  .pick-wires .run {
+    stroke: #fff;
+    stroke-width: 9px;
+    stroke-linecap: round;
+    stroke-dasharray: 0.2 2;
+    stroke-dashoffset: -1.2;
+    filter: drop-shadow(0 0 8px #ffd28a);
+    animation: wire-run 0.24s linear;
+  }
+
+  /* 任务牌：旧纸，上面是画，名字压在画的下沿。同一样东西在每张牌上都是同一个高度。 */
+  .pick-cards {
+    grid-area: 2 / 1;
+    display: grid;
+    grid-template: repeat(var(--rows), minmax(0, max(var(--card-w) * 1.18, 274px))) / repeat(var(--cols), var(--card-w));
+    place-content: start center;
+    gap: 34px var(--between);
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .pick-cards li {
+    position: relative;
+    min-height: 0;
+    overflow: hidden;
+    border: 3px solid #25221d;
+    border-radius: 8px;
+    color: #211e18;
+    background: var(--paper);
+    box-shadow: 0 0 0 1px #0b0d0d, 0 8px 18px rgba(0, 0, 0, 0.5), inset 0 0 14px rgba(84, 66, 34, 0.5);
+    transition: translate 0.16s, box-shadow 0.16s, filter 0.16s;
+  }
+  .pick-cards li:hover {
+    translate: 0 -3px;
+  }
+  .pick-cards li.on {
+    translate: 0 -4px;
+    box-shadow: 0 0 0 1px #0b0d0d, 0 0 0 5px var(--amber), 0 0 30px rgba(243, 166, 59, 0.55);
+  }
+  .pick-cards li.off {
+    filter: brightness(0.55) saturate(0.7);
+  }
+  .pick-card {
+    container-type: size;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    text-align: left;
+    white-space: normal;
+    color: inherit;
+    background: none;
+  }
+  .pick-card:focus-visible {
+    outline: 4px solid var(--sky);
+    outline-offset: -4px;
+  }
+  .pick-card > :not(.pick-scene) {
+    flex: none;
+    margin-inline: 12px;
+  }
+  /* 只露原牌的画：画占牌高的四分之一多，框多高图就放多大，圆角外的黑边和下面的外文标题都在框外。 */
+  .pick-scene {
+    container-type: size;
+    position: relative;
+    flex: none;
+    display: block;
+    width: 100%;
+    aspect-ratio: 2.45;
+    overflow: hidden;
+    background: radial-gradient(90% 120% at 50% 30%, #5d7f8e, #16252c 80%);
+  }
+  .pick-scene img {
+    position: absolute;
+    left: 50%;
+    top: -4%;
+    width: max(110cqw, 262cqh);
+    max-width: none;
+    translate: -50%;
+  }
+  .plot img {
+    top: 0;
+    width: max(110cqw, 355cqh);
+    translate: -50% -8.3%;
+  }
+  /* 每张的画一样高，名字就都在一条线上；字多得放不下的那张画才让一点。 */
+  .pick-card .pick-scene {
+    flex: 0 1 47%;
+    min-height: 44px;
+    aspect-ratio: auto;
+  }
+  /* 地图上没有板块的空格露出这层底，压到和屏一样暗。 */
+  .pick-scene:has(svg) {
+    background: var(--well);
+  }
+  .pick-scene svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    filter: brightness(0.85);
+  }
+  .pick-scene i {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-size: 64px;
+    font-style: normal;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.85);
+  }
+  .pick-card strong {
+    position: relative;
+    margin-top: 11px;
+    font-size: clamp(16px, 9cqw, 23px);
+    line-height: 1.22;
+    font-weight: 700;
+  }
+  .pick-place {
+    margin-top: 3px;
+    font-size: 14px;
+    line-height: 1.35;
+    color: #5b5445;
+  }
+  .pick-hero {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: auto;
+    padding-block: 8px 11px;
+    font-size: 15px;
+    line-height: 1.3;
+    font-weight: 600;
+  }
+  .pick-hero img {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    object-fit: cover;
+    object-position: 50% 8%;
+    box-shadow: 0 0 0 2px #25221d;
+  }
+  /* 指挥官方带来的：头像的位置换成徽记。 */
+  .pick-hero.foe img {
+    padding: 5px;
+    background: var(--glass);
+    object-fit: contain;
+    object-position: center;
+  }
+  .pick-card > .pick-prize {
+    margin: auto 0 0;
+    padding: 8px 12px 9px;
+    font-size: 15px;
+    line-height: 1.35;
+    color: #fdf6e4;
+    background: linear-gradient(#4a4238, #35302a);
+    box-shadow: 0 -1px 0 #25221d;
+  }
+  .pick-card > .pick-hero + .pick-prize {
+    margin-top: 0;
+  }
+
+  /* 再多就排成短名单：左边一条画，右边名字和奖励。 */
+  .pick-cards.long {
+    grid-template: none / repeat(auto-fill, minmax(250px, 1fr));
+    grid-auto-rows: 72px;
+    align-content: start;
+    gap: 14px;
+    margin: -8px;
+    padding: 8px;
+    overflow-y: auto;
+  }
+  .long .pick-card {
+    display: grid;
+    grid-template: 1fr auto auto 1fr / 96px minmax(0, 1fr);
+    column-gap: 11px;
+  }
+  .long .pick-card > :not(.pick-scene) {
+    grid-column: 2;
+    margin: 0 8px 0 0;
+  }
+  .long .pick-card .pick-scene {
+    grid-area: 1 / 1 / -1 / 1;
+    height: 100%;
+    min-height: 0;
+  }
+  .long .pick-scene i {
+    font-size: 34px;
+  }
+  .long .pick-card strong {
+    grid-row: 2;
+    overflow: hidden;
+    font-size: 17px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .long .pick-card > .pick-prize {
+    grid-row: 3;
+    padding: 0;
+    overflow: hidden;
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #5b5445;
+    background: none;
+    box-shadow: none;
+  }
+  .long .pick-card > :is(.pick-place, .pick-hero) {
+    display: none;
+  }
+
+  /* 右边大屏：选中的这一关。 */
+  .pick-sheet {
+    grid-area: 1 / 2 / 3 / 3;
+    justify-self: end;
+    align-self: start;
+    display: flex;
+    flex-direction: column;
+    width: var(--big-w);
+    max-height: 100%;
+    overflow: hidden;
+    border-radius: 9px;
+    background: radial-gradient(120% 60% at 50% 0, #1b2b32, var(--glass) 75%);
+    box-shadow: var(--shell), 0 18px 40px rgba(0, 0, 0, 0.55);
+    animation: sheet-in 0.18s ease-out;
+  }
+  .pick-face {
+    flex: none;
+    display: block;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    cursor: zoom-in;
+    background: none;
+  }
+  .pick-face .pick-scene {
+    aspect-ratio: 2.9;
+  }
+  .pick-read {
+    flex: 0 1 auto;
+    min-height: 0;
+    display: grid;
+    align-content: start;
+    gap: 10px;
+    padding: 14px 18px 18px;
+    overflow-y: auto;
+  }
+  .pick-read p,
+  .pick-read h3 {
+    margin: 0;
+  }
+  .pick-read h3 {
+    font-size: 25px;
+    line-height: 1.25;
+    font-weight: 600;
+  }
+  .pick-read p {
+    font-size: 16px;
+    line-height: 1.65;
+    color: #dfe5e0;
+  }
+  .pick-read .pick-where {
+    margin-top: -6px;
+    font-size: 15px;
+    color: var(--text-2);
+  }
+  .pick-read .pick-prize {
+    margin-top: 6px;
+    font-weight: 600;
+    color: #ffd796;
+  }
+  .pick-reward {
+    display: grid;
+    grid-template-columns: 68px minmax(0, 1fr);
+    align-items: center;
+    gap: 13px;
+    min-height: 48px;
+    padding: 8px;
+    border: 0;
+    border-radius: 7px;
+    text-align: left;
+    white-space: normal;
+    color: var(--lit);
+    background: rgba(165, 216, 238, 0.09);
+    box-shadow: inset 0 0 0 1px var(--glass-line);
+    cursor: zoom-in;
+  }
+  .pick-reward:hover {
+    background: rgba(165, 216, 238, 0.16);
+  }
+  .pick-reward:not(:has(img)) {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 10px 13px;
+  }
+  .pick-reward img {
+    width: 68px;
+    aspect-ratio: 2 / 3;
+    border-radius: 4px;
+    object-fit: cover;
+    box-shadow: 0 0 0 2px var(--cut);
+  }
+  .pick-reward span {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  .pick-reward b {
+    display: block;
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .pick-read .pick-stake {
+    padding: 9px 12px;
+    border-left: 5px solid var(--p1);
+    border-radius: 4px;
+    font-size: 16px;
+    line-height: 1.45;
+    color: #fff;
+    background: color-mix(in srgb, var(--p1) 24%, transparent);
+  }
+
+  /* 只有一关可去：不用挑，原牌直接摆在正中。 */
+  .pick-sheet.solo {
+    grid-area: 2 / 1;
+    place-self: center;
+    flex-direction: row;
+    align-items: stretch;
+    width: min(880px, 100%);
+    overflow: visible;
+    animation: none;
+  }
+  .solo .pick-face {
+    display: grid;
+    place-items: center;
+    padding: 18px 0 18px 18px;
+  }
+  .solo .pick-face img {
+    display: block;
+    height: min(420px, 100dvh - var(--pg-dock) - 226px);
+    aspect-ratio: 0.645;
+    border-radius: 11px;
+    object-fit: cover;
+    box-shadow: 0 0 0 2px var(--cut), 0 10px 22px rgba(0, 0, 0, 0.55);
+  }
+  .solo .pick-read {
+    flex: 1 1 0;
+    align-content: center;
+    gap: 13px;
+    padding: 20px 30px 20px 28px;
+  }
+  .pick-sheet.solo:not(:has(.pick-face)) {
+    flex-direction: column;
+    width: min(620px, 100%);
+    overflow: hidden;
+    text-align: center;
+  }
+  .pick-sheet.solo > .pick-scene {
+    height: 17dvh;
+    aspect-ratio: auto;
+  }
+  /* 开场和强制任务只有名字，图放大些撑住场面。 */
+  .pick-sheet.solo:not(:has(p)) > .pick-scene {
+    height: min(38dvh, 300px);
+  }
+  .pick-sheet.solo > .pick-scene + .pick-read {
+    flex: 0 1 auto;
+  }
+  .solo .pick-read h3 {
+    font-size: 32px;
+  }
+  .solo .pick-read p {
+    font-size: 17px;
+  }
+
+  .pick-go {
+    flex: 1 1 0;
+    max-width: 520px;
+    margin-left: auto;
+  }
+  /* 要折行就在标点那里折，不把任务名拆开。 */
+  .pick .pg-line > *,
+  .pick-go span {
+    text-wrap: balance;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+
+  /* 第二行只在有新信息时才有，位置先留着，下面的牌不跟着跳。 */
+  .pick .pg-line {
+    min-height: 86px;
+    align-content: start;
+  }
+
+  /* 放弃收不回来，和旁边的键不是一个颜色；点了第一下整个变红。 */
+  .pick-drop {
+    width: 148px;
+    color: #8d1f10;
+  }
+  .pick-drop.sure {
+    color: #fff;
+    background: linear-gradient(#f0604a, #c5301c 62%, #9f2212);
+    box-shadow: var(--bezel), inset 0 1px 0 #ffb9ad, inset 0 -5px 7px rgba(80, 12, 4, 0.4);
+  }
+
+  /* 点开的原牌：旁边摆中文全文。 */
+  .pick-zoom {
+    background: rgba(5, 9, 11, 0.94);
+    grid-auto-flow: column;
+    grid-auto-columns: auto;
+    justify-content: center;
+    gap: 34px;
+  }
+  .pick-zoom > div {
+    max-width: 440px;
+    max-height: 100%;
+    overflow-y: auto;
+    color: var(--lit);
+  }
+  .pick-zoom h3 {
+    margin: 0 0 12px;
+    font-size: 26px;
+    font-weight: 600;
+  }
+  .pick-zoom p {
+    margin: 0;
+    font-size: 17px;
+    line-height: 1.75;
+    white-space: pre-line;
+  }
+  .pick-pile {
+    cursor: default;
+  }
+  .pick-pile .sd-strip {
+    max-width: 100%;
+    max-height: 100%;
+    margin: 0;
+    padding: 26px 30px;
+    overflow: auto;
+    border-radius: 9px;
+    background: var(--glass);
+    box-shadow: var(--shell);
+  }
+  .pick-past {
+    display: grid;
+    grid-template: repeat(var(--rows), auto) / none;
+    grid-auto-flow: column;
+    gap: 14px 40px;
+    max-width: 100%;
+    max-height: 100%;
+    margin: 0;
+    padding: 26px 32px;
+    list-style: none;
+    font-size: 17px;
+    border-radius: 9px;
+    color: var(--lit);
+    background: var(--glass);
+    box-shadow: var(--shell);
+  }
+  .pick-past .pick-emblem {
+    width: 18px;
+    height: 18px;
+    border-radius: 0;
+  }
+  .pick-past li {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+  }
+  .pick-past em {
+    margin-left: auto;
+    padding-left: 18px;
+    font-style: normal;
+    font-size: 15px;
+    color: var(--text-2);
+  }
+  .pick-pile :is(.sd-pile, .sd-card) {
+    width: 150px;
+  }
+  .pick-pile .sd-pile .sd-back {
+    outline: 1px solid #6f8d99;
+  }
+  .pick-pile .sd-face img {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    border-radius: 0;
+    object-fit: cover;
+  }
+  .pick-pile .sd-reward {
+    top: 92px;
+    width: 84px;
+  }
+  /* 名字折行的那张高一点，别把旁边的牌撑大。 */
+  .pick-pile .sd-card {
+    align-content: start;
+  }
+  .pick-pile .sd-name {
+    font-size: 15px;
+  }
+
+  @media (min-width: 1500px) and (min-height: 860px) {
+    .pick-room {
+      --big-w: 460px;
+      --gap: 44px;
+      --card-w: min(390px, (100vw - 2 * var(--pg-edge) - var(--big-w) - var(--gap) - (var(--cols) - 1) * var(--between)) / var(--cols));
+    }
+  }
+  @media (max-width: 1099px), (max-height: 700px) {
+    .pick-room {
+      --big-w: 326px;
+      --gap: 22px;
+      --between: 16px;
+      row-gap: 26px;
+      padding: 2px var(--pg-edge) 24px;
+    }
+    .pick-route {
+      font-size: 14px;
+    }
+    .pick .pg-line {
+      min-height: 70px;
+    }
+    .pick-cards {
+      row-gap: 26px;
+    }
+    .pick-face .pick-scene {
+      aspect-ratio: 3.6;
+    }
+    .pick-card > .pick-prize {
+      padding-block: 6px 7px;
+      font-size: 14px;
+    }
+    .pick-read {
+      gap: 8px;
+      padding: 11px 15px 14px;
+    }
+    .pick-read h3 {
+      font-size: 21px;
+    }
+    .pick-read p,
+    .pick-read .pick-stake {
+      font-size: 15px;
+      line-height: 1.55;
+    }
+    .pick-reward {
+      grid-template-columns: 52px minmax(0, 1fr);
+    }
+    .pick-reward img {
+      width: 52px;
+    }
+    .pick-reward span {
+      font-size: 14px;
+    }
+    .solo .pick-read h3 {
+      font-size: 27px;
+    }
+    .solo .pick-read p {
+      font-size: 16px;
+    }
+  }
+  /* 手机：路一行，牌两张并排往下滚；选中的那关摊在这一排下面，牌不挪窝，两张还能对着比。 */
+  @media (max-width: 600px) {
+    .pick .pg-body {
+      display: block;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .pick-room {
+      --between: 12px;
+      --stop: 66px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      padding: 4px var(--pg-edge) 18px;
+      transition: none;
+    }
+    .pick .pg-line {
+      min-height: 0;
+    }
+    .pick-route button {
+      min-height: 44px;
+      margin-block: -4px;
+    }
+    .pick-route li {
+      min-width: 0;
+    }
+    .pick-route li + li::before {
+      flex: none;
+      width: 14px;
+      margin: 0 0 0 8px;
+    }
+    .pick-route span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .pick-route .here {
+      flex: none;
+    }
+    .pick-cards,
+    .pick-cards.long {
+      grid-template: none / repeat(2, minmax(0, 1fr));
+      grid-auto-rows: auto;
+      grid-auto-flow: dense;
+      gap: 22px 12px;
+      margin: 0;
+      padding: 0;
+      overflow: visible;
+    }
+    .pick-cards li:hover {
+      translate: none;
+    }
+    .pick-card {
+      container-type: inline-size;
+      min-height: 212px;
+    }
+    .pick-card .pick-scene {
+      flex: 0 0 86px;
+    }
+    .pick-card > :not(.pick-scene) {
+      margin-inline: 10px;
+    }
+    .pick-card strong {
+      font-size: 18px;
+    }
+    .pick-card > .pick-prize {
+      margin-inline: 0;
+      padding: 7px 10px 8px;
+      font-size: 14px;
+    }
+    .pick-cards li.on {
+      translate: none;
+    }
+    .pick-scene i {
+      font-size: 46px;
+    }
+    .pick-cards li.pick-under {
+      grid-column: 1 / -1;
+      margin-top: -6px;
+      overflow: visible;
+      scroll-margin: 14px;
+      box-shadow: 0 0 0 1px #0b0d0d, 0 0 0 5px var(--amber);
+    }
+    /* 尖角指着上面选中的那张。 */
+    .pick-under::before {
+      content: "";
+      position: absolute;
+      bottom: calc(100% + 7px);
+      left: 25%;
+      translate: -50%;
+      border: 9px solid transparent;
+      border-top: 0;
+      border-bottom-color: var(--amber);
+    }
+    .pick-under.right::before {
+      left: 75%;
+    }
+    .pick-more .pick-read {
+      gap: 9px;
+      padding: 12px 12px 14px;
+      overflow: visible;
+    }
+    .pick-more p {
+      font-size: 16px;
+      line-height: 1.6;
+      color: #2c281f;
+    }
+    .pick-more .pick-reward {
+      color: #211e18;
+      background: rgba(37, 34, 29, 0.1);
+      box-shadow: inset 0 0 0 1px rgba(37, 34, 29, 0.35);
+    }
+    .pick-more .pick-stake {
+      color: #2c0f0a;
+      background: color-mix(in srgb, var(--p1) 26%, transparent);
+    }
+    .pick-cards.long {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 12px;
+    }
+    .long .pick-card {
+      height: 72px;
+      min-height: 0;
+    }
+    .pick-sheet.solo {
+      flex-direction: column;
+      width: 100%;
+      overflow: hidden;
+    }
+    .pick-sheet.solo:not(:has(p)) > .pick-scene {
+      height: 200px;
+    }
+    .solo .pick-face {
+      padding: 0;
+      height: 150px;
+      overflow: hidden;
+      place-items: start center;
+    }
+    .solo .pick-face img {
+      width: 110%;
+      max-width: none;
+      height: auto;
+      margin-top: -4%;
+      border-radius: 0;
+      box-shadow: none;
+    }
+    /* 议程牌上沿的外文横幅裁在外面，和 .plot 一个截法。 */
+    .solo .pick-face.agenda img {
+      width: max(110%, 533px);
+      margin-top: calc(max(110%, 533px) * -0.128);
+    }
+    .solo .pick-read {
+      flex: none;
+      padding: 15px 16px 18px;
+      overflow: visible;
+    }
+    .solo .pick-read h3 {
+      font-size: 25px;
+    }
+    .solo .pick-read p {
+      font-size: 16px;
+    }
+    .pick-go {
+      max-width: none;
+      margin: 0;
+    }
+    /* 小键多了一行放不下：小键一行，主键独占下面一行。 */
+    .pick .pg-plate:has(.pg-key:nth-child(3)) > .pg-key:not(.pick-go) {
+      flex: 1 1 0;
+      min-height: 46px;
+    }
+    .pick .pg-plate:has(.pg-key:nth-child(3)) > .pick-go {
+      flex: 1 0 100%;
+    }
+    /* 放弃离主键远一点，免得按错。 */
+    .pick .pg-plate:has(.pick-drop) {
+      gap: 24px 40px;
+    }
+    .pick-drop {
+      width: 122px;
+    }
+    .pick-past {
+      grid-template: none;
+      grid-auto-flow: row;
+      gap: 13px;
+      overflow-y: auto;
+      padding: 20px 18px;
+      font-size: 16px;
+    }
+    .pick-zoom {
+      grid-auto-flow: row;
+      grid-auto-rows: auto;
+      align-content: safe center;
+      gap: 16px;
+      padding: 18px;
+      overflow-y: auto;
+    }
+    .pick-zoom img {
+      height: 58dvh;
+    }
+    .pick-zoom > div {
+      max-height: none;
+      overflow: visible;
+    }
+    .pick-pile {
+      padding: 18px;
+    }
+    .pick-pile .sd-strip {
+      padding: 18px;
+    }
+    .pick-pile :is(.sd-pile, .sd-card) {
+      width: 94px;
+    }
+    .pick-pile .sd-reward {
+      top: 58px;
+      width: 52px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pick-room,
+    .pick-cards li {
+      transition: none;
+    }
+    .pick-sheet,
+    .pick-wires .lit {
+      animation: none;
+    }
+    .pick-wires .run {
+      display: none;
+    }
+  }
+}

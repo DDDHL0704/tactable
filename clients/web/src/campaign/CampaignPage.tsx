@@ -9,6 +9,8 @@ import { campaignSeatLabel, cleanSides, SideEditor, sideChanges } from "./SideEd
 import { boughtItemsThisRound, cardIndex, discountedBuys, editLoadout, EffectChoice, Holdings, LoadoutPanel, plainSide, PrepRound, PrepSetup, withLedger, type AdjustBody, type LoadoutDraft } from "./Preparation";
 import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
 import { MissionPicks } from "./MissionFace";
+import { MissionPick, overloaded } from "./MissionPick";
+import { DROPPED } from "./nextStep";
 import { Journey, Sides } from "./StoryCampaign";
 import { Paras, skin, SkipTale, useSeatPalette } from "./StoryParts";
 import { bookName, earnedLines, linkedMissions, reserving, sideName, storyZh, type MissionLoadout, type SkippedStep, type Storybook } from "./story";
@@ -22,6 +24,8 @@ const SEATS: Seat[] = ["p1", "p2"];
 const POLL_MS = 4000;
 /** 页面藏着时几次才读一次：轮到自己整备要能提醒，但不用那么勤。 */
 const HIDDEN_EVERY = 5;
+/** 英雄方正在关前整理物品时，指挥官方那边写的话。 */
+const EDITING = "英雄正在整理装备";
 /** 断线或代理报 5xx，服务器没给说法：别把一句英文甩给玩家（ZS-041）。 */
 const noAnswer = (e: unknown) => e instanceof TypeError || (e instanceof ApiError && e.status >= 500 && !e.body?.error);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -112,7 +116,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   const [readError, setReadError] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
   const pages = usePagesSkin();
-  // 从升级屏回来看整张战役页：记着是在哪一步离开的，轮到自己了又会自己摆出来。
+  // 从升级屏、选关屏回来看整张战役页：记着是在哪一步离开的，走到下一步又会自己摆出来。
   const [aside, setAside] = useState<string | null>(null);
   const [, setSkipsRead] = useState(0);
 
@@ -351,7 +355,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
             : "整备完再开下一个任务"
           : // 英雄方正在关前整理物品（#677）：指挥官方先不开房，轮询读到整理结束后再点开始。
             you === "p1" && campaign.loadoutEditingUntil
-            ? "英雄正在整理装备"
+            ? EDITING
             : null;
   // 先卖后买（#237）：英雄方本轮买了物品就不能再卖，撤销完本轮买的物品才恢复。一轮从最近一次任务结束后算起。
   const lastEnded = campaign.tasks.reduce<string | null>((m, t) => (!m || Date.parse(t.endedAt) > Date.parse(m) ? t.endedAt : m), null);
@@ -508,14 +512,13 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
     const sid = book?.missions.find((m) => m.id === missionId)?.scenarioId;
     if (sid) void start(sid, missionId);
   };
-  const abandon = () => {
-    // 后端 #580：任务里得到的战役资源和牌退回开局，带理由的手动修正保留。
-    if (!confirm("放弃这次任务？房间会归档，战役资源和牌退回任务开始时，带理由的手动修正保留。")) return;
+  // 后端 #580：任务里得到的战役资源和牌退回开局，带理由的手动修正保留。
+  const drop = () =>
     void guard(async () => {
       await api.archiveRoom(campaign.activeRoomId!);
       adopt(await api.campaign(campaign.id));
     });
-  };
+  const abandon = () => confirm(`放弃这次任务？${DROPPED}。`) && drop();
   // 跳过失败（409 流程已推进、有房间在打、强制任务没清完；403 座位不对）：提示后端的原话，再按最新存档重画。
   const skip = (stepId: string) =>
     campaign.story?.choice?.options?.some((o) => o.id === "skip") ? choose("skip") : void guard(async () => {
@@ -593,6 +596,12 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   };
   // 对方还没入席时留在战役页：邀请链接在那里。
   const stage = !pages || !round || !joined ? null : upgradeOpen(round.prep, you) ? "upgrade" : shopOpen(round.prep, you) ? "shop" : null;
+  const story = campaign.story;
+  const strip = deck?.built && story && <SideDeckStrip campaignId={campaign.id} deck={deck} config={config?.sideDeck ?? null} progress={story} cards={cards} />;
+  // 选关屏：有任务在打、本席当场定下一关、整备都做完了只等出发。当场定时另一席看不到候选，战役页上写着在等谁。
+  const deciding = reserving(story) && asked ? asked.options.flatMap((o) => (o.id.startsWith("mission:") ? [o.id] : [])) : [];
+  const leaving = Boolean(story && (story.next.length || story.choicesBy)) && !effectChoice && (hold === null || hold === EDITING);
+  const picking = pages && book && story && joined && !stage && (campaign.activeRoomId || deciding.length || leaving) ? `pick:${story.played.length}:${campaign.activeRoomId ?? [...deciding, ...story.next].join()}` : null;
   // 现在要做的那一步（开局设置、挑支线、整备买卖）排在书名下面、星图上面，打开页面第一眼就看到，不用往下翻。
   const current = (
     <>
@@ -609,9 +618,9 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
       {book && prep?.setupComplete && deck?.needsChoice && !deck.built && you === "p2" && (
         <SideDeckChoice deck={deck} config={config?.sideDeck ?? null} cards={cards} busy={busy} onChoose={(chosenCardDefIds) => void prepare("side-deck", { chosenCardDefIds })} />
       )}
-      {book && you && nextMission && <MissionPicks book={book} effect={nextMission} cards={cards} units={pkg?.units ?? []} you={you} busy={busy} onPick={choose} />}
+      {book && you && nextMission && !(picking && deciding.length) && <MissionPicks book={book} effect={nextMission} cards={cards} units={pkg?.units ?? []} you={you} busy={busy} onPick={choose} />}
       {/* 整备轮里的待选摆在整备台里；没有整备轮时（开局发的牌带的待选，#826）单独摆在这里。 */}
-      {prep?.setupComplete && !prep.status && effectChoice && (
+      {prep?.setupComplete && !prep.status && effectChoice && !(picking && deciding.length) && (
         <EffectChoice effect={effectChoice} owned={owned} cards={cards} units={pkg?.units ?? []} you={you ?? "p2"} busy={busy} onPick={choose} />
       )}
       {paused && (
@@ -651,6 +660,35 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
       </>
     );
   }
+  if (picking && aside !== picking)
+    return (
+      <>
+        <MissionPick
+          key={picking}
+          book={book!}
+          progress={story!}
+          pkg={pkg}
+          owned={owned}
+          activeRoomId={campaign.activeRoomId}
+          choosing={choosingIn(choices, campaign.id, campaign.activeRoomId)}
+          busy={busy}
+          error={notice}
+          hold={hold}
+          pile={strip ? { left: deck!.remaining, view: strip } : null}
+          gear={loadout?.items.length ? { over: overloaded(loadout, heroes) } : null}
+          paused={paused}
+          tools={<MuteButton />}
+          onStart={startMission}
+          onChoose={choose}
+          onAbandon={drop}
+          onChoices={registerChoices}
+          onSkip={skip}
+          onUndo={() => void prepare("undo")}
+          onAside={() => setAside(picking)}
+        />
+        {tale}
+      </>
+    );
 
   return (
     <div className="campaign-page">
@@ -692,7 +730,14 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
           onSkip={skip}
           hold={hold}
           sideDeck={Boolean(deck)}
-          deck={deck?.built && <SideDeckStrip campaignId={campaign.id} deck={deck} config={config?.sideDeck ?? null} progress={campaign.story} cards={cards} />}
+          deck={strip}
+          now={
+            picking && !campaign.activeRoomId && (
+              <button className="primary" onClick={() => setAside(null)}>
+                回到选关
+              </button>
+            )
+          }
           current={current}
           // 战役名默认就是书名：只留这一个能改名的大标题，改成别的名字时下面再补一行书名（审计第 23 条）。
           title={
