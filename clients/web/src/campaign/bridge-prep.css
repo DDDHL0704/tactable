@@ -1042,11 +1042,6 @@
     color: color-mix(in srgb, var(--red) 68%, #000);
   }
 
-  /* 战役页上“去做这一步”的键，别贴着下面的星图。 */
-  .journey > .primary {
-    margin-bottom: 14px;
-  }
-
   /* 开局组牌：左边要挑几样就几格，中间是牌架，牌多了在架子里往下滚。职业牌和议程牌上没有画，牌面写里面有哪几张。 */
   .pick-rack .gear-cell:has(small) > button {
     justify-content: start;

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, conflictCampaign, type PrepAction } from "../api/rest";
 import type { Campaign, CampaignSides, CampaignTask, ContentPackage, RoomSummary, Seat } from "../api/types";
 import { origName, zhName } from "../table/labels";
-import { usePagesSkin } from "../table/skin";
+import { usePages } from "../table/skin";
 import { useAttention } from "../ui/attention";
 import { MuteButton } from "../ui/sound";
 import { campaignSeatLabel, cleanSides, SideEditor, sideChanges } from "./SideEditor";
@@ -118,7 +118,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   // 存档一次都没读到的原因，单独放：读到了就清，不碰别的提示。
   const [readError, setReadError] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
-  const pages = usePagesSkin();
+  const screens = usePages();
   // 从升级屏、选关屏回来看整张战役页：记着是在哪一步离开的，走到下一步又会自己摆出来。
   const [aside, setAside] = useState<string | null>(null);
   // 关前整理屏：null 是还没碰过（有人带多了就自己摆出来），离开这一步又归零。
@@ -245,7 +245,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   const owned = campaign?.ownedCards ?? [];
   const loadout = config && prep?.loadout && you === "p2" ? editLoadout(prep.loadout, owned, cards, loadoutDraft) : null;
   const loadoutDirty = Boolean(loadout?.next);
-  const gear = Boolean(pages && loadout?.items.length);
+  const gear = Boolean(screens.loadout && loadout?.items.length);
   useEffect(() => {
     if (!gear) setGearing(null);
   }, [gear]);
@@ -257,9 +257,9 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   const unsaved = useRef(false);
   const started = Boolean(campaign?.activeRoomId);
   useEffect(() => {
-    if (pages && started && unsaved.current) setNotice("任务已经开了，没存的整理没带上");
+    if (screens.loadout && started && unsaved.current) setNotice("任务已经开了，没存的整理没带上");
     unsaved.current = loadoutDirty;
-  }, [pages, started, loadoutDirty]);
+  }, [screens.loadout, started, loadoutDirty]);
   // 关前整理有没保存的改动时告诉服务器（#677）：指挥官方那边先别开房。服务器留 30 秒，这里 20 秒续一次；
   // 改回原样、还原或离开页面时清掉（保存方案、开房成功服务器自己会清，这里再发一次也无妨）。
   // 请求排成一串按顺序发，免得迟到的续期盖掉清除；版本取发送时最新的，都不提示。
@@ -613,7 +613,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
     onFinish: () => (agendaChoice?.options.some((o) => o.id === "finish") ? choose("finish") : void prepare("finish")),
   };
   // 对方还没入席时留在战役页：邀请链接在那里。
-  const stage = !pages || !round || !joined ? null : upgradeOpen(round.prep, you) ? "upgrade" : shopOpen(round.prep, you) ? "shop" : null;
+  const stage = !round || !joined ? null : screens.upgrade && upgradeOpen(round.prep, you) ? "upgrade" : screens.shop && shopOpen(round.prep, you) ? "shop" : null;
   // 整理到不超了也留在这一屏，等玩家自己出发或保存。
   const story = campaign.story;
   if (gear && !effectChoice && gearing === null && heroes.some((h) => loadout!.load(h.id).over > 0)) setGearing(true);
@@ -622,14 +622,14 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   const setup = (commanderDeckId: string, agendaSetIds: string[]) => void prepare("setup", { commanderDeckId, agendaSetIds, ...(storyChoice?.kind === "campaign.agendaSetup" && storyChoice.id ? { choiceId: storyChoice.id } : {}) });
   const chooseSide = (chosenCardDefIds: string[]) => void prepare("side-deck", { chosenCardDefIds });
   const settingUp = Boolean(book && config && prep && you === "p1" && !prep.setupComplete), choosingSide = Boolean(book && prep?.setupComplete && deck?.needsChoice && !deck.built && you === "p2");
-  const opening = !pages ? null : settingUp ? "setup" : choosingSide ? "side" : null;
+  const opening = !screens.loadout ? null : settingUp ? "setup" : choosingSide ? "side" : null;
   // 对方还没入席时先留在战役页，邀请链接在那里；自己点进来的照样开。
   const opened = opening && (joined ? aside !== opening : aside === `in:${opening}`);
   const strip = deck?.built && story && <SideDeckStrip campaignId={campaign.id} deck={deck} config={config?.sideDeck ?? null} progress={story} cards={cards} />;
   // 选关屏：有任务在打、本席当场定下一关、整备都做完了只等出发。当场定时另一席看不到候选，战役页上写着在等谁。
   const deciding = reserving(story) && asked ? asked.options.flatMap((o) => (o.id.startsWith("mission:") ? [o.id] : [])) : [];
   const leaving = Boolean(story && (story.next.length || story.choicesBy)) && !effectChoice && (hold === null || hold === EDITING);
-  const picking = pages && book && story && joined && !stage && (campaign.activeRoomId || deciding.length || leaving) ? `pick:${story.played.length}:${campaign.activeRoomId ?? [...deciding, ...story.next].join()}` : null;
+  const picking = screens.pick && book && story && joined && !stage && (campaign.activeRoomId || deciding.length || leaving) ? `pick:${story.played.length}:${campaign.activeRoomId ?? [...deciding, ...story.next].join()}` : null;
   // 现在要做的那一步（开局设置、挑支线、整备买卖）排在书名下面、星图上面，打开页面第一眼就看到，不用往下翻。
   const current = (
     <>
