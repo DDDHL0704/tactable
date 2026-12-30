@@ -746,7 +746,8 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
           error={notice}
           hold={hold}
           pile={strip ? { left: deck!.remaining, view: strip } : null}
-          gear={gear ? { over: heroes.filter((h) => loadout!.load(h.id).over > 0).map(heroName), open: () => setGearing(true) } : null}
+          // 整备屏没打开时，整理物品还在战役页上。
+          gear={loadout?.items.length ? { over: heroes.filter((h) => loadout.load(h.id).over > 0).map(heroName), open: () => (gear ? setGearing(true) : setAside(picking)) } : null}
           paused={paused}
           tools={<MuteButton />}
           onStart={startMission}
