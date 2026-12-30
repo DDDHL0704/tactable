@@ -637,7 +637,10 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const select = (id: string | null, auto = false) => {
     if (id && view.figures.find((f) => f.id === id)?.owner === view.you) lastFigure.current = id;
     if (auto) shutDetails();
-    else openDetails();
+    else {
+      openDetails();
+      setDrawer(null);
+    }
     setTokenId(null);
     setDoorId(null);
     setSelectedId(id);
@@ -652,6 +655,19 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     // 收起要压过 select 里的打开：换下一枚行动时靠“详情关着”认出该跟过去。
     shutDetails();
   };
+  // 指挥舱里牌和详情浮在地图上：Esc 一次收一样，先收上面的牌。正在挑目标、挑落点时 Esc 归那边。
+  const busy = Boolean(targeting || interacting || ask || benchPick || tokenPick || doorPick || figurePick);
+  const floating = !bridge || busy ? null : drawer ? "drawer" : !detailsShut && (selectedId || doorId || tokenId) ? "details" : null;
+  useEffect(() => {
+    if (!floating) return;
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (floating === "drawer") setDrawer(null);
+      else closeDetails();
+    };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [floating]);
 
   // 替换（#211）后本次激活可能保留编号、换成另一组的棋子：选中的是原来行动的那枚，就跟着选新的；瞄准作废。
   const prevActing = useRef(actingFigureId);
@@ -1286,13 +1302,6 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
         : undefined;
   const marks: MapViewProps["marks"] = seekMarks.length ? [...(pickable ?? []), ...seekMarks] : pickable;
 
-  // 指挥舱：轮到这枚棋子、手里没有移动点时，不用指着“移动”也先淡淡标出花了行动能走到哪。桌面一变上面那处会清掉，这里再问一次。
-  const peekId = bridge && actingId && !moveCells && !view.action?.choice && !targeting && !interacting && !doorMode && !tokenOn && !benchOn && !pickFigures.length && option(view, "move")?.enabled ? actingId : null;
-  useEffect(() => {
-    if (bridge) previewMove(view.figures.find((f) => f.id === peekId) ?? null);
-  }, [bridge, peekId, desk]);
-  const faint = useMemo(() => (bridge && ahead ? ahead.map((c) => ({ ...c, faint: true })) : ahead), [bridge, ahead]);
-
   // 点开正在走的棋子的详情时，详情停在地图右下，常把棋子和它身边的可落格盖住（棋子在图右半边时）：
   // 让地图挪开。挪一下就能把全部可落格露出来最好（focusWide），不然只露棋子和周围两格，免得走得远的棋子一选就把地图缩小。
   // 刚激活、还没点“移动行动”时也让：小窗口上详情一出来就压住行动的那枚。
@@ -1301,6 +1310,12 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   // 轮到自己动手、手上又没在选别的：现在打得到的敌人脚下描一圈，点它就看这次攻击的预估，不用先按“攻击”。
   const attackNow = actingId && !view.action?.choice && !targeting && !interacting && !doorMode && !tokenOn && !benchOn && !pickFigures.length ? option(view, "attack") : undefined;
   const inRange = attackNow?.enabled ? view.figures.filter((f) => f.owner !== view.you && attackNow.targetIds?.includes(f.id)).map((f) => f.id) : [];
+  // 指挥舱：轮到这枚棋子、手里没有移动点时，不用指着“移动”也先淡淡标出花了行动能走到哪。桌面一变上面那处会清掉，这里再问一次。
+  const peekId = bridge && actingId && !moveCells && !view.action?.choice && !targeting && !interacting && !doorMode && !tokenOn && !benchOn && !pickFigures.length && option(view, "move")?.enabled ? actingId : null;
+  useEffect(() => {
+    if (bridge) previewMove(view.figures.find((f) => f.id === peekId) ?? null);
+  }, [bridge, peekId, desk]);
+  const faint = useMemo(() => (bridge && ahead ? ahead.map((c) => ({ ...c, faint: true })) : ahead), [bridge, ahead]);
   /** 直接点圈里的敌人：当场打开这次攻击的预估。 */
   const lookAttack = (id: string, cell?: { x: number; y: number }) => {
     setOnto(null);
@@ -1573,7 +1588,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     <ul className="desk-gear">
       {gearOf.heroId && (
         <li>
-          <HeroCards view={view} pkg={pkg} seat={gearOf.owner} heroId={gearOf.heroId} run={run} />
+          <HeroCards view={view} pkg={pkg} seat="p2" heroId={gearOf.heroId} run={run} />
         </li>
       )}
       <AttachedCards view={view} pkg={pkg} group={gearOf} run={run} />
@@ -1598,7 +1613,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const lastStep = bridge ? logBatches(live.log, live.rolls).filter((b) => !b.undone).at(-1) : undefined;
   const cardsOf = (seat: Seat) => {
     const held = view.zones.filter((z) => z.owner === seat && (z.kind === "hand" || z.kind === "play")).reduce((n, z) => n + z.count, 0);
-    return held ? { label: `牌 ${held}`, open: () => setDrawer((d) => (d === seat ? null : seat)) } : undefined;
+    return held ? { label: `牌 ${held}`, open: () => (shutDetails(), setDrawer((d) => (d === seat ? null : seat))) } : undefined;
   };
   const squad = (seat: Seat) => (
     <Squad
@@ -1938,21 +1953,21 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
               </ChatEntry>
               <ToolMenu onSlot={setDiceSlot}>
                 {HAS_WEBGL && <button onClick={toggle3d}>{threeD ? "切回平面" : "3D 桌面"}</button>}
-                {threeD && (
-                  <span className="desk-pair" data-stay>
-                    <button title="逆时针转 45°" onClick={() => turnView.current?.(false)}>
-                      <IconTurn size={16} />
-                    </button>
-                    <button title="顺时针转 45°" onClick={() => turnView.current?.(true)}>
-                      <IconTurn size={16} cw />
-                    </button>
-                  </span>
-                )}
-                <button onClick={() => resetView.current?.()}>复位视角</button>
-                {artMode && <button onClick={() => setOverlay((v) => !v)}>{overlay ? "隐藏地形标注" : "显示地形标注"}</button>}
                 <span className="desk-pair" data-stay>
+                  {threeD && (
+                    <>
+                      <button title="逆时针转 45°" onClick={() => turnView.current?.(false)}>
+                        <IconTurn size={18} />
+                      </button>
+                      <button title="顺时针转 45°" onClick={() => turnView.current?.(true)}>
+                        <IconTurn size={18} cw />
+                      </button>
+                    </>
+                  )}
                   <MuteButton />
                 </span>
+                <button onClick={() => resetView.current?.()}>复位视角</button>
+                {artMode && <button onClick={() => setOverlay((v) => !v)}>{overlay ? "隐藏地形标注" : "显示地形标注"}</button>}
                 {view.you !== null && !over && <button onClick={() => setManual((v) => !v)}>{manual ? "收起手动修正" : "手动修正"}</button>}
                 {openSettle && !live.story && <button onClick={openSettle}>结算任务</button>}
               </ToolMenu>
@@ -2127,7 +2142,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
         {details && dock.narrow && connection === "online" && (
           <DetailSheet key={details.id} onClose={details.close}>
             {details.card}
-            {gear}
+            {gear && <div className="desk-detail">{gear}</div>}
           </DetailSheet>
         )}
         {error ? (
@@ -2639,7 +2654,7 @@ function hudTrackers(view: TableView) {
   const counted = new Set((view.story?.progress ?? []).map((p) => storyZh(p.label)));
   // 同名的不止一个时分不清写的是哪个，都留着。
   const told = (t: Tracker) => counted.has(t.name) && trackers.filter((x) => x.name === t.name).length === 1;
-  return { trackers, threatLevel, plain: trackers.filter((t) => t !== threatLevel && !told(t)) };
+  return { threatLevel, plain: trackers.filter((t) => t !== threatLevel && !told(t)) };
 }
 
 function StatusHud({
@@ -2774,7 +2789,7 @@ function StatusHud({
   // 自由开场摆上第一枚棋子后就出来，照样能点着换。服务器没有“先手已定”的字段，按有没有棋子上场判断。
   const initiativeShown = view.mode === "skirmish" && (view.round > 1 || anyOnMap || Boolean(view.activation));
   // 战役的威胁值属于指挥官一方；没有归属的计数器双方都能调，也放这里。
-  const { trackers, threatLevel, plain } = hudTrackers(view);
+  const { threatLevel, plain } = hudTrackers(view);
   const vp = (s: Seat) => view.trackers.find((t) => t.id === `vp-${s}`);
   // 胜利分涨了，分数后面的“/40”换成发亮的“+N”，两秒多后换回来，看得出刚才谁得了几分。第一次渲染只记下当前值，刷新页面不冒。
   const vp1 = vp("p1")?.value ?? 0;
@@ -2874,7 +2889,17 @@ function StatusHud({
   if (desk) {
     const current = view.activation?.figureId ? view.figures.find((f) => f.id === view.activation!.figureId) : undefined;
     const actionsLeft = view.action?.actionsLeft ?? view.activation?.actionsLeft ?? 0;
-    const line: Headline = seating ? { seat: null, mine: true, who: "选一个座位" } : headlineOf(view, name, { ...desk.doing, figure: current ? figureName(current, units) : null, actionsLeft });
+    // 一组只有一枚的（英雄、独特单位）不写编号。
+    const nameOf = (f: Figure) => {
+      const g = view.groups.find((x) => x.figureIds.includes(f.id));
+      return g?.figureIds.length === 1 ? groupName(g, units.get(f.unitDefId)) : figureName(f, units);
+    };
+    // 要在地图上点的待选，问话写到顶上那句，眼睛不用在地图和底座之间来回；要在底座上按的，问话就写在按钮旁边。
+    const mapAsk = view.action?.choice;
+    const asked = mapAsk?.id && !choiceOnStage && mapAsk.options?.some((o) => optionCell(mapAsk.kind, o)) ? unquoted(mapAsk.prompt ?? "").replace(/ 1，第 1\/1 枚/, "") || null : null;
+    // 问话里点了名、还没上场的那枚：底座上放它的脸，知道在给谁挑地方。
+    const placing = asked ? view.figures.find((f) => f.x === null && asked.includes(nameOf(f))) : undefined;
+    const line: Headline = seating ? { seat: null, mine: true, who: "选一个座位" } : headlineOf(view, name, { ...desk.doing, prompt: desk.doing.prompt ?? asked, figure: current ? nameOf(current) : null, actionsLeft });
     const ourTurn = view.activation?.seat === view.you && view.you !== null;
     const face = (g: Group) => figureFace(units.get(g.unitDefId), view.figures.find((f) => g.figureIds.includes(f.id) && !f.defeated), view, pkg);
     // 底座上的人：正在行动的；还没人行动就是自己刚行动过的那位，再没有就取自己的第一个。
@@ -2887,7 +2912,7 @@ function StatusHud({
     const nexts = ourTurn && !current && !choosing && perFigure(view.activation) ? nextFigures(view) : null;
     const askMine = mineChoice && !choiceOnStage && !view.action?.choice?.openGroups;
     const panel = !choiceOnStage && !view.action?.choice?.openGroups && (
-      <ChoicePanel key={view.action?.choice?.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} units={units} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} at={choiceAt} landing={landing} bare={lead !== null} hints={askHints} />
+      <ChoicePanel key={view.action?.choice?.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} units={units} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} at={choiceAt} landing={landing} bare={lead !== null} hints={askHints} told={asked !== null} />
     );
     const idle = view.you === null ? null : choosing ? line.who : !ourTurn ? line.who : null;
     const acts: ActingProps = { view, pkg, units, run, onMove, onMovePeek, onAttack, onInteract, doorPick, onDoor, onSwitchNext };
@@ -2918,7 +2943,7 @@ function StatusHud({
                     "pick",
                     <>
                       {nexts.map((f) => (
-                        <DeskPick key={f.id} face={figureFace(units.get(f.unitDefId), f, view, pkg)} name={figureName(f, units)} onClick={() => void run({ type: "activation.figure", figureId: f.id })} />
+                        <DeskPick key={f.id} face={figureFace(units.get(f.unitDefId), f, view, pkg)} name={nameOf(f)} onClick={() => void run({ type: "activation.figure", figureId: f.id })} />
                       ))}
                       {(!view.action || nexts.length === 0) && <DeskKey kind="end" look="ready" label="结束" title="用掉这一组的一个激活标记，轮到下一组" on onClick={() => void run({ type: "activation.end" })} />}
                     </>,
@@ -2939,14 +2964,14 @@ function StatusHud({
                   : roundOver
                     ? ["pick", <DeskKey kind="end" look={view.you === "p1" ? "go ready" : "go"} label={endLabel} on onClick={() => void run({ type: "round.end" })} />]
                     : ["act", <DeskActs {...acts} figure={shown} idle={idle} />];
-    const withFigure = shown && (kind === "act" || (kind === "ask" && ourTurn));
+    const onPlate = kind === "act" ? shown : kind === "ask" ? (placing ?? (ourTurn ? shown : undefined)) : undefined;
     return (
       <>
         <div ref={hudRef} className={["desk-line", line.mine ? "mine" : "wait", line.seat].filter(Boolean).join(" ")} role="status">
           {anyOnMap && (
             <span className="desk-round">
               第 <b>{view.round}</b>
-              {view.story?.roundLimit ? `/${view.story.roundLimit} 回合` : "回合"}
+              {view.story?.roundLimit ? `/${view.story.roundLimit}` : ""} 回合
             </span>
           )}
           <strong key={line.who}>{line.who}</strong>
@@ -2965,7 +2990,7 @@ function StatusHud({
             {!view.action && <ActivationHints view={view} pkg={pkg} units={units} run={run} />}
           </div>
           <div className="desk-plate">
-            {withFigure && <DeskFigure figure={shown} name={figureName(shown, units)} view={view} pkg={pkg} units={units} onOpen={() => onKit(shown.id)} />}
+            {onPlate && <DeskFigure figure={onPlate} name={nameOf(onPlate)} view={view} pkg={pkg} units={units} onOpen={() => onKit(onPlate.id)} />}
             <div className={`desk-body ${kind}`}>{body}</div>
           </div>
         </div>
@@ -3457,6 +3482,7 @@ function ChoicePanel({
   landing,
   bare = false,
   hints = [],
+  told = false,
 }: {
   view: TableView;
   dice: DieDef[];
@@ -3473,6 +3499,8 @@ function ChoicePanel({
   bare?: boolean;
   /** 写在问题下面：最多几点伤害、会波及谁。 */
   hints?: string[];
+  /** 问话已经写在别处（指挥舱顶上那句），这里只留来源和选项。 */
+  told?: boolean;
 }) {
   // 鼠标指着（或键盘停在）哪个选项。上层按待选 ID 给 key，换了待选就重来，不会把上一个待选指着的项带过来。
   const [hot, setHot] = useState<string | null>(null);
@@ -3575,10 +3603,12 @@ function ChoicePanel({
     };
     return (
       <div className={`choice-panel mine${picks.length ? " cards" : yields ? " clear-map" : ""}`} role="group" aria-label={choice.prompt}>
-        <p className="choice-prompt">
-          {choice.source && <ChoiceSourceTag source={choice.source} cards={cards} peeked={peek?.def} onPeek={setPeek} />}
-          {unquoted(choice.prompt ?? "")}
-        </p>
+        {(!told || choice.source) && (
+          <p className="choice-prompt">
+            {choice.source && <ChoiceSourceTag source={choice.source} cards={cards} peeked={peek?.def} onPeek={setPeek} />}
+            {!told && unquoted(choice.prompt ?? "")}
+          </p>
+        )}
         {hints.map((h) => (
           <p key={h} className="choice-preview">
             {h}
@@ -3963,7 +3993,7 @@ function activationParts({ view, units, run, onMove, onAttack, onInteract }: Act
  */
 function ActivationStatus(p: ActingProps) {
   const { view, pkg, units, run, onMovePeek, doorPick, onDoor, onSwitchNext } = p;
-  const { act, groupBase, groupNo, standInName, paren, mine, setActions, byFigure, current, nexts, done, total, actionsLeft, base, pips, discardIds, discardEnabled, discardReason, handlers, buttons, showButtons, placement, strain, ending, actions, stuck } = activationParts(p);
+  const { act, groupBase, groupNo, standInName, paren, mine, setActions, byFigure, current, nexts, done, total, actionsLeft, base, pips, discardIds, discardEnabled, discardReason, handlers, showButtons, placement, strain, ending, actions, stuck } = activationParts(p);
   // 组内逐枚激活（#161）：一枚结束后停在这里等本方选下一枚，组里每枚都激活完才算这组用完。
   // 服务器这时只给 activation.figure（候选是还没激活的棋子），不给结束激活；旧服务器照旧可以直接结束。
   if (byFigure && !current)
@@ -4118,7 +4148,7 @@ function DeskActs({ figure, idle, ...p }: ActingProps & { figure: Figure | undef
     <>
       <div className="desk-top">
         {a && <DeskPips total={a.pips} left={a.actionsLeft} onSet={live && view.freeSetup ? a.setActions : undefined} />}
-        {live && a!.stuck && <span className="desk-stuck">{a!.stuck.slice(1)}</span>}
+        {points > 0 && a!.stuck && <span className="desk-stuck">{a!.stuck.slice(1)}</span>}
         <span className="desk-free">
           {strainMove && (strainMove.enabled || a!.actionsLeft > 0) && (
             <WhyButton on={strainMove.enabled} reason={strainMove.enabled ? null : strainMove.title} title={strainMove.title} onClick={a!.handlers["action.strainMove"]}>
@@ -4153,7 +4183,7 @@ function DeskActs({ figure, idle, ...p }: ActingProps & { figure: Figure | undef
         {DESK_KEYS.map(([type, label]) => {
           const b = live ? a!.buttons.find((x) => x.type === type) : undefined;
           if (type === "rest" && !hero) return <span key={type} className="desk-key blank" />;
-          return <DeskKey key={type} kind={type} label={b?.label ?? label} note={notes(type, Boolean(b?.enabled), b?.note)} on={Boolean(b?.enabled)} reason={b ? b.title : idle} title={b?.title} onClick={b ? a!.handlers[type] : () => {}} />;
+          return <DeskKey key={type} kind={type} label={type === "move" ? label : (b?.label ?? label)} note={notes(type, Boolean(b?.enabled), b?.note)} on={Boolean(b?.enabled)} reason={b ? b.title : idle} title={b?.title} onClick={b ? a!.handlers[type] : () => {}} />;
         })}
       </div>
       <div className="desk-fin">

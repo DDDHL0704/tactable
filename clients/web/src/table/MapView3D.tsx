@@ -1126,7 +1126,7 @@ class Board3D {
     if (key === this.deckKey) return;
     this.deckKey = key;
     clearGroup(this.deck);
-    const R = Math.hypot(b.w, b.h) * 0.66;
+    const R = Math.hypot(b.w, b.h) * 1.02;
     const S = 2048;
     const c = document.createElement("canvas");
     c.width = c.height = S;
@@ -1166,7 +1166,7 @@ class Board3D {
     const face = new THREE.Mesh(new THREE.CircleGeometry(R, 96), new THREE.MeshBasicMaterial({ map: canvasTexture(c) }));
     face.rotation.x = -Math.PI / 2;
     face.position.y = -0.4;
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(R * 1.035, R * 0.035, 14, 120), new THREE.MeshStandardMaterial({ color: 0xc9c6ba, roughness: 0.5 }));
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(R * 1.022, R * 0.02, 14, 160), new THREE.MeshStandardMaterial({ color: 0xa9a69b, roughness: 0.6 }));
     rim.rotation.x = Math.PI / 2;
     rim.position.y = -0.42;
     this.deck.add(face, rim);

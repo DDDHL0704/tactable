@@ -48,7 +48,9 @@ export function headlineOf(view: TableView, name: (s: Seat) => string, doing: Do
   const choice = view.action?.choice;
   if (choice && lead) {
     const p = choice.id ? choice.placement : null;
-    return { seat: lead.who, mine: lead.mine, who: lead.text, act: p && p.total > 1 ? `${p.figureLabel}，第 ${p.selectedCells.length + 1}/${p.total} 个` : undefined };
+    // 问话里本来就写着第几枚的，照原话；没有问话才自己数。
+    const nth = p && p.total > 1 ? `${p.figureLabel}，第 ${p.selectedCells.length + 1}/${p.total} 个` : undefined;
+    return { seat: lead.who, mine: lead.mine, who: lead.text, act: lead.mine ? (doing.prompt ?? nth) : undefined };
   }
   if (view.story?.result) return { seat: null, mine: false, who: "任务结束" };
   if (view.statusStarting) return { seat: null, mine: false, who: "正在结算这一轮" };

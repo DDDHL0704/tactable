@@ -190,8 +190,10 @@ export function Squad({ seat, view, pkg, units, selectedId, onSelect, pickGroups
   return (
     <section className={`desk-squad ${seat} ${seat === (view.you ?? "p1") ? "near" : "far"}`} data-cover>
       <header>
-        {info.playerId && !info.connected && <span className="desk-away">不在线</span>}
-        {values}
+        <span className="desk-values">
+          {info.playerId && !info.connected && <span className="desk-away">不在线</span>}
+          {values}
+        </span>
         {onCards && (
           <button className="desk-cards" onClick={onCards.open}>
             {onCards.label}
@@ -226,6 +228,12 @@ export function Squad({ seat, view, pkg, units, selectedId, onSelect, pickGroups
                 )}
               </span>
               <span className="desk-mate-hp">
+                {hero && endurance !== null && (
+                  <span className="desk-num strain" title={`疲劳 ${hero.strain}/${endurance}`}>
+                    <DeskBar kind="strain" now={hero.strain} max={endurance} />
+                    <b>{hero.strain}</b>
+                  </span>
+                )}
                 {figures.map((f) => {
                   const hp = hpOf(f, face);
                   const bar = <DeskBar kind="hp" now={f.defeated ? 0 : hp.now} max={hp.max} />;
@@ -244,20 +252,18 @@ export function Squad({ seat, view, pkg, units, selectedId, onSelect, pickGroups
                   );
                 })}
               </span>
-              {hero && endurance !== null && (
+              {figures.length === 1 && first && (
                 <span className="desk-mate-more">
-                  <span className="desk-num" title={`疲劳 ${hero.strain}/${endurance}`}>
-                    <DeskBar kind="strain" now={hero.strain} max={endurance} />
-                    <b>{hero.strain}</b>
-                  </span>
-                  <span title="速度">
-                    <IconSpeed size={12} />
-                    {hero.speed ?? face?.speed}
-                  </span>
-                  {xp?.[g.heroId!] != null && <span>经验 {xp[g.heroId!]}</span>}
+                  {hero && (
+                    <span title="速度">
+                      <IconSpeed size={12} />
+                      {hero.speed ?? face?.speed}
+                    </span>
+                  )}
+                  {hero && xp?.[g.heroId!] != null && <span>经验 {xp[g.heroId!]}</span>}
+                  <Ails figure={first} pkg={pkg} />
                 </span>
               )}
-              {figures.length === 1 && first && <Ails figure={first} pkg={pkg} />}
             </li>
           );
         })}
@@ -278,6 +284,13 @@ export function GoalPanel({ name, connection, narrow, files, goals, last, log }:
   const [open, setOpen] = useState<"files" | "log" | "goals" | null>(null);
   const flip = (what: "files" | "log" | "goals") => setOpen((v) => (v === what ? null : what));
   const box = useDismiss<HTMLElement>(narrow && open !== null, () => setOpen(null));
+  // 宽屏上点开的目标留着，一边看一边走；只有 Esc 和再点一下收起。
+  useEffect(() => {
+    if (narrow || !open) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(null);
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [narrow, open]);
   return (
     <section className={open ? `desk-goal open ${open}` : "desk-goal"} ref={box} data-cover>
       <button className="desk-mission" aria-expanded={open === (narrow ? "goals" : "files")} onClick={() => flip(narrow ? "goals" : "files")}>
