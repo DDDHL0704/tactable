@@ -12,7 +12,7 @@ import { endReason, guarded, standing } from "../table/goals";
 import { tokenDefMap } from "../table/tokenIcons";
 import { RoundRecap } from "../table/RoundRecap";
 import { Briefing, MissionEnd, StoryComm } from "./StoryParts";
-import { rewardLines, sideName, type CampaignStory, type SideDeckConfig, type SideDeckState, type Storybook } from "./story";
+import { rewardLines, sideName, storyZh, type CampaignStory, type SideDeckConfig, type SideDeckState, type Storybook } from "./story";
 import { SettleModal } from "./SettleModal";
 import { BridgeEnd } from "./BridgeEnd";
 import { heroEnds, payout } from "./payout";
@@ -29,7 +29,7 @@ import { MissionPicks } from "./MissionFace";
 //   n1 / n2   双方名字                          bn       故事书名      bg  背景图资源编号
 //   why=roundLimit / heroesWounded / none  结束页因为哪一条结束（默认 objective）
 //   pay=hero / card / later / wait / full / hand / settled / none / failed / manual  指挥舱的结束页（要带 ?pages=bridge）看哪一种账，默认 full；
-//             card 指定用哪几张卡，逗号分隔
+//             card 指定用哪几张卡，逗号分隔；tale=1 从结局剧情那一步看起，tale=long 换成很长的一段
 //   choice=1  星图换成“英雄方从两个支线里选”的时候；登记和放宽在本页模拟
 //   choice=empty  同上，但已经登记过、登记的都不能打了
 //   choice=many  同上，但能选十八个支线，候选列在星图下面
@@ -313,7 +313,7 @@ export function StoryGallery() {
 
       {!page && board && createPortal(inBoard, board)}
       {screen === "brief" && <Briefing book={book} story={sampleStory} scenario={scenario} map={view.map} seat={seat} onStart={() => go({ s: "round" })} />}
-      {screen === "end" && bridge && <SampleEnd kind={(q.get("pay") ?? "full") as SamplePay} view={over} pkg={pkg} book={book} seat={seat} cards={list("card")} onSettle={() => setSettling(true)} onClose={() => go({ s: "play" })} onPicked={() => go({ pay: "full" })} />}
+      {screen === "end" && bridge && <SampleEnd kind={(q.get("pay") ?? "full") as SamplePay} tale={q.get("tale")} view={over} pkg={pkg} book={book} seat={seat} cards={list("card")} onSettle={() => setSettling(true)} onClose={() => go({ s: "play" })} onPicked={() => go({ pay: "full" })} />}
       {screen === "end" && !bridge && (
         <MissionEnd
           result={sampleStory.result!}
@@ -359,7 +359,8 @@ export function StoryGallery() {
 }
 
 /** 指挥舱的结束页：账是编的，画面和真房间同一个组件。 */
-function SampleEnd({ kind, view, pkg, book, seat, cards, onSettle, onClose, onPicked }: { kind: SamplePay; view: TableView; pkg: ContentPackage; book: Storybook; seat: Seat; cards: string[]; onSettle: () => void; onClose: () => void; onPicked: () => void }) {
+function SampleEnd({ kind, tale, view, pkg, book, seat, cards, onSettle, onClose, onPicked }: { kind: SamplePay; tale: string | null; view: TableView; pkg: ContentPackage; book: Storybook; seat: Seat; cards: string[]; onSettle: () => void; onClose: () => void; onPicked: () => void }) {
+  const [telling, setTelling] = useState(Boolean(tale));
   const index = cardIndex(pkg.cards);
   // 样例桌面上几名英雄同组同名，这里给各自的名字和编号，才看得出奖励给了谁。
   const heroes = heroEnds(view, pkg.units).map((h, i) => ({ ...h, id: `h${i + 1}`, name: pkg.id === storyPackage.id ? (["码头工", "随船医生", "领航员", "老水手"][i] ?? h.name) : h.name }));
@@ -370,12 +371,14 @@ function SampleEnd({ kind, view, pkg, book, seat, cards, onSettle, onClose, onPi
   const label = (id: string) => zhName(index.get(id) ?? { name: id });
   return (
     <BridgeEnd
-      result={{ ...sampleStory.result! }}
+      result={tale === "long" ? { ...sampleStory.result!, story: { text: Array(5).fill(storyZh(sampleStory.result!.story).repeat(2)).join("\n") } } : sampleStory.result!}
       why={endReason(view)}
       state={standing(view, tokenDefMap(pkg.tokens), (id) => units.get(id)?.strain != null, guarded(view, units))}
       book={book}
       seat={seat}
       settled={p.settled}
+      telling={telling}
+      onTold={() => setTelling(false)}
       pay={kind === "failed" ? null : payout({ before: p.before, after: p.after, preview: p.preview, perCrate: 50 })}
       lines={null}
       rewardReady={kind !== "failed"}

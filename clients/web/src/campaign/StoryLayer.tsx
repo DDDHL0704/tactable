@@ -11,7 +11,7 @@ import { askedGrant, heroEnds, payout } from "./payout";
 import { cardIndex, GrantList, needsHero } from "./Preparation";
 import { scriptFor } from "./scriptText";
 import { earnedLines, rewardLines, sideName, storyZh, type CampaignHero } from "./story";
-import type { StoryNews } from "./storyNews";
+import { useEndTale, type StoryNews } from "./storyNews";
 import { mapSwitchOf, MapSwitchPlan, type MapMoves } from "./MapSwitch";
 import { ScriptBook } from "./ScriptBook";
 import { Briefing, MissionEnd, StoryCommand, StoryComm, type RewardLines } from "./StoryParts";
@@ -184,9 +184,11 @@ export function StoryLayer({
     if (ask?.what === "script") setScriptOpen(true);
   }, [ask]);
 
-  if (view.mode !== "campaign") return brief && !hold && scenario?.notes?.trim() ? <Briefing scenario={scenario} map={view.map} seat={seat} onStart={closeBrief} /> : null;
   // 整屏的一次只盖一层：简报 → 结局。剧情通讯在地图角上，简报关掉后才弹。
   const veil = brief ? "brief" : result && endOpen && !fresh.length && !busy ? "end" : null;
+  const tale = useEndTale(result ? `story-end:${key}:${result.id}` : null, settled, bridge && veil === "end");
+
+  if (view.mode !== "campaign") return brief && !hold && scenario?.notes?.trim() ? <Briefing scenario={scenario} map={view.map} seat={seat} onStart={closeBrief} /> : null;
 
   const prompt = choice?.prompt ?? "";
   const pick = picking ? { prompt, options: choice!.options!, prize: askedGrant(preview, prompt, (id) => zhName(cards.get(id) ?? { name: id })), sending: choiceSending, onPick: onResolveChoice } : null;
@@ -226,6 +228,7 @@ export function StoryLayer({
       {veil === "end" && result && end && bridge && (
         <BridgeEnd
           {...end}
+          {...tale}
           pay={pay}
           heroes={heroEnds(view, pkg.units)}
           cards={cards}

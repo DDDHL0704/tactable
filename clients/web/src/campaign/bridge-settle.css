@@ -281,15 +281,15 @@
     object-fit: cover;
     object-position: 50% 15%;
   }
-  /* 英雄各得多少 */
+  /* 英雄各得多少。边框往外画了 5 像素，缝要另外留出来。 */
   .fin-pays .fin-heroes {
-    gap: 14px 10px;
+    gap: 14px 18px;
   }
   .fin-heroes li {
     display: grid;
     justify-items: center;
     gap: 2px;
-    width: 100px;
+    width: 96px;
     font-size: 14px;
     animation: fin-in 0.2s 0.06s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
   }
@@ -343,7 +343,7 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    gap: 20px 24px;
+    gap: 20px 28px;
   }
   /* 正在分的东西，箭头指着候选。 */
   .fin-prize {
@@ -484,6 +484,40 @@
     font-size: 15px;
     color: var(--sky);
   }
+  /* 打完先读的结局：一屏只有它，字大、行距松。 */
+  .fin .fin-plot {
+    align-items: center;
+    justify-content: safe center;
+    gap: 18px;
+    --foot: 38px;
+    --edge: 44px;
+    padding: 34px var(--edge) var(--foot);
+    font-size: 20px;
+    line-height: 1.9;
+    animation: fin-in 0.24s ease-out;
+  }
+  .fin-plot .fin-tale {
+    width: 100%;
+    max-width: 38em;
+  }
+  .fin-plot p {
+    text-wrap: pretty;
+  }
+  /* 底下一直压暗一截：正好断在两行中间时，也看得出下面还有。 */
+  .fin-plot::after {
+    content: "";
+    position: sticky;
+    bottom: 0;
+    flex: none;
+    align-self: stretch;
+    height: calc(var(--foot) + 20px);
+    margin: -38px calc(-1 * var(--edge)) calc(-1 * var(--foot));
+    background: linear-gradient(transparent, rgba(8, 15, 18, 0.12) 34%, rgba(8, 15, 18, 0.9) 92%);
+    pointer-events: none;
+  }
+  .fin-plot .fin-tale p + p {
+    margin-top: 0.7em;
+  }
   .fin-team {
     display: flex;
     flex-wrap: wrap;
@@ -573,9 +607,6 @@
       width: 100px;
       height: 112px;
     }
-    .fin-heroes li {
-      width: 96px;
-    }
     .fin-heroes .fin-unit {
       height: 92px;
     }
@@ -653,18 +684,24 @@
       height: 106px;
     }
     .fin-pays .fin-heroes {
-      gap: 12px 8px;
+      gap: 12px 18px;
     }
     .fin-heroes li {
-      width: 74px;
+      width: 66px;
       font-size: 13px;
+    }
+    .fin-heroes li > span {
+      white-space: nowrap;
+    }
+    .fin-heroes small {
+      white-space: normal;
     }
     .fin-heroes .fin-unit {
       height: 96px;
     }
     .fin-heroes li > span b {
-      margin-right: 3px;
-      font-size: 26px;
+      margin-right: 2px;
+      font-size: 24px;
     }
     .fin .fin-pick {
       padding: 14px 12px 16px;
@@ -681,7 +718,7 @@
     .fin-pick.whom {
       display: grid;
       grid-template-columns: repeat(6, minmax(0, 1fr));
-      gap: 0 12px;
+      gap: 0 24px;
     }
     .whom > p {
       grid-area: 1 / 1 / 2 / -1;
@@ -707,7 +744,7 @@
       grid-column: span 3;
       justify-self: center;
       width: 100%;
-      margin-bottom: 16px;
+      margin-bottom: 24px;
     }
     .fin-pick > p {
       margin-bottom: 8px;
@@ -761,6 +798,13 @@
     .fin .fin-more {
       min-height: 0;
       padding: 16px 18px;
+    }
+    .fin .fin-plot {
+      --foot: 28px;
+      --edge: 20px;
+      padding-top: 24px;
+      font-size: 18px;
+      line-height: 1.8;
     }
     .fin-folds {
       gap: 0;

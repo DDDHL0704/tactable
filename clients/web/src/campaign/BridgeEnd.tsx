@@ -248,6 +248,9 @@ export function BridgeEnd(props: {
   book?: Storybook | null;
   seat: Seat | null;
   settled?: boolean;
+  /** 先放结局剧情，按“看奖励”或者关掉就算放过（见 storyNews.ts 的 useEndTale）。 */
+  telling?: boolean;
+  onTold?: () => void;
   /** 双方各得什么；还没读到存档时没有。 */
   pay: Record<Seat, PayRow[]> | null;
   lines?: RewardLines | null;
@@ -266,8 +269,16 @@ export function BridgeEnd(props: {
   campaignHref?: string;
   onConfirm?: () => Promise<string | null>;
 }) {
-  const { result, why, state, book, seat, settled, pay, rewardError, onRetryRewards, calculations, heroes, cards, units, waitingFor, onSettle, onClose, campaignHref } = props;
-  const pick = settled ? null : props.pick;
+  const { result, why, state, book, seat, settled, pay, rewardError, onRetryRewards, calculations, heroes, cards, units, waitingFor, onSettle, campaignHref } = props;
+  const story = storyZh(result.story);
+  const epilogue = result.epilogue ? storyZh(result.epilogue) : "";
+  const plot = [story, epilogue !== story ? epilogue : ""].filter((t) => t.trim());
+  const telling = Boolean(props.telling) && plot.length > 0;
+  const pick = settled || telling ? null : props.pick;
+  const onClose = () => {
+    props.onTold?.();
+    props.onClose();
+  };
   // 自己这一下交成了就接着去战役页；对方先交的、回看旧局的留在这里，自己点“回到战役”。
   const onConfirm = props.onConfirm && (async () => {
     const failed = await props.onConfirm!();
@@ -280,7 +291,7 @@ export function BridgeEnd(props: {
   // 键自己要了焦点就留给键，读屏和回车都从那里开始。
   useEffect(() => {
     if (!box.current?.contains(document.activeElement)) box.current?.focus({ preventScroll: true });
-  }, []);
+  }, [telling]);
   useEsc(() => (open ? setOpen(null) : onClose()));
   const { look: peek, layer } = useCardLook(seat ?? "p2");
   const look: Look = { cards, units, heroes, peek };
@@ -293,11 +304,9 @@ export function BridgeEnd(props: {
   const [near, far] = sidesFor(seat);
   const mood = !w || !seat ? "" : w === seat ? "won" : "lost";
   const colors = Object.fromEntries((["p1", "p2"] as Seat[]).flatMap((s) => (book?.sides[s].color?.trim() ? [[`--${s}`, book.sides[s].color!.trim()]] : [])));
-  const story = storyZh(result.story);
-  const epilogue = result.epilogue ? storyZh(result.epilogue) : "";
-  const tale = [story, epilogue !== story ? epilogue : "", result.after ? storyZh(result.after) : ""].filter((t) => t.trim());
+  const tale = [...plot, result.after ? storyZh(result.after) : ""].filter((t) => t.trim());
   const listed = pay ? [...pay.p1, ...pay.p2].flatMap((r) => r.cardIds ?? []).map((id) => zhName(cards.get(id) ?? { name: id })) : [];
-  const notes = settled || pick ? [] : extraNotes(props.notes ?? [], listed);
+  const notes = settled || pick || telling ? [] : extraNotes(props.notes ?? [], listed);
   const fold = (what: "math" | "tale", name: string) => (
     <button type="button" className="bt-switch" aria-expanded={open === what} onClick={() => setOpen(open === what ? null : what)}>
       {name}
@@ -306,7 +315,13 @@ export function BridgeEnd(props: {
 
   let say: ReactNode = null;
   let keys: ReactNode;
-  if (settled) {
+  if (telling) {
+    keys = (
+      <Key tone="go" autoFocus onClick={props.onTold}>
+        看奖励
+      </Key>
+    );
+  } else if (settled) {
     keys = campaignHref && (
       <a className="bt-key go" href={campaignHref}>
         <span>回到战役</span>
@@ -353,7 +368,7 @@ export function BridgeEnd(props: {
       </Key>
     );
   }
-  if (rewardError)
+  if (rewardError && !telling)
     say = (
       <p className="bad">
         读不到奖励明细：{rewardError}
@@ -379,7 +394,13 @@ export function BridgeEnd(props: {
             </div>
           )}
           <div className="bt-tray">
-            {open ? (
+            {telling ? (
+              <div className="bt-screen fin-more fin-plot">
+                {plot.map((t, i) => (
+                  <Paras key={i} className="fin-tale" text={t} />
+                ))}
+              </div>
+            ) : open ? (
               <div className="bt-screen fin-more">
                 {open === "math" ? (
                   <ul>
@@ -424,9 +445,9 @@ export function BridgeEnd(props: {
             )}
             <div className="bt-lip">
               <span className="fin-folds">
-                {calculations && calculations.length > 0 && fold("math", "怎么算的")}
-                {tale.length > 0 && fold("tale", "剧情与终场")}
-                {!settled && !pick && !waitingFor && props.onConfirm && (
+                {!telling && calculations && calculations.length > 0 && fold("math", "怎么算的")}
+                {!telling && tale.length > 0 && fold("tale", "剧情与终场")}
+                {!telling && !settled && !pick && !waitingFor && props.onConfirm && (
                   <button type="button" className="bt-switch" disabled={busy || waiting} onClick={onSettle}>
                     手动修正
                   </button>
