@@ -49,7 +49,7 @@ import { useArm, useSeatPalette } from "../campaign/StoryParts";
 import { finger } from "../ui/finger";
 import { announceCampaignVersion } from "../campaign/versionPing";
 import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, type StoryText, type Storybook } from "../campaign/story";
-import { canActivate, doorActor, faceOf, figureFace, firstFigures, hasActivations, inStatusPhase, maxHealth, maxStrain, nextFigures, noOwnActivation, perFigure, tokensOf, tokenUse, turnKnown, usedOf, soleInteraction, startable, stateTags, option, storyDeployWindow, storyDeploySeat, whoseTurn, WOUNDED } from "./activation";
+import { canActivate, doorActor, faceOf, figureFace, firstFigures, hasActivations, inStatusPhase, maxHealth, maxStrain, nextFigures, noOwnActivation, perFigure, regionStep, tokensOf, tokenUse, turnKnown, usedOf, soleInteraction, startable, stateTags, option, storyDeployWindow, storyDeploySeat, whoseTurn, WOUNDED } from "./activation";
 import { awaitingMe, leadOf } from "./awaiting";
 import { SkirmishEnd } from "./SkirmishEnd";
 import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
@@ -1122,7 +1122,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   // 面板盖着地图时先攒着，收起来再冒：打完点“继续”，看得到谁头上掉了多少。
   const hits = useBursts(live, moments, stageOn || storyOn || recapOn, conditions);
   const bursts = useMemo(
-    () => hits.list.map((b) => (b.kind === "down" ? { ...b, name: figureName(live.figures.find((f) => f.id === b.id), units).replace(/^\?$/, "") } : b)),
+    () => hits.list.map((b) => (b.kind === "down" ? { ...b, name: sayFigure(live.figures.find((f) => f.id === b.id), units, live).replace(/^\?$/, "") } : b)),
     [hits.list, units],
   );
   // 正在看打完的结果：对方后面的动作先等着，点了“继续”再往下放。
@@ -1146,7 +1146,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const named = [
     ...pickTargets.flatMap((id): { target: AttackTarget; label: string; at: { x: number; y: number } | null }[] => {
       const f = view.figures.find((x) => x.id === id);
-      if (f) return [{ target: { kind: "figure", id }, label: interactName(id) ?? (bridge ? sayFigure(f, units, view) : figureName(f, units)), at: f.x === null || f.y === null ? null : { x: f.x, y: f.y } }];
+      if (f) return [{ target: { kind: "figure", id }, label: interactName(id) ?? sayFigure(f, units, view), at: f.x === null || f.y === null ? null : { x: f.x, y: f.y } }];
       const t = view.tokens.find((x) => x.id === id);
       if (t) return [{ target: { kind: "token", id }, label: interactName(id) ?? tokenName(t, t.defId ? tokenDefs.get(t.defId) : undefined), at: { x: t.x, y: t.y } }];
       const d = doors.find((x) => x.id === id);
@@ -1403,7 +1403,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const cancelPrompt = () =>
     benchOn ? setBenchPick(null) : tokenOn ? setTokenPick(null) : doorMode ? setDoorPick(null) : targeting ? setTargeting(null) : interacting ? setInteracting(null) : setFigurePick(null);
   const promptText = benchOn
-    ? `点要放 ${figureName(benchOn, units)} 的格子`
+    ? `点要放 ${sayFigure(benchOn, units, view)} 的格子`
     : tokenOn
       ? `点 ${tokenPick!.name} 的新位置`
       : doorMode
@@ -1491,7 +1491,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     <span className="hud-prompt-group" onMouseLeave={() => setHotTarget(null)}>
       {pickFigures.map((f) => (
         <button key={f.id} onMouseEnter={() => setHotTarget(f.id)} onFocus={() => setHotTarget(f.id)} onBlur={() => setHotTarget(null)} onClick={() => pickFigure(f)}>
-          {figureName(f, units)}
+          {sayFigure(f, units, view)}
         </button>
       ))}
     </span>
@@ -1759,7 +1759,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
               // 先认按键：Alt 标点、Shift 测距都只是看，不能落进攻击、互动、待选这些会花行动的分支（审计 TAU-017）。
               const cell = at ?? (f && f.x !== null && f.y !== null ? { x: f.x, y: f.y } : undefined);
               if (e.altKey && cell) return void actions.ping(cell.x, cell.y);
-              if (e.shiftKey && f && selected && f.id !== selected.id) return measureTo({ figureId: f.id }, figureName(f, units));
+              if (e.shiftKey && f && selected && f.id !== selected.id) return measureTo({ figureId: f.id }, sayFigure(f, units, view));
               // 给标记挑新位置时，点到的棋子、别的标记都只当它脚下那一格。
               if (tokenOn && cell && !e.shiftKey) return placeToken(cell.x, cell.y);
               const picked = f && !e.altKey && !e.shiftKey ? choiceOnFigure(f, at) : undefined;
@@ -1802,7 +1802,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
                 if (!benchPick?.reason) void run(op);
                 else {
                   setBenchPick(null);
-                  setAsk({ label: `把 ${figureName(benchOn, units)} 放到第 ${y + 1} 行第 ${x + 1} 列`, op });
+                  setAsk({ label: `把 ${sayFigure(benchOn, units, view)} 放到第 ${y + 1} 行第 ${x + 1} 列`, op });
                 }
               }
               else if (e.altKey) actions.ping(x, y);
@@ -1834,11 +1834,11 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
               // 不能整组部署的只能手动修正，先问理由（旧服务器不收理由时也一样问，状态阶段服务器要理由）。
               const group = statusGroup(f);
               if (group) return deployGroup(group, { x, y });
-              if (statusReserve(f)) return setAsk({ label: `把 ${figureName(f, units)} 放到第 ${y + 1} 行第 ${x + 1} 列`, op });
+              if (statusReserve(f)) return setAsk({ label: `把 ${sayFigure(f, units, view)} 放到第 ${y + 1} 行第 ${x + 1} 列`, op });
               // 正在行动的棋子拖动是花移动点；两次激活之间从备战区摆上地图是部署；别的挪动都是手动修正，要写理由。
               const normal = !view.action || figureId === movingId || figureId === view.action.figureId || (f && f.x === null && !f.defeated && !view.activation);
               if (normal) void run(op);
-              else askReason(`把 ${figureName(f, units)} 挪到第 ${y + 1} 行第 ${x + 1} 列`, op);
+              else askReason(`把 ${sayFigure(f, units, view)} 挪到第 ${y + 1} 行第 ${x + 1} 列`, op);
             },
             // 标准遭遇战和有剧本的战役里标记拖不动（手机上滑地图最容易误拖），要挪从详情的“手动修正”里走。
             onTokenDrop: freeObjects(view) ? (tokenId, x, y) => view.you && void run({ type: "token.move", tokenId, x, y }) : undefined,
@@ -2003,7 +2003,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
               ? {
                   told: recapOn,
                   wait: stageOn || storyOn || briefOpen,
-                  doing: { prompt: promptText, walk: Boolean(walkCells?.length), peek: Boolean(ahead?.length), hit: inRange.length > 0 },
+                  doing: { prompt: promptText, step: regionStep(interactOption), walk: Boolean(walkCells?.length), peek: Boolean(ahead?.length), hit: inRange.length > 0 },
                   over:
                     settled && live.campaignId ? (
                       <a className="desk-key end go ready" href={`#/campaign/${encodeURIComponent(live.campaignId)}`}>
@@ -3882,7 +3882,7 @@ function ActivationHints({ view, pkg, units, run }: { view: TableView; pkg: Cont
     <div key={`${it.key}:${h.condition.id}`} className="hud-hint">
       <span>
         <i className="cond-dot" style={{ background: h.condition.color }} />
-        <b>{zhName(h.condition)}</b>（{figureName(f, units)}）：{h.text}
+        <b>{zhName(h.condition)}</b>（{sayFigure(f, units, view)}）：{h.text}
       </span>
       {it.moment === "action" ? (
         <button className="hud-end" title="承受 1 点疲劳，超出耐力的部分变成伤害" onClick={() => void run({ type: "figure.strain", figureId: f.id, amount: 1, mode: "suffer" }).then((ok) => ok && drop(it.key))}>
@@ -3928,7 +3928,7 @@ function DefeatAsk({ view, units, run }: { view: TableView; units: Map<string, U
   return (
     <div className={`hud-defeat ${f.owner}`}>
       <span>
-        <b>{figureName(f, units)}</b> 生命归零，{what}：{detail}
+        <b>{sayFigure(f, units, view)}</b> 生命归零，{what}：{detail}
       </span>
       <button className="primary hud-end" onClick={() => void run({ type: "figure.defeatConfirm", figureId: f.id })}>
         {label}
@@ -4061,7 +4061,7 @@ function ActivationStatus(p: ActingProps) {
         {mine &&
           nexts.map((f) => (
             <button key={f.id} className="hud-pick" onClick={() => void run({ type: "activation.figure", figureId: f.id })}>
-              {figureName(f, units)}
+              {sayFigure(f, units, view)}
             </button>
           ))}
         {mine && (!view.action || nexts.length === 0) && (
@@ -4154,7 +4154,7 @@ function ActivationStatus(p: ActingProps) {
             key={`${view.seq}:${nexts[0].id}`}
             view={view}
             className={actionsLeft > 0 ? "hud-end" : "primary hud-end hud-next"}
-            title={`${current ? figureName(current, units) : ""}到此为止，${nexts.length > 1 ? "再挑下一枚" : `换 ${figureName(nexts[0], units)}`}`}
+            title={`${current ? sayFigure(current, units, view) : ""}到此为止，${nexts.length > 1 ? "再挑下一枚" : `换 ${sayFigure(nexts[0], units, view)}`}`}
             onSwitch={onSwitchNext}
           >
             换下一个
@@ -4251,7 +4251,7 @@ function DeskActs({ figure, idle, aim, ...p }: ActingProps & { figure: Figure | 
             key={`${view.seq}:${a!.nexts[0].id}`}
             view={view}
             className={used ? "desk-key next ready" : "desk-key next"}
-            title={`${a!.current ? figureName(a!.current, units) : ""}到此为止，${a!.nexts.length > 1 ? "再挑下一枚" : `换 ${figureName(a!.nexts[0], units)}`}`}
+            title={`${a!.current ? sayFigure(a!.current, units, view) : ""}到此为止，${a!.nexts.length > 1 ? "再挑下一枚" : `换 ${sayFigure(a!.nexts[0], units, view)}`}`}
             onSwitch={onSwitchNext}
           >
             <DeskIcon name="next" />
@@ -4947,7 +4947,7 @@ function TokenInspector(p: {
         ) : null}
         {carrier && (
           <div className="token-carrier">
-            {figureName(carrier, p.units)} 带着
+            {sayFigure(carrier, p.units, p.view)} 带着
             {/* 按规则不能主动放下，定义里写明可以的（#481）才给按钮。 */}
             {carrier.owner === view.you && def?.allowVoluntaryDrop === true && (
               <button onClick={() => void p.run({ type: "token.drop", tokenId: token.id, figureId: carrier.id }).then((ok) => ok && p.onClose())}>放下</button>
@@ -4962,7 +4962,7 @@ function TokenInspector(p: {
                 const d = reachOf(f, token.x, token.y);
                 return (
                   <option key={f.id} value={f.id}>
-                    {figureName(f, p.units)}
+                    {sayFigure(f, p.units, p.view)}
                     {d > 1 ? `（${d} 格外）` : ""}
                   </option>
                 );

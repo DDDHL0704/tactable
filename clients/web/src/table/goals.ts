@@ -3,7 +3,7 @@
 import type { TableView, TokenDef, UnitDef } from "../api/types";
 import { storyZh } from "../campaign/story";
 import { maxHealth } from "./activation";
-import { figureName, tokenName, zhName } from "./labels";
+import { sayFigure, tokenName } from "./labels";
 
 /** 地图上有生命的标记按名字归在一起；生命一样的合写一次，受伤的排前面。 */
 export function breakables(view: TableView, tokenDefs: Map<string, TokenDef>): { name: string; ids: string[]; left: number; hp: { now: number; max: number; count: number }[] }[] {
@@ -39,14 +39,13 @@ export function woundedHeroes(view: TableView, isHero: (unitDefId: string) => bo
   return { down: heroes.filter((f) => f.flags.wounded || f.flags.withdrawn || f.defeated).length, all: heroes.length };
 }
 
-/** 倒下就输的那枚棋子还有几点生命。同名的只有它一枚时不带编号。 */
+/** 倒下就输的那枚棋子还有几点生命。 */
 export function guarded(view: TableView, units: Map<string, UnitDef>): { id: string; name: string; now: number; max: number } | null {
   const f = view.figures.find((x) => x.id === view.story?.protectedFigureId);
   if (!f) return null;
   const unit = units.get(f.unitDefId);
-  const alone = unit && view.figures.every((x) => x === f || x.unitDefId !== f.unitDefId);
   const max = maxHealth(f, unit);
-  return { id: f.id, name: alone ? zhName(unit) : figureName(f, units), now: f.defeated ? 0 : Math.max(0, max - f.damage), max };
+  return { id: f.id, name: sayFigure(f, units, view), now: f.defeated ? 0 : Math.max(0, max - f.damage), max };
 }
 
 /** 因为哪一条结束的，一句话。服务器写明了就照它写；分不清、不能说时没有。 */
