@@ -4,8 +4,8 @@ import { IconMelee, IconRanged } from "../ui/icons";
 import { playCue } from "../ui/sound";
 import { Side } from "./AttackConfirm";
 import { combatant, nobody, removedDice, roller, unquoted, type Lookup } from "./attackPlan";
-import { conclusion, currentBattle, damageTerms, fallOf, fateNote, hitLine, isCounted, isStaged, LAST_STEP, lifeChange, suffered, surgeLine, trackSeen } from "./battle";
-import { Bolts, BRIDGE_PACE, BridgeCard, BridgeFrame, CounterBoard, GoOn, Key, StageLip, TrayDice, Verdict } from "./BridgeStage";
+import { conclusion, currentBattle, damageTerms, fallOf, fateNote, hitLine, isCounted, isStaged, LAST_STEP, lifeChange, pierceOf, suffered, surgeLine, trackSeen, verdict } from "./battle";
+import { Bolts, BRIDGE_PACE, BridgeCard, BridgeFrame, CounterBoard, GoOn, HOLD, Key, StageLip, TrayDice, Verdict } from "./BridgeStage";
 import { CheckStage } from "./CheckStage";
 import { optionParts, surgeCostOf, surgeEnd, surgeResult } from "./choiceText";
 import { counters, idleSurge } from "./counters";
@@ -146,7 +146,7 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
     battle, roll: r, still,
     // “指挥舱”里停下来问人时先不抵格挡、不出结果，问完再接着演。
     last: skin && !r.applied ? BRIDGE_PACE.resume : LAST_STEP,
-    pace: skin ? BRIDGE_PACE : undefined,
+    pace: skin ? { ...BRIDGE_PACE, hold: r.applied && hit.hit && (r.steps?.damage.block ?? r.tally?.block ?? 0) > pierceOf(r) ? HOLD : 0 } : undefined,
     onSettled: () => {
       if (fate) playCue("defeat");
       else if (life ? life.after < life.before : damage.net > 0) playCue("hit");
@@ -175,6 +175,9 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
     const board = counters(r, (d) => pkg.dice.find((x) => x.id === d.dieId)?.faces[d.face], step);
     const swatch = (side: "attack" | "defense") => r.dice.filter((d) => d.pool === side).map((d) => pkg.dice.find((x) => x.id === d.dieId));
     const missed = hit.hit === false;
+    const result = verdict(r, foe.name, fate);
+    const lost = suffered(r);
+    const thinking = done && !ask.mine && ask.waiting ? view.action?.waitingFor : undefined;
     const rerolling = done && ask.reroll.size > 0;
     const left = r.steps?.surge.left ?? surge.left;
     const notes = [...diceNotes(r, "attack", look), ...diceNotes(r, "defense", look)];
@@ -185,15 +188,15 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
         still={shell.joined}
         asking={done && Boolean(ask.mine)}
         onClick={() => !done && shell.next()}
-        left={<BridgeCard who={me} gear={armed ?? (melee ? "近战攻击" : "远程攻击")} dice={swatch("attack")} />}
+        left={<BridgeCard who={me} busy={thinking === me.seat} gear={armed ?? (melee ? "近战攻击" : "远程攻击")} dice={swatch("attack")} />}
         right={
-          <BridgeCard who={life ? { ...foe, left: settled ? life.after : life.before, max: life.max } : foe} was={life?.before} fate={settled ? fate : null} foe gear={swatch("defense").length ? "防御" : "没有防御骰"} dice={swatch("defense")} />
+          <BridgeCard who={life ? { ...foe, left: settled ? life.after : life.before, max: life.max } : foe} was={life?.before} fate={settled ? fate : null} busy={thinking === foe.seat} foe gear={swatch("defense").length ? "防御" : "没有防御骰"} dice={swatch("defense")} />
         }
         above={
           <CounterBoard c={board} step={step}>
-            {settled && (
-              <Verdict big={missed ? "没打中" : (suffered(r) ?? damage.net)} word={missed} miss={missed || (suffered(r) ?? damage.net) === 0}>
-                {missed ? hit.why : end}
+            {settled && result && (
+              <Verdict big={result.big} word={missed} miss={missed || result.big === 0}>
+                {result.line}
               </Verdict>
             )}
           </CounterBoard>
@@ -223,6 +226,11 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
                     <Sum terms={damage.terms} />
                   </StageRow>
                 )}
+                {settled && !missed && life && lost !== null && (
+                  <StageRow name="生命" value={<><small>扣</small>{lost}<small className="unit">点</small></>}>
+                    原来有 {life.before} 点{lost < damage.net && lost >= life.before && "，扣到 0 为止"}
+                  </StageRow>
+                )}
               </div>
               {done && <Details lines={r.attackDetails} />}
             </>
@@ -232,7 +240,7 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
         say={
           !done ? null : settled ? (
             <>
-              {fateNote(fate) && <p>{fateNote(fate)}</p>}
+              {fate === "负伤" && <p>再被击败就退出任务</p>}
               <Aftermath roll={r} look={look} />
             </>
           ) : rerolling ? (
@@ -246,7 +254,7 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
           ) : surging ? (
             <p>还有 {left} 点电，花在哪？</p>
           ) : (
-            !ask.mine && <p role="status">{ask.waiting}</p>
+            !ask.mine && ask.waiting && <p role="status" className="bt-wait">{ask.waiting}</p>
           )
         }
         keys={

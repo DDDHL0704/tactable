@@ -44,7 +44,7 @@ const SCRIPTS: Record<string, Script> = {
   // 重掷时能换骰，电里有一项免费。
   "f11 k2": {
     faces: [2, 0, 2], surges: [{ cost: 0, label: "穿透 1", pierce: 1 }, PLUS],
-    asks: [{ kind: "reroll", seat: "p1", source: { id: "u-gunner", label: "多管炮手 1", ability: "备用枪管" }, prompt: "请选择要重掷的攻击骰", faces: { 0: 3, 1: 3, 2: 3 }, swaps: true }, { kind: "surge" }],
+    asks: [{ kind: "reroll", seat: "p1", source: { id: "u-gunner", label: "多管炮手", ability: "备用枪管" }, prompt: "请选择要重掷的攻击骰", faces: { 0: 3, 1: 3, 2: 3 }, swaps: true }, { kind: "surge" }],
   },
   // 防守方先用效果挡一下，进攻方再花电，打完带状态。
   "f9 f4 w1": {

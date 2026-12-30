@@ -151,6 +151,36 @@ export function conclusion(r: Roll, foe: string, end: string | null): string | n
   return `${name}受到 ${n} 点伤害${n === net ? "" : `（算出来 ${net}）`}${fate ? `，${fate}` : ""}`;
 }
 
+const FATE: Record<string, string> = { 负伤: "倒下，翻到负伤面", 退出: "倒下，退出任务", 击败: "被击败", 摧毁: "被摧毁" };
+
+/**
+ * “指挥舱”的结论：一个大数和下面一句。数写这一下打出多少，和亮着的伤害标记对得上，目标剩的生命不够扣也照写，
+ * 实际扣几点放在“怎么算的”里。被效果减掉、免掉的才写减完的数，并说清减了几点；是谁减的服务器没给，不猜。
+ */
+export function verdict(r: Roll, foe: string, end: string | null): { big: string | number; miss: boolean; line: string } | null {
+  if (!r.applied) return null;
+  const h = hitLine(r);
+  if (h.hit === false) return { big: "没打中", miss: true, line: h.why ?? "" };
+  const real = suffered(r);
+  const net = r.tally?.netDamage ?? real ?? 0;
+  const n = real ?? net;
+  const before = r.steps?.target?.before;
+  const swapped = (r.attackDetails ?? []).find((s) => s.includes("攻击伤害改为"));
+  // 生命不够扣：扣到 0 为止，不是谁减的。没写原来几点的旧记录，倒下了就当是这样。
+  const short = !swapped && n > 0 && (before == null ? end !== null : n >= before);
+  const cut = short ? 0 : Math.max(0, net - n);
+  const name = /\d$/.test(foe) ? `${foe} ` : foe;
+  const fell = end && `${name}${FATE[end] ?? end}`;
+  const lost = cut > 0 && (swapped?.includes("疲劳") ? `${cut} 点伤害改成了疲劳` : n > 0 ? `效果减掉 ${cut} 点` : `${net} 点伤害被效果免掉了`);
+  const line =
+    lost ? `${lost}${fell ? `，${fell}` : n > 0 ? `，${name}受到 ${n} 点伤害` : ""}`
+    : fell ? fell
+    : net > 0 ? `${name}受到 ${net} 点伤害`
+    : (r.steps?.damage.block ?? r.tally?.block ?? 0) > 0 && (r.tally?.damage ?? 0) > 0 ? "打中了，伤害全被挡住"
+    : "打中了，没打出伤害";
+  return { big: cut > 0 ? n : net, miss: false, line };
+}
+
 /** 负伤的后果跟在结论下面写一句：只看“负伤”两个字不知道还能撑几次。 */
 export const fateNote = (fate: string | null) => (fate === "负伤" ? "换成负伤面，再被击败就退出任务" : null);
 

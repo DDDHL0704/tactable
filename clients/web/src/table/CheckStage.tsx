@@ -33,6 +33,7 @@ export function CheckStage({ look, battle, choice, panel, sending, onResolve, na
 
   if (skin) {
     const asked = done && (ask.reroll.size > 0 || paying);
+    const thinking = done && !ask.mine && ask.waiting ? view.action?.waitingFor : undefined;
     return (
       <BridgeFrame
         label={foe ? `${me.name}对${foe.name}做${what}` : `${me.name}做${what}`}
@@ -40,8 +41,8 @@ export function CheckStage({ look, battle, choice, panel, sending, onResolve, na
         still={shell.joined}
         asking={done && Boolean(ask.mine)}
         onClick={() => !done && shell.next()}
-        left={<BridgeCard who={me} gear={what} dice={r.dice.map((d) => pkg.dice.find((x) => x.id === d.dieId))} />}
-        right={foe ? <BridgeCard who={foe} foe gear={`要 ${t.required} 个成功`} /> : <span className="bt-card none" />}
+        left={<BridgeCard who={me} busy={thinking === me.seat} gear={what} dice={r.dice.map((d) => pkg.dice.find((x) => x.id === d.dieId))} />}
+        right={foe ? <BridgeCard who={foe} busy={thinking === foe.seat} foe gear={`要 ${t.required} 个成功`} /> : <span className="bt-card none" />}
         above={
           <div className="bt-count">
             {settled && (
@@ -77,7 +78,7 @@ export function CheckStage({ look, battle, choice, panel, sending, onResolve, na
               {ask.mine!.prompt}
             </p>
           ) : (
-            !ask.mine && <p role="status">{ask.waiting}</p>
+            !ask.mine && ask.waiting && <p role="status" className="bt-wait">{ask.waiting}</p>
           )
         }
         keys={

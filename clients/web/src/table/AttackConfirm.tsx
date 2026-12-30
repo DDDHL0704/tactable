@@ -237,8 +237,8 @@ export function AttackConfirm(p: AttackConfirmProps) {
               stale={stale}
               items={[
                 { n: odds ? percent(odds.hit).replace("不到 ", "<") : unknown, label: "命中", tone: odds && odds.hit <= 1e-9 ? "bad" : undefined },
-                { n: odds ? mean(odds.damageMean) : unknown, label: "平均伤害" },
-                ...(!odds || odds.defeat !== null ? [{ n: odds ? percent(odds.defeat!).replace("不到 ", "<") : unknown, label: { 负伤: "一次打到负伤", 击败: "一次打倒", 摧毁: "一次打坏" }[foe.end] }] : []),
+                { n: odds ? mean(odds.damageMean) : unknown, label: "平均伤害", tone: odds && odds.damageMean <= 1e-9 ? "dim" : undefined },
+                ...(!odds || odds.defeat !== null ? [{ n: odds ? percent(odds.defeat!).replace("不到 ", "<") : unknown, label: { 负伤: "一次打到负伤", 击败: "一次打倒", 摧毁: "一次打坏" }[foe.end], tone: odds && odds.defeat! <= 1e-9 ? ("dim" as const) : undefined }] : []),
               ]}
             />
           )

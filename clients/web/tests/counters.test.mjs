@@ -49,6 +49,23 @@ test("电买来的伤害接在后面；穿透掉的格挡变暗，不抵伤害",
   const out = c.counters(roll({ steps: s }), faceOf, 3);
   assert.deepEqual(marks(out.damage), ["damage0", "damage0", "damage1", "damage- gone"]);
   assert.deepEqual(marks(out.guard), ["block2 gone", "block2 spent"]);
+  // 穿透先抵盾：这时伤害都还亮着；刚掷出来时盾也还是好的。
+  const early = c.counters(roll({ steps: s }), faceOf, 2);
+  assert.deepEqual(marks(early.guard), ["block2", "block2 spent"]);
+  assert.ok(early.damage.every((m) => m.state === "on"));
+  assert.deepEqual(marks(c.counters(roll({ steps: s }), faceOf, 1).guard), ["block2", "block2"]);
+});
+
+test("挡掉几点就有几个盾和几点伤害一起暗，一个对一个；盾比伤害多时多出来的还亮着", () => {
+  const pairs = (damage) => {
+    const s = steps({ damage: { dice: 3, modifiers: 0, surge: 0, pierce: 0, net: 0, block: 2, ...damage } });
+    const out = c.counters(roll({ steps: s }), faceOf, 3);
+    return [out.guard, out.damage].map((l) => l.filter((m) => m.state === "gone").length);
+  };
+  assert.deepEqual(pairs({}), [2, 2]);
+  assert.deepEqual(pairs({ dice: 1 }), [1, 1]);
+  assert.deepEqual(pairs({ pierce: 1 }), [1, 1]);
+  assert.deepEqual(pairs({ pierce: 3 }), [0, 0]);
 });
 
 test("没打中：伤害全灭，格挡没用上；近战不写距离；移除结果的骰子不算", () => {

@@ -974,23 +974,29 @@ class Board3D {
     const mid = new THREE.Vector3((x0 + x1) / 2, 0, (y0 + y1) / 2);
     const far = away.radius;
     const r = this.box.getBoundingClientRect();
-    // 手机上两张牌占着顶上，从牌下沿开始算。
-    const [lid, eye] = r.width <= 640 ? [0.25, 0.37] : [0.02, 0.3];
+    // 两边的中点先放在 eye 那一高，头顶的血条伸到 lid 以上就往下挪，最多挪到 low，还不够才退远。手机上两张牌占着顶上，从牌下沿开始算。
+    const [lid, eye, low] = r.width <= 640 ? [0.25, 0.37, 0.46] : [0.02, 0.3, 0.38];
     for (let near = Math.max(CLOSE_MIN, fit); ; near *= 1.08) {
       away.radius = Math.min(far, near);
-      this.controls.target.copy(mid);
-      this.camera.position.copy(mid).add(new THREE.Vector3().setFromSpherical(away));
-      this.camera.lookAt(mid);
-      this.camera.updateMatrixWorld();
-      const at = this.groundAt({ clientX: r.left + r.width / 2, clientY: r.top + r.height * eye });
-      if (!at) return;
-      const shift = mid.clone().sub(new THREE.Vector3(at[0], 0, at[1]));
-      this.camera.position.add(shift);
-      this.controls.target.add(shift);
-      this.camera.updateMatrixWorld();
-      const cell = this.cellPx();
-      const tops = pair.flatMap((p) => this.heads({ x: p.x, y: p.y, w: 1, h: 1 }).map((h) => ((1 - new THREE.Vector3(p.x + 0.5, h.y, p.y + 0.5 + h.z).project(this.camera).y) / 2) * r.height - h.label(cell)));
-      if (near >= far || Math.min(...tops) >= r.height * lid) return;
+      let short = 0;
+      for (const y of [eye, low]) {
+        this.controls.target.copy(mid);
+        this.camera.position.copy(mid).add(new THREE.Vector3().setFromSpherical(away));
+        this.camera.lookAt(mid);
+        this.camera.updateMatrixWorld();
+        const at = this.groundAt({ clientX: r.left + r.width / 2, clientY: r.top + r.height * Math.min(y, eye + short) });
+        if (!at) return;
+        const shift = mid.clone().sub(new THREE.Vector3(at[0], 0, at[1]));
+        this.camera.position.add(shift);
+        this.controls.target.add(shift);
+        this.camera.updateMatrixWorld();
+        const cell = this.cellPx();
+        const tops = pair.flatMap((p) => this.heads({ x: p.x, y: p.y, w: 1, h: 1 }).map((h) => ((1 - new THREE.Vector3(p.x + 0.5, h.y, p.y + 0.5 + h.z).project(this.camera).y) / 2) * r.height - h.label(cell)));
+        short = lid - Math.min(...tops) / r.height;
+        // 挪过以后差一两个像素不算。
+        if (short <= 0.004) return;
+      }
+      if (near >= far) return;
     }
   }
 
