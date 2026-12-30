@@ -12,6 +12,7 @@ import { roomEntry } from "./activeChoices";
 import { useCardLook } from "./cardLook";
 import { Emblem, Paras, skin, useArm } from "./StoryParts";
 import { MissionFace, missionCard } from "./MissionFace";
+import { nextStep } from "./nextStep";
 import { cardIndex } from "./Preparation";
 import { bookName, cn, reserving, sideName, storyZh, type CampaignHero, type CampaignStory, type Storybook, type StoryMissionKind } from "./story";
 import "./story.css";
@@ -422,13 +423,15 @@ export function Journey(props: {
   sideDeck?: boolean;
   deck?: ReactNode;
   invite?: { href: string; then: string };
+  /** 选关有自己的整屏时，星图上不再摆“现在要做什么”和候选，这里放回到那一屏的键。 */
+  now?: ReactNode;
   /** 现在要做的那一步（开局设置、挑支线、整备），放在书名下面、星图上面。 */
   current?: ReactNode;
   /** 换掉书名大标题（战役页放可改名的战役名）；不给就写书名。 */
   title?: ReactNode;
 }) {
   const { book, progress, pkg, activeRoomId, busy, onStart, onAbandon, onChoices, onSkip, hold, sideDeck, deck, invite } = props;
-  const agendaSides = new Set(progress.agendaSideMissionIds ?? []);
+  const { kind: missionKind, agendas: agendaSides, chooser, registered, candidates, claiming, finished, mayStart, opens, stuck: waiting, ...can } = nextStep(book, progress, { activeRoomId, hold, sideDeck });
   const { armed, press } = useArm();
   // 登记翻开的支线：null 是没在登记，否则是勾上的任务。
   const [picking, setPicking] = useState<Set<string> | null>(null);
@@ -451,14 +454,6 @@ export function Journey(props: {
   const columns = progress.played.length + (progress.active || progress.next.length ? 1 : 0) + (laterMission(progress) ? 1 : 0);
   const fieldWidth = mapWidth && Math.max(mapWidth, columns > 1 ? (columns - 1) * STEP + 2 * EDGE : 0);
   const { stops, lines } = layout(book, progress, fieldWidth);
-  // 登记的支线都不能打了时 next 也是空的，那不是战役打完了。
-  const registered = progress.sideChoices ?? null;
-  const chooser = progress.choicesBy ?? null;
-  // 选关这一步可打的都没了（登记的打不了、或者能跳过的可选任务没有候选）也还没打完：还有人要选或跳过。
-  // 终局还有延后的奖励没领（#905）：服务器领完才公布胜方和尾声，这期间不算打完，等的一方在星图上面写在等谁。
-  // 打完一关当场定下一关时也是这个样子，只是等的是对方选关。
-  const claiming = !activeRoomId && !chooser && progress.next.length === 0 && Boolean(progress.waitingFor || progress.choice);
-  const finished = !activeRoomId && !chooser && !claiming && progress.next.length === 0 && progress.played.some((p) => p.status === "settled");
   const firstNext = stops.find((st) => !st.done);
   // 当前这一站：下一站（或进行中的任务），战役打完了就是最后打的那站。
   const here = firstNext ?? stops[stops.length - 1];
@@ -476,18 +471,11 @@ export function Journey(props: {
     if (hereX !== null && pushedOut(hereX, mapRef.current!.scrollLeft, lastWidth.current, mapWidth)) toHere();
     lastWidth.current = mapWidth;
   }, [mapWidth]);
-  const mayStart = (!chooser || chooser === progress.you) && !hold;
   // 不能开任务时下一站写的话：整备没做完优先，其次是等对方选关。
   const waitText = typeof hold === "string" ? hold : hold ? null : chooser ? `等${sideName(book, chooser)}选择` : null;
-  // 登记和放宽都是选关这一步、没有进行中的任务时，任一方都能做。
-  const choosing = Boolean(onChoices) && !activeRoomId && Boolean(chooser);
-  // 登记只用于支线选关；主线选关的候选全是主线，书上没有翻牌这一步。
-  const sideChoice = progress.next.every((id) => book.missions.find((m) => m.id === id)?.kind === "side");
-  const canRegister = choosing && !sideDeck && !registered && sideChoice && progress.next.filter((id) => !agendaSides.has(id)).length > 1;
-  const skipId = onSkip && !activeRoomId && !picking && !hold ? (progress.skippableStepId ?? null) : null;
-  // 选关这一步一个能打的都没有（也没登记过）：轮到谁处理就提示谁。
-  const waiting = Boolean(chooser) && !activeRoomId && progress.next.length === 0 && !registered;
-  const canWiden = choosing && Boolean(registered);
+  const canRegister = Boolean(onChoices) && can.canRegister;
+  const canWiden = Boolean(onChoices) && can.canWiden;
+  const skipId = onSkip && !picking ? can.skipId : null;
   const foe: Seat = progress.you === "p1" ? "p2" : "p1";
   const toggle = (id: string) =>
     setPicking((cur) => {
@@ -514,13 +502,11 @@ export function Journey(props: {
             : // 普通的下一关不另写一行：星图上这一站已经亮着、写着任务名（审计第 23 条）。
               null;
 
-  const missionKind = (id: string) => book.missions.find((m) => m.id === id)?.kind ?? "story";
-  const candidates = activeRoomId ? [] : [...progress.next].sort((a, b) => Number(missionKind(a) === "side") - Number(missionKind(b) === "side"));
   /** 一个候选下面的按钮：登记时是翻开，能开任务的一方是开始任务，否则不放。 */
   const choiceAct = (id: string, kind: StoryMissionKind) =>
     agendaSides.has(id) ? (
       // 议程支线不翻牌，只有英雄方开房。
-      progress.you === "p2" && !hold && !picking ? (
+      opens(id) && !picking ? (
         <button className="story-quiet" disabled={busy || !scenario(id)} onClick={() => onStart(id)}>
           开始任务
         </button>
@@ -644,8 +630,8 @@ export function Journey(props: {
           </p>
         )}
       </header>
-      {finished || progress.nextKind === "epilogue" ? <Finale book={book} progress={progress} title={title} /> : now}
-      {!hold && list}
+      {finished || progress.nextKind === "epilogue" ? <Finale book={book} progress={progress} title={title} /> : (props.now || now)}
+      {!hold && !props.now && list}
       {props.current}
       <div className={backdrop ? "jr-view mapped" : "jr-view"}>
         {backdrop && <MapCover className="jr-backdrop" map={backdrop} w={15} h={5} />}
