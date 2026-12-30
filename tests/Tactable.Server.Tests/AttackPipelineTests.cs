@@ -2761,6 +2761,35 @@ public sealed class AttackPipelineTests
         Assert.Equal(!pierce ? 0 : extraBlast ? 3 : 2, view.Figures.Single(f => f.Id == nearby.Id).Damage);
     }
 
+    [Fact]
+    public async Task BlastPromptExplainsWhenNoVisibleTargetsAreNearby()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p2-unit-1")!["size"] =
+                JsonNode.Parse("""{"w":1,"h":1}""");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"area-hint","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"activated","timing":["attack.resolve"],"operations":[{"type":"addBlast","amount":1}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var other = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await other.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(other, "p2-unit-1", "p2", 3, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var view = await player.Apply(Attack(attacker.Id, target.Id), token);
+        view = await player.Apply(Choose(view, "finish"), token);
+        var choice = view.Action.Choice!;
+        Assert.Empty(choice.Options!.Single(o => o.Id == "activate").BlastTargets!);
+        Assert.Contains("目前没有可见的爆炸波及对象", choice.Prompt);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
