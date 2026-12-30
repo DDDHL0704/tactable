@@ -2,7 +2,7 @@
 
 import type { AttackPreview, AttackTarget, ConditionDef, ContentPackage, Figure, Owner, Roll, SourcedDie, SourcedModifier, TableView, TokenDef, UnitDef } from "../api/types";
 import { faceOf, figureFace, maxHealth } from "./activation";
-import { figureName, tokenLook, tokenName, zhName } from "./labels";
+import { sayFigure, tokenLook, tokenName, zhName } from "./labels";
 import { objectHost, objectParts, type DoorObject } from "./objects";
 import { heldWeapons } from "./weapons";
 
@@ -35,7 +35,7 @@ function figureSide(f: Figure, { view, pkg, units }: Lookup): Combatant {
   const unit = units.get(f.unitDefId);
   const hero = Boolean(view.groups.find((g) => g.id === f.groupId)?.heroId);
   return {
-    name: figureName(f, units),
+    name: sayFigure(f, units, view),
     seat: f.owner,
     image: unit?.image ?? null,
     color: null,

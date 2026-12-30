@@ -6,7 +6,7 @@ import { useReveal } from "../ui/reveal";
 import { figureFace } from "./activation";
 import { fallOf, isBattle, isStaged, shortResult } from "./battle";
 import { hintsFor } from "./conditionHints";
-import { attributeName, figureName, surgeText, zhName } from "./labels";
+import { attributeName, sayFigure, surgeText, zhName } from "./labels";
 import { roundTurned } from "./logKind";
 import { landTimes, reducedMotion } from "./moments";
 import { scrollOffset } from "./scroll";
@@ -508,10 +508,10 @@ function rollTitle(r: Roll, view: TableView, units: Map<string, UnitDef>, tokenD
   if (r.kind === "test") {
     // 检定对着门、标记物或区域时把对象带上，玩家一眼知道是在开哪扇门、哪台终端；对自己的检定不重复写名字。
     const on = r.target && !(r.target.kind === "figure" && r.target.id === r.attackerFigureId) ? targetName(r, view, units, tokenDefs) : null;
-    return `${figureName(a, units)} ${attributeName(r.label)}检定${on ? ` · ${on}` : ""}`;
+    return `${sayFigure(a, units, view)} ${attributeName(r.label)}检定${on ? ` · ${on}` : ""}`;
   }
   if (r.kind !== "attack") return r.label ?? "自由掷骰";
-  return `${figureName(a, units)} → ${targetName(r, view, units, tokenDefs)}`;
+  return `${sayFigure(a, units, view)} → ${targetName(r, view, units, tokenDefs)}`;
 }
 
 /** 一项汇总：图标、中文名、数字，后面可以跟一句括号里的补充。 */
@@ -771,7 +771,7 @@ function RollHints(p: { roll: Roll; view: TableView; pkg: ContentPackage; units:
       {lines.map(({ h, f, discard }) => (
         <li key={`${f.id}:${h.condition.id}`}>
           <i className="cond-dot" style={{ background: h.condition.color }} />
-          <b>{zhName(h.condition)}</b>（{figureName(f, units)}）：{h.text}
+          <b>{zhName(h.condition)}</b>（{sayFigure(f, units, view)}）：{h.text}
           {discard && p.seated && (
             <button onClick={() => void p.run({ type: "figure.adjust", figureId: f.id, conditionsRemove: [h.condition.id] })}>弃置</button>
           )}

@@ -2,7 +2,7 @@
 
 import type { AttackTarget, MapDef, MapEdge, Roll, Seat, TableView, Token, TokenDef, UnitDef } from "../api/types";
 import { stageRegions, type StoryDoor } from "../campaign/story";
-import { figureName, tokenName } from "./labels";
+import { sayFigure, tokenName } from "./labels";
 import { edgeSegment } from "./MapView";
 
 /**
@@ -170,7 +170,7 @@ export function targetName(r: Roll, view: TableView, units: Map<string, UnitDef>
   const target: AttackTarget | null = r.target ?? (r.targetFigureId ? { kind: "figure", id: r.targetFigureId } : null);
   if (!target || target.kind === "figure") {
     const f = view.figures.find((x) => x.id === target?.id);
-    return f || !r.targetLabel ? figureName(f, units) : r.targetLabel;
+    return f || !r.targetLabel ? sayFigure(f, units, view) : r.targetLabel;
   }
   if (target.kind === "token") {
     const t = view.tokens.find((x) => x.id === target.id);

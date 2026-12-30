@@ -27,7 +27,7 @@ const DEEDS: Record<string, { deeds: Deed[]; notes: string[]; truth?: number }> 
       label: "撬开闸门（力量检定）", result: "闸门打开",
       check: { attribute: "strength", dice: [heavy, precise, { ...precise, source: "专注" }], required: 3, priorRetained: 1, modifiers: [], keeps: true,
         odds: { pass: 0.2593, successMean: 2, successes: [{ value: 1, p: 0.2963 }, { value: 2, p: 0.4444 }, { value: 3, p: 0.2222 }, { value: 4, p: 0.037 }] } },
-      script: { faces: [0, 1, 2], reroll: [2, 2, 0], then: ["巡逻兵 1 与 闸门 互动", "打开闸门"] },
+      script: { faces: [0, 1, 2], reroll: [2, 2, 0], then: ["巡逻兵 与 闸门 互动", "打开闸门"] },
     }],
   },
   k2: {
@@ -38,7 +38,7 @@ const DEEDS: Record<string, { deeds: Deed[]; notes: string[]; truth?: number }> 
         script: { faces: [0], then: [] } },
       { label: "接入终端（洞察检定）", result: "关掉警报",
         check: { attribute: "insight", dice: [precise, precise], required: 1, priorRetained: 0, modifiers: [], keeps: true, odds: { pass: 0.5556, successMean: 0.6667, successes: [{ value: 0, p: 0.4444 }, { value: 1, p: 0.4444 }, { value: 2, p: 0.1111 }] } },
-        script: { faces: [2, 0], then: ["巡逻兵 1 与 终端 互动", "警报关闭", "库房的门解锁", "威胁减少 2", "侦察兵 1 获得专注", "红方失去 1 点行动", "哨塔的灯灭了"] } },
+        script: { faces: [2, 0], then: ["巡逻兵 与 终端 互动", "警报关闭", "库房的门解锁", "威胁减少 2", "侦察兵 1 获得专注", "红方失去 1 点行动", "哨塔的灯灭了"] } },
     ],
   },
   k1: {
@@ -58,7 +58,7 @@ const DEEDS: Record<string, { deeds: Deed[]; notes: string[]; truth?: number }> 
         script: { faces: [0, 0], then: [] } },
       { label: "打开货柜（可能检定：洞察）",
         check: { attribute: "insight", dice: [precise, precise], required: 1, priorRetained: 0, modifiers: [], keeps: true, odds: { pass: 0.5556, successMean: 0.6667, successes: [{ value: 0, p: 0.4444 }, { value: 1, p: 0.4444 }, { value: 2, p: 0.1111 }] } },
-        script: { faces: [2, 0], then: ["巡逻兵 1 与 货柜 互动", "货柜里是一箱绷带"] } },
+        script: { faces: [2, 0], then: ["巡逻兵 与 货柜 互动", "货柜里是一箱绷带"] } },
     ],
   },
   yard: {
@@ -66,7 +66,7 @@ const DEEDS: Record<string, { deeds: Deed[]; notes: string[]; truth?: number }> 
     deeds: [{
       label: "搬开路障（力量检定）", result: "后院的路打通",
       check: { attribute: "strength", dice: [], automaticSuccesses: 1, required: 1, priorRetained: 0, modifiers: [], keeps: true, odds: { pass: 1, successMean: 1, successes: [{ value: 1, p: 1 }] } },
-      script: { faces: [], then: ["巡逻兵 1 与 后院 互动", "后院的路打通"] },
+      script: { faces: [], then: ["巡逻兵 与 后院 互动", "后院的路打通"] },
     }],
   },
 };
@@ -174,7 +174,7 @@ export function answerCheck(v: TableView, optionId: string): TableView {
   const roll = v.rolls.find((r) => r.id === choice.rollId)!;
   const over = { ...st, deed: { ...st.deed, script: { ...st.deed.script, reroll: undefined } }, reroll: false };
   if (optionId === "skip" || optionId === "finish") return settle(v, roll, over, "完成规则选择");
-  if (optionId === "pay") return settle({ ...v, figures: v.figures.map((f) => (f.id === "f9" ? { ...f, strain: f.strain + 1 } : f)) }, roll, { ...st, reroll: true }, "巡逻兵 1 承受 1 点疲劳以重掷检定骰");
+  if (optionId === "pay") return settle({ ...v, figures: v.figures.map((f) => (f.id === "f9" ? { ...f, strain: f.strain + 1 } : f)) }, roll, { ...st, reroll: true }, "巡逻兵 承受 1 点疲劳以重掷检定骰");
   const i = Number(optionId);
   return settle(v, { ...roll, dice: roll.dice.map((d, n) => (n === i ? { ...d, face: st.deed.script.reroll![i], rerolled: true } : d)) }, st, `重掷检定的第 ${i + 1} 颗骰`);
 }
@@ -196,6 +196,6 @@ export function forcedChecks(v: TableView): TableView {
   return {
     ...v, seq, rolls: [...v.rolls, ...rolls],
     figures: v.figures.map((f) => (f.id === "f4" ? { ...f, damage: f.damage + 2 } : f)),
-    log: [...v.log, line("「力量」检定取得 0 点，所需 1 点。", rolls[0]), line("重装兵 1 受到 2 点伤害"), line("「力量」检定取得 1 点，所需 1 点。", rolls[1])],
+    log: [...v.log, line("「力量」检定取得 0 点，所需 1 点。", rolls[0]), line("重装兵 受到 2 点伤害"), line("「力量」检定取得 1 点，所需 1 点。", rolls[1])],
   };
 }

@@ -10,7 +10,7 @@ import { CheckStage } from "./CheckStage";
 import { optionParts, surgeCostOf, surgeEnd, surgeResult } from "./choiceText";
 import { counters, idleSurge } from "./counters";
 import { faceText, useRollAnimation, weaponName, type RollAnim } from "./DicePanel";
-import { attributeName, figureName, zhName } from "./labels";
+import { attributeName, sayFigure, zhName } from "./labels";
 import type { Skin } from "./skin";
 import { asking, RerollRow, rerollKeys, StageDice, StageShell, usePickedDie, useStage } from "./StageShell";
 import { Extras, LifeBar, StageRow, Sum } from "./stageParts";
@@ -430,7 +430,7 @@ function Aftermath({ roll: r, look }: { roll: Roll; look: Lookup }) {
         const def = look.pkg.conditions.find((x) => x.id === c.conditionId);
         return (
           <li key={`c${i}`}>
-            {figureName(look.view.figures.find((f) => f.id === c.figureId), look.units)} {c.change === "gained" ? "获得" : "去掉"}
+            {sayFigure(look.view.figures.find((f) => f.id === c.figureId), look.units, look.view)} {c.change === "gained" ? "获得" : "去掉"}
             <b style={{ color: def?.color }}>{def ? zhName(def) : c.conditionId}</b>
           </li>
         );
