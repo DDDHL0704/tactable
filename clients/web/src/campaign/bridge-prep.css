@@ -1594,6 +1594,10 @@
     .bag-set {
       flex: 1 0 100%;
     }
+    /* 护甲排到最后：点开装备时，带多了的武器或装备那一排还露在详情上面。 */
+    .bag-set.armor {
+      order: 1;
+    }
     .bag-set.weapon {
       order: -1;
     }
