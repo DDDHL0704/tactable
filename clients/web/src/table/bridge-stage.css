@@ -498,6 +498,12 @@
     justify-content: center;
     gap: 10px 24px;
   }
+  /* 距离单占一行，下面的标记才排得成一排。 */
+  .bt-reach {
+    flex: 1 0 100%;
+    display: grid;
+    justify-items: center;
+  }
   .bt-lane {
     display: flex;
     align-items: center;
@@ -857,15 +863,6 @@
   }
   .bt-how .roll-details {
     padding: 4px 20px 12px;
-  }
-
-  /* 屏幕窄了，距离那一格单占一行，下面的标记才排得成一排。 */
-  @media (max-width: 1100px) {
-    .bt-reach {
-      flex: 1 0 100%;
-      display: grid;
-      justify-items: center;
-    }
   }
 
   /* 矮屏笔记本：牌和屏幕都矮一截，大数字仍放得下。 */

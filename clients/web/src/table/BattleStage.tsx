@@ -240,7 +240,7 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
         say={
           !done ? null : settled ? (
             <>
-              {fate === "负伤" && <p>再被击败就退出任务</p>}
+              {fate === "负伤" && <p>{life && life.after === life.max && "生命回满，"}再被击败就退出任务</p>}
               <Aftermath roll={r} look={look} />
             </>
           ) : rerolling ? (
