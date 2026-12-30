@@ -274,6 +274,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   // 右下角骰卡和详情占的那块，地图同样让开（审计第 6 条）。
   const dock = useDock();
   const space = useDeskSpace(bridge);
+  // 手机上两边的队伍横在地图上下各一排，立体图把这两排也让出来：站在顶排的棋子有一截高。平面图没有这一截，照旧。
+  const rows = bridge && threeD ? space.rows : 0;
   // 地图窄时收起的骰卡放到状态条里，不压在要点的格子上：这是状态条留给它的位置。
   const [diceSlot, setDiceSlot] = useState<HTMLElement | null>(null);
   // 顶栏“复位视角”按钮调地图挂上来的复位（2D、3D 各挂各的）。
@@ -1712,10 +1714,10 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             // 指挥舱点开详情也会让，关掉就放回来。
             settled: !glide && awaitingMe(live) !== null && !(bridge && details),
             focusWide: seekFocus || hotTile.length || choiceCells.length || choiceFocus.length || targetFocus || pickMarks.length || askedFor || (fightCells && !walkOn) || !mover || !walkCells ? undefined : [...walkCells, ...(fightCells ?? [])],
-            topInset: hudBottom,
-            hudSpace: hudBase,
+            topInset: hudBottom + rows,
+            hudSpace: hudBase + rows,
             // 指挥舱底下的机壳和两边的队伍一直在，整图适配时把地方留出来。
-            bottomInset: bridge ? space.bottom : undefined,
+            bottomInset: bridge ? space.bottom + rows : undefined,
             sideInset: bridge ? space.side : undefined,
             fine: bridge,
             // 跟着对方看时，播报换了一句、冒了新的字也再让一次。
@@ -2560,14 +2562,14 @@ const SHORT_BOARD = 480;
 
 /** 指挥舱常占的地方，写在 bridge.css 里：底座多高、两边的队伍多宽。窗口变了重新读。 */
 function useDeskSpace(on: boolean) {
-  const [space, setSpace] = useState({ bottom: 0, side: 0 });
+  const [space, setSpace] = useState({ bottom: 0, side: 0, rows: 0 });
   useLayoutEffect(() => {
     if (!on) return;
     const read = () => {
       const css = getComputedStyle(document.documentElement);
       const px = (name: string) => parseFloat(css.getPropertyValue(name)) || 0;
-      const next = { bottom: px("--dock-h"), side: px("--side-w") };
-      setSpace((was) => (was.bottom === next.bottom && was.side === next.side ? was : next));
+      const next = { bottom: px("--dock-h"), side: px("--side-w"), rows: px("--squad-h") };
+      setSpace((was) => (was.bottom === next.bottom && was.side === next.side && was.rows === next.rows ? was : next));
     };
     read();
     window.addEventListener("resize", read);

@@ -68,6 +68,8 @@
 :root[data-skin="bridge"] {
   --dock-h: 158px;
   --side-w: 226px;
+  /* 手机上横在地图上下的那排队伍连边距多高，别处是 0。 */
+  --squad-h: 0px;
   --edge: 20px;
   --screen: inset 0 0 0 1px var(--glass-line);
   --key-face: linear-gradient(var(--key-hi), var(--key) 60%, #ddd5bb);
@@ -85,6 +87,7 @@
   :root[data-skin="bridge"] {
     --dock-h: 178px;
     --side-w: 0px;
+    --squad-h: 54px;
     --edge: 8px;
   }
 }
