@@ -475,7 +475,7 @@
     }
   }
   /* 键多到要再加一行：底座高多少，旁边的队伍就抬多少，不盖住人。各种窗口能放几个不一样，后面分别写。 */
-  .table.desk:has(.desk-free .hud-effects > :nth-child(4)) {
+  .table.desk:has(.desk-free .hud-effects > :nth-child(5)) {
     --dock-h: 190px;
   }
   .desk-keys {
@@ -1797,7 +1797,7 @@
     .table.desk:has(.desk-free .hud-effects > :nth-child(4)) {
       --dock-h: 278px;
     }
-    .table.desk:has(.desk-free .hud-effects > :nth-child(5)) {
+    .table.desk:has(.desk-free .hud-effects > :nth-child(6)) {
       --dock-h: 328px;
     }
     .desk-keys {
