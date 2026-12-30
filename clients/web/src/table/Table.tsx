@@ -73,7 +73,7 @@ import { attackHints, optionFace, optionParts, placed, SURGE_END, surgeEnd } fro
 import { sourceBefore, sourceName } from "./choiceSource";
 import { errorText } from "./errorText";
 import { DicePanel, DieChip } from "./DicePanel";
-import { FoeBeat } from "./FoeBeat";
+import { beatLines, FoeBeat } from "./FoeBeat";
 import type { Follower } from "./follow";
 import { doorSides } from "./frameMap";
 import { LayerMenu } from "./LayerMenu";
@@ -1941,7 +1941,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
                 </div>
               }
               goals={goalBoard}
-              last={lastStep ? lastStep.summary.slice(0, 2) : []}
+              last={lastStep ? beatLines(lastStep, { view, units }).slice(-1) : []}
               log={<Log view={live} online={connection === "online"} onChat={actions.chat} only="log" />}
             />
             {squad(foe)}
