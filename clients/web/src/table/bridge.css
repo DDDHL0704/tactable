@@ -1,0 +1,61 @@
+/* “指挥舱”：浅灰机壳、嵌进去的屏幕、背光按键。只在 html[data-skin="bridge"] 下生效，开关见 skin.ts。
+   这里先把颜色收齐：旧组件读原来的变量名就会跟着变，新组件用下面几个新名字。 */
+:root[data-skin="bridge"] {
+  /* 机壳：外框、底座、按键之间的缝。 */
+  --case: #c2bfb3;
+  --case-hi: #dedbd0;
+  --case-lo: #8d8a7f;
+  --cut: #22282b;
+  --ink: #23282a;
+  --ink-2: #5b594d;
+  /* 屏幕：嵌在机壳里的深色面板，和压在地图上的半透明小窗。 */
+  --glass: #0e1619;
+  --glass-soft: rgba(14, 22, 25, 0.8);
+  --glass-line: rgba(165, 216, 238, 0.22);
+  --lit: #fbf7e8;
+  --sky: #a5d8ee;
+  /* 按键：象牙白是能做的，红是开火，橙是现在该做的那一步。 */
+  --key-hi: #fffdf4;
+  --key: #efe9d3;
+  --key-lo: #cfc7ab;
+  --amber: #f3a63b;
+  --red: #e5442f;
+  --bezel: 0 0 0 3px var(--cut), 0 0 0 4px var(--case-hi);
+
+  --well: #0a1114;
+  --bg: #0b0e10;
+  --panel: #10191c;
+  --panel-2: #162226;
+  --panel-3: #1e2c31;
+  --line: #05090a;
+  --line-2: #2f434b;
+  --text: #e9ece6;
+  --text-2: #b9c4c1;
+  --muted: #95a5a7;
+  --accent: #f3a63b;
+  --accent-ink: #1a1206;
+  --accent-edge: #b6711a;
+  --danger: #ff5a43;
+  --ok: #86d072;
+  --hp-high: #86d072;
+  --hp-mid: #f3a63b;
+  --hp-low: #ff5a43;
+  --reach: 165, 216, 238;
+  --btn-bg: #1e2c31;
+  --primary-bg: #f3a63b;
+  --primary-line: #f3a63b;
+  --card-top: #1b282c;
+  --card-base: #10191c;
+  --card-line: #2f434b;
+  --float-bg: #10191c;
+  --float-line: #2f434b;
+  --plate: inset 0 0 0 1px var(--glass-line);
+  --float-shadow: var(--plate), 0 10px 24px rgba(0, 0, 0, 0.5);
+  --modal-shadow: var(--bezel), 0 24px 60px rgba(0, 0, 0, 0.65);
+  /* 地图底下是全息台：同心刻度，中间稍亮。 */
+  --board-bg: repeating-radial-gradient(circle at 50% 52%, transparent 0 118px, rgba(165, 216, 238, 0.07) 118px 119px),
+    radial-gradient(ellipse 75% 65% at 50% 48%, #122229 0%, #080b0d 78%);
+  --board-shade: inset 0 0 120px rgba(5, 8, 9, 0.62);
+  --radius: 5px;
+  --radius-l: 7px;
+}
