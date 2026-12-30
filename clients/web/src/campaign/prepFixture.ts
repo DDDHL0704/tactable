@@ -39,6 +39,13 @@ const goods = pile("商店", [
   ["k-crowbar", "撬棍", 400, "近战攻击。撬门、撬箱子时多加 1 颗骰子。"],
   ["k-scope", "旧瞄准镜", 300, "装在远程武器上：加 1 点距离。"],
 ]);
+// 比牌要看骰子、电和改装槽。
+const arms = (id: string, more: Partial<CardDef>) => Object.assign([...docker, ...medic, ...goods].find((c) => c.id === id)!, more);
+arms("k-hook", { itemCategory: "weapon", weapon: { attack: { type: "melee", dice: ["atk-heavy"] }, surges: [{ cost: 1, damage: 1 }], modificationSlots: 1 } });
+arms("k-flare-gun", { itemCategory: "weapon", weapon: { attack: { type: "ranged", dice: ["atk-precise", "atk-precise"] }, surges: [{ cost: 1, accuracy: 2 }] } });
+arms("k-crowbar", { itemCategory: "weapon", weapon: { attack: { type: "melee", dice: ["atk-heavy", "atk-precise"] }, surges: [{ cost: 1, damage: 1 }, { cost: 1, pierce: 1 }], modificationSlots: 2 } });
+arms("k-raincoat", { itemCategory: "armor" });
+arms("k-scope", { modification: { weaponType: "ranged", traits: ["瞄具"] } });
 const plots = pile("议程", [
   ["k-search", "挨家搜查", 1, "打出：英雄方每人受到 1 点疲劳。"],
   ["k-bounty", "悬赏", 2, "打出：下一关开始时多 2 点威胁值。"],

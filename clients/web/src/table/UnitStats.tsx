@@ -22,7 +22,7 @@ export function AttributeDice({ attributes, pkg }: { attributes: Record<string, 
 }
 
 /** 一组骰子：每颗一个色块加颜色字（内容包里叫“蓝骰”，这里写“蓝”），新手不用认颜色。 */
-export function DiceRow({ pkg, ids }: { pkg: ContentPackage; ids: string[] }) {
+export function DiceRow({ pkg, ids }: { pkg: Pick<ContentPackage, "dice">; ids: string[] }) {
   if (ids.length === 0) return <span className="dice-row">无</span>;
   return (
     <span className="dice-row">

@@ -21,7 +21,7 @@ const { prepRound } = await vite.ssrLoadModule("/src/campaign/prepFixture.ts");
 const page = (props) => renderToStaticMarkup(createElement(Upgrade, { ...props, onAside: () => {} }));
 const text = (html) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 const dock = (html) => text(html.slice(html.indexOf('class="pg-plate"')));
-const rack = (html) => text(html.slice(html.indexOf('<ul class="rack">'), html.indexOf('class="rack-big')));
+const rack = (html) => text(html.slice(html.indexOf('<ul class="rack"'), html.indexOf('class="rack-big')));
 
 test("先看第一个还有牌能学的人；学过的牌在底座里，不占牌架", () => {
   const html = page(prepRound("upgrade", "p2"));

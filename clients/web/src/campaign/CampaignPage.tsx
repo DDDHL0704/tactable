@@ -13,6 +13,7 @@ import { Journey, Sides } from "./StoryCampaign";
 import { Paras, skin, SkipTale, useSeatPalette } from "./StoryParts";
 import { bookName, earnedLines, linkedMissions, reserving, sideName, storyZh, type MissionLoadout, type SkippedStep, type Storybook } from "./story";
 import { Upgrade, upgradeOpen } from "./Upgrade";
+import { Shop, shopOpen } from "./Shop";
 import { onCampaignVersion } from "./versionPing";
 import { campaignWaits, choosingIn, type ActiveChoice } from "./activeChoices";
 
@@ -591,13 +592,13 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
     onFinish: () => (agendaChoice?.options.some((o) => o.id === "finish") ? choose("finish") : void prepare("finish")),
   };
   // 对方还没入席时留在战役页：邀请链接在那里。
-  const upgrade = Boolean(pages && round && joined && upgradeOpen(round.prep, you));
+  const stage = !pages || !round || !joined ? null : upgradeOpen(round.prep, you) ? "upgrade" : shopOpen(round.prep, you) ? "shop" : null;
   // 现在要做的那一步（开局设置、挑支线、整备买卖）排在书名下面、星图上面，打开页面第一眼就看到，不用往下翻。
   const current = (
     <>
-      {upgrade && (
+      {stage && (
         <button className="primary" onClick={() => setAside(null)}>
-          回到升级
+          {stage === "upgrade" ? "回到升级" : you === "p2" ? "回到买卖" : "回到买议程"}
         </button>
       )}
       {/* 开局设置只有指挥官方做；英雄方等的那句话已经写在星图的下一站上，这里不再重复。 */}
@@ -641,13 +642,15 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
       }}
     />
   );
-  if (upgrade && aside !== round!.prep.status![you!])
+  if (stage && aside !== round!.prep.status![you!]) {
+    const shell = { ...round!, error: notice, tools: <MuteButton />, onAside: () => setAside(round!.prep.status![you!]) };
     return (
       <>
-        <Upgrade {...round!} error={notice} tools={<MuteButton />} onAside={() => setAside(round!.prep.status![you!])} />
+        {stage === "upgrade" ? <Upgrade {...shell} /> : <Shop {...shell} pkg={pkg ?? null} />}
         {tale}
       </>
     );
+  }
 
   return (
     <div className="campaign-page">

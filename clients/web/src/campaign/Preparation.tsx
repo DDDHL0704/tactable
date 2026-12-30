@@ -8,7 +8,7 @@ import { origName, zhName } from "../table/labels";
 import { FadeList } from "../ui/EdgeFade";
 import { useCardLook } from "./cardLook";
 import { classCards } from "./classCards";
-import { shopPrice } from "./shopPrice";
+import { shopGoods } from "./shopPrice";
 import { useArm } from "./StoryParts";
 import { sideName, type CampaignHero, type CardGrant, type MissionLoadout, type MissionLoadoutView, type OwnedCard, type PreparationDeck, type PreparationState, type ResourceGrant, type Storybook, type StoryPreparation, type WeaponAttachment } from "./story";
 
@@ -327,15 +327,12 @@ export function PrepRound(props: {
       heroId: null,
       stage: "buy",
       tiles: shop.flatMap((t) =>
-        t.cardDefIds.map((id): Tile => {
+        shopGoods(t.cardDefIds, { cards, wallet, avail, firstOff: off, itemOff: item }).map(({ id, cost, was, lack, gone }): Tile => {
           // 有几档时每档第一张上面写档位。
           const group = shop.length > 1 ? `${t.tier} 档` : undefined;
-          const full = costOf(id);
-          const cost = shopPrice(id, full, off, item);
-          const was = cost < full ? full : undefined;
-          if (!buyable) return { id, cost: full, group };
-          if (cost > wallet) return { id, cost, was, group, reason: `差 ${cost - wallet} ${RESOURCE_NAME.credits}` };
-          if (!avail.has(id)) return { id, cost, was, group, reason: "现在不能买" };
+          if (!buyable) return { id, cost: was ?? cost, group };
+          if (lack) return { id, cost, was, group, reason: `差 ${lack} ${RESOURCE_NAME.credits}` };
+          if (gone) return { id, cost, was, group, reason: "现在不能买" };
           if (!receiver) return { id, cost, was, group, wait: "先选给谁" };
           return { id, cost, was, group, note: fitNote(id, receiver), buy: () => onBuy(id, receiver) };
         }),
@@ -605,7 +602,7 @@ export function EffectChoice(props: {
   );
 }
 
-const CATEGORY_NAME: Record<ItemCategory, string> = { armor: "护甲", weapon: "武器", equipment: "装备" };
+export const CATEGORY_NAME: Record<ItemCategory, string> = { armor: "护甲", weapon: "武器", equipment: "装备" };
 const CATEGORIES: ItemCategory[] = ["armor", "weapon", "equipment"];
 
 export type LoadoutDraft = { to: Record<string, string>; left: string[]; attach: Record<string, string> };
