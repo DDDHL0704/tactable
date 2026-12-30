@@ -193,7 +193,8 @@ internal sealed partial class EffectExecution
         {
             prompt = $"{GroupDisplay.InSentence(rules.Room, Board, mover, Seat)}刚走了一格，距{GroupDisplay.InSentence(rules.Room, Board, owner, Seat)} {distance} 格。{prompt}";
             // 费用在确认项上。只承诺直接给本人的固定移动点。
-            if (Definition.Operations is [{ Type: "extraMovement", Arguments: { } args }]
+            if (!prompt.Contains("移动点", StringComparison.Ordinal)
+                && Definition.Operations is [{ Type: "extraMovement", Arguments: { } args }]
                 && EffectRuntime.Text(EffectRuntime.Field(args.GetValueOrDefault("target"), "kind")) == "self"
                 && args.GetValueOrDefault("points") is { ValueKind: JsonValueKind.Number } points)
                 prompt += $"使用后获得 {points.GetInt32()} 点移动点。";
