@@ -297,6 +297,10 @@ internal sealed partial class BoardActions
                     return true;
                 if (!ExplainActions)
                     return false;
+                // 区域也可能允许相邻互动。这里只提示已经站在里面、仅差移动点的行动席。
+                if (candidate.Region is { } region && candidate.Rule.MovementPointCost is { } points
+                    && OccupiedCells(board, figure).Any(region.Cells.Contains))
+                    RegionShortfalls.Add(new(region.Id, region.Label, points, points - board.ActionState.MovementPoints));
                 if (candidate.Target.Kind == "token" && !SeesFace(candidate.Target.Id))
                     interactionBlock ??= "当前棋子不符合互动条件";
                 else

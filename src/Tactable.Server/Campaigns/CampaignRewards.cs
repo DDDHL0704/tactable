@@ -17,6 +17,8 @@ public sealed record RewardPreview(CampaignSides Sides, string[] Notes,
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ResourceGrant[]? ResourceGrants { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AgendaDrawGrant[]? AgendaDrawGrants { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? OwnerNotes { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -36,6 +38,8 @@ public sealed record RewardPreview(CampaignSides Sides, string[] Notes,
         CardGrants = CardGrants?.Where(grant => grant.Visibility == "all" || grant.Seat == seat).ToArray(),
         Notes = seat == "p1" && OwnerNotes is not null ? [.. Notes, .. OwnerNotes] : Notes,
         OwnerNotes = null,
+        AgendaDrawGrants = AgendaDrawGrants?.Where(grant => grant.Audience is null || grant.Audience == seat)
+            .Select(grant => grant with { Audience = null }).ToArray() is { Length: > 0 } draws ? draws : null,
         AgendaDraws = 0,
         OptionalAgendaDraws = null,
         EarnedVillainUnitDefIds = seat == "p1" ? EarnedVillainUnitDefIds : null,
@@ -44,12 +48,20 @@ public sealed record RewardPreview(CampaignSides Sides, string[] Notes,
     };
 }
 
+public sealed record AgendaDrawGrant(string Seat, int Amount,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Label,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Optional,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Audience);
+
 public sealed record RewardCalculation(string Text,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Audience = null);
 
 public sealed record CardGrant(string Id, string CardDefId, int Count, string Seat, string? HeroId,
     bool? ChooseHero, string Visibility)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Note { get; init; }
+
     // 还没选定时列出候选牌，CardDefId 先放第一张。
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? Options { get; init; }
@@ -132,6 +144,7 @@ internal static class CampaignRewards
         var earnedVillains = new HashSet<string>();
         var agendaDraws = 0L;
         List<int> optionalAgendaDraws = [];
+        List<AgendaDrawGrant> agendaDrawGrants = [];
         var fixedBalances = campaign.Sides;
         foreach (var (reward, source) in rewards)
         {
@@ -140,9 +153,11 @@ internal static class CampaignRewards
             var name = ContentName.Display(reward.Name, reward.NameZh);
             var privateCard = prepared && reward.CardDefId is { } id
                 && campaign.Story.Package.Cards.Single(card => card.Id == id).Preparation?.AgendaKind == "secret";
+            string? note = null;
             if (!string.IsNullOrWhiteSpace(reward.TextZh ?? reward.Text) || reward.Kind == "note")
             {
-                (privateCard ? ownerNotes : notes).Add(ContentName.Display(reward.Text ?? name, reward.TextZh));
+                note = ContentName.Display(reward.Text ?? name, reward.TextZh);
+                (privateCard ? ownerNotes : notes).Add(note);
             }
             if (reward.Kind == "note")
                 continue;
@@ -169,17 +184,18 @@ internal static class CampaignRewards
             };
             var recipient = reward.Seat == "p1" ? "指挥官方" : "英雄方";
             // 老任务只写了资源名。公开的来由只取规则明写的短名，私有计数器不带出。
-            var label = prepared && reward.Resource is not null && !privateCard && tracker?.Owner is null
+            var label = prepared && (reward.Resource is not null || reward.Kind == "agendaDraw") && !privateCard && tracker?.Owner is null
                 && !string.IsNullOrWhiteSpace(name) && name.Length <= 10
                 && name is not ("经验值" or "信用点" or "影响力" or "XP" or "Credits" or "Influence")
                 ? name : null;
-            var title = label is null ? $"{recipient} · {source}奖励「{name}」"
+            var title = label is null || reward.Resource is null ? $"{recipient} · {source}奖励「{name}」"
                 : $"{label} · {recipient} · {ResourceName(reward.Resource!)}";
             if (!privateCard || tracker?.Owner is null || tracker.Owner == reward.Seat)
                 calculations.Add(new($"{title}，{formula}。",
                     privateCard ? reward.Seat : tracker?.Owner));
             if (reward.Kind == "agendaDraw")
             {
+                agendaDrawGrants.Add(new(reward.Seat, amount, label, reward.OptionalAgendaDraw == true, tracker?.Owner));
                 if (reward.OptionalAgendaDraw == true)
                     optionalAgendaDraws.Add(amount);
                 else
@@ -193,6 +209,7 @@ internal static class CampaignRewards
                 if (left.Length > 0)
                     cardGrants.Add(new(RoomState.NewId(), left[0], amount, reward.Seat, null, null, "all")
                     {
+                        Note = note,
                         Options = left.Length > 1 ? left : null
                     });
                 continue;
@@ -213,6 +230,7 @@ internal static class CampaignRewards
                             .Preparation?.AgendaKind == "secret" ? "owner" : "all";
                         cardGrants.Add(new(RoomState.NewId(), cardId, amount, reward.Seat, heroRecipient, pick, visibility)
                         {
+                            Note = note,
                             MayDefer = mayDefer && reward.MayDefer == true
                         });
                     }
@@ -265,6 +283,7 @@ internal static class CampaignRewards
             OwnerNotes = ownerNotes.Count == 0 ? null : ownerNotes.ToArray(),
             Calculations = calculations.Count == 0 ? null : calculations.ToArray(),
             EarnedVillainUnitDefIds = earnedVillains.Count == 0 ? null : [.. earnedVillains],
+            AgendaDrawGrants = agendaDrawGrants.Count == 0 ? null : [.. agendaDrawGrants],
             AgendaDraws = agendaDraws,
             OptionalAgendaDraws = optionalAgendaDraws.Count == 0 ? null : [.. optionalAgendaDraws]
         };

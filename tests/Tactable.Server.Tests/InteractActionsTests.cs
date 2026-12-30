@@ -626,6 +626,44 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void OnlyTheActorInsideAVisibleRegionSeesItsMissingPoints()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("leave", new("region", "work"), null, null, null) { MovementPointCost = 2 });
+        var scene = room.Package.Scenarios[0];
+        var area = new StoryRegion("work", "Workshop", "工区", [[0, 0]], null) { Hidden = true };
+        var script = scene.Script! with { Regions = [area] };
+        room = room with { Package = room.Package with { Scenarios = [scene with { Script = script }] } };
+        var board = room.Board;
+        board.Tokens.Clear();
+        var actor = board.Figures[0];
+        board.Activation = new(actor.GroupId, "p2", actor.Id, 0, []);
+        board.ActionState = new() { BaseActions = 2, ActionsSpent = true, MovementPoints = 1 };
+
+        var hidden = Assert.Single(ActionProjection.Create(room, "p2").Available, item => item.Type == "interact");
+        Assert.Null(hidden.RegionShortfalls);
+        board.Story!.RevealedRegions.Add(area.Id);
+        var blocked = Assert.Single(ActionProjection.Create(room, "p2").Available, item => item.Type == "interact");
+        Assert.False(blocked.Enabled);
+        Assert.Empty(blocked.TargetIds!);
+        Assert.Null(blocked.TargetRegions);
+        Assert.Equal(new RegionShortfall("work", "工区", 2, 1), Assert.Single(blocked.RegionShortfalls!));
+        foreach (var seat in new string?[] { "p1", null })
+            Assert.All(ActionProjection.Create(room, seat).Available, item => Assert.Null(item.RegionShortfalls));
+        Assert.Throws<OperationError>(() => Apply(room, "interact",
+            new { type = "interact", figureId = actor.Id, target = new { kind = "region", id = area.Id } }));
+
+        board.Figures[0] = actor with { Y = 1 };
+        Assert.Null(Assert.Single(ActionProjection.Create(room, "p2").Available, item => item.Type == "interact").RegionShortfalls);
+        board.Figures[0] = actor;
+        board.ActionState = board.ActionState with { MovementPoints = 2 };
+        var ready = Assert.Single(ActionProjection.Create(room, "p2").Available, item => item.Type == "interact");
+        Assert.True(ready.Enabled);
+        Assert.Equal(area.Id, Assert.Single(ready.TargetRegions!).Id);
+        Assert.Null(ready.RegionShortfalls);
+    }
+
+    [Fact]
     public void RegionInteractionUsesVisibleCellsAndKeepsProgressAcrossStagesAndActors()
     {
         var room = WithMissionRules(NewRoom(surge: 1),
