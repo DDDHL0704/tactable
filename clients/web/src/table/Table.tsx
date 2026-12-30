@@ -1610,7 +1610,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   );
   const goalBoard = <GoalBoard view={live} me={me} name={seatName} tokenDefs={tokenDefs} isHero={(id) => units.get(id)?.strain != null} guard={guarded(live, units)} onSeek={(ids, hold = false) => setSeek((was) => (ids ? { ids, hold } : was?.hold ? was : null))} />;
   const { threatLevel, plain: numbers } = hudTrackers(view);
-  const lastStep = bridge ? logBatches(live.log, live.rolls).filter((b) => !b.undone).at(-1) : undefined;
+  const lastStep = useMemo(() => (bridge ? logBatches(live.log, live.rolls).filter((b) => !b.undone).at(-1) : undefined), [bridge, live.log, live.rolls]);
   const cardsOf = (seat: Seat) => {
     const held = view.zones.filter((z) => z.owner === seat && (z.kind === "hand" || z.kind === "play")).reduce((n, z) => n + z.count, 0);
     return held ? { label: `牌 ${held}`, open: () => (shutDetails(), setDrawer((d) => (d === seat ? null : seat))) } : undefined;
