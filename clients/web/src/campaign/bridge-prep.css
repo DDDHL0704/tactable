@@ -1,0 +1,708 @@
+/* “指挥舱”的整备几屏：牌架（升级、商店共用）和升级屏。外壳在 bridge-pages.css。 */
+@keyframes rack-in {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+@keyframes own-drop {
+  from {
+    opacity: 0;
+    translate: 0 -70px;
+    scale: 1.7;
+  }
+}
+@keyframes list-in {
+  from {
+    opacity: 0;
+    translate: 90px 0;
+  }
+}
+@keyframes up-tick {
+  from {
+    scale: 1.7;
+    color: var(--amber);
+  }
+}
+
+:root[data-pages="bridge"] {
+  /* 纸：底色加一层细颗粒，亮的一张、压暗的一张。 */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.7' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .24 0 0 0 0 .19 0 0 0 0 .1 0 0 0 .7 -.22'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  --paper: var(--grain), linear-gradient(170deg, #e6e1d4, #cfc9ba);
+  --paper-dark: var(--grain), linear-gradient(170deg, #3f3d38, #302e2a);
+  .pg.p1 {
+    --side: var(--p1);
+  }
+  .pg.p2 {
+    --side: var(--p2);
+  }
+
+  /* 牌：一律二比三，一张旧纸牌——深色磨边，牌头是这一方的颜色，下面是中文效果。字跟着牌宽走。 */
+  .rack {
+    --lines: 7;
+    display: grid;
+    grid-template-columns: repeat(4, var(--rack-w));
+    place-content: center;
+    gap: 14px;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .rack-card {
+    container-type: inline-size;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: var(--rack-w);
+    aspect-ratio: 2 / 3;
+    padding: 0;
+    overflow: hidden;
+    border: 3px solid #25221d;
+    border-radius: 7px;
+    text-align: left;
+    white-space: normal;
+    color: #211e18;
+    background: var(--paper);
+    box-shadow: 0 0 0 1px #0b0d0d, 0 6px 14px rgba(0, 0, 0, 0.5), inset 0 0 14px rgba(84, 66, 34, 0.5);
+    transition: translate 0.16s, box-shadow 0.16s;
+  }
+  .rack-head {
+    flex: none;
+    display: grid;
+    justify-items: start;
+    gap: 4px;
+    padding: 6px 8px 7px;
+    color: #fff;
+    background: linear-gradient(color-mix(in srgb, var(--side) 62%, #20160f), color-mix(in srgb, var(--side) 44%, #15100c));
+    box-shadow: 0 1px 0 #25221d, 0 3px 0 rgba(255, 255, 255, 0.35);
+  }
+  .rack-head em {
+    padding: 2px 7px 3px;
+    border-radius: 4px;
+    font: 700 14px/1.15 var(--font-num);
+    color: var(--ink);
+    background: var(--key-face);
+  }
+  .rack-head strong {
+    font-size: clamp(15px, 11.6cqw, 21px);
+    line-height: 1.2;
+    font-weight: 600;
+  }
+  .rack-text > span {
+    display: block;
+  }
+  .rack-text > span + span {
+    margin-top: 5px;
+  }
+  .rack-text .aside {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .rack-card .rack-text {
+    margin: 8px 8px 0;
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--lines);
+    line-clamp: var(--lines);
+    font-size: clamp(13px, 9.2cqw, 17px);
+    line-height: 1.45;
+  }
+  .rack-card .rack-text > span + span {
+    margin-top: 2px;
+  }
+  .rack-card .aside {
+    display: none;
+  }
+  .rack-card b {
+    font-weight: 700;
+  }
+  .rack-card:hover {
+    translate: 0 -3px;
+  }
+  .rack-card:focus-visible {
+    outline: 3px solid var(--sky);
+    outline-offset: 3px;
+  }
+  /* 学不了的整张压暗，只有差什么那句亮着。 */
+  .rack li.dim .rack-card {
+    color: #a9a598;
+    background: var(--paper-dark);
+    box-shadow: 0 0 0 1px #0b0d0d, 0 6px 14px rgba(0, 0, 0, 0.5);
+  }
+  .rack li.dim .rack-head {
+    color: #c3bfb2;
+    background: linear-gradient(color-mix(in srgb, var(--side) 16%, #22211f), color-mix(in srgb, var(--side) 10%, #1a1918));
+    box-shadow: 0 1px 0 #25221d;
+  }
+  .rack li.dim .rack-head em {
+    color: #ffd0c4;
+    background: #7a2417;
+  }
+  .rack li.on .rack-card {
+    translate: 0 -4px;
+    box-shadow: 0 0 0 1px #0b0d0d, 0 0 0 4px var(--amber), 0 0 26px rgba(243, 166, 59, 0.55);
+  }
+  .rack-corner {
+    display: none;
+  }
+
+  .rack-big {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    min-height: 0;
+    padding: 14px;
+    border-radius: 8px;
+    background: radial-gradient(120% 60% at 50% 0, #1b2b32, var(--glass) 75%);
+    box-shadow: var(--shell), 0 18px 40px rgba(0, 0, 0, 0.55);
+    animation: rack-in 0.18s ease-out;
+  }
+  .rack-face {
+    flex: 0 1 auto;
+    align-self: center;
+    height: min(100%, 330px);
+    min-height: 120px;
+    aspect-ratio: 2 / 3;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    overflow: hidden;
+    cursor: zoom-in;
+    background: #17242a;
+    box-shadow: 0 0 0 2px var(--cut), 0 8px 18px rgba(0, 0, 0, 0.5);
+  }
+  :is(.rack-face, .rack-corner) img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .rack-big h3 {
+    margin: 0;
+    font-size: 21px;
+    line-height: 1.25;
+    font-weight: 600;
+    text-align: center;
+  }
+  .rack-big .rack-text {
+    flex: none;
+    max-height: 60%;
+    overflow-y: auto;
+    font-size: 15px;
+    line-height: 1.55;
+  }
+  .rack-big .rack-text b {
+    font-weight: 600;
+    color: #ffd796;
+  }
+  /* 原牌铺满屏幕看，点哪里都收。 */
+  .rack-zoom {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    cursor: zoom-out;
+    background: rgba(5, 9, 11, 0.86);
+    animation: rack-in 0.18s ease-out;
+  }
+  .rack-zoom img {
+    max-width: 100%;
+    max-height: calc(100dvh - 48px);
+    width: auto;
+    height: 760px;
+    object-fit: contain;
+    border-radius: 12px;
+  }
+
+  /* 升级：左边是谁，中间牌架，右边选中的那张。 */
+  .up-room {
+    --who-w: 236px;
+    --big-w: 276px;
+    --gap: 30px;
+    --rack-w: min((100vw - 2 * var(--pg-edge) - var(--who-w) - var(--big-w) - 2 * var(--gap) - 42px) / 4, (100dvh - var(--pg-dock) - 150px) / 3);
+    display: grid;
+    grid-template: minmax(0, 1fr) / var(--who-w) minmax(0, 1fr) var(--big-w);
+    gap: var(--gap);
+    min-height: 0;
+    padding: 14px var(--pg-edge) 30px;
+  }
+  .up-who {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    min-height: 0;
+  }
+  .up-face {
+    position: relative;
+    min-height: 0;
+    margin: 0;
+    overflow: hidden;
+    border-radius: 8px;
+    background: radial-gradient(90% 70% at 50% 34%, #5d7f8e, #16252c 78%);
+    box-shadow: var(--shell), 0 18px 40px rgba(0, 0, 0, 0.55);
+  }
+  .up-face > img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 46% 20%;
+  }
+  .up-face > i {
+    position: absolute;
+    inset: 0 0 90px;
+    display: grid;
+    place-items: center;
+    font-size: 110px;
+    font-style: normal;
+    font-weight: 600;
+    line-height: 1;
+    color: rgba(255, 255, 255, 0.85);
+  }
+  .up-face figcaption {
+    position: absolute;
+    inset: auto 0 0;
+    padding: 70px 16px 14px;
+    background: linear-gradient(transparent, rgba(8, 15, 18, 0.94) 60%);
+  }
+  .up-face strong {
+    display: block;
+    font-size: 22px;
+    line-height: 1.25;
+    font-weight: 600;
+  }
+  .up-face span {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    font-size: 16px;
+    color: var(--text-2);
+  }
+  .up-face b {
+    font: 700 46px/1 var(--font-num);
+    color: var(--lit);
+  }
+  .up-face b.tick {
+    animation: up-tick 0.24s ease-out;
+  }
+  .up-team {
+    display: flex;
+    justify-content: center;
+    gap: 14px;
+    margin-top: 24px;
+  }
+  .up-team button {
+    position: relative;
+    flex: 0 1 56px;
+    height: 56px;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: 7px;
+    color: var(--lit);
+    background: #24363d;
+    box-shadow: 0 0 0 2px var(--cut), 0 0 0 3px var(--glass-line);
+  }
+  .up-team img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 46% 10%;
+  }
+  .up-team i {
+    font-size: 24px;
+    font-style: normal;
+    font-weight: 600;
+    line-height: 1;
+  }
+  /* 没有能学的牌的人暗着，经验数还看得见。 */
+  .up-team button:not(.can) :is(img, i) {
+    filter: brightness(0.5) saturate(0.6);
+  }
+  .up-team button[aria-pressed="true"] {
+    box-shadow: 0 0 0 2px var(--cut), 0 0 0 5px var(--amber);
+  }
+  .up-team b {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    min-width: 21px;
+    padding: 2px 5px;
+    border-radius: 6px 0 0;
+    font: 700 15px/1.1 var(--font-num);
+    text-align: center;
+    background: rgba(8, 15, 18, 0.9);
+  }
+  .up-team button.can b {
+    color: var(--ink);
+    background: var(--amber);
+  }
+
+  /* 底座：撤销，学会的牌，学，完成。 */
+  .up-own {
+    --own-w: 70px;
+    --own-h: calc(var(--pg-dock) - 46px);
+    /* 有几张就多宽，剩下的都给“学会”那个键；太多了横着滚。 */
+    flex: 0 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 0;
+    padding: 0 12px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    list-style: none;
+    border-radius: 6px;
+    background: var(--glass);
+    box-shadow: var(--bezel), inset 0 2px 12px #000;
+  }
+  .up-own li {
+    flex: none;
+  }
+  .up-own li.fresh {
+    animation: own-drop 0.24s cubic-bezier(0.3, 0.7, 0.3, 1);
+  }
+  .up-own button {
+    position: relative;
+    display: block;
+    width: var(--own-w);
+    height: var(--own-h);
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: 5px;
+    color: var(--lit);
+    background: linear-gradient(160deg, #35505b, #17242a 70%);
+    box-shadow: 0 0 0 1px var(--glass-line);
+  }
+  .up-own img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 0;
+  }
+  .up-own span {
+    position: absolute;
+    inset: auto 0 0;
+    padding: 12px 4px 4px;
+    font-size: 13px;
+    line-height: 1.2;
+    text-align: center;
+    background: linear-gradient(transparent, rgba(8, 15, 18, 0.94) 40%);
+  }
+  .up-own button[aria-pressed="true"] {
+    box-shadow: 0 0 0 3px var(--amber);
+  }
+  /* 指挥官方：职业名、经验，下面一条条是已经有的牌。 */
+  .up-face.class {
+    align-self: start;
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 20px 16px;
+    background: radial-gradient(120% 60% at 50% 0, color-mix(in srgb, var(--side) 34%, #16252c), var(--glass) 78%);
+  }
+  .up-face.class figcaption {
+    position: static;
+    padding: 0;
+    background: none;
+  }
+  .up-list {
+    display: grid;
+    gap: 9px;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    scrollbar-width: none;
+    list-style: none;
+  }
+  .up-list button {
+    width: 100%;
+    min-height: 44px;
+    padding: 6px 12px;
+    border: 3px solid #25221d;
+    border-left: 10px solid color-mix(in srgb, var(--side) 62%, #20160f);
+    border-radius: 6px;
+    text-align: left;
+    white-space: normal;
+    background: var(--paper);
+  }
+  .up-list button span {
+    font-size: 16px;
+    font-weight: 600;
+    color: #211e18;
+  }
+  .up-list button[aria-pressed="true"] {
+    box-shadow: inset 0 0 0 3px var(--amber);
+  }
+  .up-list li.fresh {
+    animation: list-in 0.24s cubic-bezier(0.3, 0.7, 0.3, 1);
+  }
+
+  .up-undo {
+    background: var(--plain-key);
+  }
+  /* 两个键的宽不跟着字变：换字的时候旁边的键不挪位。 */
+  .up-learn {
+    flex: 1 0 0;
+  }
+  .up-done {
+    width: 146px;
+  }
+
+  .up .prep-effect {
+    align-self: center;
+    justify-self: center;
+    width: min(900px, 100% - 2 * var(--pg-edge));
+    max-height: 100%;
+    overflow-y: auto;
+    border-radius: 8px;
+    background: var(--glass);
+    box-shadow: var(--shell);
+  }
+
+  @media (min-width: 1500px) and (min-height: 860px) {
+    .up-room {
+      --who-w: 300px;
+      --big-w: 340px;
+      --gap: 46px;
+    }
+    .rack-face {
+      height: min(100%, 440px);
+    }
+  }
+  @media (max-width: 1099px), (max-height: 700px) {
+    .up-room {
+      --who-w: 186px;
+      --big-w: 232px;
+      --gap: 24px;
+      padding: 12px var(--pg-edge) 22px;
+    }
+    .rack {
+      --lines: 5;
+      gap: 11px;
+    }
+    .rack-face {
+      height: min(100%, 210px);
+    }
+    .rack-head {
+      padding: 5px 7px 6px;
+    }
+    .rack-head strong {
+      font-size: 14px;
+      letter-spacing: -0.02em;
+    }
+    .rack-big .rack-text {
+      font-size: 14px;
+    }
+    .up-face strong {
+      font-size: 18px;
+    }
+    .up-face b {
+      font-size: 36px;
+    }
+    .up-team {
+      gap: 10px;
+    }
+    .up-team button {
+      height: 44px;
+    }
+    .up-done {
+      width: 134px;
+    }
+  }
+  /* 手机：头像一排，牌两列往下滚，选中的那张就地占满一行。 */
+  @media (max-width: 600px) {
+    .up-room {
+      --rack-w: calc((100vw - 2 * var(--pg-edge) - 12px) / 2);
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      padding: 4px var(--pg-edge) 16px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .up-who {
+      display: block;
+    }
+    .up-face {
+      height: 104px;
+      margin: 10px 10px 20px;
+    }
+    /* 横条里只放得下上半身：贴着顶取景，脸才在里面；左边让出去一点，藏掉原图的角标。 */
+    .up-face > img {
+      left: -12%;
+      width: 112%;
+      object-position: 50% 0;
+    }
+    .up-face figcaption {
+      inset: 0;
+      padding: 0 14px 10px;
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      background: linear-gradient(transparent 20%, rgba(8, 15, 18, 0.92));
+    }
+    .up-face > i {
+      inset: 0;
+      font-size: 60px;
+    }
+    .up-face strong {
+      font-size: 20px;
+    }
+    .up-team {
+      margin: 0 0 16px;
+      gap: 12px;
+    }
+    .up-team button {
+      flex: 1 1 0;
+      max-width: 80px;
+      height: 56px;
+    }
+    /* 指挥官方没有头像排，职业名和经验一行，牌名跟在下面。 */
+    .up-face.class {
+      height: auto;
+      gap: 10px;
+      padding: 12px 14px;
+    }
+    .up-face.class figcaption {
+      display: flex;
+    }
+    .up-list {
+      grid-template-columns: 1fr 1fr;
+    }
+    .rack {
+      --lines: 7;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-auto-flow: dense;
+      gap: 12px;
+    }
+    .rack-head strong {
+      font-size: 19px;
+      letter-spacing: 0;
+    }
+    .rack li {
+      scroll-margin: 14px;
+    }
+    /* 高度跟着字走，同一行两张一样高：一屏多看几张。 */
+    .rack-card {
+      width: 100%;
+      height: 100%;
+      min-height: 148px;
+      aspect-ratio: auto;
+      padding-bottom: 10px;
+    }
+    /* 选中的牌摊开占满一行：中文通栏写全，原图缩在右上角，字绕着它走。 */
+    .rack li.on {
+      position: relative;
+      grid-column: 1 / -1;
+    }
+    .rack li.on .rack-card {
+      translate: none;
+    }
+    .rack li.on .rack-text {
+      display: block;
+      margin: 10px 12px 0;
+      font-size: 16px;
+      line-height: 1.55;
+    }
+    .rack li.on:has(.rack-corner) .rack-text::before {
+      content: "";
+      float: right;
+      width: 82px;
+      height: 62px;
+    }
+    .rack-corner,
+    .rack-big.off .rack-face {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      display: block;
+      width: 74px;
+      height: 111px;
+      min-height: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 5px;
+      overflow: hidden;
+      cursor: zoom-in;
+      box-shadow: 0 0 0 2px #25221d, 0 4px 10px rgba(0, 0, 0, 0.5);
+    }
+    /* 已经有的牌不在架上：点了小图，在架子上面摊开看。 */
+    .rack-big:not(.off) {
+      display: none;
+    }
+    .up-room > * {
+      flex: none;
+    }
+    .rack-big.off {
+      position: relative;
+      order: 1;
+      display: block;
+      margin-bottom: 14px;
+      scroll-margin: 14px;
+      box-shadow: inset 0 0 0 1px var(--glass-line);
+    }
+    .rack-big.off h3 {
+      text-align: left;
+    }
+    .rack-big.off:has(.rack-face) {
+      min-height: 135px;
+    }
+    .rack-big.off:has(.rack-face) :is(h3, .rack-text) {
+      padding-right: 84px;
+    }
+    .rack-big.off .rack-text {
+      display: block;
+      max-height: none;
+      margin-top: 8px;
+    }
+    .rack {
+      order: 2;
+    }
+    /* 撤销、小图、完成一行，“学会”独占下面一行。小图不写名字，点了再看。 */
+    .up-own {
+      --own-w: 46px;
+      --own-h: 46px;
+      gap: 7px;
+      padding: 0 7px;
+    }
+    .up-own button:has(img) span {
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .up-done {
+      order: 1;
+      width: 122px;
+      margin-left: auto;
+    }
+    .up-learn {
+      order: 2;
+      flex-basis: 100%;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .rack-big,
+    .rack-zoom,
+    .up-own li.fresh,
+    .up-list li.fresh,
+    .up-face b.tick {
+      animation: none;
+    }
+    .rack-card {
+      transition: none;
+    }
+  }
+}

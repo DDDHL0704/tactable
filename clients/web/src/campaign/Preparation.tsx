@@ -7,6 +7,7 @@ import type { CampaignSide, CardDef, ItemCategory, Resource, Seat, UnitDef } fro
 import { origName, zhName } from "../table/labels";
 import { FadeList } from "../ui/EdgeFade";
 import { useCardLook } from "./cardLook";
+import { classCards } from "./classCards";
 import { shopPrice } from "./shopPrice";
 import { useArm } from "./StoryParts";
 import { sideName, type CampaignHero, type CardGrant, type MissionLoadout, type MissionLoadoutView, type OwnedCard, type PreparationDeck, type PreparationState, type ResourceGrant, type Storybook, type StoryPreparation, type WeaponAttachment } from "./story";
@@ -40,7 +41,7 @@ const cardTip = (cards: CardIndex, id: string) => {
  * 牌堆在界面上的叫法：先用牌堆自己的显示名（nameZh、name）；都没有时，组里的卡都在同一个目录（cards[].deck）
  * 而且别的同类牌堆不用这个目录就用目录名；还分不出来就不写名字，只列组里的牌。
  */
-function deckTitle(deck: PreparationDeck, decks: PreparationDeck[], cards: CardIndex) {
+export function deckTitle(deck: PreparationDeck, decks: PreparationDeck[], cards: CardIndex) {
   const own = deck.nameZh?.trim() || deck.name?.trim();
   if (own) return own;
   const dirs = deck.cardIds.map((id) => cards.get(id)?.deck?.trim()).filter(Boolean);
@@ -48,6 +49,10 @@ function deckTitle(deck: PreparationDeck, decks: PreparationDeck[], cards: CardI
   const shared = common && decks.some((d) => d !== deck && d.kind === deck.kind && d.cardIds.some((id) => cards.get(id)?.deck?.trim() === common));
   return common && !shared ? common : null;
 }
+
+/** 指挥官方选的职业组：开局后存档不再给组 ID，按手里的起始牌认。 */
+export const commanderDeck = (config: StoryPreparation, owned: OwnedCard[]) =>
+  config.decks.find((d) => d.kind === "commanderClass" && (d.startingCardIds ?? []).some((id) => owned.some((o) => o.seat === "p1" && !o.heroId && o.cardDefId === id)));
 
 /**
  * 英雄方本轮买过、还没撤销的商店物品（#237）：有就不能再卖，规则是先卖后买；撤销完本轮买的物品又能卖。
@@ -238,24 +243,13 @@ export function PrepRound(props: {
   const acting = live && !prep.choiceRequired;
   const avail = new Set(prep.availableCardIds ?? []);
   const costOf = (id: string) => cards.get(id)?.cost ?? 0;
-  const has = (heroId: string | null, id: string) => owned.some((o) => o.seat === you && (o.heroId ?? null) === heroId && o.cardDefId === id);
 
-  /** 一组职业牌，便宜的在前，买得起的一眼就在最左边。起始牌不算升级；已有的标出来，缺前置、经验不够的写原因。 */
   const classTiles = (deck: PreparationDeck | undefined, heroId: string | null, wallet: number): Tile[] =>
-    (deck?.cardIds ?? [])
-      .filter((id) => !deck?.startingCardIds?.includes(id))
-      .sort((a, b) => costOf(a) - costOf(b))
-      .map((id) => {
-        const cost = costOf(id);
-        if (has(heroId, id)) return { id, cost, owned: true };
-        if (!acting) return { id, cost };
-        const missing = (deck?.prerequisites?.[id] ?? []).filter((req) => !has(heroId, req));
-        if (missing.length) return { id, cost, reason: `先要${missing.map((m) => `「${cardName(cards, m)}」`).join("")}` };
-        if (cost > wallet) return { id, cost, reason: `差 ${cost - wallet} ${RESOURCE_NAME.xp}` };
-        // 别的原因都排除了还不在候选里：是职业物品，卖掉了或者转给了别的英雄。
-        if (!avail.has(id)) return { id, cost, reason: "不再提供" };
-        return { id, cost, buy: () => onBuy(id, heroId) };
-      });
+    classCards(deck, heroId, wallet, { you, owned, cards, avail, acting }).map(({ open, lack, ...t }) => ({
+      ...t,
+      reason: lack && (lack.cards ? `先要${lack.cards.map((n) => `「${n}」`).join("")}` : lack.xp ? `差 ${lack.xp} 经验值` : "不再提供"),
+      buy: open ? () => onBuy(t.id, heroId) : undefined,
+    }));
 
   const rows: Row[] = [];
   // 还没轮到自己时照样能先看职业牌；升级做完了就收起来（指挥官方做完升级、等英雄方回应时又会排到后面）。
@@ -266,8 +260,7 @@ export function PrepRound(props: {
       rows.push({ key: `xp:${h.id}`, title: heroName(h), resource: "xp", heroId: h.id, stage: "upgrade", tiles: classTiles(deck, h.id, balance(side, "xp", h.id)) });
     }
   } else {
-    // 指挥官方选的职业组：开局后存档不再给组 ID，按手里的起始牌认。
-    const deck = config.decks.find((d) => d.kind === "commanderClass" && (d.startingCardIds ?? []).some((id) => has(null, id)));
+    const deck = commanderDeck(config, owned);
     if (classOpen) rows.push({ key: "xp:", title: "职业", resource: "xp", heroId: null, stage: "upgrade", tiles: classTiles(deck, null, balance(side, "xp")) });
     if (acting && agenda) {
       const wallet = balance(side, "influence");

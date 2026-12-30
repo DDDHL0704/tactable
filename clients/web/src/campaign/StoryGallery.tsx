@@ -4,6 +4,7 @@ import { api } from "../api/rest";
 import type { ContentPackage, Figure, Group, Seat, TableView, Token } from "../api/types";
 import { Table, type TableActions } from "../table/Table";
 import { zhName } from "../table/labels";
+import { usePagesSkin } from "../table/skin";
 import { cardIndex, PrepRound, PrepSetup } from "./Preparation";
 import { prepRound, prepSetup, type PrepStep } from "./prepFixture";
 import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
@@ -16,7 +17,9 @@ import { rewardLines, sideName, type CampaignStory, type SideDeckConfig, type Si
 import { SettleModal } from "./SettleModal";
 import { linkedBook, reserveEffect, sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, sampleReserveStory, sampleNewObjectives, sampleSettlePreview, sampleSides, sampleStory, storybooks, storyPackage, storyView } from "./storyFixture";
 import { LoadoutSample } from "./LoadoutSample";
+import { MuteButton } from "../ui/sound";
 import { MissionPicks } from "./MissionFace";
+import { Upgrade } from "./Upgrade";
 
 // 本地样例页 #/fixture/story?s=brief&seat=p1：挨个看战役剧本的仪式界面，不连房间。
 // 默认用仓库里的占位内容。加 pkg=<内容包> 时改读本机后端里的内容包：地图、标记、棋子都用它的，
@@ -35,7 +38,7 @@ import { MissionPicks } from "./MissionFace";
 //   deck=pre     星图下面摆支线牌堆，首关前还没翻牌
 //   deck=open    同上，打完首关翻开两张（每次打开本页都重播翻牌）；sd 指定用哪几张卡，逗号分隔
 //   deck=choose  英雄方挑放进牌堆的支线（seat=p1 时是指挥官方在等）
-//   step=setup / upgrade / trade  整备页看哪一步（默认 upgrade）
+//   step=setup / upgrade / trade  整备页看哪一步（默认 upgrade）；地址另带 ?pages=bridge 看“指挥舱”的升级屏
 
 const SCREENS = [
   ["shelf", "选书"],
@@ -118,6 +121,7 @@ function realView(pkg: ContentPackage, scenarioId: string, units: Record<Seat, s
 
 export function StoryGallery() {
   const [q, setQ] = useState(readQuery);
+  const pages = usePagesSkin();
   useEffect(() => {
     const onHash = () => setQ(readQuery());
     window.addEventListener("hashchange", onHash);
@@ -274,6 +278,8 @@ export function StoryGallery() {
             <div className="story-veil book-veil">
               <BookSetup book={book} pkg={pkg} onBack={() => go({ s: "shelf" })} onCreate={() => go({ s: "journey" })} />
             </div>
+          ) : screen === "prep" && pages && step === "upgrade" ? (
+            <Upgrade key={seat} {...prepRound(step, seat)} tools={<MuteButton />} onAside={() => {}} />
           ) : screen === "prep" ? (
             <div className="campaign-page">
               {step === "setup" ? <PrepSetup {...prepSetup()} you={seat} /> : <PrepRound key={`${step}${seat}`} {...prepRound(step, seat)} />}

@@ -1,6 +1,7 @@
 /* “指挥舱”：浅灰机壳、嵌进去的屏幕、背光按键。只在 html[data-skin="bridge"] 下生效，开关见 skin.ts。
+   颜色和键面这两段变量，战役各屏（html[data-pages="bridge"]）也用。
    这里先把颜色收齐：旧组件读原来的变量名就会跟着变，新组件用下面几个新名字。 */
-:root[data-skin="bridge"] {
+:root:is([data-skin="bridge"], [data-pages="bridge"]) {
   /* 机壳：外框、底座、按键之间的缝。 */
   --case: #c2bfb3;
   --case-hi: #dedbd0;
@@ -65,7 +66,7 @@
 /* ---- 布局 ----
    一整屏都是地图，别的压在边上：正上一句话，正下机壳底座，左上目标，左下自己人，右上对方和工具。
    --dock-h、--side-w 也给地图用（Table 里 useDeskSpace），整图适配时把底座和两边队伍让出来。 */
-:root[data-skin="bridge"] {
+:root:is([data-skin="bridge"], [data-pages="bridge"]) {
   --dock-h: 158px;
   --side-w: 226px;
   /* 手机上横在地图上下的那排队伍连边距多高，别处是 0。 */

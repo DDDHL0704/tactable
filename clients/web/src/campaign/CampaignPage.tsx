@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, conflictCampaign, type PrepAction } from "../api/rest";
 import type { Campaign, CampaignSides, CampaignTask, ContentPackage, RoomSummary, Seat } from "../api/types";
 import { origName, zhName } from "../table/labels";
+import { usePagesSkin } from "../table/skin";
 import { useAttention } from "../ui/attention";
 import { MuteButton } from "../ui/sound";
 import { campaignSeatLabel, cleanSides, SideEditor, sideChanges } from "./SideEditor";
@@ -11,6 +12,7 @@ import { MissionPicks } from "./MissionFace";
 import { Journey, Sides } from "./StoryCampaign";
 import { Paras, skin, SkipTale, useSeatPalette } from "./StoryParts";
 import { bookName, earnedLines, linkedMissions, reserving, sideName, storyZh, type MissionLoadout, type SkippedStep, type Storybook } from "./story";
+import { Upgrade, upgradeOpen } from "./Upgrade";
 import { onCampaignVersion } from "./versionPing";
 import { campaignWaits, choosingIn, type ActiveChoice } from "./activeChoices";
 
@@ -108,6 +110,9 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   // 存档一次都没读到的原因，单独放：读到了就清，不碰别的提示。
   const [readError, setReadError] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
+  const pages = usePagesSkin();
+  // 从升级屏回来看整张战役页：记着是在哪一步离开的，轮到自己了又会自己摆出来。
+  const [aside, setAside] = useState<string | null>(null);
   const [, setSkipsRead] = useState(0);
 
   /** 收下一份最新存档：草稿按 rebase 跟上，对方动了自己正改着的那一方就标出来。 */
@@ -562,9 +567,39 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   // 打完一关当场定下一关：有任务牌的摆牌面，一张都没有时和别的待选一样列名字。
   const nextMission = reserving(campaign.story) && book?.missions.some((m) => m.cardDefId && asked?.options.some((o) => o.id === `mission:${m.id}`)) ? asked : null;
   const effectChoice = nextMission ? null : asked;
+  const round = book && config && prep?.status && you && {
+    book,
+    prep,
+    side: campaign.sides[you],
+    owned,
+    heroes,
+    cards,
+    units: pkg?.units ?? [],
+    you,
+    busy,
+    agenda: agendaChoice,
+    effect: effectChoice,
+    discounted: you === "p2" ? discountedBuys(prep.log, lastEnded, cards) : [],
+    sellBlock,
+    onEffect: choose,
+    onBuy: (cardDefId: string, heroId: string | null) => void prepare("buy", heroId ? { cardDefId, heroId } : { cardDefId }),
+    onSell: (ownedCardId: string) => void prepare("sell", { ownedCardId }),
+    onAgenda: choose,
+    onUndo: () => void prepare("undo"),
+    onFinishClass: () => void prepare("finish-class"),
+    // 轮到指挥官方时议程待选里有“完成整备”选项，走待选完成（服务器洗回没买的议程）；否则走整备接口。
+    onFinish: () => (agendaChoice?.options.some((o) => o.id === "finish") ? choose("finish") : void prepare("finish")),
+  };
+  // 对方还没入席时留在战役页：邀请链接在那里。
+  const upgrade = Boolean(pages && round && joined && upgradeOpen(round.prep, you));
   // 现在要做的那一步（开局设置、挑支线、整备买卖）排在书名下面、星图上面，打开页面第一眼就看到，不用往下翻。
   const current = (
     <>
+      {upgrade && (
+        <button className="primary" onClick={() => setAside(null)}>
+          回到升级
+        </button>
+      )}
       {/* 开局设置只有指挥官方做；英雄方等的那句话已经写在星图的下一站上，这里不再重复。 */}
       {book && config && prep && you === "p1" && !prep.setupComplete && (
         <PrepSetup book={book} prep={prep} cards={cards} you={you} busy={busy} onSetup={(commanderDeckId, agendaSetIds) => void prepare("setup", { commanderDeckId, agendaSetIds, ...(storyChoice?.kind === "campaign.agendaSetup" && storyChoice.id ? { choiceId: storyChoice.id } : {}) })} />
@@ -591,33 +626,28 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
       {loadout && (
         <LoadoutPanel edit={loadout} heroes={heroes} cards={cards} busy={busy} onChange={setLoadoutDraft} onSave={(plan) => void guard(() => saveLoadout(campaign, plan))} />
       )}
-      {book && config && prep?.status && you && (
-        <PrepRound
-          book={book}
-          prep={prep}
-          side={campaign.sides[you]}
-          owned={owned}
-          heroes={heroes}
-          cards={cards}
-          units={pkg?.units ?? []}
-          you={you}
-          busy={busy}
-          agenda={agendaChoice}
-          effect={effectChoice}
-          discounted={you === "p2" ? discountedBuys(prep.log, lastEnded, cards) : []}
-          sellBlock={sellBlock}
-          onEffect={choose}
-          onBuy={(cardDefId, heroId) => void prepare("buy", heroId ? { cardDefId, heroId } : { cardDefId })}
-          onSell={(ownedCardId) => void prepare("sell", { ownedCardId })}
-          onAgenda={choose}
-          onUndo={() => void prepare("undo")}
-          onFinishClass={() => void prepare("finish-class")}
-          // 轮到指挥官方时议程待选里有“完成整备”选项，走待选完成（服务器洗回没买的议程）；否则走整备接口。
-          onFinish={() => (agendaChoice?.options.some((o) => o.id === "finish") ? choose("finish") : void prepare("finish"))}
-        />
-      )}
+      {round && <PrepRound {...round} />}
     </>
   );
+  const tale = skipTale && (
+    <SkipTale
+      key={skipTale.stepId}
+      book={book}
+      seat={you}
+      story={skipTale.story!}
+      onDone={() => {
+        localStorage.setItem(skipKey(skipTale.stepId), "1");
+        setSkipsRead((n) => n + 1);
+      }}
+    />
+  );
+  if (upgrade && aside !== round!.prep.status![you!])
+    return (
+      <>
+        <Upgrade {...round!} error={notice} tools={<MuteButton />} onAside={() => setAside(round!.prep.status![you!])} />
+        {tale}
+      </>
+    );
 
   return (
     <div className="campaign-page">
@@ -834,18 +864,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
           删除战役
         </button>
       )}
-      {skipTale && (
-        <SkipTale
-          key={skipTale.stepId}
-          book={book}
-          seat={you}
-          story={skipTale.story!}
-          onDone={() => {
-            localStorage.setItem(skipKey(skipTale.stepId), "1");
-            setSkipsRead((n) => n + 1);
-          }}
-        />
-      )}
+      {tale}
     </div>
   );
 }
