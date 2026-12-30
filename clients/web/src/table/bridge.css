@@ -1719,13 +1719,13 @@
       z-index: 1;
       background: var(--glass);
     }
-    /* 别的头像从它底下划过去，右边压一道影子分出上下。 */
-    .desk-mate.boss::after {
+    /* 多到要划时，别的头像从它底下过去，右边压一道影子分出上下。 */
+    ul:has(> :nth-child(5)) > .desk-mate.boss::after {
       content: "";
       position: absolute;
       inset: 0 auto 0 100%;
-      width: 12px;
-      background: linear-gradient(90deg, rgba(4, 7, 8, 0.95) 35%, transparent);
+      width: 9px;
+      background: linear-gradient(90deg, rgba(4, 7, 8, 0.95) 40%, transparent);
       pointer-events: none;
     }
     .desk-mate-name,
