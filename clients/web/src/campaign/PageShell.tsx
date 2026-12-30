@@ -1,8 +1,9 @@
 // 战役各屏（升级、商店、选关、结算、整备）的“指挥舱”外壳：正上一句话，正下一块机壳底座，主键总在底座右边。
-// 样式在 bridge-pages.css，只在 html[data-pages="bridge"] 下生效，开关见 table/skin.ts。
+// 样式在 bridge-pages.css，只在 html[data-pages="bridge"] 下生效，由外壳自己标上；哪几屏用新画面见 table/skin.ts。
 
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import type { Seat } from "../api/types";
+import { usePageMark } from "../table/skin";
 import "./bridge-pages.css";
 
 /** 底座上的按键。go 是这一步该按的那个；note 写在下面一行：花多少、差什么。 */
@@ -31,6 +32,7 @@ export function PageShell({ name, seat, call, act, wait, left, right, dock, erro
   error?: string | null;
   children: ReactNode;
 }) {
+  usePageMark();
   return (
     <main className={`pg ${name} ${seat}`}>
       <div className="pg-corner">{left}</div>
