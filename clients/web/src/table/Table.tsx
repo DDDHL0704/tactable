@@ -1990,7 +1990,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
           desk={
             bridge
               ? {
-                  quiet: recapOn || stageOn || storyOn,
+                  told: recapOn,
+                  wait: stageOn || storyOn || briefOpen,
                   doing: { prompt: promptText, walk: Boolean(walkCells?.length), peek: Boolean(ahead?.length), hit: inRange.length > 0 },
                   over:
                     settled && live.campaignId ? (
@@ -2769,7 +2770,7 @@ function StatusHud({
   manual: boolean;
   onManual: (open: boolean) => void;
   /** 指挥舱：同一套判断，摆成顶上一句话加底下的底座。over 是打完以后底座上该按的那个键。 */
-  desk?: { /** 图上正有横幅、剧情或战斗：换人的牌不亮。 */ quiet: boolean; doing: Omit<Doing, "figure" | "actionsLeft">; over: ReactNode };
+  desk?: { /** 换人的牌：回合横幅说过了就不亮，战斗和剧情收了再亮。 */ told: boolean; wait: boolean; doing: Omit<Doing, "figure" | "actionsLeft">; over: ReactNode };
 }) {
   const hudRef = useHudBottom(onHudBottom, onHudBase);
   const firstRound = useRef(view.round);
@@ -2979,7 +2980,7 @@ function StatusHud({
           <strong key={line.who}>{line.who}</strong>
           {line.act && <span className="desk-act">{line.act}</span>}
         </div>
-        <TurnCall line={line} name={name} quiet={desk.quiet} />
+        <TurnCall line={line} name={name} told={desk.told} wait={desk.wait} />
         <div className={["desk-dock", kind, line.mine && "mine"].filter(Boolean).join(" ")} data-cover>
           <div className="desk-strip">
             {ontoAsk && <HitOrStepAsk onHit={() => onOntoAnswer(true)} onStep={() => onOntoAnswer(false)} />}

@@ -281,10 +281,19 @@ export function Squad({ seat, view, pkg, units, selectedId, onSelect, pickGroups
 
 const CONNECTION: Record<ConnectionState, string> = { connecting: "连接中", online: "已连接", reconnecting: "重新连接中", offline: "已断开" };
 
+/** 单独成一块：宽屏上没有它，那时涨的数不能留到窗口变窄了才亮。 */
+function Tally({ done, total }: { done: number; total: number }) {
+  const rise = useRise(done);
+  return (
+    <b className={rise.up ? "desk-tally up" : "desk-tally"} onAnimationEnd={rise.done}>
+      {done}/{total}
+    </b>
+  );
+}
+
 /** 左上：任务名、目标和进度，底下挂着最近一件事。点名字看简报和任务说明，点最近一件事看全部记录。窄屏先收成一行。 */
 export function GoalPanel({ name, tally, connection, narrow, files, goals, last, log }: { name: string; /** 自己这边做到几分之几：手机上目标收着，写在任务名后面。 */ tally?: { done: number; total: number }; connection: ConnectionState; narrow: boolean; files: ReactNode; goals: ReactNode; last: string[]; log: ReactNode }) {
   const [open, setOpen] = useState<"files" | "log" | "goals" | null>(null);
-  const rise = useRise(tally?.done ?? 0);
   const flip = (what: "files" | "log" | "goals") => setOpen((v) => (v === what ? null : what));
   const box = useDismiss<HTMLElement>(narrow && open !== null, () => setOpen(null));
   // 宽屏上点开的目标留着，一边看一边走；只有 Esc 和再点一下收起。
@@ -299,11 +308,7 @@ export function GoalPanel({ name, tally, connection, narrow, files, goals, last,
       <button className="desk-mission" aria-expanded={open === (narrow ? "goals" : "files")} onClick={() => flip(narrow ? "goals" : "files")}>
         <i className={`conn ${connection}`} title={CONNECTION[connection]} />
         <strong>{name}</strong>
-        {narrow && tally && (
-          <b className={rise.up ? "desk-tally up" : "desk-tally"} onAnimationEnd={rise.done}>
-            {tally.done}/{tally.total}
-          </b>
-        )}
+        {narrow && tally && <Tally {...tally} />}
         <IconChevron size={14} />
       </button>
       {(!narrow || open) && (
@@ -324,18 +329,18 @@ export function GoalPanel({ name, tally, connection, narrow, files, goals, last,
 
 /**
  * 换人时在图上亮一块牌：轮到谁。一秒多自己收，不接点击，底下的格子照样点得到。
- * quiet 是图上正有别的东西在说（回合横幅、剧情、战斗），这时换的人它们已经说了，不再补。
+ * told：回合横幅正写着谁先手，不再说一遍。wait：战斗画面或剧情还开着，对方可能已经走完了，等它们收了再亮。
  */
-export function TurnCall({ line, name, quiet }: { line: Headline; name: (s: Seat) => string; quiet: boolean }) {
+export function TurnCall({ line, name, told, wait }: { line: Headline; name: (s: Seat) => string; told: boolean; wait: boolean }) {
   const now = line.seat && `${line.seat} ${line.mine}`;
   const was = useRef(now);
   const [call, setCall] = useState<{ n: number; seat: Seat; mine: boolean; text: string } | null>(null);
   useEffect(() => {
-    if (quiet) setCall(null);
-    if (was.current === now) return;
+    if (told || wait) setCall(null);
+    if (wait || was.current === now) return;
     was.current = now;
-    setCall((c) => (quiet || !line.seat ? null : { n: (c?.n ?? 0) + 1, seat: line.seat, mine: line.mine, text: line.mine ? line.who : `轮到${name(line.seat)}` }));
-  }, [now, quiet]);
+    setCall((c) => (told || !line.seat ? null : { n: (c?.n ?? 0) + 1, seat: line.seat, mine: line.mine, text: line.mine ? line.who : `轮到${name(line.seat)}` }));
+  }, [now, told, wait]);
   if (!call) return null;
   // 正上方那句已经念给读屏的人听了，这里只给眼睛看。
   return (
