@@ -208,6 +208,18 @@ export function regionStep(o: ActionOption | undefined): string | null {
   return steps.length === 1 ? `再花 ${steps[0][2]} 点移动${steps[0][1]}，按“互动”` : null;
 }
 
+/** 人已经站在撤离口这类地方，互动还灰着，只差移动点（#1536）。几处都差时说差得最少的那处。 */
+export function regionShort(o: ActionOption | undefined): { label: string; missing: number } | null {
+  const near = o?.enabled ? undefined : [...(o?.regionShortfalls ?? [])].sort((a, b) => a.missing - b.missing)[0];
+  return near ? { label: near.label, missing: near.missing } : null;
+}
+
+/** 点灰着的“互动”时说的那一句。 */
+export const shortText = (o: ActionOption) => {
+  const near = regionShort(o);
+  return near && `${near.label}：还差 ${near.missing} 点移动`;
+};
+
 /** 光写“负伤”看不出还能撑几次。组卡上指着看，点开详情写在名字下面。 */
 export const WOUNDED = "换成负伤面，再被击败就退出任务";
 
