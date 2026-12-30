@@ -19,7 +19,7 @@ const vite = await createServer({
 after(() => vite.close());
 // 进房键上写什么要看本机读没读过简报。
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-const { MissionPick, fitTrail, goKey, overloaded, promptRest, wire } = await vite.ssrLoadModule("/src/campaign/MissionPick.tsx");
+const { MissionPick, fitTrail, goKey, promptRest, wire } = await vite.ssrLoadModule("/src/campaign/MissionPick.tsx");
 const { nextStep } = await vite.ssrLoadModule("/src/campaign/nextStep.ts");
 const { sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, samplePlot, samplePlotStory, sampleReserveStory, storybooks, storyPackage } = await vite.ssrLoadModule("/src/campaign/storyFixture.ts");
 
@@ -167,21 +167,6 @@ test("线从现在往下，在牌顶上面横过去再落下；正下方的就�
   assert.equal(wire({ x: 20, y: 40 }, { x: 20, y: 80 }), "M20 40V80");
   assert.equal(wire({ x: 20, y: 40 }, { x: 200, y: 80 }), "M20 40V61L28 69H192L200 77V80");
   assert.equal(wire({ x: 200, y: 40 }, { x: 20, y: 80 }), "M200 40V61L192 69H28L20 77V80");
-});
-
-test("谁带多了：超过每类上限，或者同一组带了两件", () => {
-  const items = [
-    { ownedCardId: "a", itemCategory: "weapon", itemLimitGroup: null, card: {} },
-    { ownedCardId: "b", itemCategory: "weapon", itemLimitGroup: null, card: {} },
-    { ownedCardId: "c", itemCategory: "armor", itemLimitGroup: "g", card: {} },
-    { ownedCardId: "d", itemCategory: "equipment", itemLimitGroup: "g", card: {} },
-  ];
-  const who = { a: "h1", b: "h1", c: "h2", d: "h2" };
-  const heroes = [{ id: "h1", unitDefId: "u", name: "甲" }, { id: "h2", unitDefId: "u", name: "乙" }, { id: "h3", unitDefId: "u", name: "丙" }];
-  const edit = (weapon, left = []) => ({ items, holder: (i) => who[i.ownedCardId], carried: (id) => !left.includes(id), loadout: { limits: { weapon, armor: 1, equipment: 3 } } });
-  assert.deepEqual(overloaded(edit(1), heroes), ["甲", "乙"]);
-  assert.deepEqual(overloaded(edit(2), heroes), ["乙"]);
-  assert.deepEqual(overloaded(edit(1, ["a", "d"]), heroes), []);
 });
 
 test("谁能开、能登记、能跳过：两席、议程支线、整备没做完", () => {

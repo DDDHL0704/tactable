@@ -36,6 +36,12 @@ export const IconLock = ({ size }: P) => (
   </svg>
 );
 
+export const IconCheck = ({ size }: P) => (
+  <svg {...box(size)}>
+    <path d="m3 8.6 3.4 3.4L13 4.8" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
 export const IconRanged = ({ size }: P) => (
   <svg {...box(size)}>
     <circle cx="8" cy="8" r="5" stroke="currentColor" strokeWidth="1.5" />
