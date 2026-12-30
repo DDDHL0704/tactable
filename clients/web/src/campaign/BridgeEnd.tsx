@@ -181,9 +181,9 @@ function Pays({ rows, look, waitingFor }: { rows: PayRow[]; look: Look; waitingF
   // 还没定的、手动改过的单独摆，旁边那句话不能丢。
   const own = rows.filter((r) => !goods.includes(r) && !r.state && r.was === undefined && r.heroIds.some((id) => look.heroes.some((h) => h.id === id)));
   const money = rows.filter((r) => !goods.includes(r) && !own.includes(r));
-  const line = (list: PayRow[]) =>
+  const line = (list: PayRow[], name?: string) =>
     list.length > 0 && (
-      <ul>
+      <ul className={name}>
         {list.map((r) => (
           <Pay key={r.id} row={r} look={look} waitingFor={waitingFor} />
         ))}
@@ -193,9 +193,22 @@ function Pays({ rows, look, waitingFor }: { rows: PayRow[]; look: Look; waitingF
     <div className="fin-pays">
       {line(money)}
       {own.length > 0 && <Team rows={own} look={look} />}
-      {line(goods)}
+      {line(goods, "fin-goods")}
     </div>
   );
+}
+
+/** 双方所得一屏摆不下时换紧凑的排法（.tight）：牌缩小，字挪到牌右边。先按大的量一遍，摆得下就不换。 */
+function tighten(el: HTMLDivElement | null) {
+  if (!el) return;
+  const fit = () => {
+    el.classList.remove("tight");
+    el.classList.toggle("tight", el.scrollHeight > el.clientHeight + 1);
+  };
+  fit();
+  const watch = new ResizeObserver(fit);
+  for (const e of [el, ...el.children]) watch.observe(e);
+  return () => watch.disconnect();
 }
 
 /** 一方占多宽：要摆的东西明显比对面多，就占六成。多抽的议程窄，和别的牌并排，不算进来。 */
@@ -450,7 +463,7 @@ export function BridgeEnd(props: {
             ) : pick ? (
               <Pick key={asked} pick={pick} chosen={taken?.id ?? null} onChoose={(id) => setChosen({ asked, id })} look={look} />
             ) : (
-              <div className="fin-sides" style={{ "--near": share(pay, near), "--far": share(pay, far) } as CSSProperties}>
+              <div className="fin-sides" ref={tighten} style={{ "--near": share(pay, near), "--far": share(pay, far) } as CSSProperties}>
                 {[near, far].map((s) => (
                   <section key={s} className={`bt-screen fin-side ${s}`}>
                     <h2>
