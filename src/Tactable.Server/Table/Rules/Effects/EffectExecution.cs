@@ -256,10 +256,12 @@ internal static partial class EffectRuntime
         }
         if (state.Awaiting == "$response")
         {
-            rules.Ask(source.Seat, "effect", source.PromptLabel,
-                [BoardActions.WithAttackHint(rules, state, new("activate", "发动")), new(Skip, "跳过")], ChoiceHandlerId,
+            var execution = new EffectExecution(rules, state);
+            var option = BoardActions.WithAttackHint(rules, state, new("activate", "发动"));
+            rules.Ask(source.Seat, "effect", execution.BlastPrompt(source.PromptLabel, option),
+                [option, new(Skip, "跳过")], ChoiceHandlerId,
                 JsonSerializer.SerializeToElement(state, Database.Json), rollId: state.Window.AttackId,
-                source: new EffectExecution(rules, state).ChoiceSourceFor(source.Seat));
+                source: execution.ChoiceSourceFor(source.Seat));
             return;
         }
         new EffectExecution(rules, state).Continue();
@@ -1280,7 +1282,11 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return options[0].Id;
         }
         if (optional && key is "use" or "pay" or "playCommand")
+        {
             options = options.Select(o => BoardActions.WithAttackHint(rules, state, o)).ToArray();
+            if (options.Length == 1 && (choosingSeat ?? Seat) == Seat)
+                prompt = BlastPrompt(prompt, options[0]);
+        }
         else if (optional && key == "choose"
             && BoardActions.ChoiceMaxDamage(rules, state, choosingSeat ?? Seat) is { } maxDamage)
             options = options.Select(o => o with { MaxDamage = maxDamage }).ToArray();
@@ -1298,6 +1304,39 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             source: ChoiceSourceFor(choosingSeat ?? Seat), figureId: figureId, hideOptionCount: hideOptionCount, purpose: purpose,
             deploymentCell: deploymentCell);
         return null;
+    }
+
+    internal string BlastPrompt(string prompt, ChoiceOptionView option)
+    {
+        // 只列已按询问席过滤的对象。只计算本次新增的爆炸，不把原攻击已有的算进来。
+        if (option.BlastTargets is not { Length: > 0 } targets)
+            return prompt;
+        static int? Amount(EffectOp op) => op.Arguments?.GetValueOrDefault("amount") switch
+        {
+            { ValueKind: JsonValueKind.Number } value => value.GetInt32(),
+            null or { ValueKind: JsonValueKind.Undefined } => 1,
+            _ => null
+        };
+        int? amount = 0;
+        foreach (var op in Definition.Operations)
+        {
+            if (op.Type == "addBlast")
+                amount += Amount(op);
+            else if (op.Type == "if" && op.Arguments is { } args
+                && args["then"].Deserialize<EffectOp[]>(Database.Json) is [{ Type: "addBlast" } bonus])
+            {
+                var condition = args["condition"].Deserialize<ConditionExpr>(Database.Json)!;
+                if (condition.Ref?.StartsWith("source.hasHeroCard.", StringComparison.Ordinal) != true)
+                    amount = null;
+                else if (Matches(condition))
+                    amount += Amount(bonus);
+            }
+        }
+        if (amount is null or 0)
+            return $"{prompt} {Definition.TextZh}".TrimEnd();
+        var names = targets.Select(t => t.Kind == "figure" && Board.Figures.Find(f => f.Id == t.Id) is { } f
+            ? GroupDisplay.InSentence(rules.Room, Board, f, Seat) : t.Kind == "door" ? "门" : "标记");
+        return $"{prompt} 爆炸将波及{string.Join("、", names)}，各增加 {amount} 点伤害。";
     }
 
     private void Insert(IEnumerable<EffectOp> operations, string? target = null) =>

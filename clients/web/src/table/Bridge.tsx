@@ -6,7 +6,7 @@ import type { ConnectionState } from "../api/hub";
 import { assetUrl } from "../api/rest";
 import type { ContentPackage, Figure, Group, Seat, TableView, UnitDef } from "../api/types";
 import { useDismiss } from "../ui/dismiss";
-import { IconChevron, IconSpeed } from "../ui/icons";
+import { IconChevron } from "../ui/icons";
 import { figureFace, maxHealth, maxStrain, nextFigures, noOwnActivation, perFigure, stateTags, tokensOf, usedOf } from "./activation";
 import { conditionTip, figureNo, groupName, markerText, zhName } from "./labels";
 import { DiceRow } from "./UnitStats";
@@ -22,10 +22,11 @@ const ICONS = {
   rest: "M12 20.5S3 15.2 3 8.9A4.9 4.9 0 0 1 12 6.2a4.9 4.9 0 0 1 9 2.7C21 15.2 12 20.5 12 20.5Z",
   end: "M5 12.5 10 17.5 19.5 6.5",
   next: "M4 8.5h14l-3.5-3.5M20 15.5H6l3.5 3.5",
+  cancel: "M6 6l12 12M18 6 6 18",
   chat: "M4 5h16v11H10l-4.5 4V16H4Z",
   tools: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5",
 };
-export type KeyKind = "move" | "attack" | "interact" | "rest" | "end" | "next";
+export type KeyKind = "move" | "attack" | "interact" | "rest" | "end" | "next" | "cancel";
 
 export const DeskIcon = ({ name }: { name: keyof typeof ICONS }) => (
   <svg className="desk-glyph" viewBox="0 0 24 24" aria-hidden>
@@ -44,10 +45,10 @@ export function DeskKey({ kind, label, note, on, reason, title, look = "", onCli
   );
 }
 
-/** 一格一点的条，数得出还剩几点；点数多得排不下就画成连着的一条。 */
-export function DeskBar({ kind, now, max }: { kind: "hp" | "strain"; now: number; max: number }) {
+/** 一格一点的条，数得出还剩几点；点数多得排不下就画成连着的一条。whole：几枚并排，一枚就是一整段，数段数就是数人数。 */
+export function DeskBar({ kind, now, max, whole }: { kind: "hp" | "strain"; now: number; max: number; whole?: boolean }) {
   const look = `desk-bar ${kind}${kind === "hp" && now * 3 <= max ? " low" : kind === "hp" && now * 2 <= max ? " mid" : ""}`;
-  if (max > 16)
+  if (whole || max > 16)
     return (
       <span className={`${look} whole`}>
         <i style={{ width: `${(Math.min(now, max) / max) * 100}%` }} />
@@ -228,17 +229,12 @@ export function Squad({ seat, view, pkg, units, selectedId, onSelect, pickGroups
                     ))}
                   </span>
                 )}
+                {figures.length === 1 && first && <Ails figure={first} pkg={pkg} />}
               </span>
               <span className="desk-mate-hp">
-                {hero && endurance !== null && (
-                  <span className="desk-num strain" title={`疲劳 ${hero.strain}/${endurance}`}>
-                    <DeskBar kind="strain" now={hero.strain} max={endurance} />
-                    <b>{hero.strain}</b>
-                  </span>
-                )}
                 {figures.map((f) => {
                   const hp = hpOf(f, face);
-                  const bar = <DeskBar kind="hp" now={f.defeated ? 0 : hp.now} max={hp.max} />;
+                  const bar = <DeskBar kind="hp" now={f.defeated ? 0 : hp.now} max={hp.max} whole={figures.length > 1} />;
                   if (figures.length === 1)
                     return (
                       <span key={f.id} className="desk-num">
@@ -254,16 +250,21 @@ export function Squad({ seat, view, pkg, units, selectedId, onSelect, pickGroups
                   );
                 })}
               </span>
-              {figures.length === 1 && first && (
+              {hero && (
                 <span className="desk-mate-more">
-                  {hero && (
-                    <span title="速度">
-                      <IconSpeed size={12} />
-                      {hero.speed ?? face?.speed}
+                  {endurance !== null && (
+                    <span className={hero.strain ? "tired" : undefined}>
+                      疲劳 <b>{hero.strain}/{endurance}</b>
                     </span>
                   )}
-                  {hero && xp?.[g.heroId!] != null && <span>经验 {xp[g.heroId!]}</span>}
-                  <Ails figure={first} pkg={pkg} />
+                  <span>
+                    速度 <b>{hero.speed ?? face?.speed}</b>
+                  </span>
+                  {xp?.[g.heroId!] != null && (
+                    <span>
+                      经验 <b>{xp[g.heroId!]}</b>
+                    </span>
+                  )}
                 </span>
               )}
             </li>
