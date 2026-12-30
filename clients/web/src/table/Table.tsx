@@ -1716,6 +1716,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             // 指挥舱底下的机壳和两边的队伍一直在，整图适配时把地方留出来。
             bottomInset: bridge ? space.bottom : undefined,
             sideInset: bridge ? space.side : undefined,
+            fine: bridge,
             // 跟着对方看时，播报换了一句、冒了新的字也再让一次。
             dock: { key: glide ? [dock.key, beatOn && foeStep?.key, Boolean(follow?.left), hits.at].join(" ") : dock.key, measure: dock.measure },
             refitKey: `${view.round}:${view.phase ?? ""}`,

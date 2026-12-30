@@ -1329,6 +1329,16 @@
   .hp-fill.low {
     fill: color-mix(in srgb, var(--hp-mid) var(--mix), var(--hp-low));
   }
+  .fine-bar.thing .hp-fill {
+    fill: var(--lit);
+  }
+  /* 剩几点平时不写，免得满图都是数字。 */
+  .fine-bar.cool > text {
+    display: none;
+  }
+  [data-over] > .fine-bar > text {
+    display: inline;
+  }
 
   /* 窗口小一些：人和血条收窄，键照旧四个。 */
   @media (max-width: 1099px), (max-height: 700px) {
