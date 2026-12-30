@@ -51,6 +51,27 @@ test("主键：超限时写还要少带几件、是谁；合规了能出发就�
   assert.match(page([item("a")]), /整理好了/);
 });
 
+test("武器给了别人，装着的改装跟着走；奖励改装和装不下的留在原来那人手里", () => {
+  const gun = { attack: { type: "ranged", dice: [] }, modificationSlots: 2 }, mod = (trait) => ({ weaponType: "ranged", traits: [trait] });
+  const kit = cardIndex([{ id: "a", name: "信号枪", weapon: gun }, { id: "b", name: "瞄准镜", modification: mod("sight") }, { id: "c", name: "长枪管", modification: mod("barrel") }, { id: "d", name: "腰带", preparation: { heroMods: { modificationSlots: 1 } } }]);
+  const attach = { "o-b": "o-a", "o-c": "o-a" };
+  const at = (items, cardsOf = kit, to = {}) => editLoadout({ items, plan: null, limits: { armor: 1, weapon: 2, equipment: 2 } }, owned, cardsOf, { to, left: ["o-a"], attach });
+  const weapon = item("a", "weapon"), sight = item("b", null), barrel = item("c", null);
+  const both = at([weapon, sight, barrel]).hand("o-a", "h2");
+  assert.deepEqual(both, { to: { "o-a": "h2", "o-b": "h2", "o-c": "h2" }, left: [], attach });
+  // 交过去以后还装着，一起写进方案。
+  assert.equal(at([weapon, sight, barrel], kit, both.to).next.weaponAttachments.length, 2);
+  // 奖励改装不能转交：拆下来留在原来那人手里。
+  const prize = at([weapon, item("b", null, { transferable: false }), barrel]).hand("o-a", "h2");
+  assert.deepEqual(prize.to, { "o-a": "h2", "o-c": "h2" });
+  assert.equal(at([weapon, item("b", null, { transferable: false }), barrel], kit, prize.to).next.weaponAttachments.length, 1);
+  // 原来那人多一个槽，换到只有一个槽的人手里就只带得过去一件。
+  const small = cardIndex([...kit.values()].map((c) => (c.id === "a" ? { ...c, weapon: { ...gun, modificationSlots: 1 } } : c)));
+  assert.deepEqual(Object.keys(at([weapon, sight, barrel, item("d")], small).hand("o-a", "h2").to), ["o-a", "o-b"]);
+  // 只给改装，武器不动。
+  assert.deepEqual(at([weapon, sight, barrel]).hand("o-b", "h2").to, { "o-b": "h2" });
+});
+
 test("沿用上次：只算还能留下的，这一关必带的不算；没有能留的就不给这个键", () => {
   const again = (items, last) => {
     const e = editLoadout({ items, plan: null, limits: { armor: 1, weapon: 2, equipment: 2 }, lastLeftBehindCardIds: last }, owned, cards, null);

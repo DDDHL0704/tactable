@@ -64,7 +64,7 @@ export function Loadout({ edit, heroes, cards, units, pkg, busy, error, tools, d
 
   const show = (id: string) => (setWho(id), setPicked(null));
   // 谁带和留下是同一件事的几个选法：选了人就不算留下，留下的再点一次又带上。
-  const give = (id: string, heroId: string) => onChange({ ...draft, to: { ...draft.to, [id]: heroId }, left: draft.left.filter((x) => x !== id) });
+  const give = (id: string, heroId: string) => onChange(edit.hand(id, heroId));
   const leave = (id: string) => onChange({ ...draft, left: draft.left.includes(id) ? draft.left.filter((x) => x !== id) : [...draft.left, id] });
   const mount = (id: string, weaponId: string) => onChange({ ...draft, attach: { ...draft.attach, [id]: weaponId } });
 

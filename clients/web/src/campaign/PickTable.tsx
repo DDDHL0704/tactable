@@ -58,7 +58,7 @@ export function PickTable({ seat, steps, picks, done, busy, error, tools, onPick
 
   return (
     <PageShell
-      name="up pick"
+      name="up draft"
       seat={seat}
       call={`轮到你挑${step.title}`}
       left={

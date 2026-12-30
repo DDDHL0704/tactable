@@ -676,6 +676,14 @@ export function editLoadout(loadout: MissionLoadoutView, owned: OwnedCard[], car
     });
   // 同一件武器不能装两件特性一样的改装（服务器也这样校验）。
   const clash = (m: Item, w: Item) => mods.some((x) => x !== m && mountedOn(x) === w && modOf(x)?.traits?.some((t) => modOf(m)?.traits?.includes(t)));
+  /** 把一件交给谁带。武器连着装好的改装一起过去；奖励改装不能转交，那个人槽位少装不下的，留在原来那人手里。 */
+  const hand = (id: string, heroId: string): LoadoutDraft => {
+    const w = byId.get(id);
+    const room = (weaponOf(w)?.modificationSlots ?? 0) + extraSlots(heroId);
+    const along = weaponOf(w) ? mods.filter((m) => mountedOn(m) === w && m.transferable).slice(0, room) : [];
+    const to = { ...draft.to, [id]: heroId, ...Object.fromEntries(along.map((m) => [m.ownedCardId, heroId])) };
+    return { ...draft, to, left: draft.left.filter((x) => x !== id) };
+  };
   /**
    * 这名英雄每类带了几件、哪几件挤在超了的类别或同一组里、最少还要少带几件。
    * 同一限制组每人只能带 1 件；一件可能同时占着类别和组，放下它两边都松，所以先数这样的。
@@ -696,7 +704,7 @@ export function editLoadout(loadout: MissionLoadoutView, owned: OwnedCard[], car
     const count = Object.fromEntries(CATEGORIES.map((c) => [c, mine.filter((i) => i.itemCategory === c).length])) as Record<ItemCategory, number>;
     return { count, crowd: mine.filter(press).map((i) => i.ownedCardId), over: mine.length - rest.length };
   };
-  return { loadout, draft, items, mods, holder, mountedOn, withWeapon, carried, fits, clash, extraSlots, slotsOf, load, next: dirty ? next : null };
+  return { loadout, draft, items, mods, holder, mountedOn, withWeapon, carried, fits, clash, extraSlots, slotsOf, hand, load, next: dirty ? next : null };
 }
 
 /**

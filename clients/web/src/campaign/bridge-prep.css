@@ -940,34 +940,34 @@
     border-radius: 8px;
   }
   /* 右边：原牌缩在角上，点了放大；正文用满整个宽度，高了自己滚。 */
-  :is(.gear, .pick) .rack-big:has(> h3) {
+  :is(.gear, .draft) .rack-big:has(> h3) {
     display: grid;
     grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr) auto;
     gap: 0 12px;
   }
-  :is(.gear, .pick) .rack-big > * {
+  :is(.gear, .draft) .rack-big > * {
     grid-column: 1 / -1;
   }
-  :is(.gear, .pick) .rack-big > :is(h3, .rack-specs) {
+  :is(.gear, .draft) .rack-big > :is(h3, .rack-specs) {
     grid-column: 1;
     justify-content: start;
     text-align: left;
   }
   /* 牌名和骰子挨着，一起对着小图居中。 */
-  :is(.gear, .pick) .rack-big > h3 {
+  :is(.gear, .draft) .rack-big > h3 {
     align-self: end;
   }
-  :is(.gear, .pick) .rack-big > .rack-specs {
+  :is(.gear, .draft) .rack-big > .rack-specs {
     align-self: start;
     margin-top: 7px;
   }
-  :is(.gear, .pick) .rack-face {
+  :is(.gear, .draft) .rack-face {
     grid-area: 1 / 2 / 3 / 3;
     width: 76px;
     height: 112px;
     min-height: 0;
   }
-  :is(.gear, .pick) .rack-big > .rack-text {
+  :is(.gear, .draft) .rack-big > .rack-text {
     grid-row: 3;
     align-self: start;
     max-height: 100%;
@@ -1071,7 +1071,7 @@
   .pick-rack .gear-cell.got:has(small) strong {
     padding-left: 26px;
   }
-  .pick .up-room {
+  .draft .up-room {
     --cell-gap: 14px;
     --mid-w: calc(100vw - 2 * var(--pg-edge) - var(--who-w) - var(--big-w) - 2 * var(--gap));
   }
@@ -1348,7 +1348,7 @@
       min-height: 58px;
       padding-block: 6px;
     }
-    :is(.gear, .pick) .rack-face {
+    :is(.gear, .draft) .rack-face {
       width: 58px;
       height: 86px;
     }
@@ -1613,16 +1613,16 @@
       border-radius: 12px 12px 0 0;
       box-shadow: inset 0 0 0 1px var(--glass-line), 0 -14px 34px rgba(0, 0, 0, 0.75);
     }
-    :is(.gear, .pick) .rack-big.off:has(> h3) {
+    :is(.gear, .draft) .rack-big.off:has(> h3) {
       display: grid;
       min-height: 0;
     }
-    :is(.gear, .pick) .rack-big.off .rack-face {
+    :is(.gear, .draft) .rack-big.off .rack-face {
       position: static;
       width: 58px;
       height: 86px;
     }
-    :is(.gear, .pick) .rack-big.off:has(.rack-face) :is(h3, .rack-text) {
+    :is(.gear, .draft) .rack-big.off:has(.rack-face) :is(h3, .rack-text) {
       padding-right: 0;
     }
     /* 长的正文在这一块里滚，别把底下的物品全盖住。 */
@@ -1650,7 +1650,7 @@
       flex: 1 1 0;
     }
     /* 开局组牌：左边只剩几个切换，挑了的在牌上打钩。 */
-    .pick .up-room {
+    .draft .up-room {
       min-height: 100%;
       --cell-gap: 10px;
       --mid-w: calc(100vw - 2 * var(--pg-edge));
@@ -1718,7 +1718,7 @@
       flex: 1 1 0;
       width: auto;
     }
-    .pick .up-learn {
+    .draft .up-learn {
       order: 0;
       flex: 1 1 0;
     }
