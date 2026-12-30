@@ -1460,7 +1460,8 @@ class Board3D {
     if (this.latest.current.glide || this.latest.current.bring) return;
     const { b, top, close } = this.shot();
     const slack = close && this.slack(top);
-    if (!slack && this.steady()) return;
+    // 刚打开时先按没量到的高度摆了一次：量到了要重摆，不然往后给头顶让位还按那个高度算。
+    if (!slack && !(ink.skin && base) && this.steady()) return;
     const grow = this.regrow && (close || this.cut(top) || this.placed.distance > this.place(b, top).distance * 1.1);
     if (grow) this.regrow = false;
     if (ink.skin && back) return this.glide(() => this.recenter());
