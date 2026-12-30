@@ -546,7 +546,8 @@ public sealed class StrainTests
 
         view = await Strain("suffer", 3);
         Check(view, strain: 4, damage: 2);
-        Assert.Contains(view.Log, entry => entry.Seq == view.Seq && entry.Text.Contains("承受 3 点疲劳，疲劳 3 → 4，伤害 0 → 2"));
+        var name = view.Groups.Single(group => group.Id == figure.GroupId).Label;
+        Assert.Contains(view.Log, entry => entry.Seq == view.Seq && entry.Text.Contains($"{name}承受 3 点疲劳，疲劳 3 → 4，伤害 0 → 2"));
         Check(await Strain("recover", 5), strain: 0, damage: 1);
         Check(await hero.Apply(new { type = "undo" }, token), strain: 4, damage: 2);
 
@@ -558,6 +559,8 @@ public sealed class StrainTests
         Assert.False((await hero.Do(new { type = "figure.rest", figureId = otherHeroId }, token)).Ok);
         view = await hero.Apply(new { type = "figure.rest", figureId }, token);
         Check(view, strain: 0, damage: 1);
+        Assert.Contains(view.Log, entry => entry.Seq == view.Seq && entry.Text.Contains($"{name}休息（花费 1 个行动）"));
+        Assert.Equal(figure.Label, view.Figures.Single(item => item.Id == figureId).Label);
         Assert.Equal(1, view.Activation?.ActionsLeft);
         var undone = await hero.Apply(new { type = "undo" }, token);
         Check(undone, strain: 2, damage: 3);
