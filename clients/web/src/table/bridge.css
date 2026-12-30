@@ -739,7 +739,7 @@
     left: var(--edge);
     z-index: 4;
     width: calc(var(--side-w) + 24px);
-    max-height: 250px;
+    max-height: 272px;
     overflow: hidden;
     padding: 12px 16px 10px;
     display: flex;
@@ -876,7 +876,7 @@
   .desk-squad.near {
     left: var(--edge);
     bottom: calc(var(--dock-h) + 14px);
-    max-height: calc(100% - var(--dock-h) - var(--edge) - 262px);
+    max-height: calc(100% - var(--dock-h) - var(--edge) - 286px);
   }
   /* 带着盟友，五个人：目标那块让一点，最后一个不被切掉。再多就在队伍里滚。 */
   @media (min-width: 601px) {
