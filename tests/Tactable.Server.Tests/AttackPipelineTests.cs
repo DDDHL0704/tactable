@@ -168,6 +168,61 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData("p1", false)]
+    [InlineData("p2", false)]
+    [InlineData("p1", true)]
+    public async Task RequiredAttackChoiceIsAssumedOnlyForPreview(string chooser, bool pickFigure)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            var chooseSeat = pickFigure ? "" : $"\"chooseSeat\":\"{chooser}\",";
+            var options = pickFigure
+                ? """{"kind":"enemy","objectKind":"figure"}"""
+                : """[{"id":"gain","label":"增加两点伤害"},{"id":"hold","label":"保留原值"}]""";
+            package["effects"] = JsonNode.Parse($$$"""
+                [{"id":"range-drill","schemaVersion":1,"nameZh":"校射演练","source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["attack.declare"],"operations":[
+                    {"type":"choose","choiceId":"method","required":true,{{{chooseSeat}}}
+                     "prompt":"选择演练项目","source":{{{options}}}},
+                    {"type":"if","condition":{"type":"compare","ref":"choice.method","operator":"eq","value":"gain"},
+                     "then":[{"type":"modifyRoll","field":"damage","delta":2,"roll":"attack"}]}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 3, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var request = new { type = "attack.declare", attackerFigureId = attacker.Id,
+            target = new { kind = "figure", id = target.Id }, cell = new { x = 3, y = 1 } };
+        var preview = await player.Invoke<AttackPreview>("QueryAttackPreview", [request], token);
+        Assert.True(preview.CanSubmit, preview.Reason);
+        Assert.NotNull(preview.Odds);
+        Assert.NotEmpty(preview.AttackDice);
+        var assumed = Assert.Single(preview.Assumed!);
+        Assert.Equal("校射演练", assumed.Source);
+        Assert.Equal(chooser, assumed.Seat);
+
+        var declared = await player.Apply(request, token);
+        Assert.Empty(declared.Rolls);
+        var offered = chooser == "p1" ? declared : await opponent.View(v => v.Seq == declared.Seq, token);
+        var first = offered.Action.Choice!.Options![0];
+        Assert.Equal(pickFigure ? target.Id : "gain", first.Id);
+        Assert.Equal(chooser == "p1" ? first.Label : null, assumed.Option);
+        var answered = await (chooser == "p1" ? player : opponent).Apply(Choose(offered, first.Id), token);
+        var view = chooser == "p1" ? answered : await player.View(v => v.ViewOrder > declared.ViewOrder, token);
+        while (view.Action.Choice?.Kind == "surge")
+            view = await player.Apply(Choose(view, "finish"), token);
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(pickFigure ? 0 : 2, Assert.Single(view.Rolls).Modifiers.Damage);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task SurgeFollowUpRequiresMeleeCandidate(bool adjacent)
