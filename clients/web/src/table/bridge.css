@@ -1849,7 +1849,10 @@
   @media (max-width: 600px) {
     /* 机壳比窗子宽出一圈，四边多让一点。 */
     .story-veil {
-      padding: 20px;
+      padding: 16px;
+    }
+    .story-veil > .briefing {
+      padding: 26px 22px 20px;
     }
     .desk-call {
       padding: 12px 26px 13px;
