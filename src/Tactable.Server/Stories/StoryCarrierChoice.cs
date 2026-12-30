@@ -25,7 +25,7 @@ internal sealed partial class StoryEngine
             return AdjustFigure(action, figures[0], audience);
 
         var options = figures.Select(figure => new ChoiceOptionView(figure.Id,
-            GroupDisplay.Figure(board, figure))).ToArray();
+            GroupDisplay.InSentence(room, board, figure, seat))).ToArray();
         var data = new FigureAdjustmentChoice([.. placementFrames],
             SaveChoiceSignals(timing));
         batch!.Ask(seat, FigureAdjustmentChoiceKind, "选择一枚棋子", options,
@@ -75,7 +75,7 @@ internal sealed partial class StoryEngine
         if (points != 0)
             changes.Add(points > 0 ? $"获得 {points} 个移动点" : $"失去 {-points} 个移动点");
         var text = changes.Count == 0 ? "没有变化" : string.Join("，", changes);
-        return new(action.Type, $"{figure.Label}{text}", visibility, Changes: batch!.TakeChanges(figure.Id));
+        return new(action.Type, $"{GroupDisplay.InSentence(room, board, figure)}{text}", visibility, Changes: batch!.TakeChanges(figure.Id));
     }
 
     private StoryLog? StartCarrierChoice(StoryAction action, string? timing)
@@ -83,7 +83,7 @@ internal sealed partial class StoryEngine
         var seat = action.ChooseSeat!;
         var options = board.Figures.Where(figure => IsDeployed(figure) && StoryVisibility.CanSeeFigure(board, figure.Id, seat)
                 && FindCarriedToken(action.Refs!, action.Selector, figure.Id, seat).Token is not null)
-            .Select(figure => new ChoiceOptionView(figure.Id, GroupDisplay.Figure(board, figure))).ToArray();
+            .Select(figure => new ChoiceOptionView(figure.Id, GroupDisplay.InSentence(room, board, figure, seat))).ToArray();
         if (options.Length == 0)
             return new(action.Type, "当前没有符合条件的携带标记", seat);
         if (options.Length == 1)

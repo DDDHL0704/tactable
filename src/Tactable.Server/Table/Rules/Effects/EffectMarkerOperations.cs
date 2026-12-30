@@ -48,6 +48,9 @@ internal sealed partial class EffectExecution
         public bool IsFigure => Zone is null && !IsDeploymentGroup && !IsToken;
     }
 
+    private string MarkerPromptLabel(MarkerHolder holder, string seat) => holder.IsFigure
+        ? GroupDisplay.InSentence(rules.Room, Board, Board.Figures[holder.Index], seat) : holder.Label;
+
     private MarkerHolder? FindMarkerFigure(string? id, bool includeWithdrawn = false)
     {
         var index = Board.Figures.FindIndex(figure => figure.Id == id
@@ -56,7 +59,7 @@ internal sealed partial class EffectExecution
         if (index < 0)
             return null;
         var figure = Board.Figures[index];
-        return new(id!, GroupDisplay.Figure(Board, figure), figure.Owner,
+        return new(id!, GroupDisplay.InSentence(rules.Room, Board, figure), figure.Owner,
             FigureDamage.Audience(Board, figure.Id), figure.Markers, index);
     }
 
@@ -87,7 +90,7 @@ internal sealed partial class EffectExecution
         if (index < 0)
             return null;
         var figure = Board.Figures[index];
-        return new(figure.Id, GroupDisplay.Figure(Board, figure), Reference("defeat.figure.owner"),
+        return new(figure.Id, GroupDisplay.InSentence(rules.Room, Board, figure), Reference("defeat.figure.owner"),
             FigureDamage.Audience(Board, figure.Id), markers, index, IsDefeatSnapshot: true);
     }
 
@@ -217,7 +220,7 @@ internal sealed partial class EffectExecution
         if (holder is not null)
         {
             var label = InstanceMarkers.Label(holder.Markers, id);
-            var prompt = $"{Source.PromptLabel}，{holder.Label}要花费几枚{label}？";
+            var prompt = $"{Source.PromptLabel}，{MarkerPromptLabel(holder, Seat)}要花费几枚{label}？";
             var selected = PickMarkerAmount(InstanceMarkers.Count(holder.Markers, id), prompt);
             if (selected is null)
                 return;
@@ -285,7 +288,7 @@ internal sealed partial class EffectExecution
         // 每次续跑只扣已确认的一枚。保留当前步骤，按扣款后的余额再询问。
         ChoiceOptionView[] options = [.. Read<string[]>("fields")!.Select(field => new ChoiceOptionView(field, $"{RollFieldLabel(field)} + 1")),
             new("finish", "结束")];
-        Pick(choiceKey, options, $"{Source.PromptLabel}，{holder.Label}可花费{label}（剩余 {remaining} 枚）");
+        Pick(choiceKey, options, $"{Source.PromptLabel}，{MarkerPromptLabel(holder, Seat)}可花费{label}（剩余 {remaining} 枚）");
     }
 
     private IEnumerable<MarkerHolder> PlacedMarkers(string id)
@@ -324,12 +327,12 @@ internal sealed partial class EffectExecution
             return available;
         var options = sources.Select(item =>
         {
-            var name = item.IsToken ? TokenFaces.ChoiceLabel(Board, Seat, item.Id, item.Label) : item.Label;
+            var name = item.IsToken ? TokenFaces.ChoiceLabel(Board, Seat, item.Id, item.Label) : MarkerPromptLabel(item, Seat);
             return new ChoiceOptionView(item.Id, $"从{name}挪一枚");
         }).ToList();
         if (available)
             options.Insert(0, new("@supply", "从供应拿一枚"));
-        var selected = Pick("markerSupply", [.. options], $"为{target.Label}选择{label}的来源。", optional: !available);
+        var selected = Pick("markerSupply", [.. options], $"为{MarkerPromptLabel(target, Seat)}选择{label}的来源。", optional: !available);
         if (selected == "@supply")
             return true;
         if (selected is null)
@@ -396,7 +399,7 @@ internal sealed partial class EffectExecution
         {
             var options = InstanceMarkers.Power.Where(marker => InstanceMarkers.Count(from.Markers, marker.Id) >= amount)
                 .Select(marker => new ChoiceOptionView(marker.Id, marker.Label)).ToArray();
-            var selected = Pick("transferMarker:power", options, $"从 {from.Label} 转交给 {to.Label} 的强化标记");
+            var selected = Pick("transferMarker:power", options, $"从{MarkerPromptLabel(from, Seat)}转交给{MarkerPromptLabel(to, Seat)}的强化标记");
             if (selected is null)
                 return;
             id = selected;
@@ -454,7 +457,7 @@ internal sealed partial class EffectExecution
         var options = InstanceMarkers.Power.Select(marker => new ChoiceOptionView(marker.Id, marker.Label)).ToArray();
         for (var index = 0; index < amount; index++)
         {
-            var id = Pick($"power.gain.{index}", options, $"{holder.Label} 选择第 {index + 1}/{amount} 枚强化标记",
+            var id = Pick($"power.gain.{index}", options, $"{MarkerPromptLabel(holder, holder.Owner ?? Seat)}选择第 {index + 1}/{amount} 枚强化标记",
                 choosingSeat: holder.Owner ?? Seat);
             if (id is null)
                 return;
@@ -564,7 +567,7 @@ internal sealed partial class EffectExecution
                      select (first, second)).ToArray();
         var options = pairs.Select((pair, index) => new ChoiceOptionView(index.ToString(),
             pair.first.Id == pair.second.Id ? $"保留 2 枚{pair.first.Label}" : $"保留{pair.first.Label}和{pair.second.Label}")).ToArray();
-        var selected = Pick(choiceKey, options, $"{holder.Label} 最多持有 2 枚强化标记，请选择保留的标记",
+        var selected = Pick(choiceKey, options, $"{MarkerPromptLabel(holder, holder.Owner ?? Seat)}最多持有 2 枚强化标记，请选择保留的标记",
             choosingSeat: holder.Owner ?? Seat);
         if (selected is null)
             return updated;
@@ -590,7 +593,7 @@ internal sealed partial class EffectExecution
             var options = Enumerable.Range(minimum, maximum - minimum + 1)
                 .Select(count => new ChoiceOptionView(count.ToString(), $"保留 {count} 枚{marker.Label}")).ToArray();
             var selected = Pick($"{choiceKey}.{marker.Id}", options,
-                $"{holder.Label} 最多持有 {limit} 枚强化标记，还可保留 {remaining} 枚",
+                $"{MarkerPromptLabel(holder, holder.Owner ?? Seat)}最多持有 {limit} 枚强化标记，还可保留 {remaining} 枚",
                 choosingSeat: holder.Owner ?? Seat);
             if (selected is null)
                 return updated;
@@ -603,7 +606,7 @@ internal sealed partial class EffectExecution
     }
 
     private void LogPowerGain(MarkerHolder holder, string gain, string result) =>
-        rules.Log("effect.result", $"{EffectLabel}，{holder.Label} {gain}。{holder.Label} {result}。",
+        rules.Log("effect.result", $"{EffectLabel}，{holder.Label}{gain}。{holder.Label}{result}。",
             StoryVisibility.Intersect(Audience, holder.Audience));
 
     private static string PowerSummary(InstanceMarkerView[] markers) =>

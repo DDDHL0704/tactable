@@ -2332,7 +2332,7 @@ public sealed class InteractActionsTests
         var request = new { figureId = actor.Id, target = new { kind = "figure", id = worker.Id } };
 
         Assert.Contains(worker.Id, actions.InteractionTargetIds(actor));
-        Assert.Contains(Apply(room, "interact", request).Logs, log => log.Text == $"{actor.Label} 与 {worker.Label} 互动");
+        Assert.Contains(Apply(room, "interact", request).Logs, log => log.Text == "步兵与工人互动");
         board.Story.UnrevealedReserveGroups[worker.GroupId] = [worker.Id];
         Assert.DoesNotContain(worker.Id, actions.InteractionTargetIds(actor));
         Assert.Throws<OperationError>(() => Apply(room, "interact", request));

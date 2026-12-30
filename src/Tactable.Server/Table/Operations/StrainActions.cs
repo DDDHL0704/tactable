@@ -55,7 +55,7 @@ internal sealed partial class BoardActions
         rules?.NoteFigure(figure, changed);
         FigureConditionHooks.NotifyConditionChange(rules, figure, conditionId, applied: false);
         CardAudience = FigureDamage.Audience(board, figure.Id);
-        return $"{GroupDisplay.Figure(board, figure)} 弃置{FigureConditionHooks.ConditionName(room.Package, conditionId)}";
+        return $"{GroupDisplay.InSentence(room, board, figure)}弃置{FigureConditionHooks.ConditionName(room.Package, conditionId)}";
     }
 
     private FigureView ActiveRuleFigure(string error)

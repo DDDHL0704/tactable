@@ -266,7 +266,7 @@ internal sealed partial class StoryEngine
                     ? "当前没有可用的启用部署点" : "当前没有可用的指定部署点", placement.Seat);
             if (points.Length > 1)
             {
-                AskPlacement(placement.Seat, $"选择{GroupDisplay.Figure(board, first)}的部署点",
+                AskPlacement(placement.Seat, $"选择{GroupDisplay.InSentence(room, board, first, placement.Seat)}的部署点",
                     figures, selected, points, timing);
                 return null;
             }
@@ -304,7 +304,7 @@ internal sealed partial class StoryEngine
                     prompt += $"，{(candidates.Contains(new(movingToken.X, movingToken.Y)) ? "最多还能" : "还要")}推 "
                         + $"{spaces + FollowingPushes(action).Sum(next => next.Placement!.PushSpaces!.Value)} 格";
                 AskPlacement(placement.Seat, prompt, figures, selected, candidates, timing, selectedOrigin,
-                    figure is null ? null : new(figure.Id, GroupDisplay.Figure(board, figure), selected.Length + 1, figures.Length, selected),
+                    figure is null ? null : new(figure.Id, GroupDisplay.InSentence(room, board, figure, placement.Seat), selected.Length + 1, figures.Length, selected),
                     // “至多几格”拆成一格一格问，当前这格就是不再推。
                     deploymentCell: deploy && figure is not null,
                     poses: fits?.Select(fit => fit.Option(figure!.W)).ToArray(),
@@ -420,7 +420,7 @@ internal sealed partial class StoryEngine
             foreach (var figure in figures)
                 FigureDamage.ApplyDamage(batch!, figure.Id, action.Damage.Value);
         var verb = IsDeployment(action) ? "部署" : "放置";
-        var names = string.Join("、", figures.Select(figure => figure.Label));
+        var names = string.Join("、", figures.Select(figure => GroupDisplay.InSentence(room, board, figure)));
         return new(action.Type, $"{verb} {names}{LogLocation.To(room, board, selected)}",
             Changes: IsDeployment(action) ? figures.Select(figure =>
                 new LogChange(newlyDeployed.Contains(figure.GroupId) ? "deploy" : "reinforce", figure.Id)).ToArray() : null);

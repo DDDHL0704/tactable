@@ -80,7 +80,7 @@ internal static class SkirmishHazards
         {
             var after = FigureDamage.ApplyDamage(rules, figure.Id, rule.Damage);
             if (after.Damage > figure.Damage)
-                rules.Log(Damage, $"{GroupDisplay.Figure(board, figure)} 受到 {after.Damage - figure.Damage} 点轮末伤害");
+                rules.Log(Damage, $"{GroupDisplay.InSentence(rules.Room, board, figure)}受到 {after.Damage - figure.Damage} 点轮末伤害");
         }
         rules.EnqueueContinuation(Reposition, JsonSerializer.SerializeToElement(true));
     }

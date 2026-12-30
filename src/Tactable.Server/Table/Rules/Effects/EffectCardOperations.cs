@@ -592,7 +592,7 @@ internal sealed partial class EffectExecution
 
         // 先选棋子，再查私有牌堆。即使没有匹配牌也要洗牌。
         var allies = SkirmishCommandCards.AdjacentAllies(rules, Seat, Source.FigureId)
-            .Select(f => new ChoiceOptionView(f.Id, GroupDisplay.Figure(Board, f))).ToArray();
+            .Select(f => new ChoiceOptionView(f.Id, GroupDisplay.InSentence(rules.Room, Board, f, Seat))).ToArray();
         if (Pick("searchAlly", allies, "选择相邻友方棋子") is not { } id)
             return;
         var unit = ActionEngine.Unit(rules.Room, Board.Figures.Single(f => f.Id == id));

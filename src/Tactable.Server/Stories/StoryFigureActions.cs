@@ -119,7 +119,7 @@ internal sealed partial class StoryEngine
                     throw new OperationError("替换的棋子无法放入指定位置");
                 if (nearest.Length > 1)
                 {
-                    var label = GroupDisplay.Figure(board, target);
+                    var label = GroupDisplay.InSentence(room, board, target);
                     AskPlacement(targetOwner == "p2" ? "p2" : "p1", $"选择 {label} 最近的落点", [], [], nearest.Select(fit => fit.Cell).ToArray(), timing,
                         figurePlacement: new(target.Id, label, 1, 1, []), poses: nearest.Select(fit => fit.Option(target.W)).ToArray());
                     return null;

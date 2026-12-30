@@ -154,7 +154,7 @@ internal sealed partial class RuleBatchContext
         else if (resuming)
         {
             var report = advanced.Report();
-            Log("figure.move", $"移动 {GroupDisplay.Figure(Board, figure)}{report.RouteText()}，花费 {report.Cost} 点移动{report.ExtraText()}",
+            Log("figure.move", $"移动 {GroupDisplay.InSentence(Room, Board, figure)}{report.RouteText()}，花费 {report.Cost} 点移动{report.ExtraText()}",
                 movement.Audience, report, order: advanced.Order);
         }
         else

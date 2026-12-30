@@ -38,7 +38,7 @@ internal sealed partial class BoardActions
             TargetReplacementIgnoreRange = ignoreRange
         };
         var figure = rules.Board.Figures.Single(item => item.Id == position.Target.Id);
-        rules.Log(RuleTiming.AttackReplaceTarget, $"{GroupDisplay.Figure(rules.Board, figure)} 成为本次攻击的新目标",
+        rules.Log(RuleTiming.AttackReplaceTarget, $"{GroupDisplay.InSentence(rules.Room, rules.Board, figure)}成为本次攻击的新目标",
             actions.AttackAudience(state.AttackerId, position.Target));
     }
 
@@ -67,7 +67,7 @@ internal sealed partial class BoardActions
         var options = candidates.SelectMany(candidate => candidate.Positions.Select(position =>
         {
             var cell = position.Cell!.Value;
-            return (Label: $"{candidate.Label}（{CellLabel.For(cell.X, cell.Y)}）{position.PositionLabel}", Cell: cell);
+            return (Label: $"{TargetChoiceLabel(candidate)}（{CellLabel.For(cell.X, cell.Y)}）{position.PositionLabel}", Cell: cell);
         })).Select((target, index) => Option(index, target.Label) with { Cell = target.Cell }).ToArray();
         if (options.Length == 0)
             return false;
@@ -88,7 +88,7 @@ internal sealed partial class BoardActions
             var redirect = AttackScenario!.AttackRedirects!.Last(rule => rule.UnitDefId == original.UnitDefId);
             position = state.Candidates.SelectMany(candidate => candidate.Positions).ElementAt(ChoiceIndex(option));
             var replacement = FigureDamage.ChangeStrain(rules, position.Target.Id, StrainMode.Suffer, redirect.Strain);
-            rules.Log(RuleTiming.AttackDeclare, $"{GroupDisplay.Figure(board, replacement)} 承受 {redirect.Strain} 点疲劳并替代攻击目标",
+            rules.Log(RuleTiming.AttackDeclare, $"{GroupDisplay.InSentence(room, board, replacement)}承受 {redirect.Strain} 点疲劳并替代攻击目标",
                 AttackAudience(state.AttackerId, position.Target), changes: rules.TakeChanges(replacement.Id));
         }
 

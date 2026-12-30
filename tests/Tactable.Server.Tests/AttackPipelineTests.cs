@@ -3057,7 +3057,7 @@ public sealed class AttackPipelineTests
         Assert.Equal("attack.redirect", choosing.Action.Choice!.Kind);
         Assert.Equal(2, choosing.Action.Choice.OptionCount);
         var replacement = Assert.Single(choosing.Action.Choice.Options!, option => option.Id == "0");
-        Assert.Equal($"{hero.Label}（第 3 行第 4 列）", replacement.Label);
+        Assert.Equal($"{initial.Groups.Single(g => g.Id == hero.GroupId).Label}（第 3 行第 4 列）", replacement.Label);
         Assert.Equal(new Cell(3, 2), replacement.Cell);
         var rolled = await heroes.Apply(Choose(choosing, "0"), token);
 
@@ -4223,7 +4223,7 @@ public sealed class AttackPipelineTests
         Assert.Equal(0, current.Figures.Single(figure => figure.Id == attacker).Damage);
         var currentAttacker = current.Figures.Single(figure => figure.Id == attacker);
         Assert.DoesNotContain("focus", currentAttacker.Conditions);
-        Assert.Contains(current.Log, entry => entry.Text.Contains($"{currentAttacker.Label}（第 1 组） 弃置专注"));
+        Assert.Contains(current.Log, entry => entry.Text.Contains($"{currentAttacker.Label}（第 1 组）弃置专注"));
         Assert.DoesNotContain(current.Log, entry => entry.Text.Contains("获得 眩晕"));
         Assert.Equal("自动攻击由规则批次结算",
             (await restored.Do(new { type = "attack.apply", rollId = completed.Id }, token)).Error);
@@ -5132,7 +5132,7 @@ public sealed class AttackPipelineTests
             {
                 Assert.Equal(("blast", 2), (o.Reason, o.Damage));
                 Assert.Null(o.Audience);
-                Assert.Contains(view.Log, entry => entry.Text.Contains($"{o.Label} 受到 2 点爆炸伤害"));
+                Assert.Contains(view.Log, entry => entry.Text.Contains($"{o.Label}{(o.FigureId is null ? " " : "")}受到 2 点爆炸伤害"));
                 if (o.FigureId is null)
                     Assert.DoesNotContain("figureId", JsonSerializer.Serialize(o, Database.Json));
             });

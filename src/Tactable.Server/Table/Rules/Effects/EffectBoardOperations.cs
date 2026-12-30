@@ -166,7 +166,7 @@ internal sealed partial class EffectExecution
             if (!exact && path.Count > 0 && landings.Contains(from))
                 options.Add(new(stop, "停在这里"));
             var selected = Pick($"destination:{path.Count}", [.. options],
-                $"选择 {GroupDisplay.Figure(Board, figure)} 第 {path.Count + 1} 步的格子（{(exact ? "共" : "最多")} {steps.Count} 步）",
+                $"选择 {GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}第 {path.Count + 1} 步的格子（{(exact ? "共" : "最多")} {steps.Count} 步）",
                 always: true, optional: optional && path.Count == 0);
             if (selected is null)
                 return null;
@@ -218,7 +218,7 @@ internal sealed partial class EffectExecution
             var options = destinations.Select(item => new ChoiceOptionView(
                 $"cell:{item.Key.X}:{item.Key.Y}", CellLabel.For(item.Key.X, item.Key.Y)) { Cell = item.Key }).ToArray();
             var selected = Pick("occupiedDestination", options,
-                $"选择进入 {occupant.Label} 占据的哪一格");
+                $"选择进入 {GroupDisplay.InSentence(rules.Room, Board, occupiedFigure, Seat)}占据的哪一格");
             if (selected is null)
                 return;
             var destination = destinations.First(item => $"cell:{item.Key.X}:{item.Key.Y}" == selected).Value;
@@ -246,7 +246,7 @@ internal sealed partial class EffectExecution
             {
                 var reachable = MovementDestinations(figure, mode);
                 var destination = Target("destination", item => item.Kind == "space" && reachable.ContainsKey(item.Point.Cell),
-                    $"选择把 {GroupDisplay.Figure(Board, figure)} 移到哪一格",
+                    $"选择把 {GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}移到哪一格",
                     optional: optional || voluntarySpaces && EffectRuntime.Text(EffectRuntime.Field(raw, "kind")) == "playerChoice");
                 if (destination is null)
                     return;
@@ -362,7 +362,7 @@ internal sealed partial class EffectExecution
             $"移动到{CellLabel.For(item.Value.Cell.X, item.Value.Cell.Y)}") {
                 Cell = item.Value.Cell, MoveCost = new(item.Value.Cost, item.Value.DifficultExtra, item.Value.EnemyExtra)
             }).ToArray();
-        var destination = Pick("movement", options, $"选择把 {GroupDisplay.Figure(Board, figure)} 移到哪一格",
+        var destination = Pick("movement", options, $"选择把 {GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}移到哪一格",
             optional: true, choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat, figureId: figure.Id);
         if (destination is not null)
         {
@@ -389,7 +389,7 @@ internal sealed partial class EffectExecution
         if (Target(legal: requireCandidate ? CanPlaceFigure : null)?.Figure is not { X: not null, Y: not null } figure)
             return;
         var placements = PlacementOptions(figure);
-        var prompt = $"选择把 {GroupDisplay.Figure(Board, figure)} 放到哪一格";
+        var prompt = $"选择把 {GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}放到哪一格";
         var destination = Target("destination", item => placements.ContainsKey(item.Id), prompt, optional: Read<bool>("optional"));
         if (destination is null)
             return;
@@ -458,7 +458,7 @@ internal sealed partial class EffectExecution
         var options = moves.Select(item => new ChoiceOptionView(item.Key, item.Value.Footprints?[^1] is { } fit
             ? string.Join("、", fit.Cells().Select(cell => CellLabel.For(cell.X, cell.Y)))
             : CellLabel.For(item.Value.Cell.X, item.Value.Cell.Y)) { Cell = item.Value.Cell }).ToArray();
-        var id = Pick("pushCell", options, $"为 {GroupDisplay.Figure(Board, figure)} 选择最近的区域外空位",
+        var id = Pick("pushCell", options, $"为 {GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}选择最近的区域外空位",
             choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat, figureId: figure.Id);
         if (id is not null)
         {
@@ -760,7 +760,7 @@ internal sealed partial class EffectExecution
 
         if (added == 0)
             return;
-        state.Details.Add(figure is null ? $"附属牌停用本组 {added} 项能力。" : $"{figure.Label} {(activation ? "本次激活" : "本轮")}停用 {added} 项能力。");
+        state.Details.Add(figure is null ? $"附属牌停用本组 {added} 项能力。" : $"{GroupDisplay.InSentence(rules.Room, Board, figure)}{(activation ? "本次激活" : "本轮")}停用 {added} 项能力。");
         state.Changed = true;
     }
 

@@ -41,7 +41,7 @@ public sealed class ActivationTests
         var active = started.Figures.Single(figure => figure.Id == redGroup.FigureIds[0]);
         Assert.Equal($"{active.Label}（第 1 组）", active.DisplayLabel);
         Assert.Contains(started.Log, entry => entry.Seq == started.Seq &&
-            entry.Text.Contains($"{active.DisplayLabel} 开始行动"));
+            entry.Text.Contains($"{active.DisplayLabel}开始行动"));
         Assert.Equal(2, started.Action.BaseActions);
         Assert.Equal(2, started.Action.ActionsLeft);
         Assert.DoesNotContain(started.Action.Available, option => option.Type == "rest");
@@ -247,13 +247,15 @@ public sealed class ActivationTests
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
-        var roomId = await CreateCampaign(http, token);
+        var roomId = await CreateCampaign(http, token, single: true);
         await using var hero = new TableSession(app);
         await hero.Join(roomId, "英雄", "p2", token);
         var group = await Place(hero, "p2", 3, 1, token);
         var figureId = group.FigureIds[0];
-        await hero.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var started = await hero.Apply(new { type = "activation.start", groupId = group.Id }, token);
 
+        Assert.Contains(started.Log, l => l.Text.Contains(group.Label + "开始行动")
+            && !l.Text.Contains("第 1/1 个"));
         var moved = await hero.Apply(new { type = "figure.move", figureId, x, y = 1, strain }, token);
         var figure = moved.Figures.Single(f => f.Id == figureId);
         Assert.Equal(x, figure.X);
@@ -272,10 +274,14 @@ public sealed class ActivationTests
         await officer.Join(roomId, "指挥", "p1", token);
         Assert.Equal("requested", (await hero.Do(new { type = "undo" }, token)).UndoStatus);
         var request = (await officer.View(v => v.UndoRequest != null, token)).UndoRequest!;
+        Assert.Contains(group.Label + "从第", request.Summary);
+        Assert.DoesNotContain(figure.Label, request.Summary);
         Assert.Equal($"{walk.Text}，撤销退回 {strain} 点疲劳", request.Summary);
         var accepted = await officer.Apply(new { type = "undo.answer", undoRequestId = request.RequestId, accept = true }, token);
         var undone = await hero.View(v => v.Seq == accepted.Seq && v.UndoRequest is null, token);
         var before = undone.Figures.Single(f => f.Id == figureId);
+        Assert.Equal(group.Label + " 1", before.Label);
+        Assert.Equal(figure.DisplayLabel, before.DisplayLabel);
         Assert.Equal(3, before.X);
         Assert.Equal(0, before.Strain);
         Assert.Equal(0, undone.Action.StrainMoveUses);
@@ -525,11 +531,12 @@ public sealed class ActivationTests
             (rules, _) => rules.Log("test.status", "进入状态钩子"));
     }
 
-    private static async Task<string> CreateCampaign(HttpClient http, CancellationToken token)
+    private static async Task<string> CreateCampaign(HttpClient http, CancellationToken token, bool single = false)
     {
         var package = await StoryDataTests.StoryPackage(http);
         var hero = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
         hero["strain"] = 4;
+        if (single) hero["figures"] = 1;
         using var imported = await StoryDataTests.Import(http, package);
         imported.EnsureSuccessStatusCode();
         return await TableSession.Create(http, token, "campaign", "story-test");

@@ -214,7 +214,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             && board.ActionState.BlockedActions.Contains("move"))
             throw new OperationError("本次激活不能执行移动");
         var destination = x is { } left && y is { } top ? LogLocation.To(room, board, left, top) : "到备战区";
-        var label = GroupDisplay.Figure(board, figure);
+        var label = GroupDisplay.InSentence(room, board, figure);
         var path = input.Property("path");
         var strain = input.OptionalInt("strain");
         if (strain is not null && (strain is < 1 or > 2 || rules is null || reason is not null || figure.X is null || figure.Y is null))
@@ -344,7 +344,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             if (figure.IsWounded && !adjusted.IsWounded)
                 throw new OperationError("请用撤销取消负伤");
         }
-        var changes = new List<string> { $"调整 {figure.Label}" };
+        var changes = new List<string> { $"调整 {GroupDisplay.InSentence(room, board, figure)}" };
         if (adjusted.Damage != figure.Damage)
             changes.Add($"伤害 {figure.Damage} → {adjusted.Damage}");
         if (adjusted.Strain != figure.Strain)
@@ -515,7 +515,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
                 return selected[index++];
             }
             var owner = figure.Owner is "p1" or "p2" ? figure.Owner : context.Seat;
-            context.Ask(owner, DoorPush, $"为 {GroupDisplay.Figure(board, figure)} 选择最近空位", options, DoorPush,
+            context.Ask(owner, DoorPush, $"为 {GroupDisplay.InSentence(context.Room, board, figure, owner)}选择最近空位", options, DoorPush,
                 JsonSerializer.SerializeToElement(new DoorPushChoice(door.Id, [.. selected]), Database.Json),
                 resumeSeat: context.Seat, figureId: figure.Id);
             return null;
@@ -525,7 +525,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         board.Map = closed;
         foreach (var (figure, move) in moves)
             FigureConditionHooks.MoveAlongPath(context, figure, [.. move.Path], true, false,
-                (end, report) => context.Log(DoorPush, $"{GroupDisplay.Figure(board, figure)} {FigureConditionHooks.ArrivalText(context, true, end)}",
+                (end, report) => context.Log(DoorPush, $"{GroupDisplay.InSentence(context.Room, board, figure)}{FigureConditionHooks.ArrivalText(context, true, end)}",
                     FigureDamage.Audience(board, figure.Id), report));
     }
 

@@ -363,7 +363,7 @@ internal static class SkirmishOpening
         rules.Ask(seat, "effect", "选择部署棋子和底座朝向", candidates.Select(candidate =>
         {
             var figure = candidate.Figure;
-            var label = GroupDisplay.Figure(rules.Board, figure);
+            var label = GroupDisplay.InSentence(rules.Room, rules.Board, figure);
             return new ChoiceOptionView(candidate.Id, figure.W == figure.H ? label : $"{label}（{figure.W}×{figure.H}）");
         }).ToArray(), Figure, JsonSerializer.SerializeToElement(zone));
     }
@@ -385,7 +385,7 @@ internal static class SkirmishOpening
             FormattableString.Invariant($"{cell.X},{cell.Y}"), CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
         rules.Ask(seat, StoryEngine.PlacementChoiceKind, "选择部署格", options, Place,
             JsonSerializer.SerializeToElement(placement, Database.Json),
-            new(figure.Id, GroupDisplay.Figure(rules.Board, figure), index, total, []), deploymentCell: true);
+            new(figure.Id, GroupDisplay.InSentence(rules.Room, rules.Board, figure), index, total, []), deploymentCell: true);
     }
 
     private static void PlaceFigure(RuleBatchContext rules, Placement next, int x, int y)
@@ -396,7 +396,7 @@ internal static class SkirmishOpening
         var reserved = Scope(rules, figure);
         rules.ResumeAs(reserved?.Owner ?? rules.Board.Initiative);
         rules.Board.Figures[index] = figure with { X = x, Y = y, W = next.Width, H = next.Height };
-        rules.Log(Place, $"{GroupDisplay.Figure(rules.Board, figure)} 部署到本方部署区");
+        rules.Log(Place, $"{GroupDisplay.InSentence(rules.Room, rules.Board, figure)}部署到本方部署区");
         ChooseFigure(rules, figure.Owner, next.ZoneSeat, reserved);
     }
 }

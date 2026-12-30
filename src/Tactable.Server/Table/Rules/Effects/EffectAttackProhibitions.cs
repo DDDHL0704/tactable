@@ -18,7 +18,7 @@ internal sealed partial class EffectExecution
             return;
 
         ChoiceOptionView[] Options(string owner) => EffectRuntime.VisibleFigures(rules, observer, owner)
-            .Select(f => new ChoiceOptionView(f.Id, GroupDisplay.Figure(Board, f))).ToArray();
+            .Select(f => new ChoiceOptionView(f.Id, GroupDisplay.InSentence(rules.Room, Board, f, Seat))).ToArray();
 
         var enemies = Options(EffectRuntime.Opponent(Seat));
         var enemy = Pick("enemy", enemies, "选择视线内的一枚敌方棋子", always: true);

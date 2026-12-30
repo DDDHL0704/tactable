@@ -9,7 +9,7 @@ internal sealed partial class EffectExecution
     private FigureView? FigureTarget() => Target(legal: item => item.Figure is not null)?.Figure;
 
     private void LogFigureResult(FigureView figure, string detail, string type = "effect.result", MovementView? movement = null) =>
-        rules.Log(type, $"{EffectLabel}，{GroupDisplay.Figure(Board, figure)} {detail}",
+        rules.Log(type, $"{EffectLabel}，{GroupDisplay.InSentence(rules.Room, Board, figure)}{detail}",
             Stories.StoryVisibility.Intersect(Audience, FigureDamage.Audience(Board, figure.Id)), movement,
             changes: rules.TakeChanges(figure.Id));
 
@@ -74,7 +74,7 @@ internal sealed partial class EffectExecution
         for (var index = 0; index < amount; index++)
         {
             var options = recipients.Where(recipient => assigned.GetValueOrDefault(recipient.Figure.Id) < recipient.Capacity)
-                .Select(recipient => new ChoiceOptionView(recipient.Figure.Id, GroupDisplay.Figure(Board, recipient.Figure)))
+                .Select(recipient => new ChoiceOptionView(recipient.Figure.Id, GroupDisplay.InSentence(rules.Room, Board, recipient.Figure, Seat)))
                 .ToArray();
             var selected = Pick($"damage.distribute.{index}", options, $"选择第 {index + 1}/{amount} 点{label}的接收英雄");
             if (selected is null)
@@ -182,7 +182,7 @@ internal sealed partial class EffectExecution
         if (CardLifecycle.UnavailableReason(card) is not null)
             return amount;
         var label = ContentName.Display(entry.Definition.Name, entry.Definition.NameZh);
-        var target = GroupDisplay.Figure(Board, figure);
+        var target = GroupDisplay.InSentence(rules.Room, Board, figure);
         if (Pick("replaceStrain", [new("exhaust", $"横置「{label}」")],
             $"{target}将承受 {amount} 点疲劳。是否减少 1 点并让对方随机弃 1 张手牌？无法弃牌时改受 1 点伤害。",
             optional: true, choosingSeat: actor.Owner) is null)
@@ -291,7 +291,7 @@ internal sealed partial class EffectExecution
             return;
         var (figure, previous, options) = change;
         var label = FigureConditionHooks.ConditionName(rules.Room.Package, previous);
-        if (Pick("replaceCondition", options, $"为{GroupDisplay.Figure(Board, figure)}选择替换{label}的状态", figureId: figure.Id) is not { } id)
+        if (Pick("replaceCondition", options, $"为{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}选择替换{label}的状态", figureId: figure.Id) is not { } id)
             return;
 
         FigureDamage.RemoveCondition(rules, figure.Id, previous);
@@ -316,7 +316,7 @@ internal sealed partial class EffectExecution
         for (var i = 0; i < total; i++)
         {
             var id = Pick($"gainCondition:{i}", options.ToArray(),
-                $"为{GroupDisplay.Figure(Board, figure)}选择第 {i + 1}/{total} 个状态", choosingSeat: chooser);
+                $"为{GroupDisplay.InSentence(rules.Room, Board, figure, chooser)}选择第 {i + 1}/{total} 个状态", choosingSeat: chooser);
             if (id is null)
                 return;
             options.RemoveAll(option => option.Id == id);
@@ -382,7 +382,7 @@ internal sealed partial class EffectExecution
                 .Select(condition => new ChoiceOptionView(condition.Id,
                     FigureConditionHooks.ConditionName(rules.Room.Package, condition.Id))).ToArray();
             id = Pick("removeCondition", options,
-                $"选择要弃置的状态（{GroupDisplay.Figure(Board, figure)}）",
+                $"选择要弃置的状态（{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}）",
                 optional: Arg("optional").ValueKind == JsonValueKind.True, choosingSeat: chooser);
         }
         if (id is not null)
@@ -406,7 +406,7 @@ internal sealed partial class EffectExecution
         if (target?.Figure is not { } figure)
             return;
         var selected = Pick("discardItem", Options(figure).ToArray(),
-            $"选择要弃置的状态或强化标记（{GroupDisplay.Figure(Board, figure)}）");
+            $"选择要弃置的状态或强化标记（{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}）");
         if (selected is null)
             return;
         if (selected.StartsWith("condition:", StringComparison.Ordinal))

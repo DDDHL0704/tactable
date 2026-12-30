@@ -103,7 +103,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         if (options.Count == 0)
             return;
         options.Add(new(Pass, "跳过"));
-        rules.Ask(ChooseSeat ?? figure.Owner, HandlerId, $"{GroupDisplay.Figure(rules.Board, figure)} 可以插入行动", options.ToArray(),
+        rules.Ask(ChooseSeat ?? figure.Owner, HandlerId, $"{GroupDisplay.InSentence(rules.Room, rules.Board, figure, ChooseSeat ?? figure.Owner)}可以插入行动", options.ToArray(),
             HandlerId, JsonSerializer.SerializeToElement(this, Database.Json), source: Source, figureId: figure.Id);
     }
 
@@ -151,7 +151,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         var board = rules.Board;
         var end = MovementFootprint.Of(board.Figures.Single(item => item.Id == figure.Id)).Cell;
         var audience = StoryVisibility.CanSeeFigure(board, figure.Id, null) ? null : figure.Owner;
-        rules.Log(HandlerId, $"移动 {GroupDisplay.Figure(board, figure)}{report?.RouteText() ?? LogLocation.To(rules.Room, board, end.X, end.Y)}{report?.CostText()}", audience, report);
+        rules.Log(HandlerId, $"移动 {GroupDisplay.InSentence(rules.Room, board, figure)}{report?.RouteText() ?? LogLocation.To(rules.Room, board, end.X, end.Y)}{report?.CostText()}", audience, report);
         if (MovementPointsOnly)
             return;
         if (UsesActionWindow)
@@ -237,7 +237,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             foreach (var id in FigureConditionHooks.Discardable(board, room.Package, figure))
                 yield return new(ConditionPrefix + id, $"弃置{FigureConditionHooks.ConditionName(room.Package, id)}");
         foreach (var effect in EffectRuntime.AvailableInsertedActivations(rules, figure.Owner))
-            yield return new(EffectPrefix + effect.Id, effect.PromptLabel) { Source = ChoiceSource.Of(rules, effect) };
+            yield return new(EffectPrefix + effect.Id, effect.PromptLabel) { Source = ChoiceSource.Of(rules, effect, ChooseSeat ?? figure.Owner) };
     }
 
     private static bool ResolveGeneral(RuleBatchContext rules, FigureView figure, string option)

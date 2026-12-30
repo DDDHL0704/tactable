@@ -30,7 +30,7 @@ internal sealed partial class StoryEngine
             return null;
         var chooser = action.ChooseSeat ?? "p2";
         var options = board.Figures.Where(figure => HasRoleSlot(figure) && StoryVisibility.CanSeeFigure(board, figure.Id, chooser))
-            .Select(figure => new ChoiceOptionView(figure.Id, GroupDisplay.Figure(board, figure))).ToArray();
+            .Select(figure => new ChoiceOptionView(figure.Id, GroupDisplay.InSentence(room, board, figure, chooser))).ToArray();
         if (options.Length == 0)
             return new(action.Type, $"没有英雄可担任{action.RoleLabel}", chooser);
 
@@ -52,7 +52,7 @@ internal sealed partial class StoryEngine
             && StoryVisibility.CanSeeFigure(board, item.Id, chooser));
         if (figure is null || !state.HeroRoles.TryAdd(action.Id!, new(option, action.RoleLabel!, action.BlockDeclarationWhenGuarded)))
             throw new OperationError("不能为该英雄分配此岗位");
-        RecordAction(frame, new(action.Type, $"{GroupDisplay.Figure(board, figure)}担任{action.RoleLabel}", chooser));
+        RecordAction(frame, new(action.Type, $"{GroupDisplay.InSentence(room, board, figure, chooser)}担任{action.RoleLabel}", chooser));
         CheckResult(frame.Timing);
         ResumeActionFrames(pending.Signals.Timing);
     }

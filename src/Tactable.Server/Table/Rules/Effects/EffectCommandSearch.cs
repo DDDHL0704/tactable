@@ -122,7 +122,7 @@ internal sealed partial class EffectExecution
         if (cost == 0)
             return true;
         var payers = SearchPayers(rules, Seat, tag).ToArray();
-        var choices = payers.Select(f => new ChoiceOptionView(f.Id, GroupDisplay.Figure(Board, f))
+        var choices = payers.Select(f => new ChoiceOptionView(f.Id, GroupDisplay.InSentence(rules.Room, Board, f, Seat))
             { Cell = new(f.X!.Value, f.Y!.Value) }).ToArray();
         if (Pick("payer", choices, $"选择承受 {cost} 点疲劳的友方棋子") is not { } id)
             return !rules.IsPaused;

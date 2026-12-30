@@ -48,7 +48,7 @@ internal sealed partial class EffectExecution
             Edges = Board.Map.Edges.Select(edge => door.EdgeIds.Contains(edge.Id) ? edge with { Open = false } : edge).ToArray()
         };
         var placements = DoorClosure.Plan(rules.Room, Board, closedMap, door.EdgeIds, (figure, options) =>
-            Pick($"door.push:{figure.Id}", options, $"为 {GroupDisplay.Figure(Board, figure)} 选择最近空位",
+            Pick($"door.push:{figure.Id}", options, $"为 {GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}选择最近空位",
                 choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat, figureId: figure.Id));
         if (placements is null)
             return;
