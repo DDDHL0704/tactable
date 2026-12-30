@@ -54,6 +54,8 @@ const PLAIN = {
   pass: 0xe8b14a,
   rough: 0xe8b14a,
   hp: undefined as number[][] | undefined,
+  /** 门和物件的生命条，换了皮和人分两种颜色。 */
+  life: "#cfe6f0",
   num: "'DIN Alternate', -apple-system, sans-serif",
 };
 let ink = PLAIN;
@@ -83,6 +85,7 @@ function readInk(el: Element): typeof PLAIN {
     far: amber.getHex(),
     pass: new THREE.Color(`rgb(${cs.getPropertyValue("--reach")})`).lerp(new THREE.Color(0x000000), 0.35).getHex(),
     hp: ["--hp-low", "--hp-mid", "--hp-high"].map(rgb),
+    life: cs.getPropertyValue("--lit").trim(),
     num: cs.getPropertyValue("--font-num"),
   };
 }
@@ -219,6 +222,9 @@ const HUD_GAP = 3;
 const LABEL_H = TAG_H / 2 + HUD_GAP + HP_H / 2;
 /** 模型没加载完时先按这么高取景（格，连头顶的空）：大多数棋子差不多就这么高，加载完镜头不用再挪。 */
 const HEAD_GUESS = 1.45;
+/** 地图区不宽于这么多像素算手机；手机上默认镜头一格最多放到多大（像素）。 */
+const NARROW = 600;
+const PHONE_CELL = 48;
 /** 战斗时镜头最近推到多近（一格边长是 1），和从头顶往下放低到几弧度。 */
 const CLOSE_MIN = 5.5;
 const CLOSE_TILT = 0.98;
@@ -299,10 +305,110 @@ function tagMaterial(no: string, seatColor: string, conds: string[], markers = 0
 }
 
 type Hud = { tag: THREE.Sprite; bar: THREE.Sprite };
+
+/*
+ * 换了皮，头顶只有一块小牌：贴着头顶一条细分段的生命，一组多枚的左边带编号，状态、标记和锁排在上面一行。
+ * 剩余几点平时不写字，指到、选中、打得到的时候（hot）才写在上面。棋子放在 bar 里，tag 空着。
+ */
+type Plate = { hp: number; max: number; thing?: boolean; no?: string; seat?: string; conds?: string[]; markers?: number; locked?: boolean };
+/** 分段多到画不清时，一段顶几点。 */
+const PIPS = 16;
+/** 平时最高大约这么多（屏幕像素）：下面一行带编号，上面一行状态点。取景给它让位。 */
+const PLATE_H = 24;
+function plateMaterial(p: Plate, hot: boolean) {
+  const text = hot && p.max > 0 ? `${p.hp}/${p.max}` : "";
+  const conds = p.conds ?? [];
+  const life = p.max > 0 ? HP_W : 0;
+  const low = p.no ? 26 : life ? 16 : 0;
+  const extras = conds.length * 18 + (p.markers ? 24 : 0) + (p.locked ? 24 : 0);
+  const high = text ? 34 : extras ? 24 : 0;
+  const row = (p.no ? 30 : 0) + life;
+  const above = text.length * 17 + (text && extras ? 8 : 0) + extras;
+  const [W, H] = [Math.max(row, above), low + high];
+  if (!W) return null;
+  return hudMaterial(`plate:${JSON.stringify(p)}|${hot}`, W, H, (g) => {
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    let x = (W - row) / 2;
+    if (p.no) {
+      g.fillStyle = p.seat!;
+      g.beginPath();
+      g.roundRect(x, high, 26, 26, 5);
+      g.fill();
+      g.fillStyle = "#fff";
+      g.font = `bold 21px ${ink.num}`;
+      g.fillText(p.no, x + 13, high + 14);
+      x += 30;
+    }
+    if (life) {
+      const y = H - (low + 16) / 2;
+      g.fillStyle = "rgba(8,14,16,0.86)";
+      g.beginPath();
+      g.roundRect(x, y, HP_W, 16, 4);
+      g.fill();
+      const each = Math.ceil(p.max / PIPS);
+      const n = Math.ceil(p.max / each);
+      const w = (HP_W - 6 + 2) / n;
+      const lit = p.thing ? ink.life : hpBarColor(p.hp / p.max, ink.hp);
+      for (let i = 0; i < n; i++) {
+        const full = Math.min(1, Math.max(0, p.hp / each - i));
+        g.fillStyle = "rgba(255,255,255,0.18)";
+        g.fillRect(x + 3 + i * w, y + 4, w - 2, 8);
+        g.fillStyle = lit;
+        g.fillRect(x + 3 + i * w, y + 4, (w - 2) * full, 8);
+      }
+    }
+    x = (W - above) / 2;
+    const mid = high / 2;
+    if (text) {
+      g.font = `bold 30px ${ink.num}`;
+      g.lineWidth = 6;
+      g.lineJoin = "round";
+      g.strokeStyle = "rgba(8,14,16,0.9)";
+      g.strokeText(text, x + (text.length * 17) / 2, mid + 1);
+      g.fillStyle = "#fff";
+      g.fillText(text, x + (text.length * 17) / 2, mid + 1);
+      x += text.length * 17 + 8;
+    }
+    g.lineWidth = 2;
+    g.strokeStyle = "rgba(8,14,16,0.86)";
+    if (p.locked) {
+      drawLock(g, x + 11, mid - 1);
+      x += 24;
+    }
+    for (const color of conds) {
+      g.fillStyle = color;
+      g.beginPath();
+      g.arc(x + 9, mid, 7, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      x += 18;
+    }
+    if (p.markers) {
+      drawMarkers(g, x + 12, mid, 11, p.markers);
+    }
+  });
+}
+
+/** 换上这块小牌平时或热着的样子；没什么可画就藏起来。 */
+function setPlate(s: THREE.Sprite, hot: boolean) {
+  const plate = s.userData.plate as Plate;
+  const [m, rest] = [plateMaterial(plate, hot), plateMaterial(plate, false)];
+  s.visible = m !== null;
+  s.userData.hot = hot;
+  // 平时多大：摆位置按它算，指一下不会把小牌挪走。
+  s.userData.rest = rest?.userData.px ?? [0, 0];
+  if (m) setHud(s, m, (s.userData.inv as number | undefined) ?? 1);
+}
+
+/** 写着字的小牌不跟着缩到看不清。 */
+const plateZoom = (s: THREE.Sprite, widthPx: number) => (s.userData.hot ? Math.max(0.85, lifeZoom(widthPx)) : lifeZoom(widthPx));
 /** 生命条现在的位置 [cx, cy, rim]（见 BarSpot），慢慢滑到 to。 */
 type BarMove = { at: [number, number, number]; to: [number, number, number] };
 /** 编号上面，平时就在这里。 */
 const BAR_UP: BarMove["to"] = [0.5, -(TAG_H / 2 + HUD_GAP) / (HP_H / 2), 0];
+/** 换了皮没有编号那一块，直接贴着头顶。 */
+const PLATE_UP: BarMove["to"] = [0.5, 0, 0];
 
 /** 底座朝镜头那一侧的前沿（棋子自己的坐标）。turn 是镜头绕竖轴转过的角度，镜头在 (sin, cos) 方向。 */
 function rimOf(g: THREE.Object3D, turn: number): [number, number, number] {
@@ -404,8 +510,46 @@ function rotateKnob(hot: boolean) {
   return s;
 }
 
+/** 一把小锁，x、y 是正中。 */
+function drawLock(g: CanvasRenderingContext2D, x: number, y: number) {
+  g.strokeStyle = g.fillStyle = "#d8b169";
+  g.lineWidth = 3.5;
+  g.beginPath();
+  g.arc(x, y - 3, 6, Math.PI, 0);
+  g.stroke();
+  g.beginPath();
+  g.roundRect(x - 9, y - 4, 18, 14, 3);
+  g.fill();
+}
+
+/** 写着标记总枚数的菱形，x、y 是正中，r 是半宽。 */
+function drawMarkers(g: CanvasRenderingContext2D, x: number, y: number, r: number, n: number) {
+  g.beginPath();
+  g.moveTo(x, y - r);
+  g.lineTo(x + r, y);
+  g.lineTo(x, y + r);
+  g.lineTo(x - r, y);
+  g.closePath();
+  g.fillStyle = "#e8b14a";
+  g.fill();
+  g.fillStyle = "#15130a";
+  g.font = `bold ${r + 3}px ${ink.num}`;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText(String(n), x, y + 1);
+}
+
 /** 门和标记物头上的小牌：锁着画一把锁，可攻击画生命条（和棋子的同一种，只有它时不加底框）。scale 是所在组的缩放，小牌照样按屏幕像素大小显示。 */
 function objectBadge(locked: boolean, hp: number | null, max: number, scale = 1, markers = 0) {
+  if (ink.skin) {
+    const s = hudSprite();
+    s.userData.plate = { hp: hp ?? 0, max: hp === null ? 0 : max, thing: true, locked, markers } satisfies Plate;
+    s.userData.inv = 1 / scale;
+    s.userData.life = true;
+    s.center.set(0.5, 0);
+    setPlate(s, false);
+    return s;
+  }
   const bare = hp !== null && !locked && !markers;
   const H = bare ? HP_H : 40;
   // 从左到右：锁、生命条、标记总枚数（#421，琥珀色菱形，和棋子头顶的一样）；有哪样画哪样。
@@ -424,33 +568,10 @@ function objectBadge(locked: boolean, hp: number | null, max: number, scale = 1,
     g.fill();
   }
   if (locked) {
-    const x = 4 + 17;
-    g.strokeStyle = g.fillStyle = "#d8b169";
-    g.lineWidth = 3.5;
-    g.beginPath();
-    g.arc(x, 17, 6, Math.PI, 0);
-    g.stroke();
-    g.beginPath();
-    g.roundRect(x - 9, 16, 18, 14, 3);
-    g.fill();
+    drawLock(g, 4 + 17, 20);
   }
   if (hp !== null) drawLife(g, lifeX, (H - HP_H) / 2, hp, max);
-  if (markers) {
-    const y = H / 2;
-    g.beginPath();
-    g.moveTo(markerX, y - 13);
-    g.lineTo(markerX + 13, y);
-    g.lineTo(markerX, y + 13);
-    g.lineTo(markerX - 13, y);
-    g.closePath();
-    g.fillStyle = "#e8b14a";
-    g.fill();
-    g.fillStyle = "#15130a";
-    g.font = `bold 16px ${ink.num}`;
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.fillText(String(markers), markerX, y + 1);
-  }
+  if (markers) drawMarkers(g, markerX, H / 2, 13, markers);
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTexture(c), depthTest: false, sizeAttenuation: false }));
   s.userData.px = [W / 2 / scale, H / 2 / scale];
   s.userData.life = hp !== null;
@@ -733,6 +854,12 @@ class Board3D {
   private camera = new THREE.PerspectiveCamera(32, 1, 0.1, 400);
   private controls: OrbitControls;
   private sun = new THREE.DirectionalLight(0xfff3e0, 1.25);
+  /**
+   * 换了皮多打两盏灯，跟着镜头转：正面一盏照亮朝着玩家的那一面，背后一盏冷光勾出轮廓，人才看得清脸和枪。
+   * 两盏都放得低，平躺的地图只沾到一点。不投影子。
+   */
+  private front = new THREE.DirectionalLight(0xfff6ea, 2.7);
+  private rim = new THREE.DirectionalLight(0x9fd2ea, 1.7);
   private mapLayer = new THREE.Group();
   private doorLayer = new THREE.Group();
   /** 门上的锁和生命小牌，单独一层：伤害变了只换小牌，不重建地图。 */
@@ -844,7 +971,10 @@ class Board3D {
 
     ink = readInk(box);
     this.scene.add(ink.skin ? new THREE.HemisphereLight(0xd4e6ef, 0x1c2a30, 0.72) : new THREE.HemisphereLight(0xdfe8ff, 0x2a2622, 0.55));
-    if (ink.skin) this.sun.color.set(0xf4f7ff);
+    if (ink.skin) {
+      this.sun.color.set(0xf4f7ff);
+      this.scene.add(this.front, this.rim);
+    }
     this.scene.add(this.deck);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -1050,13 +1180,15 @@ class Board3D {
     const cellPx = (o: THREE.Object3D) => (this.viewHeight * p5) / (2 * Math.max(0.1, -o.getWorldPosition(at).applyMatrix4(this.camera.matrixWorldInverse).z));
     const turn = this.controls.getAzimuthalAngle();
     const step = 1 - Math.exp(-ms / 70);
+    this.front.position.setFromSphericalCoords(1, Math.PI / 2 - 0.28, turn - 0.5);
+    this.rim.position.setFromSphericalCoords(1, Math.PI / 2 - 0.4, turn + Math.PI - 0.7);
     // 地上的字转到正对镜头的那一边，按直角转，不斜出格子。
     const side = Math.round(turn / (Math.PI / 2)) * (Math.PI / 2);
     for (const layer of [this.markLayer, this.hintLayer]) for (const o of layer.children) if (o.userData.note) o.rotation.z = side;
     // 带生命条的小牌和棋子的生命条同一个倍数，远了一起变小，不会比旁边的棋子还大。
     const fitLife = (badge: THREE.Sprite | null | undefined, px: number) => {
       if (!badge?.userData.life) return;
-      const zoom = lifeZoom(px);
+      const zoom = plateZoom(badge, px);
       if (badge.userData.zoom === zoom) return;
       badge.userData.zoom = zoom;
       sizeBadge(badge);
@@ -1085,12 +1217,34 @@ class Board3D {
       hud.bar.position.set(rx * now[2], (ry - hud.bar.parent!.position.y) * now[2], rz * now[2]);
       // 乘上棋子占的格数和所在组的缩放。
       const widthPx = cellPx(hud.tag) * (g.userData.size as [number, number])[0] * g.scale.x;
-      const zoom = lifeZoom(widthPx);
+      const zoom = plateZoom(hud.bar, widthPx);
       if (hud.tag.userData.zoom === zoom) continue;
       hud.tag.userData.zoom = zoom;
       hud.bar.userData.zoom = zoom;
       if (hud.tag.userData.px) sizeBadge(hud.tag);
       if (hud.bar.userData.px) sizeBadge(hud.bar);
+    }
+  }
+
+  /** 换了皮：指到、选中、打得到的，头顶的小牌写出还剩几点。 */
+  private warm() {
+    if (!ink.skin) return;
+    const { selectedId, inRange, marks } = this.latest.current;
+    const aim = (marks ?? []).filter((m) => m.target);
+    const heat = (s: THREE.Sprite | undefined, hot: boolean) => {
+      if (s?.userData.plate && s.userData.hot !== hot) setPlate(s, hot);
+    };
+    for (const [id, g] of this.pieces) {
+      const { kind } = g.userData.pick as Pick;
+      const at = g.userData.at as THREE.Vector3;
+      const [w, h] = (g.userData.size ?? [1, 1]) as [number, number];
+      const aimed = aim.some((m) => (m.tokenId ? m.tokenId === id : !m.edges && Math.abs(m.x + 0.5 - at.x) < w / 2 && Math.abs(m.y + 0.5 - at.z) < h / 2));
+      const badge = (g.userData.hud as Hud | undefined)?.bar ?? g.userData.badge ?? (g.userData.mark as THREE.Group | undefined)?.children[1];
+      heat(badge as THREE.Sprite | undefined, aimed || id === selectedId || Boolean(inRange?.includes(id)) || this.pointed === `${kind}:${id}`);
+    }
+    for (const o of this.doorBadgeLayer.children) {
+      const edges = o.userData.edges as string[];
+      heat(o as THREE.Sprite, edges.some((e) => this.pointed === `door:${e}` || aim.some((m) => m.edges?.includes(e))));
     }
   }
 
@@ -1121,10 +1275,12 @@ class Board3D {
         const [w, h] = mark.children[0].userData.px as [number, number];
         others.push({ ...onScreen(g, mark.position.x, mark.position.y, mark.position.z), w, h });
       } else if (hud) {
-        const { zoom, px } = hud.tag.userData as { zoom: number; px: [number, number] };
         const head = onScreen(g, 0, hud.tag.parent!.position.y, 0);
+        const { px } = hud.tag.userData as { px: [number, number] };
+        const zoom = ink.skin ? lifeZoom(head.cell * (g.userData.size as [number, number])[0] * g.scale.x) : (hud.tag.userData.zoom as number);
+        const size = (hud.bar.userData.rest ?? [HP_W / 2, HP_H / 2]) as [number, number];
         const tag = { x: head.x, y: head.y - (px[1] * zoom) / 2, w: px[0] * zoom, h: px[1] * zoom };
-        if (hud.bar.visible) bars.push({ move: hud.bar.userData.move as BarMove, tag, spots: barSpots(head, onScreen(g, ...rimOf(g, turn)), px, [HP_W / 2, HP_H / 2], zoom, HUD_GAP) });
+        if (hud.bar.visible) bars.push({ move: hud.bar.userData.move as BarMove, tag, spots: barSpots(head, onScreen(g, ...rimOf(g, turn)), px, size, zoom, ink.skin ? 0 : HUD_GAP) });
         else others.push(tag);
       } else if ((g.userData.pick as Pick).kind === "token") {
         // 只护住图案正中三成：边上被压住一点照样认得出，不为它挪。
@@ -1331,7 +1487,7 @@ class Board3D {
       if (!g.userData.hud || at.x < b.x || at.x > b.x + b.w || at.z < b.y || at.z > b.y + b.h) return [];
       const scale = g.scale.x;
       const wide = (g.userData.size as [number, number])[0] * scale;
-      return [{ z: at.z - (b.y + b.h / 2), y: at.y + (g.userData.head as number) * scale, label: (cell: number) => LABEL_H * lifeZoom(cell * wide) }];
+      return [{ z: at.z - (b.y + b.h / 2), y: at.y + (g.userData.head as number) * scale, label: (cell: number) => (ink.skin ? PLATE_H : LABEL_H) * lifeZoom(cell * wide) }];
     });
   }
 
@@ -1405,14 +1561,25 @@ class Board3D {
     return this.viewHeight / (2 * this.tan * px);
   }
 
+  /**
+   * 放整张时一格不到 tiny 像素，就改成一格 read 像素、只取一块。
+   * 指挥舱在手机上是竖着一长条，横着放下整张只占中间一截：按高度放满，左右出屏的拖着看。
+   */
+  private get cells() {
+    if (!ink.skin || this.viewHeight * this.camera.aspect > NARROW) return { tiny: TINY_CELL, read: READ_CELL };
+    const { distance } = frameMap(0, mapBounds(this.map!).h, this.tan, this.aspect, this.baseTop, this.viewHeight, [], this.bottomInset);
+    const read = Math.min(PHONE_CELL, Math.max(READ_CELL, this.viewHeight / (2 * this.tan * distance)));
+    return { tiny: read * 0.9, read };
+  }
+
   /** 默认镜头框住哪一块、顶上留多少像素：平常是整张图、只让出状态条，待选区开着时连它一起让；整张放进来看不清棋子的大图只取一块（frameMap 的 closeUp）。 */
   private shot() {
     const all = mapBounds(this.map!);
     // 裁不裁只看状态条最高时占的，状态条一高一矮、待选区一开一合时不在整张和一块之间来回跳。
-    const tiny = this.fitDistance(this.baseTop) > this.farFor(TINY_CELL);
+    const tiny = this.fitDistance(this.baseTop) > this.farFor(this.cells.tiny);
     const close = tiny && !this.whole && !this.spread;
     const top = spreadTop(this.panelTop, this.floor, this.spread) ?? shortTop(this.baseTop, this.panelTop, this.spread, close) ?? fitTop(this.baseTop, this.panelTop, (t) => 1 / this.fitDistance(t));
-    const room = roomAt(this.farFor(READ_CELL), this.tan, this.aspect, top, this.viewHeight, this.bottomInset);
+    const room = roomAt(this.farFor(this.cells.read), this.tan, this.aspect, top, this.viewHeight, this.bottomInset);
     const { home = [], homeRing = 0 } = this.latest.current;
     const pieces = around(home, homeRing, all, room.w, room.h);
     return { b: close ? closeUp(all, room.w, room.h, pieces) : all, pieces, top, tiny, close };
@@ -1440,7 +1607,7 @@ class Board3D {
   private setSpread(cells: { x: number; y: number }[]) {
     if (!this.map || this.viewHeight <= 1) return;
     // 放不放得下按待选区下面真正剩的地方算，和 2D 一样。
-    const room = roomAt(this.farFor(READ_CELL), this.tan, this.aspect, this.panelTop, this.viewHeight, this.bottomInset);
+    const room = roomAt(this.farFor(this.cells.read), this.tan, this.aspect, this.panelTop, this.viewHeight, this.bottomInset);
     const wide = spreads(cells, room.w, room.h);
     // 已经是整张、待选区或状态条的高矮又变了的，也重摆一次。
     const top = spreadTop(this.panelTop, this.floor, wide);
@@ -1636,8 +1803,10 @@ class Board3D {
       if (d.open || (!d.shut && d.health === null)) continue;
       const s = objectBadge(d.shut, d.health === null ? null : Math.max(0, d.health - d.damage), d.health ?? 0);
       s.position.set(d.cx, FLOOR + 0.62, d.cy);
+      s.userData.edges = d.edgeIds;
       this.doorBadgeLayer.add(s);
     }
+    this.warm();
   }
 
   setOverlay(map: MapDef, on: boolean) {
@@ -1671,6 +1840,9 @@ class Board3D {
     const colors = seatColors(this.box);
     // 同格叠放的棋子和 2D 一样缩小散开；选中环跟着用（setMarks）。
     this.stack = stackLayout(p.figures);
+    /** 每组几枚，倒下的也算：只剩一枚了编号还是它的。 */
+    const sizes = new Map<string, number>();
+    for (const f of p.figures) sizes.set(f.groupId, (sizes.get(f.groupId) ?? 0) + 1);
     for (const f of p.figures) {
       if (f.x === null || f.y === null) continue;
       const unit = p.units.get(f.unitDefId);
@@ -1699,8 +1871,15 @@ class Board3D {
       if (hud) {
         const inv = 1 / (st?.s ?? 1);
         const conds = f.conditions.map((c) => p.conditions.get(c)?.color ?? "#999999");
-        setHud(hud.tag, tagMaterial(figureNo(f, unit), colors[f.owner], conds, markerTotal(f.markers)), inv);
         const max = maxHealth(f, unit);
+        if (ink.skin) {
+          const no = (sizes.get(f.groupId) ?? 1) > 1 ? figureNo(f, unit) : "";
+          hud.bar.userData.plate = { hp: Math.max(0, max - f.damage), max, no, seat: colors[f.owner], conds, markers: markerTotal(f.markers) } satisfies Plate;
+          hud.bar.userData.inv = inv;
+          setPlate(hud.bar, Boolean(hud.bar.userData.hot));
+          continue;
+        }
+        setHud(hud.tag, tagMaterial(figureNo(f, unit), colors[f.owner], conds, markerTotal(f.markers)), inv);
         hud.bar.visible = max > 0;
         if (max > 0) setHud(hud.bar, hpBarMaterial(Math.max(0, max - f.damage), max), inv);
       }
@@ -1737,6 +1916,7 @@ class Board3D {
         this.pieceKeys.delete(id);
       }
     this.barsStale = true;
+    this.warm();
     this.updateZones();
     this.makeRoom(first);
   }
@@ -1784,7 +1964,12 @@ class Board3D {
       const tagSprite = hudSprite();
       tagSprite.center.set(0.5, 0);
       const bar = hudSprite();
-      bar.userData.move = { at: [...BAR_UP], to: BAR_UP } satisfies BarMove;
+      const up = ink.skin ? PLATE_UP : BAR_UP;
+      bar.userData.move = { at: [...up], to: up } satisfies BarMove;
+      if (ink.skin) {
+        tagSprite.visible = false;
+        tagSprite.userData.px = [0, 0];
+      }
       hud.add(tagSprite, bar);
       g.add(hud);
       g.userData.hud = { tag: tagSprite, bar };
@@ -1934,6 +2119,7 @@ class Board3D {
       ring.position.set(f.x + f.w / 2 + (st?.dx ?? 0), 0.065, f.y! + f.h / 2 + (st?.dy ?? 0));
       this.markLayer.add(ring);
     }
+    this.warm();
   }
 
   /**
@@ -1988,6 +2174,7 @@ class Board3D {
       ])
         dashes(this.choiceLayer, x1, y1, x2, y2, t, dash, gap, lift + 0.002, false, color);
     }
+    this.warm();
   }
 
   /** 逐枚放置已选的格子：和 2D 一样红色实线框加淡底，上面写第几枚。框比待选框略小，两种同时出现时都看得见。 */
@@ -2479,7 +2666,7 @@ class Board3D {
     const shown = this.pieceLayer.children.filter((g) => g.visible);
     const huds = shown.map((g) => g.userData.hud as Hud | undefined).filter((h) => h !== undefined);
     const badge =
-      this.ray.intersectObjects(huds.map((h) => h.tag), false)[0] ??
+      this.ray.intersectObjects(huds.filter((h) => h.tag.visible).map((h) => h.tag), false)[0] ??
       this.ray.intersectObjects(huds.filter((h) => h.bar.visible).map((h) => h.bar), false)[0] ??
       this.ray
         .intersectObjects(shown.flatMap((g) => (g.userData.mark as THREE.Group | undefined)?.children ?? []), false)
@@ -2659,6 +2846,7 @@ class Board3D {
     const key = named ? `${named.kind}:${named.id}` : "";
     if (this.pointed === key) return;
     this.pointed = key;
+    this.warm();
     if (!named) return this.latest.current.onPoint?.(null);
     const box = this.box.getBoundingClientRect();
     this.latest.current.onPoint?.({ ...named, x: at!.clientX - box.left, y: at!.clientY - box.top - 14 });

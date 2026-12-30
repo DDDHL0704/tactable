@@ -24,7 +24,8 @@ const acting = (over = {}, seat = "p2") => table({ activation: { groupId: "g", s
 test("自己行动：写是谁，再写点哪里", () => {
   const at = (d) => headlineOf(acting(), name, { ...idle, figure: "步兵 1", actionsLeft: 2, ...d });
   assert.deepEqual(at({ walk: true, hit: true }), { seat: "p2", mine: true, who: "轮到你：步兵 1", act: "点发光的格子移动，或点敌人开火" });
-  assert.equal(at({ peek: true }).act, "按移动走过去");
+  assert.equal(at({ peek: true }).act, "先点移动，再点要去的格子");
+  assert.equal(at({ peek: true, hit: true }).act, "点敌人开火，或先点移动");
   assert.equal(at({ hit: true }).act, "点敌人开火");
   assert.equal(at({ prompt: "点要攻击的目标", walk: true }).act, "点要攻击的目标");
   assert.equal(at({ actionsLeft: 0 }).act, "行动用完了");
@@ -49,6 +50,18 @@ test("对方在选：有说明就照说明写", () => {
   assert.equal(headlineOf(wait("选重装兵的落点"), name, idle).who, "等红方选重装兵的落点");
   assert.equal(headlineOf(wait(undefined), name, idle).who, "等红方选择");
   assert.equal(headlineOf(wait("选重装兵的落点"), name, { ...idle, figure: "步兵 1", actionsLeft: 2 }).act, "步兵 1 正在行动，还剩 2 个行动");
+});
+
+test("还没人行动：让这一方挑一个", () => {
+  const open = (you) => headlineOf(table({ you, action: { phase: "activation", activeSeat: you, available: [], actionsLeft: 0, movementPoints: 0 } }), name, idle);
+  assert.deepEqual(open("p2"), { seat: "p2", mine: true, who: "轮到你", act: "选一名英雄开始行动" });
+  assert.equal(open("p1").act, "选一组开始行动");
+});
+
+test("给谁挑上场的格子：写摆放谁", () => {
+  const picking = acting({ action: { phase: "activation", activeSeat: "p2", waitingFor: "p2", available: [], actionsLeft: 0, movementPoints: 0, choice: { optionCount: 2, id: "c", options: [] } } });
+  const line = headlineOf(picking, name, { ...idle, placing: "步兵", prompt: "选择步兵的部署格" });
+  assert.deepEqual([line.who, line.act], ["摆放 步兵", "点亮着的格子"]);
 });
 
 test("轮末、结局", () => {

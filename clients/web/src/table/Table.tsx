@@ -1597,6 +1597,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
       <AttachedCards view={view} pkg={pkg} group={gearOf} run={run} />
     </ul>
   );
+  // 指挥舱的详情装在一块机壳里，贴着那一方的队伍弹出来；手机上从底下升起，不用给地图让位。
+  const detailCard = details && (bridge ? <div className={`desk-detail ${selected?.owner ?? ""}`} data-cover={dock.narrow ? undefined : true}>{details.card}{gear}</div> : details.card);
   // 剧本任务要等有结局才能结算（后端会拒），没结局前不给这个入口；要提前收场由指挥官在侧栏“结束任务”里选结局。
   const openSettle =
     view.campaignId && view.campaignTaskStatus === "active" && (!live.story || live.story.result)
@@ -1700,7 +1702,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             // 待选要点的格子（落点、准星）、挑先动棋子时的候选，都没有时是正在交战的双方：被状态条、骰卡或详情盖住时地图让开，免得要先拖地图才看得见。
             // 都没有时是自己正在行动的棋子：缩放过地图的，刚激活时状态条多一行会压住它。
             // 选板块时指着的那块排在最前：板块按钮多，待选区会盖住半张图。
-            focus: broughtCells ? broughtCells : seekFocus ? seekMarks : hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceFocus.length ? choiceFocus : targetFocus ? targetFocus : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn && !coming ? moverFocus : (beatCells ?? fightCells ?? moverFocus ?? (acting && view.activation?.seat === view.you ? figureCells(acting) : undefined)),
+            focus: broughtCells ? broughtCells : seekFocus ? seekMarks : hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceFocus.length ? choiceFocus : targetFocus ? targetFocus : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn && !coming ? moverFocus : (beatCells ?? fightCells ?? moverFocus ?? (acting && ((bridge && details) || view.activation?.seat === view.you) ? figureCells(acting) : undefined)),
             focusSpan: seekFocus || hotTile.length || choiceCells.length || choiceFocus.length ? undefined : targetSpan,
             bring: broughtCells !== null,
             glide,
@@ -2063,9 +2065,11 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
           onShowResult={() => setWinSeen(null)}
           onPlan={() => setPlanning(true)}
           onAddGroup={() => setAdding((v) => !v)}
-          prompt={promptText && (
+          stop={bridge && promptText ? cancelPrompt : undefined}
+          aim={targeting ? "attack" : interacting ? "interact" : undefined}
+          prompt={bridge ? promptPicks : promptText && (
             <>
-              {!bridge && <b>{promptText}</b>}
+              <b>{promptText}</b>
               {promptPicks}
               <button className="hud-prompt-cancel" aria-keyshortcuts="Escape" onClick={cancelPrompt}>
                 取消
@@ -2125,7 +2129,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
         <BattleStrip battle={battle} look={{ view: live, pkg, units, tokenDefs, doors }} />
         {foeStep && beatOn && <FoeBeat step={foeStep} look={{ view: live, pkg, units, tokenDefs, doors }} follow={follow} />}
         {/* 掷骰结果和棋子、标记物、门的详情叠在地图右侧：都在地图上，视线不用跳到侧栏。 */}
-        <div className="board-dock" ref={dock.ref}>
+        <div className={bridge && details ? `board-dock ${selected?.owner === me ? "near" : "far"}` : "board-dock"} ref={dock.ref}>
           <div className="dice-slot">
             {!roster && (
               <DicePanel
@@ -2142,13 +2146,12 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
               />
             )}
           </div>
-          {details && !dock.narrow && (gear ? <div className="desk-detail">{details.card}{gear}</div> : details.card)}
+          {details && !dock.narrow && detailCard}
         </div>
         {/* 挂在 body 上，不跟着整桌的 inert 走，断线时先不摆。 */}
         {details && dock.narrow && connection === "online" && (
           <DetailSheet key={details.id} onClose={details.close}>
-            {details.card}
-            {gear && <div className="desk-detail">{gear}</div>}
+            {detailCard}
           </DetailSheet>
         )}
         {error ? (
@@ -2518,7 +2521,8 @@ function dockRect(el: HTMLElement | null) {
   const board = el?.parentElement;
   if (!el || !board) return null;
   const b = board.getBoundingClientRect();
-  const kids = [...el.children].map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+  // 带 data-cover 的另外量：它不一定靠着右下角。
+  const kids = [...el.children].filter((c) => !c.matches("[data-cover]")).map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
   if (!kids.length) return null;
   return { left: Math.round(Math.min(...kids.map((k) => k.left)) - b.left), top: Math.round(Math.min(...kids.map((k) => k.top)) - b.top) };
 }
@@ -2586,7 +2590,7 @@ function useDock() {
     if (!el?.parentElement) return;
     const update = () => {
       const r = dockRect(el);
-      const desk = [...el.parentElement!.querySelectorAll("[data-cover]")].map((c) => `${c.clientWidth}x${c.clientHeight}`);
+      const desk = [...el.parentElement!.querySelectorAll("[data-cover]")].map((c) => `${c.clientWidth}x${c.clientHeight}${el.contains(c) ? `@${Math.round(c.getBoundingClientRect().left)}` : ""}`);
       setKey([r ? `${r.left},${r.top}` : "", ...desk].join(" ").trim());
       setNarrow(el.parentElement!.clientWidth <= NARROW_BOARD);
       setShort(el.parentElement!.clientHeight <= SHORT_BOARD);
@@ -2706,6 +2710,8 @@ function StatusHud({
   onSwitchNext,
   onKit,
   prompt,
+  stop,
+  aim,
   onShowResult,
   onPlan,
   onAddGroup,
@@ -2771,7 +2777,11 @@ function StatusHud({
   /** 行动中换下一枚：剩一枚直接换，剩几枚先挑。 */
   onSwitchNext: () => void;
   /** 正在选目标、互动对象或落点：放在状态条第一行。 */
+  /** 指挥舱里只有候选的按钮：说明写在顶上那句，“取消”由底座摆。 */
   prompt?: ReactNode;
+  /** 指挥舱：正等着在图上点什么，按它就不点了。 */
+  stop?: () => void;
+  aim?: "attack" | "interact";
   /** 威胁值、胜利分、剩余行动、提前结束这一阶段、手动交棒这些修正收在“手动修正”里，平时只看数。 */
   manual: boolean;
   onManual: (open: boolean) => void;
@@ -2908,7 +2918,7 @@ function StatusHud({
     const asked = mapAsk?.id && !choiceOnStage && mapAsk.options?.some((o) => optionCell(mapAsk.kind, o)) ? unquoted(mapAsk.prompt ?? "").replace(/ 1，第 1\/1 枚/, "") || null : null;
     // 问话里点了名、还没上场的那枚：底座上放它的脸，知道在给谁挑地方。
     const placing = asked ? view.figures.find((f) => f.x === null && asked.includes(nameOf(f))) : undefined;
-    const line: Headline = seating ? { seat: null, mine: true, who: "选一个座位" } : headlineOf(view, name, { ...desk.doing, prompt: desk.doing.prompt ?? asked, figure: current ? nameOf(current) : null, actionsLeft });
+    const line: Headline = seating ? { seat: null, mine: true, who: "选一个座位" } : headlineOf(view, name, { ...desk.doing, prompt: desk.doing.prompt ?? asked, placing: placing && nameOf(placing), figure: current ? nameOf(current) : null, actionsLeft });
     const ourTurn = view.activation?.seat === view.you && view.you !== null;
     const face = (g: Group) => figureFace(units.get(g.unitDefId), view.figures.find((f) => g.figureIds.includes(f.id) && !f.defeated), view, pkg);
     // 底座上的人：正在行动的；还没人行动就是自己刚行动过的那位，再没有就取自己的第一个。
@@ -2925,13 +2935,19 @@ function StatusHud({
     );
     const idle = view.you === null ? null : choosing ? line.who : !ourTurn ? line.who : null;
     const acts: ActingProps = { view, pkg, units, run, onMove, onMovePeek, onAttack, onInteract, doorPick, onDoor, onSwitchNext };
+    const cancel = stop && <DeskKey kind="cancel" look="end" label="取消" on onClick={stop} />;
     // 底座里同一时间只有一件事：后一步顶掉前一步。带着人的（行动、选目标、答待选）左边的脸和血条不动。
     const [kind, body]: [string, ReactNode] = seating
       ? ["pick", freeSeats.map((s) => <DeskKey key={s} kind="end" label={`坐${name(s)}`} look={`go ${s}`} on onClick={() => onTakeSeat!(s)} />)]
       : desk.over
         ? ["pick", desk.over]
-        : prompt
-          ? ["ask", <div className="desk-ask">{prompt}</div>]
+        : stop
+          ? aim && ourTurn && current
+            ? // 主要靠点地图：大键不动，按着的那个亮着，候选缩成上面一行，“取消”占着“结束”的位置。
+              ["act", <DeskActs {...acts} figure={shown} idle={idle} aim={{ key: aim, picks: prompt, stop }} />]
+            : prompt
+              ? ["ask", <><div className="desk-ask">{prompt}</div>{cancel}</>]
+              : ["pick", cancel]
           : askMine
             ? ["ask", <div className="desk-ask">{panel}</div>]
             : deploying && !ended && !choosing
@@ -4136,7 +4152,7 @@ const DESK_KEYS = [
  * 底座右边：上排是行动小灯和按需出现的免费动作，下排四个大键固定不挪，结束隔在最右。
  * 不能点的变灰，点一下说原因；这枚棋子压根没有的（部署单位不能休息）留空。idle 是轮不到自己时的原因。
  */
-function DeskActs({ figure, idle, ...p }: ActingProps & { figure: Figure | undefined; idle: string | null }) {
+function DeskActs({ figure, idle, aim, ...p }: ActingProps & { figure: Figure | undefined; idle: string | null; /** 正在图上挑目标：哪个键按着、候选的按钮、怎么放下。 */ aim?: { key: "attack" | "interact"; picks: ReactNode; stop: () => void } }) {
   const { view, pkg, units, run, doorPick, onDoor, onSwitchNext } = p;
   const a = view.activation ? activationParts(p) : null;
   const face = figure && faceOf(units.get(figure.unitDefId), figure);
@@ -4145,7 +4161,7 @@ function DeskActs({ figure, idle, ...p }: ActingProps & { figure: Figure | undef
   const points = live ? (view.action?.movementPoints ?? 0) : 0;
   const notes = (type: (typeof DESK_KEYS)[number][0], on: boolean, sole?: string | null) => {
     const o = option(view, type);
-    if (type === "move") return points > 0 ? `剩 ${points} 点` : on && figure ? `最多 ${figure.speed ?? face?.speed} 格` : null;
+    if (type === "move") return points > 0 ? `还能走 ${points} 格` : on && figure ? `最多 ${figure.speed ?? face?.speed} 格` : null;
     if (type === "attack") return on && o?.targetIds?.length ? `${o.targetIds.length} 个目标` : null;
     if (type === "interact") return on ? (sole ?? null) : live && o?.reasonKind === "range" ? "附近没有" : null;
     return on && figure?.strain ? `疲劳 −${figure.strain}` : null;
@@ -4158,12 +4174,13 @@ function DeskActs({ figure, idle, ...p }: ActingProps & { figure: Figure | undef
     <>
       <div className="desk-top">
         {a && <DeskPips total={a.pips} left={a.actionsLeft} onSet={live && view.freeSetup ? a.setActions : undefined} />}
-        {points > 0 && a!.stuck && <span className="desk-stuck">{a!.stuck.slice(1)}</span>}
-        <span className="desk-free">
+        {points > 0 && a!.stuck && !aim && <span className="desk-stuck">{a!.stuck.slice(1)}</span>}
+        {aim && <span className="desk-free">{aim.picks}</span>}
+        <span className={aim ? "desk-free off" : "desk-free"}>
           {strainMove && (strainMove.enabled || a!.actionsLeft > 0) && (
             <WhyButton on={strainMove.enabled} reason={strainMove.enabled ? null : strainMove.title} title={strainMove.title} onClick={a!.handlers["action.strainMove"]}>
-              {strainMove.label}
-              {(view.action?.strainMoveUses ?? 0) > 0 && <small>{view.action!.strainMoveUses}/2</small>}
+              用疲劳多走
+              {strainMove.enabled && view.action?.strainMoveRemaining !== undefined && <small>还能补 {view.action.strainMoveRemaining} 点</small>}
             </WhyButton>
           )}
           {live &&
@@ -4193,11 +4210,13 @@ function DeskActs({ figure, idle, ...p }: ActingProps & { figure: Figure | undef
         {DESK_KEYS.map(([type, label]) => {
           const b = live ? a!.buttons.find((x) => x.type === type) : undefined;
           if (type === "rest" && !hero) return <span key={type} className="desk-key blank" />;
+          if (aim?.key === type) return <DeskKey key={type} kind={type} look="held" label={b?.label ?? label} note={notes(type, true)} on onClick={aim.stop} />;
           return <DeskKey key={type} kind={type} label={type === "move" ? label : (b?.label ?? label)} note={notes(type, Boolean(b?.enabled), b?.note)} on={Boolean(b?.enabled)} reason={b ? b.title : idle} title={b?.title} onClick={b ? a!.handlers[type] : () => {}} />;
         })}
       </div>
       <div className="desk-fin">
-        {more && (
+        {aim && <DeskKey kind="cancel" look="end" label="取消" on onClick={aim.stop} />}
+        {more && !aim && (
           <SwitchButton
             key={`${view.seq}:${a!.nexts[0].id}`}
             view={view}
@@ -4209,7 +4228,7 @@ function DeskActs({ figure, idle, ...p }: ActingProps & { figure: Figure | undef
             <b>换下一个</b>
           </SwitchButton>
         )}
-        <DeskKey kind="end" look={used && !more ? "ready" : ""} label="结束" title={ending?.title} on={Boolean(ending?.enabled)} reason={ending ? ending.title : idle} onClick={ending ? a!.handlers.endActivation : () => {}} />
+        {!aim && <DeskKey kind="end" look={used && !more ? "ready" : ""} label="结束" title={ending?.title} on={Boolean(ending?.enabled)} reason={ending ? ending.title : idle} onClick={ending ? a!.handlers.endActivation : () => {}} />}
       </div>
     </>
   );
