@@ -62,6 +62,8 @@ export type MapViewProps = {
   bottomInset?: number;
   /** 左右各给压在边上的小窗让出多少像素。只在整图取景时用。 */
   sideInset?: number;
+  /** 指挥舱：血条是一小格一小格的，剩几点只在指到、选中、打得到时写；一组只有一枚的不写编号。3D 自己看皮肤，不用传。 */
+  fine?: boolean;
   /**
    * 地图下沿被盖住的几块：右下角的骰卡和详情，左下角对方那一步的播报。measure 当场量，key 在要再让一次时变。
    * 要露出来的格子也避开它们。
@@ -825,9 +827,15 @@ export function MapView(props: MapViewProps) {
     const id = kind ? el!.getAttribute(`data-${kind}`)! : "";
     if (pointed.current === `${kind}:${id}`) return;
     pointed.current = `${kind}:${id}`;
+    if (props.fine) {
+      // 只给指着的那条挂个记号，由样式把点数亮出来，整张图不用重画。
+      const root = boxRef.current!;
+      root.querySelector("[data-over]")?.removeAttribute("data-over");
+      if (kind && kind !== "door") root.querySelector(kind === "figure" ? `[data-hp="${id}"]` : `[data-life="${id}"]`)?.setAttribute("data-over", "");
+    }
     if (!kind) return props.onPoint?.(null);
     const [at, box] = [el!.getBoundingClientRect(), boxRef.current!.getBoundingClientRect()];
-    props.onPoint?.({ kind, id, x: at.left + at.width / 2 - box.left, y: at.top - box.top });
+    props.onPoint?.({ kind, id, x: at.left + at.width / 2 - box.left, y: at.top - box.top - (props.fine ? 20 * view.k : 0) });
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
@@ -894,6 +902,10 @@ export function MapView(props: MapViewProps) {
 
   const dragging = drag.current && drag.current.kind !== "pan" ? drag.current.id : null;
   // 大单位先画，小棋子叠在上面也看得见、点得到；同格的小棋子按 stackLayout 散开。
+  // 指挥舱：现在能选来打的，血条上写出点数；一组只有一枚的不写编号。
+  const aimed = (x: number, y: number, tokenId?: string) => Boolean(props.marks?.some((m) => m.target && (m.tokenId ? m.tokenId === tokenId : !m.edges && m.x === x && m.y === y)));
+  const occupied = (f: Figure) => Array.from({ length: f.w * f.h }, (_, i) => ({ x: f.x! + (i % f.w), y: f.y! + Math.floor(i / f.w) }));
+  const lone = (f: Figure) => props.figures.filter((o) => o.groupId === f.groupId).length === 1;
   const byArea = useMemo(() => [...props.figures].sort((a, b) => b.w * b.h - a.w * a.h), [props.figures]);
   const stack = useMemo(() => stackLayout(props.figures), [props.figures]);
   const tokenPlace = useMemo(() => tokenLayout(props.tokens, props.figures), [props.tokens, props.figures]);
@@ -969,6 +981,7 @@ export function MapView(props: MapViewProps) {
               <FigureMark
                 key={f.id}
                 figure={f}
+                lone={props.fine && lone(f)}
                 unit={props.units.get(f.unitDefId)}
                 conditions={props.conditions}
                 activated={props.groupsActivated.has(f.groupId)}
@@ -981,17 +994,17 @@ export function MapView(props: MapViewProps) {
           )}
           {props.tokens.filter((t) => tokenPlace.get(t.id)?.top).map(tokenMark)}
           <g className="hp-bars">
-            {props.tokens.map((t) => t.health != null && <TokenLife key={t.id} token={t} faded={dragging === t.id} zoom={view.k} place={tokenPlace.get(t.id)} />)}
+            {props.tokens.map((t) => t.health != null && <TokenLife key={t.id} token={t} fine={props.fine && (aimed(t.x, t.y, t.id) ? "hot" : "cool")} faded={dragging === t.id} zoom={view.k} place={tokenPlace.get(t.id)} />)}
             {byArea.map((f) => {
               // 上限读补偿后的 figures[].health，没发时按单位定义。
               const health = maxHealth(f, props.units.get(f.unitDefId));
               return f.x === null || f.y === null || f.defeated || health <= 0 ? null : (
-                <HpBar key={f.id} figure={f} health={health} place={stack.get(f.id)} faded={dragging === f.id} zoom={view.k} />
+                <HpBar key={f.id} figure={f} health={health} fine={props.fine && (f.id === props.selectedId || props.inRange?.includes(f.id) || occupied(f).some((c) => aimed(c.x, c.y)) ? "hot" : "cool")} place={stack.get(f.id)} faded={dragging === f.id} zoom={view.k} />
               );
             })}
           </g>
           {props.regions && <Regions regions={props.regions} names />}
-          {props.doors && <DoorBadges doors={props.doors} zoom={view.k} />}
+          {props.doors && <DoorBadges doors={props.doors} zoom={view.k} fine={props.fine && ((d) => (props.marks?.some((m) => m.target && m.edges?.some((e) => d.edgeIds.includes(e))) ? "hot" : "cool"))} />}
           {/* 放门的位置压在棋子上面画：站在门边的棋子不挡点。 */}
           {props.doorPick && <DoorPick pick={props.doorPick} />}
           {props.bursts?.map((b) => (
@@ -1317,7 +1330,7 @@ export function DoorHits({ map }: { map: MapDef }) {
  * 门边常站着棋子，小牌压在棋子上面画，免得被挡住。
  * 开着的门不能攻击、锁也不起作用，不标。
  */
-function DoorBadges({ doors, zoom }: { doors: DoorObject[]; zoom: number }) {
+function DoorBadges({ doors, zoom, fine }: { doors: DoorObject[]; zoom: number; fine?: false | ((d: DoorObject) => Fine) }) {
   return (
     <g>
       {doors
@@ -1336,7 +1349,7 @@ function DoorBadges({ doors, zoom }: { doors: DoorObject[]; zoom: number }) {
               {/* 有锁时生命写在锁下面，两样都看得清。 */}
               {hp !== null && (
                 <g className="hp-bar">
-                  <LifeBar cx={0} y={d.shut ? 7 : -h / 2} w={34} hp={hp} max={d.health!} zoom={zoom} />
+                  {fine ? <FineBar cx={0} y={d.shut ? 9 : -3} w={34} hp={hp} max={d.health!} fine={fine(d)} thing /> : <LifeBar cx={0} y={d.shut ? 7 : -h / 2} w={34} hp={hp} max={d.health!} zoom={zoom} />}
                 </g>
               )}
             </g>
@@ -1715,6 +1728,8 @@ function octagon(cx: number, cy: number, radius: number): string {
 
 function FigureMark(p: {
   figure: Figure;
+  /** 一组就它一枚，不写编号。 */
+  lone?: boolean;
   unit: UnitDef | undefined;
   conditions: Map<string, ConditionDef>;
   activated: boolean;
@@ -1767,12 +1782,14 @@ function FigureMark(p: {
         </text>
       )}
       <Base className="figure-rim" fill="none" />
-      <g className="figure-no">
-        <circle cx={cx + r * 0.78} cy={cy - r * 0.78} r={7.5} />
-        <text x={cx + r * 0.78} y={cy - r * 0.78 + 3.2}>
-          {figureNo(f, p.unit)}
-        </text>
-      </g>
+      {!p.lone && (
+        <g className="figure-no">
+          <circle cx={cx + r * 0.78} cy={cy - r * 0.78} r={7.5} />
+          <text x={cx + r * 0.78} y={cy - r * 0.78 + 3.2}>
+            {figureNo(f, p.unit)}
+          </text>
+        </g>
+      )}
       {/* 负伤的英雄：底座外圈换成断开的虚线，左下角一个“伤”字，一眼看出已经翻到负伤面。 */}
       {f.flags.wounded && (
         <g className="wound-tag">
@@ -1832,11 +1849,34 @@ function LifeBar({ cx, y, w, hp, max, zoom }: { cx: number; y: number; w: number
   );
 }
 
+/** 指挥舱的血条：细细一条，一点一格，数得出剩几点。hot 时上面写“3/7”；cool 时字也在，指到了才亮（[data-over]）。thing 是门和物件。 */
+type Fine = "hot" | "cool";
+function FineBar({ cx, y, w, hp, max, fine, thing }: { cx: number; y: number; w: number; hp: number; max: number; fine: Fine; thing?: boolean }) {
+  const each = Math.ceil(max / 16);
+  const n = Math.ceil(max / each);
+  const step = (w - 2) / n;
+  const ratio = hp / max;
+  return (
+    <g className={["fine-bar", fine, thing && "thing"].filter(Boolean).join(" ")}>
+      <rect className="hp-bar-track" x={cx - w / 2} y={y} width={w} height={6} rx={1.5} />
+      <g className={ratio < 0.5 ? "hp-fill low" : "hp-fill"} style={{ ["--mix" as string]: `${Math.round((ratio * 2 - (ratio < 0.5 ? 0 : 1)) * 100)}%` }}>
+        {Array.from({ length: n }, (_, i) => {
+          const full = Math.min(1, Math.max(0, hp / each - i));
+          return full > 0 && <rect key={i} x={cx - w / 2 + 1.5 + i * step} y={y + 1.5} width={(step - 1) * full} height={3} />;
+        })}
+      </g>
+      <text x={cx} y={y - 3} fontSize={13}>
+        {hp}/{max}
+      </text>
+    </g>
+  );
+}
+
 // 地图缩得小时字跟着放大一点（屏幕上不小于约 8 像素，最多放到 12），条宽不变，不压到隔壁格的血条。
 const barFont = (zoom: number) => Math.min(12, Math.max(8, 8 / zoom));
 
 /** 标记物的生命条，贴在标记下沿，画在最上面一层。和棋子同格时标记缩在格角，条不跟着缩，摆在小图标靠格子中间的一侧。 */
-function TokenLife({ token, faded, zoom, place }: { token: Token; faded: boolean; zoom: number; place?: { dx: number; dy: number; s: number; top: boolean } }) {
+function TokenLife({ token, fine, faded, zoom, place }: { token: Token; fine?: Fine | false; faded: boolean; zoom: number; place?: { dx: number; dy: number; s: number; top: boolean } }) {
   const font = barFont(zoom);
   const x = (token.x + 0.5 + (place?.dx ?? 0)) * CELL;
   const y = (token.y + 0.5 + (place?.dy ?? 0)) * CELL;
@@ -1845,19 +1885,23 @@ function TokenLife({ token, faded, zoom, place }: { token: Token; faded: boolean
   const beside = place?.top ? (r + 1 + w / 2) * (place.dx < 0 ? 1 : -1) : 0;
   return (
     <g className={faded ? "hp-bar faded" : "hp-bar"} data-life={token.id}>
-      <LifeBar
-        cx={x + beside}
-        y={beside ? y - font / 2 - 1 : Math.min(y + r + 6, (token.y + 1) * CELL - font - 3)}
-        w={w}
-        hp={Math.max(0, token.health! - (token.damage ?? 0))}
-        max={token.health!}
-        zoom={zoom}
-      />
+      {fine ? (
+        <FineBar cx={x + beside} y={beside ? y - 3 : Math.min(y + r + 3, (token.y + 1) * CELL - 7)} w={w} hp={Math.max(0, token.health! - (token.damage ?? 0))} max={token.health!} fine={fine} thing />
+      ) : (
+        <LifeBar
+          cx={x + beside}
+          y={beside ? y - font / 2 - 1 : Math.min(y + r + 6, (token.y + 1) * CELL - font - 3)}
+          w={w}
+          hp={Math.max(0, token.health! - (token.damage ?? 0))}
+          max={token.health!}
+          zoom={zoom}
+        />
+      )}
     </g>
   );
 }
 
-function HpBar(p: { figure: Figure; health: number; place?: { dx: number; dy: number; s: number }; faded: boolean; zoom: number }) {
+function HpBar(p: { figure: Figure; health: number; fine?: Fine | false; place?: { dx: number; dy: number; s: number }; faded: boolean; zoom: number }) {
   const { figure: f, health, place, faded } = p;
   const w = f.w * CELL;
   const cx = f.x! * CELL + w / 2;
@@ -1867,7 +1911,11 @@ function HpBar(p: { figure: Figure; health: number; place?: { dx: number; dy: nu
   const transform = place ? `translate(${cx + place.dx * CELL} ${cy + place.dy * CELL}) scale(${place.s}) translate(${-cx} ${-cy})` : undefined;
   return (
     <g className={faded ? "hp-bar faded" : "hp-bar"} data-hp={f.id} transform={transform}>
-      <LifeBar cx={cx} y={y} w={Math.min(w - 8, 60)} hp={Math.max(0, health - f.damage)} max={health} zoom={p.zoom} />
+      {p.fine ? (
+        <FineBar cx={cx} y={f.y! * CELL - 4} w={Math.min(w - 8, 60)} hp={Math.max(0, health - f.damage)} max={health} fine={p.fine} />
+      ) : (
+        <LifeBar cx={cx} y={y} w={Math.min(w - 8, 60)} hp={Math.max(0, health - f.damage)} max={health} zoom={p.zoom} />
+      )}
     </g>
   );
 }

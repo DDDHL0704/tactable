@@ -68,6 +68,8 @@
 :root[data-skin="bridge"] {
   --dock-h: 158px;
   --side-w: 226px;
+  /* 手机上横在地图上下的那排队伍连边距多高，别处是 0。 */
+  --squad-h: 0px;
   --edge: 20px;
   --screen: inset 0 0 0 1px var(--glass-line);
   --key-face: linear-gradient(var(--key-hi), var(--key) 60%, #ddd5bb);
@@ -85,6 +87,7 @@
   :root[data-skin="bridge"] {
     --dock-h: 178px;
     --side-w: 0px;
+    --squad-h: 54px;
     --edge: 8px;
   }
 }
@@ -386,7 +389,12 @@
     overflow-x: auto;
     scrollbar-width: none;
   }
-  .desk-free .hud-effects {
+  .desk-free.off {
+    display: none;
+  }
+  .desk-free .hud-effects,
+  .desk-free .hud-prompt-group {
+    flex: none;
     flex-wrap: nowrap;
   }
   .desk-free button {
@@ -489,6 +497,12 @@
   .desk-key.attack:not(:disabled, [aria-disabled]) small {
     color: #ffe1da;
   }
+  /* 正在图上挑目标：这个键按下去没松，一圈亮边。 */
+  .desk-key.held {
+    transform: translateY(2px);
+    outline: 3px solid var(--lit);
+    outline-offset: 3px;
+  }
   .desk-key.end,
   .desk-key.next {
     --key-face: var(--plain-key);
@@ -562,9 +576,10 @@
     min-width: 220px;
   }
   .desk-body.deploy > .desk-key,
-  .desk-body.deploy > .why-box {
+  .desk-body.deploy > .why-box,
+  .desk-body.ask > .desk-key {
     flex: none;
-    width: 118px;
+    width: 104px;
   }
   .desk-pick {
     width: 128px;
@@ -836,9 +851,11 @@
     border-radius: 0;
     background: none;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 2px;
     text-align: left;
     white-space: normal;
+    overflow-wrap: anywhere;
     font-size: 13px;
     line-height: 1.45;
     color: #aab6b4;
@@ -949,15 +966,25 @@
     gap: 3px 10px;
     min-height: 54px;
   }
-  /* 有状态的也还是三行，四名英雄摞起来不顶到目标那块。 */
+  /* 状态跟在名字后面，不另起一行，四名英雄摞起来不顶到目标那块。 */
   .desk-mate .desk-ails {
+    flex: none;
+    max-width: 62%;
     flex-wrap: nowrap;
+    overflow: hidden;
   }
   .desk-mate .desk-ails i {
     padding: 0 5px;
     font-size: 11px;
     line-height: 16px;
     white-space: nowrap;
+  }
+  /* 同时有几样时各留第一个字，名字才写得下。 */
+  .desk-mate .desk-ails i[style]:not(:only-child) {
+    box-sizing: content-box;
+    width: 1em;
+    padding: 0 3px;
+    overflow: hidden;
   }
   .desk-mate > * {
     grid-column: 2;
@@ -1031,7 +1058,7 @@
   }
   .desk-mate-hp {
     display: flex;
-    gap: 5px;
+    gap: 9px;
     padding-right: 4px;
   }
   .desk-mate-hp > * {
@@ -1065,24 +1092,19 @@
   .desk-mate-more {
     display: flex;
     align-items: center;
-    gap: 10px;
+    justify-content: space-between;
     padding-right: 4px;
     font-size: 12px;
+    line-height: 1.25;
     color: #aab6b4;
-  }
-  .desk-mate-more:empty {
-    display: none;
-  }
-  .desk-mate-more > span:not(.desk-ails) {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
     white-space: nowrap;
   }
-  /* 英雄：血条后面跟着疲劳，一长一短。 */
-  .desk-mate-hp > .desk-num.strain {
-    order: 1;
-    flex: 0 0 34%;
+  .desk-mate-more b {
+    font: 700 14px/1 var(--font-num);
+    color: var(--lit);
+  }
+  .desk-mate-more .tired b {
+    color: var(--amber);
   }
   .desk-more {
     align-self: flex-start;
@@ -1232,19 +1254,45 @@
     justify-content: flex-end;
     align-items: stretch;
   }
-  .desk-detail,
-  .table.desk .board-dock > .inspector {
-    min-height: 0;
-    overflow-y: auto;
+  /* 看谁的详情就贴着谁那边的队伍，上下和队伍对齐；四边给机壳的外沿留 10px。 */
+  .table.desk .board-dock:is(.near, .far) {
+    width: 344px;
+    max-width: calc(100% - 2 * var(--side-w) - 4 * var(--edge));
+    /* 顶上那句说着下一步点哪里，不压它。 */
+    inset-block: max(var(--edge) + 58px, var(--hud-bottom, 0px) + 22px) calc(var(--dock-h) + 24px);
+  }
+  .table.desk .board-dock.near {
+    left: calc(var(--side-w) + 2 * var(--edge));
+    right: auto;
+  }
+  .table.desk .board-dock.far {
+    justify-content: flex-start;
   }
   .desk-detail {
+    min-height: 0;
+    max-height: 430px;
+    overflow-y: auto;
+    scrollbar-width: thin;
     border-radius: var(--radius-l);
-    background: var(--float-bg);
-    box-shadow: var(--float-shadow);
+    background: linear-gradient(#141f23, var(--glass));
+    box-shadow: var(--shell), 0 20px 44px rgba(0, 0, 0, 0.6);
+    animation: desk-detail 0.16s ease-out;
+  }
+  @keyframes desk-detail {
+    from {
+      opacity: 0;
+      translate: 0 8px;
+    }
   }
   .desk-detail > .inspector {
     width: 100%;
+    background: none;
     box-shadow: none;
+    animation: none;
+  }
+  .detail-sheet .desk-detail {
+    max-height: none;
+    animation: sheet-up 0.18s ease-out;
   }
   .desk-gear {
     margin: 0;
@@ -1290,6 +1338,16 @@
   }
   .hp-fill.low {
     fill: color-mix(in srgb, var(--hp-mid) var(--mix), var(--hp-low));
+  }
+  .fine-bar.thing .hp-fill {
+    fill: var(--sky);
+  }
+  /* 剩几点平时不写，免得满图都是数字。 */
+  .fine-bar.cool > text {
+    display: none;
+  }
+  [data-over] > .fine-bar > text {
+    display: inline;
   }
 
   /* 窗口小一些：人和血条收窄，键照旧四个。 */
@@ -1355,9 +1413,8 @@
     .desk-cards {
       padding: 3px 8px;
     }
-    .desk-mate-more {
-      gap: 6px;
-      font-size: 11px;
+    .desk-mate-more b {
+      font-size: 13px;
     }
     .desk-mate .desk-ails {
       gap: 2px;
@@ -1395,8 +1452,8 @@
     .table.desk:has(.desk-squad.near .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate) .desk-squad.near {
       max-height: calc(100% - var(--dock-h) - var(--edge) - 154px);
     }
-    /* 五个人在矮窗口里：没带状态的不写速度和经验，点开详情里有。 */
-    .table.desk:has(.desk-squad.near .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate) .desk-squad.near .desk-mate-more:not(:has(.desk-ails i)) {
+    /* 五个人在矮窗口里：只有正在行动的写疲劳、速度和经验，别人的点开详情里有。 */
+    .table.desk:has(.desk-squad.near .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate) .desk-squad.near .desk-mate:not(.now) .desk-mate-more {
       display: none;
     }
   }
@@ -1503,12 +1560,11 @@
     }
     .desk-mate-name,
     .desk-mate-more,
-    .desk-mate-hp > .strain,
     .desk-mate-hp .desk-num > b {
       display: none;
     }
     .desk-mate-hp {
-      gap: 2px;
+      gap: 4px;
       padding: 0;
     }
     .desk-mate-hp > button {
@@ -1649,6 +1705,10 @@
       grid-template-columns: 1fr;
       gap: 1px;
     }
+    .desk-fin > .desk-key.next b {
+      font-size: 12px;
+      white-space: nowrap;
+    }
     .desk-body.pick {
       height: 158px;
       justify-content: safe center;
@@ -1677,10 +1737,14 @@
       max-width: calc(100% - 16px);
     }
     .table.desk .foe-beat {
-      bottom: calc(var(--dock-h) + 72px);
-      max-width: calc(100% - 16px);
+      inset: auto 8px calc(var(--dock-h) + 72px);
+      width: fit-content;
+      max-width: none;
+      margin-inline: auto;
+      translate: none;
     }
-    .table.desk .board-dock {
+    .table.desk .board-dock,
+    .table.desk .board-dock:is(.near, .far) {
       inset: auto 8px calc(var(--dock-h) + 72px);
       width: auto;
       max-width: none;
@@ -1695,7 +1759,9 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .desk-key.ready:not(:disabled, [aria-disabled]) {
+    .desk-key.ready:not(:disabled, [aria-disabled]),
+    .desk-detail,
+    .detail-sheet .desk-detail {
       animation: none;
     }
   }

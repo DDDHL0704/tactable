@@ -41,7 +41,7 @@ export function awaitingMe(view: TableView): string | null {
  * 状态条打头的一句：现在等谁、等他做什么。开场状态条自己写，轮末结算时谁都不用动，返回 null。
  * mine 是等我。旁观者两边都按“等某方”写。
  */
-export function leadOf(view: TableView, name: (s: Seat) => string): { who: Seat; mine: boolean; text: string } | null {
+export function leadOf(view: TableView, name: (s: Seat) => string): { who: Seat; mine: boolean; text: string; /** 还没人行动，等这一方挑一组。 */ start?: boolean } | null {
   if (view.campaignTaskStatus === "settled" || view.story?.result || view.skirmishResult) return null;
   const choice = view.action?.choice;
   const lead = (who: Seat | null | undefined, mine: string, theirs: string) => (who ? { who, mine: who === view.you, text: who === view.you ? mine : `等${name(who)}${theirs}` } : null);
@@ -53,5 +53,6 @@ export function leadOf(view: TableView, name: (s: Seat) => string): { who: Seat;
   if (view.action?.phase === "status") return lead(view.action.activeSeat, "轮到你", "进入下一回合");
   if (view.activation) return lead(view.activation.seat, "轮到你", "行动");
   if (!view.figures.some((f) => f.x !== null && !f.defeated)) return null;
-  return lead(whoseTurn(view), "轮到你激活", "激活");
+  const start = lead(whoseTurn(view), "轮到你激活", "激活");
+  return start && { ...start, start: true };
 }

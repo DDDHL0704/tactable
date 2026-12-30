@@ -17,6 +17,8 @@ export type Doing = {
   figure: string | null;
   /** 选目标、挑落点这类要在图上点的，原话写在第二行。 */
   prompt: string | null;
+  /** 正等我给谁挑上场的格子。 */
+  placing?: string;
   /** 手里有移动点，亮着的格子点了就走。 */
   walk: boolean;
   /** 还没花行动，淡淡标出来的是花了以后能走到的。 */
@@ -29,7 +31,7 @@ export type Doing = {
 const actLine = (d: Doing) => {
   if (d.prompt) return d.prompt;
   if (d.walk) return d.hit ? "点发光的格子移动，或点敌人开火" : "点发光的格子移动";
-  if (d.peek) return d.hit ? "按移动走过去，或点敌人开火" : "按移动走过去";
+  if (d.peek) return d.hit ? "点敌人开火，或先点移动" : "先点移动，再点要去的格子";
   if (d.hit) return "点敌人开火";
   return d.actionsLeft > 0 ? undefined : "行动用完了";
 };
@@ -53,6 +55,7 @@ export function headlineOf(view: TableView, name: (s: Seat) => string, doing: Do
     const p = choice.id ? choice.placement : null;
     // 问话里本来就写着第几枚的，照原话；没有问话才自己数。
     const nth = p && p.total > 1 ? `${p.figureLabel}，第 ${p.selectedCells.length + 1}/${p.total} 个` : undefined;
+    if (lead.mine && doing.placing) return { seat: lead.who, mine: true, who: `摆放 ${doing.placing}`, act: "点亮着的格子" };
     return { seat: lead.who, mine: lead.mine, who: lead.text, act: lead.mine ? (doing.prompt ?? nth) : theirs(doing) };
   }
   if (view.story?.result) return { seat: null, mine: false, who: "任务结束" };
@@ -62,6 +65,7 @@ export function headlineOf(view: TableView, name: (s: Seat) => string, doing: Do
     if (lead.mine) return { seat: lead.who, mine: true, who: doing.figure ? `轮到你：${doing.figure}` : "轮到你", act: doing.figure || doing.prompt ? actLine(doing) : "选下一个行动的" };
     return { seat: lead.who, mine: false, who: lead.text, act: theirs(doing) };
   }
+  if (lead?.start && lead.mine) return { seat: lead.who, mine: true, who: "轮到你", act: doing.prompt ?? (you === "p1" ? "选一组开始行动" : "选一名英雄开始行动") };
   if (lead) return { seat: lead.who, mine: lead.mine, who: lead.text, act: lead.mine ? (doing.prompt ?? undefined) : undefined };
   // 还没人上图时没有轮次可说；上了图又谁都不能激活，就是这一轮走完了。
   return view.figures.some((f) => f.x !== null && !f.defeated) ? { seat: you, mine: you === "p1", who: "本轮都激活完了" } : { seat: null, mine: false, who: "准备开局" };
