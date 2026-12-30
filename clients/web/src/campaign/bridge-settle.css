@@ -116,8 +116,8 @@
     align-content: center;
     align-items: center;
     justify-content: center;
-    gap: 18px 24px;
-    padding: 4px 14px 22px;
+    gap: 12px 24px;
+    padding: 2px 14px 14px;
   }
   .fin-pays ul {
     display: flex;
@@ -223,16 +223,25 @@
   }
   .fin-face {
     display: block;
-    height: 156px;
+    height: 144px;
     width: auto;
     border-radius: 7px;
     box-shadow: 0 0 0 2px var(--cut), 0 10px 20px rgba(0, 0, 0, 0.6);
   }
   /* 还没定拿哪张：候选缩小了排开，看得见是哪几张就行。 */
+  .fin-card {
+    display: block;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    cursor: zoom-in;
+  }
   .fin-faces.many {
     flex-wrap: wrap;
     justify-content: center;
-    max-width: 330px;
+    max-width: 480px;
   }
   .fin-faces.many .fin-face {
     height: 98px;
@@ -403,6 +412,27 @@
   :is(.fin-who, .fin-take).on {
     transform: scale(1.06);
   }
+  /* 牌的中文：候选多了要滚的时候也一直露在最下面。 */
+  .fin-read {
+    position: sticky;
+    bottom: 0;
+    width: fit-content;
+    max-width: 48em;
+    max-height: 140px;
+    margin: 20px auto 0;
+    padding: 9px 16px 11px;
+    overflow: hidden auto;
+    font-size: 15px;
+    line-height: 1.6;
+    border-radius: 6px;
+    background: #101c21;
+    box-shadow: 0 0 0 1px var(--line-2), 0 -8px 22px rgba(0, 0, 0, 0.45);
+    animation: fin-in 0.18s ease-out;
+  }
+  .fin-read p {
+    margin: 0;
+    color: var(--text-2);
+  }
   .fin-pick.sent :is(.fin-who, .fin-take):not(.on) {
     opacity: 0.35;
   }
@@ -500,7 +530,7 @@
 
   @media (max-height: 720px) and (min-width: 641px) {
     .fin-head {
-      padding-bottom: 16px;
+      padding-bottom: 12px;
     }
     .fin-head h1 {
       font-size: 46px;
@@ -515,7 +545,17 @@
       font-size: 50px;
     }
     .fin-face {
-      height: 122px;
+      height: 104px;
+    }
+    .fin-side h2 {
+      padding-block: 10px 2px;
+    }
+    .fin-pays {
+      gap: 8px 22px;
+      padding-bottom: 10px;
+    }
+    .fin-notes {
+      margin-bottom: 10px;
     }
     .fin-unit {
       width: 100px;
@@ -525,7 +565,7 @@
       width: 96px;
     }
     .fin-heroes .fin-unit {
-      height: 100px;
+      height: 92px;
     }
     .fin-prize .fin-face,
     .fin-take .fin-face {
@@ -615,7 +655,45 @@
       font-size: 26px;
     }
     .fin .fin-pick {
-      padding: 14px 12px 20px;
+      padding: 14px 12px 16px;
+    }
+    .fin-read {
+      width: auto;
+      max-height: 150px;
+      margin-top: 14px;
+      padding-inline: 12px;
+    }
+    /* 奖励给谁：牌的中文挨在牌右边，不压着下面的英雄。 */
+    .fin-pick.whom {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 0 12px;
+    }
+    .whom > p {
+      grid-area: 1 / 1 / 2 / -1;
+    }
+    .whom > div {
+      display: contents;
+    }
+    .whom .fin-prize {
+      grid-area: 2 / 1 / 3 / -1;
+      margin-bottom: 14px;
+    }
+    .whom:has(.fin-read) .fin-prize {
+      grid-area: 2 / 1 / 3 / 3;
+    }
+    .whom .fin-read {
+      grid-area: 2 / 3 / 3 / -1;
+      position: static;
+      align-self: start;
+      max-height: 128px;
+      margin: 0;
+    }
+    .whom .fin-who {
+      grid-column: span 3;
+      justify-self: center;
+      width: 100%;
+      margin-bottom: 16px;
     }
     .fin-pick > p {
       margin-bottom: 10px;
@@ -641,6 +719,9 @@
     }
     .fin-take .fin-face {
       height: 208px;
+    }
+    :is(.fin-who, .fin-take):is(:hover:not(:disabled), .on) {
+      transform: none;
     }
     .fin-who {
       width: calc(50% - 12px);

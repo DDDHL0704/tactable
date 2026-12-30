@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { assetUrl } from "../api/rest";
 import { otherSeat, type CardDef, type Seat, type UnitDef } from "../api/types";
 import { Key } from "../table/BridgeStage";
 import { zhName } from "../table/labels";
 import { reducedMotion } from "../table/moments";
+import { useCardLook } from "./cardLook";
 import { extraNotes, type PayRow } from "./payout";
 import { sideName, storyZh, type MissionResult, type RewardCalculation, type Storybook } from "./story";
 import { Paras, sidesFor, toBody, useConfirm, useEsc, type RewardLines } from "./StoryParts";
@@ -17,7 +18,7 @@ export type HeroEnd = { id: string; name: string; image?: string | null; fate: s
 /** 轮到自己定的奖励待选：问句、候选，和正在分的是什么。 */
 export type RewardPick = { prompt: string; options: { id: string; label: string }[]; prize: { cardId: string } | { amount: string; label: string } | null; sending: boolean; onPick: (id: string) => void };
 
-type Look = { cards: Map<string, CardDef>; units: Map<string, UnitDef>; heroes: HeroEnd[] };
+type Look = { cards: Map<string, CardDef>; units: Map<string, UnitDef>; heroes: HeroEnd[]; peek: ReturnType<typeof useCardLook>["look"] };
 
 /** 数目从 0 跳到位，跳一次就停。 */
 function Tally({ text }: { text: string }) {
@@ -65,7 +66,19 @@ function To({ ids, heroes }: { ids: string[]; heroes: HeroEnd[] }) {
 
 function Card({ card, id }: { card?: CardDef; id: string }) {
   const name = card ? zhName(card) : id;
-  return card?.image ? <img className="fin-face" src={assetUrl(card.image)} alt={name} title={card.textZh?.trim() || undefined} draggable={false} /> : <b className="fin-face plain">{name}</b>;
+  return card?.image ? <img className="fin-face" src={assetUrl(card.image)} alt={name} draggable={false} /> : <b className="fin-face plain">{name}</b>;
+}
+
+/** 摆着看的牌：指着或点一下出大图和中文。at 在这一屏里不重样。 */
+function Seen({ id, at, look }: { id: string; at: string; look: Look }) {
+  const card = look.cards.get(id);
+  return card ? (
+    <button type="button" className="fin-card" {...look.peek(at, card)}>
+      <Card id={id} card={card} />
+    </button>
+  ) : (
+    <Card id={id} />
+  );
 }
 
 /** 一笔所得：数目、牌或者单位，下面写是什么、给谁。 */
@@ -78,7 +91,7 @@ function Pay({ row: r, look, waitingFor }: { row: PayRow; look: Look; waitingFor
       <li className={cls}>
         <div className={r.cardIds.length > 2 ? "fin-faces many" : "fin-faces"}>
           {r.cardIds.map((id) => (
-            <Card key={id} id={id} card={look.cards.get(id)} />
+            <Seen key={id} id={id} at={`${r.id}:${id}`} look={look} />
           ))}
           {(r.count ?? 1) > 1 && <em>×{r.count}</em>}
         </div>
@@ -173,19 +186,22 @@ function share(pay: Record<Seat, PayRow[]> | null, seat: Seat): string {
   return pay && size(pay[seat]) > size(pay[otherSeat(seat)]) + 2 ? "1.5fr" : "1fr";
 }
 
-/** 分奖励：正在分的摆左边，候选摆右边，点谁就给谁。现在领还是延后这类没有图的在底下当键。 */
-function Pick({ pick, look }: { pick: RewardPick; look: Look }) {
-  const [taken, setTaken] = useState<string | null>(null);
+const isFace = (o: { id: string }) => o.id.startsWith("card:") || o.id.startsWith("hero:");
+
+/** 分奖励：正在分的摆左边，候选摆右边。发出去收不回来，所以点只是选中，底座上的键才交。现在领还是延后这类没有图的直接在底座上当键。 */
+function Pick({ pick, chosen, onChoose, look }: { pick: RewardPick; chosen: string | null; onChoose: (id: string) => void; look: Look }) {
   const { prize } = pick;
-  const faces = pick.options.filter((o) => o.id.startsWith("card:") || o.id.startsWith("hero:"));
+  const faces = pick.options.filter(isFace);
+  // 牌面多半是英文，正在分的、选中的那张把中文写在下面。
+  const reading = look.cards.get(prize && "cardId" in prize ? prize.cardId : chosen?.startsWith("card:") ? chosen.slice(5) : "");
   return (
-    <div className={["bt-screen fin-pick", pick.sending && "sent"].filter(Boolean).join(" ")}>
+    <div className={["bt-screen fin-pick", faces[0]?.id.startsWith("hero:") && "whom", pick.sending && "sent"].filter(Boolean).join(" ")}>
       <p>{prize && faces.length > 0 ? "奖励给谁" : pick.prompt}</p>
       <div>
         {prize && (
           <div className={faces.length ? "fin-prize" : "fin-prize alone"}>
             {"cardId" in prize ? (
-              <Card id={prize.cardId} card={look.cards.get(prize.cardId)} />
+              <Seen id={prize.cardId} at={`prize:${prize.cardId}`} look={look} />
             ) : (
               <div className="fin-pay">
                 <Tally text={prize.amount} />
@@ -198,7 +214,7 @@ function Pick({ pick, look }: { pick: RewardPick; look: Look }) {
           const [kind, id] = [o.id.slice(0, 4), o.id.slice(5)];
           const hero = kind === "hero" ? look.heroes.find((h) => h.id === id) : undefined;
           return (
-            <button key={o.id} type="button" className={[kind === "hero" ? "fin-who" : "fin-take", taken === o.id && "on"].filter(Boolean).join(" ")} disabled={pick.sending} onClick={() => (setTaken(o.id), pick.onPick(o.id))}>
+            <button key={o.id} type="button" className={[kind === "hero" ? "fin-who" : "fin-take", chosen === o.id && "on"].filter(Boolean).join(" ")} aria-pressed={chosen === o.id} disabled={pick.sending} onClick={() => onChoose(o.id)}>
               {kind === "hero" ? (
                 <>
                   <Portrait name={o.label} image={hero?.image} />
@@ -211,6 +227,12 @@ function Pick({ pick, look }: { pick: RewardPick; look: Look }) {
           );
         })}
       </div>
+      {reading?.textZh?.trim() && (
+        <aside className="fin-read">
+          <strong>{zhName(reading)}</strong>
+          <p>{reading.textZh.trim()}</p>
+        </aside>
+      )}
     </div>
   );
 }
@@ -256,7 +278,12 @@ export function BridgeEnd(props: {
     if (!box.current?.contains(document.activeElement)) box.current?.focus({ preventScroll: true });
   }, []);
   useEsc(() => (open ? setOpen(null) : onClose()));
-  const look = useMemo(() => ({ cards, units, heroes }), [cards, units, heroes]);
+  const { look: peek, layer } = useCardLook(seat ?? "p2");
+  const look: Look = { cards, units, heroes, peek };
+  // 选中的跟着这一问走，换了下一问就作废。
+  const asked = pick ? pick.prompt + pick.options.map((o) => o.id).join() : "";
+  const [chosen, setChosen] = useState<{ asked: string; id: string } | null>(null);
+  const taken = pick?.options.find((o) => chosen?.asked === asked && o.id === chosen.id);
 
   const w = result.winner;
   const [near, far] = sidesFor(seat);
@@ -267,7 +294,6 @@ export function BridgeEnd(props: {
   const tale = [story, epilogue !== story ? epilogue : "", result.after ? storyZh(result.after) : ""].filter((t) => t.trim());
   const listed = pay ? [...pay.p1, ...pay.p2].flatMap((r) => r.cardIds ?? []).map((id) => zhName(cards.get(id) ?? { name: id })) : [];
   const notes = settled || pick ? [] : extraNotes(props.notes ?? [], listed);
-  const loose = pick?.options.filter((o) => !o.id.startsWith("card:") && !o.id.startsWith("hero:")) ?? [];
   const fold = (what: "math" | "tale", name: string) => (
     <button type="button" className="bt-switch" aria-expanded={open === what} onClick={() => setOpen(open === what ? null : what)}>
       {name}
@@ -289,11 +315,24 @@ export function BridgeEnd(props: {
       </Key>
     );
   } else if (pick) {
-    keys = loose.map((o) => (
-      <Key key={o.id} tone={o.id === "accept" ? "go" : undefined} disabled={pick.sending} onClick={() => pick.onPick(o.id)}>
-        {o.label}
-      </Key>
-    ));
+    const face = pick.options.find(isFace);
+    const hero = face?.id.startsWith("hero:");
+    keys = (
+      <>
+        {face && (
+          <Key tone="go" disabled={pick.sending || !taken} onClick={() => pick.onPick(taken!.id)}>
+            {taken ? (hero ? `给${taken.label}` : `拿「${taken.label}」`) : hero ? "先选一名英雄" : "先选一张牌"}
+          </Key>
+        )}
+        {pick.options
+          .filter((o) => !isFace(o))
+          .map((o) => (
+            <Key key={o.id} tone={o.id === "accept" ? "go" : undefined} disabled={pick.sending} onClick={() => pick.onPick(o.id)}>
+              {o.label}
+            </Key>
+          ))}
+      </>
+    );
   } else if (!seat) {
     keys = <Key onClick={onClose}>看看桌面</Key>;
   } else if (onConfirm) {
@@ -365,7 +404,7 @@ export function BridgeEnd(props: {
                 )}
               </div>
             ) : pick ? (
-              <Pick key={pick.prompt + pick.options.map((o) => o.id).join()} pick={pick} look={look} />
+              <Pick key={asked} pick={pick} chosen={taken?.id ?? null} onChoose={(id) => setChosen({ asked, id })} look={look} />
             ) : (
               <div className="fin-sides" style={{ "--near": share(pay, near), "--far": share(pay, far) } as CSSProperties}>
                 {[near, far].map((s) => (
@@ -400,6 +439,7 @@ export function BridgeEnd(props: {
           </div>
         </div>
       </section>
+      {layer}
     </div>,
   );
 }
