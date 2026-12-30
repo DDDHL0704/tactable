@@ -58,6 +58,10 @@ export type MapViewProps = {
   topInset?: number;
   /** 状态条本身（不含提示行、待选区）的下沿，像素。整图适配时地图放在它下面；没给就按一行估。 */
   hudSpace?: number;
+  /** 底下被底座常占的高度（像素）：整图落在它上面。底座临时长高的那一截走 dock。 */
+  bottomInset?: number;
+  /** 左右各给压在边上的小窗让出多少像素。只在整图取景时用。 */
+  sideInset?: number;
   /**
    * 地图下沿被盖住的几块：右下角的骰卡和详情，左下角对方那一步的播报。measure 当场量，key 在要再让一次时变。
    * 要露出来的格子也避开它们。
@@ -142,8 +146,8 @@ export type MapViewProps = {
 
 /** tag：直接写在这片格子角上的短字（困难地形），有它的用琥珀色实线描边。 */
 export type MapHint = { key: string; text: string; cells?: [number, number][]; edgeId?: string; tag?: string };
-/** pick：点一下就走过去或选中的格子，画得比只看范围的醒目。cost 小于 0 是服务器没给花费，不写数字。strain：要补几点疲劳才走得到。 */
-export type MapCell = ReachCell & { pick?: boolean; strain?: number };
+/** pick：点一下就走过去或选中的格子，画得比只看范围的醒目。cost 小于 0 是服务器没给花费，不写数字。strain：要补几点疲劳才走得到。faint：还没花行动，只是先看看能走到哪。 */
+export type MapCell = ReachCell & { pick?: boolean; strain?: number; faint?: boolean };
 
 type Drag =
   | { kind: "pan"; startX: number; startY: number; tx: number; ty: number; moved: boolean; token?: string; door?: string; rotate?: string; slot?: string }
@@ -342,17 +346,18 @@ export function nudge(lo: number, hi: number, min: number, max: number) {
 
 /** 屏幕上的一个框：左、右、上、下。 */
 export type Frame = readonly [x0: number, x1: number, y0: number, y1: number];
-/** 盖在地图下沿的一块：从 top 一直盖到底，横着占 left 到 right。 */
-export type Cover = { left: number; right: number; top: number };
+/** 盖在地图上的一块：横着占 left 到 right，从 top 盖到 bottom；没写 bottom 就一直盖到底。 */
+export type Cover = { left: number; right: number; top: number; bottom?: number };
 type Screen = { width: number; height: number; top: number };
 
-const under = ([x0, x1, , y1]: Frame, covers: Cover[]) => covers.some((c) => x1 > c.left && x0 < c.right && y1 > c.top);
+const under = ([x0, x1, y0, y1]: Frame, covers: Cover[]) => covers.some((c) => x1 > c.left && x0 < c.right && y1 > c.top && y0 < (c.bottom ?? Infinity));
 const shifted = ([x0, x1, y0, y1]: Frame, dx: number, dy: number): Frame => [x0 + dx, x1 + dx, y0 + dy, y1 + dy];
 
 /**
  * 一批格子（屏幕上的外框）要挪多少才都看得见：先挪进可视区（顶上让出状态条），
  * 再避开盖着地图下沿的骰卡、详情和播报：每一块从旁边或上面让开，挑一共挪得最少的（审计第 6 条）。
  * 怎么都放不下时第三个数给出要缩到的比例（不小于 0.6），调用方缩完再算一次；缩到 0.6 也放不下就只管可视区。
+ * 压在角上的小窗（有 bottom 的）只在不用缩图时避开：外框大的一批格子几乎总会碰到角，为它缩图不值。
  */
 export function clearShift(box: Frame, size: Screen, covers: Cover[], pad = 8): [number, number, number] {
   const dx = nudge(box[0], box[1], pad, size.width - pad);
@@ -363,21 +368,29 @@ export function clearShift(box: Frame, size: Screen, covers: Cover[], pad = 8): 
   // 没被盖住的几块地方。没变窄、没变矮的那一边照可视区算，本来就比可视区大的不算放不下。
   const rooms = covers
     .reduce(
-      (all, c) => all.flatMap((r) => [{ ...r, bottom: Math.min(r.bottom, c.top) }, { ...r, right: Math.min(r.right, c.left) }, { ...r, left: Math.max(r.left, c.right) }]),
-      [{ left: 0, right: size.width, bottom: size.height }],
+      (all, c) =>
+        all.flatMap((r) => [
+          { ...r, bottom: Math.min(r.bottom, c.top) },
+          { ...r, right: Math.min(r.right, c.left) },
+          { ...r, left: Math.max(r.left, c.right) },
+          ...(c.bottom === undefined ? [] : [{ ...r, top: Math.max(r.top, c.bottom) }]),
+        ]),
+      [{ left: 0, right: size.width, top: size.top, bottom: size.height }],
     )
     .map((r) => ({
       ...r,
       scale: Math.min(
         r.left === 0 && r.right === size.width ? Infinity : (r.right - r.left - 2 * pad) / w,
-        r.bottom === size.height ? Infinity : (r.bottom - size.top - 2 * pad) / h,
+        r.bottom === size.height && r.top === size.top ? Infinity : (r.bottom - r.top - 2 * pad) / h,
       ),
     }));
   const moves = rooms
     .filter((r) => r.scale >= 1)
-    .map((r) => [nudge(at[0], at[1], r.left + pad, r.right - pad), nudge(at[2], at[3], size.top + pad, r.bottom - pad)])
+    .map((r) => [nudge(at[0], at[1], r.left + pad, r.right - pad), nudge(at[2], at[3], r.top + pad, r.bottom - pad)])
     .sort((a, b) => Math.abs(a[0]) + Math.abs(a[1]) - Math.abs(b[0]) - Math.abs(b[1]));
   if (moves.length) return [dx + moves[0][0], dy + moves[0][1], 1];
+  const low = covers.filter((c) => c.bottom === undefined);
+  if (low.length < covers.length) return clearShift(box, size, low, pad);
   const zoom = Math.max(...rooms.map((r) => r.scale));
   return [dx, dy, zoom >= 0.6 ? zoom : 1];
 }
@@ -464,6 +477,9 @@ export function MapView(props: MapViewProps) {
   // 状态条连同展开的待选区的下沿。适配时如果待选区正开着，整张图放到它下面（见下面按 topInset 重新适配那段）。
   const topInsetRef = useRef(0);
   topInsetRef.current = props.topInset ?? 0;
+  const [bottomInset, sideInset] = [props.bottomInset ?? 0, props.sideInset ?? 0];
+  const insets = useRef({ bottomInset, sideInset });
+  insets.current = { bottomInset, sideInset };
   const saveKey = props.viewKey ? `map-view:${props.viewKey}:${map.id}` : null;
   const saveRef = useRef(saveKey);
   saveRef.current = saveKey;
@@ -530,9 +546,12 @@ export function MapView(props: MapViewProps) {
     // grow：只在能放大一成以上、或地图有一截挪到画面外时才重新适配。force：玩家点了按钮，一定重摆。返回有没有动。
     const fit = (how?: "grow" | "force") => {
       if (userMoved.current) return false;
-      const { width, height } = box.getBoundingClientRect();
-      if (width === 0 || height === 0) return false;
+      const { width: full, height: tall } = box.getBoundingClientRect();
+      if (full === 0 || tall === 0) return false;
       const all = boundsRef.current;
+      // 底座常占的那一条、两边小窗让出来的都不算，图摆在剩下的中间。
+      const { bottomInset: taken, sideInset: side } = insets.current;
+      const [width, height] = [full - 2 * side, tall - taken];
       // 地图正上方浮着状态条（回合、轮到谁），整张图放在它下面，不被挡住。
       // 只露出几格的小图不放得太大，免得一格占半个屏幕。
       const scaleAt = (top: number) => Math.min(1.5, Math.min(width / (all.w * CELL), (height - top) / (all.h * CELL + 12)) * 0.92);
@@ -549,7 +568,7 @@ export function MapView(props: MapViewProps) {
       // 只取一块时，要看的棋子都还露着、也没被缩小，就不动。
       const shown = (c: { x: number; y: number }) => {
         const [x, y, s] = [now.tx + c.x * CELL * now.k, now.ty + c.y * CELL * now.k, CELL * now.k];
-        return x >= 0 && x + s <= width && y >= top && y + s <= height;
+        return x >= 0 && x + s <= full && y >= top && y + s <= height;
       };
       // 跟着对方看时没有要看的棋子，交给跟随；场上没有自己的棋子时照样重摆，不能当成都露着。
       const mine = home.filter((c) => within(b, c));
@@ -562,12 +581,12 @@ export function MapView(props: MapViewProps) {
       const mh = b.h * CELL + 12;
       const right = now.tx + (b.x + b.w) * CELL * now.k;
       const bottom = now.ty + (b.y + b.h) * CELL * now.k;
-      const cut = Math.max(-now.tx - b.x * CELL * now.k, top - now.ty - b.y * CELL * now.k, right - width, bottom - height) > (CELL * now.k) / 3;
+      const cut = Math.max(-now.tx - b.x * CELL * now.k, top - now.ty - b.y * CELL * now.k, right - full, bottom - height) > (CELL * now.k) / 3;
       if (!close && how === "grow" && !cut && k < now.k * 1.1) return false;
       // 只取一块时换个地方看是滑过去的，不然棋子走出画面那一下找不着北。
       const pan = close && framed.current.close && how === "grow" && !reducedMotion();
       framed.current = { y: b.y, tiny, close, top };
-      (pan ? glideTo : putView)({ k, tx: (width - mw * k) / 2 - b.x * CELL * k, ty: top + (height - top - mh * k) / 2 - b.y * CELL * k });
+      (pan ? glideTo : putView)({ k, tx: (full - mw * k) / 2 - b.x * CELL * k, ty: top + (height - top - mh * k) / 2 - b.y * CELL * k });
       setFits((n) => n + 1);
       return true;
     };
@@ -580,7 +599,7 @@ export function MapView(props: MapViewProps) {
   }, [map.id, bounds.x, bounds.y, bounds.w, bounds.h, saveKey]);
 
   // 状态条折行变高（窄屏激活时）：没手动动过地图就重新适配一次，整张图挪到它下面。
-  useEffect(() => void fitRef.current?.(), [hudSpace]);
+  useEffect(() => void fitRef.current?.(), [hudSpace, bottomInset, sideInset]);
   // 待选区展开后盖住了地图上沿：没手动动过地图就重新适配到它下面。收起时不放大回去，免得每个待选都让地图一缩一放；
   // 下次换阶段适配时再按当时的状态条摆。
   const topInset = props.topInset ?? 0;
@@ -642,9 +661,10 @@ export function MapView(props: MapViewProps) {
     const { width, height } = box.getBoundingClientRect();
     const below = topInset + 6;
     // 放不放得下按待选区下面真正剩的地方算，不然会以为放得下、其实压在它底下。
-    const wide = !props.glide && spreads(props.focusSpan ?? props.focus ?? [], (width * 0.92) / READ_CELL, ((height - below) * 0.92) / READ_CELL);
+    const room = height - bottomInset;
+    const wide = !props.glide && spreads(props.focusSpan ?? props.focus ?? [], (width * 0.92) / READ_CELL, ((room - below) * 0.92) / READ_CELL);
     // 已经是整张、待选区或状态条的高矮又变了的，也重摆一次。
-    const top = spreadTop(below, height, wide);
+    const top = spreadTop(below, room, wide);
     if (!props.bring && (wide !== spread.current || (top !== undefined && Math.abs(top - framed.current.top) > 1))) {
       spread.current = wide;
       // 重新取景后 fits 加一，这里会再跑一遍。
@@ -672,9 +692,9 @@ export function MapView(props: MapViewProps) {
     };
     if (props.glide || props.bring) {
       // 对方刚动过的地方：离边太近就让到里面来；一格不到 FOLLOW_CELL 像素（手机上的整图）就以它为中心放大。
-      const near = userMoved.current ? k : Math.max(k, Math.min(FOLLOW_CELL / CELL, fitCells(frame({ k: 1, tx: 0, ty: 0 }), width, height - topInset)));
+      const near = userMoved.current ? k : Math.max(k, Math.min(FOLLOW_CELL / CELL, fitCells(frame({ k: 1, tx: 0, ty: 0 }), width, room - topInset)));
       v = scaled(near / k);
-      const margin = Math.min(CELL * near, width * 0.12, (height - topInset) * 0.12);
+      const margin = Math.min(CELL * near, width * 0.12, (room - topInset) * 0.12);
       const over = (props.focus ?? []).map((c) => [c.y, linesOver(props.bursts ?? [], c)]).filter(([, n]) => n > 0);
       const headTop = Math.min(...over.map(([y, n]) => v.ty + (y * CELL - n * LINE) * near));
       let [dx, dy, zoom] = followShift(frame(v), headTop, box2, covers, margin);
@@ -701,7 +721,7 @@ export function MapView(props: MapViewProps) {
       [dx, dy] = clearShift(frame(v), box2, covers);
     }
     if (dx || dy || v.k !== k) place({ k: v.k, tx: v.tx + dx, ty: v.ty + dy });
-  }, [focusKey, spanKey, wideKey, topInset, dockKey, measureDock, fits, props.bring]);
+  }, [focusKey, spanKey, wideKey, topInset, bottomInset, dockKey, measureDock, fits, props.bring]);
 
   // 滚轮缩放要阻止页面滚动，React 的 onWheel 是被动监听，只能挂原生事件。
   useEffect(() => {
@@ -1570,7 +1590,7 @@ export function Reach({ cells }: { cells: MapCell[] }) {
       {cells.map((c) => (
         <g key={`${c.x},${c.y}`}>
           {/* 点一下就生效的格子画得比移动范围醒目：在偏蓝的地块上浅色框几乎看不见。 */}
-          <rect className={c.strain ? "reach pick far" : c.pick ? "reach pick" : c.canEnd ? "reach" : "reach pass"} x={c.x * CELL + 3} y={c.y * CELL + 3} width={CELL - 6} height={CELL - 6} rx={7} />
+          <rect className={c.strain ? "reach pick far" : c.pick ? "reach pick" : c.canEnd ? (c.faint ? "reach faint" : "reach") : "reach pass"} x={c.x * CELL + 3} y={c.y * CELL + 3} width={CELL - 6} height={CELL - 6} rx={7} />
           {c.cost >= 0 && (
             <text className="reach-cost" x={(c.x + 1) * CELL - 7} y={(c.y + 1) * CELL - 7}>
               {c.cost}
@@ -1589,16 +1609,16 @@ export function Reach({ cells }: { cells: MapCell[] }) {
 
 // ---------- 棋子和标记物 ----------
 
-/** 生命条的填充色：满血绿、一半黄、见底红，中间按比例连续过渡（色值同 --hp-high/mid/low）。2D、3D 共用。 */
+/** 生命条的填充色：满血绿、一半黄、见底红，中间按比例连续过渡。2D、3D 共用；换皮时 3D 传页面变量里的三档，2D 由样式表接手（.hp-fill）。 */
 const HP_STOPS = [
   [0xe0, 0x57, 0x4f],
   [0xe8, 0xb1, 0x4a],
   [0x5f, 0xc9, 0x8b],
 ];
-export function hpBarColor(ratio: number) {
+export function hpBarColor(ratio: number, stops: number[][] = HP_STOPS) {
   const t = Math.max(0, Math.min(1, ratio)) * 2;
   const i = Math.min(1, Math.floor(t));
-  const [a, b] = [HP_STOPS[i], HP_STOPS[i + 1]];
+  const [a, b] = [stops[i], stops[i + 1]];
   return `rgb(${a.map((v, j) => Math.round(v + (b[j] - v) * (t - i))).join(",")})`;
 }
 
@@ -1804,7 +1824,7 @@ function LifeBar({ cx, y, w, hp, max, zoom }: { cx: number; y: number; w: number
   return (
     <>
       <rect className="hp-bar-track" x={cx - w / 2} y={y} width={w} height={h} rx={3} />
-      {hp > 0 && <rect x={cx - w / 2 + 1.5} y={y + 1.5} width={(w - 3) * ratio} height={h - 3} rx={2} fill={hpBarColor(ratio)} />}
+      {hp > 0 && <rect className={ratio < 0.5 ? "hp-fill low" : "hp-fill"} style={{ ["--mix" as string]: `${Math.round((ratio * 2 - (ratio < 0.5 ? 0 : 1)) * 100)}%` }} x={cx - w / 2 + 1.5} y={y + 1.5} width={(w - 3) * ratio} height={h - 3} rx={2} fill={hpBarColor(ratio)} />}
       <text x={cx} y={y + h / 2 + font * 0.36} fontSize={font}>
         {hp}/{max}
       </text>

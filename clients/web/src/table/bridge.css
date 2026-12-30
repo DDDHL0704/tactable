@@ -59,3 +59,1490 @@
   --radius: 5px;
   --radius-l: 7px;
 }
+
+/* ---- 布局 ----
+   一整屏都是地图，别的压在边上：正上一句话，正下机壳底座，左上目标，左下自己人，右上对方和工具。
+   --dock-h、--side-w 也给地图用（Table 里 useDeskSpace），整图适配时把底座和两边队伍让出来。 */
+:root[data-skin="bridge"] {
+  --dock-h: 158px;
+  --side-w: 226px;
+  --edge: 20px;
+  --screen: inset 0 0 0 1px var(--glass-line);
+  --key-face: linear-gradient(var(--key-hi), var(--key) 60%, #ddd5bb);
+  --key-rise: var(--bezel), inset 0 1px 0 #fff, inset 0 -5px 7px rgba(150, 130, 80, 0.35);
+  --plain-key: linear-gradient(#cfccc0, #bab7aa);
+}
+@media (max-width: 1099px), (max-height: 700px) {
+  :root[data-skin="bridge"] {
+    --dock-h: 136px;
+    --side-w: 190px;
+    --edge: 14px;
+  }
+}
+@media (max-width: 600px) {
+  :root[data-skin="bridge"] {
+    --dock-h: 178px;
+    --side-w: 0px;
+    --edge: 8px;
+  }
+}
+.table.desk {
+  display: block;
+  position: relative;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+.table.desk > .board {
+  height: 100%;
+  border-radius: 0;
+}
+/* 四边压暗，正中留亮；最上面再暗一条，衬住那句话。 */
+.table.desk > .board::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(120% 90% at 50% 42%, transparent 55%, rgba(5, 8, 9, 0.62)), linear-gradient(rgba(6, 10, 12, 0.7), transparent 18%);
+}
+
+/* 正上方：第几回合，轮到谁，点哪里。 */
+.desk-line {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: 4;
+  translate: -50%;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--side-w) - 80px);
+  padding: 16px 0 6px;
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+}
+.desk-round {
+  font-size: 14px;
+  color: var(--sky);
+}
+.desk-round b {
+  font: 700 20px/1 var(--font-num);
+}
+.desk-line > strong {
+  font-size: 30px;
+  line-height: 1.25;
+  font-weight: 600;
+  color: var(--lit);
+}
+.desk-line.wait > strong {
+  color: #9fc4f5;
+}
+.desk-line.wait.p1 > strong {
+  color: #ffb3a6;
+}
+.desk-act {
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--amber);
+}
+.desk-line.wait .desk-act {
+  color: #b9c4c2;
+}
+
+/* 正下方：一块机壳，位置不动，里头换内容。 */
+.desk-dock {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  z-index: 4;
+  translate: -50%;
+  width: min(1060px, calc(100% - 2 * var(--edge)));
+  color: var(--ink);
+}
+.desk-dock::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(var(--case-hi), var(--case) 16%, #aeab9f 88%, var(--case-lo));
+  clip-path: polygon(26px 0, calc(100% - 26px) 0, 100% 100%, 0 100%);
+}
+.desk-plate {
+  display: flex;
+  align-items: stretch;
+  gap: 18px;
+  height: var(--dock-h);
+  padding: 16px 34px 14px;
+}
+.desk-dock.ask .desk-plate,
+.desk-dock.deploy .desk-plate {
+  height: auto;
+  min-height: var(--dock-h);
+  max-height: 46dvh;
+}
+.desk-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 14px;
+}
+/* 嵌在机壳里的屏幕。 */
+.desk-face,
+.desk-meters,
+.desk-ask {
+  border-radius: var(--radius-l);
+  background: var(--glass);
+  box-shadow: var(--bezel);
+}
+.desk-face {
+  position: relative;
+  flex: none;
+  width: 226px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  text-align: left;
+}
+.desk-face:hover:not(:disabled) {
+  background: var(--glass);
+  filter: brightness(1.12);
+}
+.desk-art {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #18262b;
+  color: var(--sky);
+}
+.desk-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 16%;
+}
+.desk-face .desk-art {
+  position: absolute;
+  inset: 0;
+  font-size: 44px;
+}
+.desk-face::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(rgba(0, 0, 0, 0.16) 0 1px, transparent 1px 3px), linear-gradient(115deg, rgba(255, 255, 255, 0.16), transparent 34%);
+}
+.desk-name {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 26px 10px 7px;
+  display: grid;
+  gap: 1px;
+  background: linear-gradient(transparent, rgba(6, 12, 14, 0.94) 60%);
+  color: var(--lit);
+}
+.desk-name > b {
+  font-size: 17px;
+  line-height: 1.3;
+  font-weight: 600;
+}
+.desk-name > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #c4d3d4;
+}
+.desk-name .die {
+  font-size: 0;
+}
+.desk-meters {
+  flex: none;
+  width: 190px;
+  padding: 10px 14px;
+  display: grid;
+  align-content: space-evenly;
+  color: #c9d6d5;
+}
+.desk-meter {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  gap: 2px 8px;
+  font-size: 13px;
+}
+.desk-meter > strong {
+  justify-self: end;
+  font: 700 28px/1 var(--font-num);
+  color: var(--lit);
+}
+.desk-meter small {
+  font-size: 17px;
+  opacity: 0.6;
+}
+.desk-meter > .desk-bar {
+  grid-column: 1 / -1;
+  height: 9px;
+}
+.desk-bar {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  --on: var(--hp-high);
+}
+.desk-bar.mid,
+.desk-bar.strain {
+  --on: var(--amber);
+}
+.desk-bar.low {
+  --on: var(--hp-low);
+}
+.desk-bar i {
+  flex: 1;
+  min-width: 0;
+  background: rgba(165, 216, 238, 0.16);
+}
+.desk-bar i.on,
+.desk-bar.whole i {
+  background: var(--on);
+}
+.desk-meter .desk-bar i.on {
+  box-shadow: 0 0 6px color-mix(in srgb, var(--on) 50%, transparent);
+}
+.desk-bar.whole {
+  background: rgba(165, 216, 238, 0.16);
+}
+.desk-bar.whole i {
+  flex: none;
+}
+.desk-ails {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.desk-ails i {
+  padding: 0 6px;
+  border-radius: 3px;
+  font: 600 12px/18px var(--font-ui);
+  color: #fff;
+  background: color-mix(in srgb, var(--c, #7c8a8c) 72%, #101719);
+}
+
+/* 行动：上排小灯和免费动作，下排四个大键，最右结束。 */
+.desk-body.act {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 104px;
+  grid-template-rows: 26px minmax(0, 1fr);
+  gap: 8px 16px;
+}
+.desk-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.desk-pips {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.desk-pips i,
+.desk-pips button {
+  width: 46px;
+  height: 9px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: #6e6b61;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+.desk-pips .on {
+  background: var(--amber);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.6), 0 0 9px rgba(243, 166, 59, 0.9);
+}
+.desk-stuck {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.desk-free {
+  margin-left: auto;
+  min-width: 0;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.desk-free button {
+  height: 26px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--cut);
+  color: var(--lit);
+  font-size: 13px;
+}
+.desk-free button:hover:not(:disabled) {
+  background: #35403f;
+}
+.desk-free button[aria-pressed="true"] {
+  background: var(--amber);
+  color: var(--accent-ink);
+}
+.desk-free small {
+  margin-left: 5px;
+  color: #b8c3c0;
+}
+.desk-keys {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+.desk-fin {
+  grid-area: 1 / 2 / 3 / 3;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.desk-keys > .why-box,
+.desk-fin > .why-box,
+.desk-body > .why-box {
+  display: grid;
+}
+.desk-fin > * {
+  flex: 1;
+  min-height: 0;
+}
+.desk-key {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 1px;
+  padding: 4px 6px 7px;
+  border: 0;
+  border-radius: var(--radius-l);
+  background: var(--key-face);
+  box-shadow: var(--key-rise), 0 0 18px rgba(255, 246, 214, 0.4);
+  color: var(--ink);
+  text-decoration: none;
+  transition: transform 0.08s, filter 0.12s;
+}
+.desk-key.blank {
+  visibility: hidden;
+}
+.desk-key b {
+  font-size: 18px;
+  line-height: 1.2;
+  font-weight: 600;
+}
+.desk-key small {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12.5px;
+  line-height: 1.25;
+  color: var(--ink-2);
+}
+.desk-glyph {
+  width: 32px;
+  height: 32px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.desk-key:hover:not(:disabled, [aria-disabled]) {
+  background: var(--key-face);
+  filter: brightness(1.05) saturate(1.1);
+}
+.desk-key:active:not(:disabled, [aria-disabled]) {
+  transform: translateY(2px);
+  filter: brightness(0.92);
+}
+.desk-key.attack:not(:disabled, [aria-disabled]) {
+  --key-face: linear-gradient(#ff8269, #e5442f 55%, #c22f1d);
+  --key-rise: var(--bezel), inset 0 1px 0 #ffc3b5, inset 0 -5px 7px rgba(90, 10, 0, 0.4), 0 0 20px rgba(229, 68, 47, 0.45);
+  color: #fff;
+}
+.desk-key.attack:not(:disabled, [aria-disabled]) small {
+  color: #ffe1da;
+}
+.desk-key.end,
+.desk-key.next {
+  --key-face: var(--plain-key);
+  box-shadow: var(--bezel), inset 0 1px 0 #ecebe3, inset 0 -4px 6px rgba(80, 75, 60, 0.25);
+}
+.desk-key.end b,
+.desk-key.next b {
+  font-size: 16px;
+}
+.desk-key.end .desk-glyph,
+.desk-key.next .desk-glyph {
+  width: 26px;
+  height: 26px;
+}
+/* 换下一个和结束叠在一格里：四个大键不跟着挪。 */
+.desk-fin > :nth-last-child(n + 2),
+.desk-fin > :nth-last-child(n + 2) ~ * {
+  grid-template-columns: auto auto;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px 4px;
+}
+.desk-fin > :nth-last-child(n + 2) .desk-glyph,
+.desk-fin > :nth-last-child(n + 2) ~ * .desk-glyph {
+  width: 18px;
+  height: 18px;
+}
+.desk-fin > :nth-last-child(n + 2) b,
+.desk-fin > :nth-last-child(n + 2) ~ * b {
+  font-size: 14px;
+}
+.desk-key.ready:not(:disabled, [aria-disabled]) {
+  --key-face: linear-gradient(#ffd48b, #f3a63b 60%, #d98a1d);
+  animation: desk-beat 1.4s infinite;
+}
+@keyframes desk-beat {
+  50% {
+    box-shadow: var(--bezel), inset 0 1px 0 #ffeccb, 0 0 26px rgba(243, 166, 59, 0.85);
+  }
+}
+/* 灰键也点得动，点一下说原因；键帽压平，不发光。 */
+.desk-key:disabled,
+.desk-key[aria-disabled] {
+  opacity: 1;
+  background: linear-gradient(#a4a195, #97948a);
+  box-shadow: var(--bezel), inset 0 2px 4px rgba(0, 0, 0, 0.2);
+  color: #5a5a53;
+}
+.desk-key:disabled small,
+.desk-key[aria-disabled] small {
+  color: #5a5a53;
+}
+.desk-dock .why {
+  top: auto;
+  bottom: calc(100% + 12px);
+}
+
+/* 挑人、挑组、入座、结束这一轮：一排键摆在正中。 */
+.desk-body.pick {
+  justify-content: safe center;
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin: -6px;
+  padding: 6px;
+  scrollbar-width: none;
+}
+.desk-body.pick > * {
+  flex: 0 0 auto;
+}
+.desk-body.pick .desk-key {
+  min-width: 118px;
+  height: 100%;
+}
+.desk-body.pick .desk-key.go {
+  min-width: 220px;
+}
+.desk-body.deploy > .desk-key,
+.desk-body.deploy > .why-box {
+  flex: none;
+  width: 118px;
+}
+.desk-pick {
+  width: 128px;
+  padding: 0 0 6px;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 5px;
+  border: 0;
+  border-radius: var(--radius-l);
+  overflow: hidden;
+  background: var(--key-face);
+  box-shadow: var(--bezel), 0 0 16px rgba(255, 246, 214, 0.35);
+  color: var(--ink);
+  transition: transform 0.08s, filter 0.12s;
+}
+.desk-pick:hover:not(:disabled) {
+  background: var(--key-face);
+  filter: brightness(1.06);
+}
+.desk-pick:active {
+  transform: translateY(2px);
+}
+.desk-pick[aria-pressed="true"] {
+  outline: 3px solid var(--sky);
+  outline-offset: 3px;
+}
+.desk-pick .desk-art {
+  min-height: 0;
+  font-size: 30px;
+}
+.desk-pick > b {
+  padding: 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 15px;
+  line-height: 1.25;
+  font-weight: 600;
+}
+
+/* 要回答的：问题和选项都在这块屏幕上。 */
+.desk-ask {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 18px;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: safe center;
+  align-items: center;
+  gap: 10px 14px;
+  overflow-y: auto;
+  color: var(--lit);
+}
+.desk-ask .choice-panel.mine,
+.desk-ask .choice-panel {
+  order: 0;
+  margin: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+.desk-ask .choice-prompt {
+  font: 600 19px/1.35 var(--font-ui);
+}
+.desk-ask .hud-deploy {
+  justify-content: flex-start;
+  padding: 0;
+  border: 0;
+  font-size: 13px;
+}
+.desk-ask button:not(.choice-card) {
+  min-height: 36px;
+  padding: 5px 14px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--key-face);
+  box-shadow: inset 0 1px 0 #fff, inset 0 -3px 4px rgba(150, 130, 80, 0.35), 0 2px 0 #000;
+  color: var(--ink);
+  font: 600 15px/1.35 var(--font-ui);
+}
+.desk-ask button:not(.choice-card):hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+.desk-ask button:not(.choice-card):active:not(:disabled) {
+  transform: translateY(1px);
+}
+.desk-ask button.primary,
+.desk-ask button.armed {
+  --key-face: linear-gradient(#ffd48b, #f3a63b 60%, #d98a1d);
+}
+.desk-ask button.on,
+.desk-ask button[aria-pressed="true"] {
+  outline: 2px solid var(--sky);
+  outline-offset: 2px;
+}
+.desk-ask button:not(.choice-card) small,
+.desk-ask .choice-src {
+  color: var(--ink-2);
+}
+.desk-ask .deploy-cost {
+  color: #96560a;
+}
+.desk-ask button.hud-prompt-cancel {
+  --key-face: var(--plain-key);
+}
+
+/* 底座上面一条：顺手要问的、能用的能力、手动修正。空着不占地方。 */
+.desk-strip {
+  position: absolute;
+  inset: auto 0 calc(100% + 10px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  color: var(--text);
+}
+.desk-strip > * {
+  pointer-events: auto;
+  max-width: calc(100% - 2 * var(--side-w));
+}
+.desk-strip > .hud-spare,
+.desk-strip > .hud-defeat,
+.desk-strip > .hud-hint,
+.desk-strip > .hud-effects,
+.desk-strip > .hud-manual-row,
+.desk-strip > .choice-panel {
+  flex: none;
+  margin: 0;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: var(--radius-l);
+  background: rgba(14, 22, 25, 0.92);
+  box-shadow: var(--screen), 0 10px 24px rgba(0, 0, 0, 0.5);
+}
+.desk-strip > .hud-spare {
+  gap: 12px;
+  font-size: 15px;
+  box-shadow: inset 0 0 0 2px var(--amber), 0 10px 24px rgba(0, 0, 0, 0.5);
+}
+.desk-strip .hud-spare button {
+  min-height: 34px;
+}
+
+/* 压在地图上的小窗。 */
+.desk-goal,
+.desk-mate,
+.desk-pop,
+.desk-icon,
+.desk-corner .undo-wrap > button {
+  border-radius: var(--radius);
+  background: var(--glass-soft);
+  box-shadow: var(--screen);
+  color: var(--text);
+}
+.desk-goal {
+  position: absolute;
+  top: var(--edge);
+  left: var(--edge);
+  z-index: 4;
+  width: calc(var(--side-w) + 24px);
+  max-height: calc(100% - var(--dock-h) - 2 * var(--edge));
+  padding: 12px 16px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.desk-goal.open {
+  z-index: 5;
+  width: min(360px, calc(100% - 2 * var(--edge)));
+  background: rgba(14, 22, 25, 0.96);
+}
+.desk-mission {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.desk-mission:hover:not(:disabled) {
+  background: none;
+  color: var(--lit);
+}
+.desk-mission strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--lit);
+}
+.desk-mission .conn {
+  flex: none;
+}
+.desk-mission[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.desk-goal .goals {
+  max-height: none;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  gap: 10px;
+  font-size: 13.5px;
+  color: #c5cdc9;
+}
+.desk-goal .goals b {
+  font-size: 20px;
+  color: var(--lit);
+}
+.desk-goal .goal-bar {
+  height: 7px;
+  background: rgba(165, 216, 238, 0.18);
+}
+.desk-goal .goal-bar i {
+  background: var(--amber);
+  box-shadow: 0 0 10px rgba(243, 166, 59, 0.5);
+}
+.desk-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+}
+.desk-files .mission {
+  flex: 1 1 100%;
+  padding: 0;
+}
+.desk-last {
+  padding: 8px 0 0;
+  border: 0;
+  border-top: 1px solid var(--glass-line);
+  border-radius: 0;
+  background: none;
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  white-space: normal;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #aab6b4;
+}
+.desk-last > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.desk-last:hover:not(:disabled) {
+  background: none;
+  color: var(--lit);
+}
+.desk-log {
+  min-height: 0;
+  display: flex;
+}
+.desk-log .log-box {
+  flex: 1;
+  min-width: 0;
+}
+.desk-log .log {
+  padding: 0;
+  font-size: 13px;
+}
+
+/* 两边的队伍。 */
+.desk-squad {
+  position: absolute;
+  z-index: 3;
+  width: var(--side-w);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.desk-squad.near {
+  left: var(--edge);
+  bottom: calc(var(--dock-h) + 14px);
+  max-height: calc(100% - var(--dock-h) - 250px);
+}
+.desk-squad.far {
+  right: var(--edge);
+  top: calc(var(--edge) + 48px);
+  max-height: calc(100% - var(--dock-h) - var(--edge) - 62px);
+}
+.desk-squad > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 13px;
+  color: #c5cdc9;
+  text-shadow: 0 1px 4px #000;
+}
+.desk-squad > header:empty {
+  display: none;
+}
+.desk-squad > header b {
+  font: 700 18px/1 var(--font-num);
+  color: var(--lit);
+}
+.desk-away {
+  color: var(--danger);
+}
+.desk-cards {
+  margin-left: auto;
+  padding: 3px 11px;
+  border: 0;
+  background: var(--glass-soft);
+  box-shadow: var(--screen);
+  font-size: 13px;
+}
+.desk-squad > ul {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.desk-mate {
+  position: relative;
+  flex: none;
+  padding: 4px;
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  align-content: center;
+  align-items: center;
+  gap: 3px 10px;
+  min-height: 54px;
+}
+.desk-mate > * {
+  grid-column: 2;
+  pointer-events: none;
+}
+.desk-mate > .desk-art {
+  grid-area: 1 / 1 / span 4;
+  align-self: start;
+  width: 58px;
+  height: 46px;
+  border-radius: 3px;
+  font-size: 20px;
+}
+.desk-mate > .desk-mate-hit {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  pointer-events: auto;
+}
+.desk-mate:hover {
+  background: rgba(30, 44, 49, 0.9);
+}
+.desk-mate.now {
+  box-shadow: inset 0 0 0 2px var(--amber);
+}
+.desk-squad.far .desk-mate.now {
+  box-shadow: inset 0 0 0 2px #5f9be8;
+}
+.desk-squad.far.p1 .desk-mate.now {
+  box-shadow: inset 0 0 0 2px var(--danger);
+}
+.desk-mate.chosen:not(.now) {
+  box-shadow: inset 0 0 0 1px var(--lit);
+}
+.desk-mate.pickable {
+  box-shadow: inset 0 0 0 2px var(--amber), 0 0 14px rgba(243, 166, 59, 0.5);
+}
+.desk-mate.spent > * {
+  opacity: 0.5;
+}
+.desk-mate.gone > * {
+  opacity: 0.35;
+}
+.desk-mate-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.desk-mate-name b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  line-height: 1.2;
+  font-weight: 500;
+}
+.desk-dots {
+  display: flex;
+  gap: 3px;
+  padding-right: 4px;
+}
+.desk-dots i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(165, 216, 238, 0.2);
+}
+.desk-dots i.on {
+  background: var(--amber);
+}
+.desk-mate-hp {
+  display: flex;
+  gap: 5px;
+  padding-right: 4px;
+}
+.desk-mate-hp > * {
+  flex: 1;
+  min-width: 0;
+}
+.desk-mate-hp > button {
+  position: relative;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  pointer-events: auto;
+}
+.desk-mate-hp > button.now .desk-bar {
+  outline: 1px solid var(--lit);
+  outline-offset: 2px;
+}
+.desk-num {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.desk-num > .desk-bar {
+  flex: 1;
+}
+.desk-num > b {
+  min-width: 14px;
+  text-align: right;
+  font: 700 14px/1 var(--font-num);
+}
+.desk-mate-more {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 4px;
+  font-size: 12px;
+  color: #aab6b4;
+}
+.desk-mate-more > .desk-num {
+  flex: 1;
+}
+.desk-mate-more > .desk-num > .desk-bar {
+  height: 4px;
+}
+.desk-mate-more > span:not(.desk-num) {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.desk-more {
+  align-self: flex-start;
+  padding: 2px 10px;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  color: #aab6b4;
+}
+
+/* 右上角：撤销、聊天、工具。 */
+.desk-corner {
+  position: absolute;
+  top: var(--edge);
+  right: var(--edge);
+  z-index: 5;
+  display: flex;
+  gap: 8px;
+}
+.desk-corner .undo-wrap > button,
+.desk-icon {
+  height: 38px;
+  border: 0;
+  font-size: 14px;
+}
+.desk-corner .undo-wrap > button {
+  padding: 0 16px;
+}
+.desk-icon {
+  position: relative;
+  width: 42px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.desk-icon .desk-glyph {
+  width: 21px;
+  height: 21px;
+}
+.desk-icon[aria-expanded="true"] {
+  color: var(--amber);
+}
+.desk-icon > b {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--amber);
+  color: var(--accent-ink);
+  font: 700 12px/18px var(--font-num);
+}
+.desk-tools {
+  position: relative;
+}
+.desk-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 190px;
+  padding: 8px;
+  display: grid;
+  gap: 4px;
+  background: rgba(14, 22, 25, 0.96);
+  box-shadow: var(--screen), 0 14px 30px rgba(0, 0, 0, 0.6);
+}
+.desk-pop[hidden],
+.desk-pop.shut {
+  display: none;
+}
+.desk-pop button {
+  min-height: 38px;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.desk-pop button:hover:not(:disabled) {
+  background: var(--panel-3);
+}
+.desk-pair {
+  display: flex;
+}
+.desk-pair > * {
+  flex: 1;
+}
+.desk-pair > button {
+  text-align: center;
+}
+.desk-slot {
+  display: grid;
+}
+.desk-slot:empty {
+  display: none;
+}
+.desk-chat {
+  width: 300px;
+}
+.desk-chat .chat-box {
+  max-height: 44dvh;
+  margin: 0;
+  padding: 4px;
+  border: 0;
+  background: none;
+}
+/* 一方的全部牌：从底座上面拉开，横着翻。 */
+.desk-drawer {
+  position: absolute;
+  inset: auto var(--edge) calc(var(--dock-h) + 12px);
+  z-index: 6;
+  max-height: 60%;
+  overflow: auto;
+  border-radius: var(--radius-l);
+  background: rgba(14, 22, 25, 0.97);
+  box-shadow: var(--screen), 0 18px 40px rgba(0, 0, 0, 0.6);
+}
+.desk-drawer .seat-strip {
+  border: 0;
+}
+.desk-shut {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+}
+
+/* 详情和摊开的骰卡：靠着右边的队伍，压在底座上面。 */
+.table.desk .board-dock {
+  inset: calc(var(--edge) + 48px) calc(var(--side-w) + 2 * var(--edge)) calc(var(--dock-h) + 14px) auto;
+  z-index: 4;
+  width: 400px;
+  max-width: calc(100% - 2 * var(--side-w) - 4 * var(--edge));
+  flex-flow: column nowrap;
+  justify-content: flex-end;
+  align-items: stretch;
+}
+.desk-detail,
+.table.desk .board-dock > .inspector {
+  min-height: 0;
+  overflow-y: auto;
+}
+.desk-detail {
+  border-radius: var(--radius-l);
+  background: var(--float-bg);
+  box-shadow: var(--float-shadow);
+}
+.desk-detail > .inspector {
+  width: 100%;
+  box-shadow: none;
+}
+.desk-gear {
+  margin: 0;
+  padding: 0 12px 12px;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+/* 借用旧样子的几块，挪到不挡人的地方。 */
+.table.desk .foe-beat {
+  left: 50%;
+  bottom: calc(var(--dock-h) + 16px);
+  translate: -50%;
+  max-width: min(560px, calc(100% - 2 * var(--side-w) - 80px));
+  background: rgba(14, 22, 25, 0.94);
+}
+.table.desk .notices {
+  left: calc(var(--side-w) + 2 * var(--edge) + 24px);
+  max-width: min(420px, calc(100% - 2 * var(--side-w) - 100px));
+}
+.table.desk > .undo-ask {
+  top: auto;
+  bottom: calc(var(--dock-h) + 16px);
+}
+/* 选开放组：贴着底座摊开，地图还看得见。 */
+:root[data-skin="bridge"] .modal-backdrop:has(> .open-groups) {
+  place-items: end center;
+  background: linear-gradient(transparent, rgba(5, 8, 9, 0.6));
+}
+:root[data-skin="bridge"] .open-groups {
+  width: min(1060px, calc(100vw - 2 * var(--edge)));
+  max-height: 66dvh;
+  border-radius: var(--radius-l) var(--radius-l) 0 0;
+}
+
+/* 地图：花了行动才走得到的格子画淡一半；血条按血量在三个颜色之间过渡。 */
+:root[data-skin="bridge"] .reach.faint {
+  opacity: 0.5;
+}
+:root[data-skin="bridge"] .hp-fill {
+  fill: color-mix(in srgb, var(--hp-high) var(--mix), var(--hp-mid));
+}
+:root[data-skin="bridge"] .hp-fill.low {
+  fill: color-mix(in srgb, var(--hp-mid) var(--mix), var(--hp-low));
+}
+
+/* 窗口小一些：人和血条收窄，键照旧四个。 */
+@media (max-width: 1099px), (max-height: 700px) {
+  .desk-plate {
+    gap: 12px;
+    padding: 13px 26px 11px;
+  }
+  .desk-face {
+    width: 158px;
+  }
+  .desk-meters {
+    width: 150px;
+    padding: 8px 12px;
+  }
+  .desk-meter > strong {
+    font-size: 23px;
+  }
+  .desk-body.act {
+    grid-template-columns: minmax(0, 1fr) 92px;
+    gap: 6px 12px;
+  }
+  .desk-keys {
+    gap: 11px;
+  }
+  .desk-key b {
+    font-size: 16px;
+  }
+  .desk-glyph {
+    width: 26px;
+    height: 26px;
+  }
+  .desk-line {
+    padding-top: 10px;
+  }
+  .desk-line > strong {
+    font-size: 24px;
+  }
+  .desk-act {
+    font-size: 15px;
+  }
+  .desk-pips i,
+  .desk-pips button {
+    width: 34px;
+  }
+  .desk-pick {
+    width: 112px;
+  }
+  .desk-mate {
+    grid-template-columns: 46px minmax(0, 1fr);
+    gap: 3px 8px;
+    min-height: 46px;
+  }
+  .desk-mate > .desk-art {
+    width: 46px;
+    height: 38px;
+  }
+  .desk-squad.near {
+    max-height: calc(100% - var(--dock-h) - 200px);
+  }
+}
+
+/* 手机：目标和工具一行，那句话一行，对方一排头像；底下自己一排头像，再是贴底的底座。 */
+@media (max-width: 600px) {
+  .desk-goal {
+    width: auto;
+    max-width: calc(100% - 184px);
+    min-height: 44px;
+    padding: 0 12px;
+    justify-content: center;
+  }
+  .desk-goal.open {
+    max-width: none;
+    max-height: calc(100% - var(--dock-h) - 80px);
+    padding: 12px 14px;
+    justify-content: flex-start;
+    overflow-y: auto;
+  }
+  .desk-mission {
+    min-height: 44px;
+  }
+  .desk-mission strong {
+    font-size: 15px;
+  }
+  .desk-corner .undo-wrap > button,
+  .desk-icon {
+    height: 44px;
+  }
+  .desk-corner .undo-wrap > button {
+    padding: 0 12px;
+  }
+  .desk-icon {
+    width: 44px;
+  }
+  .desk-pop button {
+    min-height: 44px;
+  }
+  .desk-line {
+    top: 56px;
+    max-width: calc(100% - 24px);
+    padding: 4px 0;
+  }
+  .desk-line > strong {
+    font-size: 20px;
+  }
+  .desk-act {
+    font-size: 14px;
+  }
+  .desk-squad {
+    left: var(--edge);
+    right: var(--edge);
+    width: auto;
+    flex-direction: row;
+    align-items: center;
+  }
+  .desk-squad.near {
+    bottom: calc(var(--dock-h) + env(safe-area-inset-bottom) + 8px);
+  }
+  .desk-squad.far {
+    top: calc(var(--hud-bottom, 130px) + 4px);
+    flex-direction: row-reverse;
+  }
+  .desk-squad > ul {
+    flex-direction: row;
+    overflow-x: auto;
+  }
+  .desk-squad > header {
+    order: 1;
+    flex: none;
+    max-width: 104px;
+    font-size: 12px;
+  }
+  .desk-cards {
+    min-height: 32px;
+  }
+  .desk-mate {
+    width: 48px;
+    min-height: 0;
+    grid-template-columns: 1fr;
+    gap: 3px;
+    padding: 3px;
+  }
+  .desk-mate > *,
+  .desk-mate > .desk-art {
+    grid-area: auto / 1;
+  }
+  .desk-mate > .desk-art {
+    width: 42px;
+    height: 36px;
+  }
+  .desk-mate-name,
+  .desk-mate-more,
+  .desk-mate > .desk-ails,
+  .desk-mate-hp .desk-num > b {
+    display: none;
+  }
+  .desk-mate-hp {
+    gap: 2px;
+    padding: 0;
+  }
+  .desk-mate-hp > button {
+    padding: 0;
+    pointer-events: none;
+  }
+  .desk-mate .desk-bar {
+    gap: 0;
+    height: 5px;
+  }
+  .desk-more {
+    padding: 2px 4px;
+    white-space: normal;
+    font-size: 12px;
+  }
+  .desk-dock {
+    width: 100%;
+  }
+  .desk-dock::before {
+    clip-path: none;
+  }
+  .desk-plate {
+    height: auto;
+    min-height: var(--dock-h);
+    padding: 9px 10px calc(9px + env(safe-area-inset-bottom));
+    flex-direction: column;
+    gap: 7px;
+  }
+  .desk-plate:has(> .desk-face) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    grid-template-rows: 42px minmax(0, 1fr);
+    column-gap: 11px;
+  }
+  .desk-plate > .desk-face,
+  .desk-meters {
+    width: auto;
+  }
+  .desk-face .desk-art {
+    inset: 0 auto 0 0;
+    width: 42px;
+  }
+  .desk-name {
+    inset: 0 0 0 42px;
+    padding: 0 8px;
+    align-content: center;
+    background: none;
+  }
+  .desk-name > b {
+    font-size: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .desk-name > span {
+    font-size: 11px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  .desk-name > span ~ span {
+    display: none;
+  }
+  .desk-meters {
+    padding: 3px 10px;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    align-content: center;
+    gap: 12px;
+  }
+  .desk-meter {
+    font-size: 11px;
+    gap: 2px;
+  }
+  .desk-meter > strong {
+    font-size: 17px;
+  }
+  .desk-meter small {
+    font-size: 12px;
+  }
+  .desk-meter > .desk-bar {
+    height: 5px;
+    gap: 1px;
+  }
+  .desk-meters > .desk-ails {
+    display: none;
+  }
+  .desk-body {
+    grid-column: 1 / -1;
+  }
+  .desk-body.act {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 44px 58px;
+    gap: 4px 11px;
+  }
+  .desk-top {
+    grid-column: 1 / -1;
+  }
+  .desk-free button {
+    height: 44px;
+  }
+  .desk-keys {
+    gap: 9px;
+  }
+  .desk-key {
+    padding: 2px 2px 4px;
+  }
+  .desk-key b,
+  .desk-key.end b,
+  .desk-key.next b {
+    font-size: 14px;
+  }
+  .desk-key small {
+    display: none;
+  }
+  .desk-key .desk-glyph,
+  .desk-key.end .desk-glyph {
+    width: 22px;
+    height: 22px;
+  }
+  .desk-fin {
+    grid-area: 2 / 2;
+    flex-direction: row;
+    gap: 9px;
+  }
+  .desk-fin > .desk-key,
+  .desk-fin > .why-box {
+    width: 54px;
+    flex: none;
+    grid-template-columns: 1fr;
+    gap: 1px;
+  }
+  .desk-body.pick {
+    height: 158px;
+    justify-content: safe center;
+  }
+  .desk-pick {
+    width: 104px;
+  }
+  .desk-body.deploy {
+    flex-direction: column;
+  }
+  .desk-body.deploy > .desk-key,
+  .desk-body.deploy > .why-box {
+    width: auto;
+    min-height: 48px;
+  }
+  .desk-ask {
+    padding: 10px 12px;
+  }
+  .desk-ask button:not(.choice-card) {
+    min-height: 44px;
+  }
+  .desk-strip {
+    bottom: calc(100% + 64px);
+  }
+  .desk-strip > * {
+    max-width: calc(100% - 16px);
+  }
+  .table.desk .foe-beat {
+    bottom: calc(var(--dock-h) + 72px);
+    max-width: calc(100% - 16px);
+  }
+  .table.desk .board-dock {
+    inset: auto 8px calc(var(--dock-h) + 72px);
+    width: auto;
+    max-width: none;
+  }
+  .desk-chat {
+    width: min(300px, calc(100vw - 20px));
+    right: -52px;
+  }
+  .table.desk .notices {
+    left: 8px;
+    max-width: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .desk-key.ready:not(:disabled, [aria-disabled]) {
+    animation: none;
+  }
+}

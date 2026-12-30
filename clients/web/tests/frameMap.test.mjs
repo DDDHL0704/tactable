@@ -18,9 +18,9 @@ const { around, clears, closeUp, doorSides, frameMap, READ_CELL, roomAt, shortTo
 const THREE = await import("three");
 
 /** 用真的镜头投一遍，返回整张图在屏幕上的框（像素）。 */
-function onScreen(w, h, width, height, top) {
+function onScreen(w, h, width, height, top, bottom = 0) {
   const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 500);
-  const { distance, raise } = frameMap(w, h, Math.tan(THREE.MathUtils.degToRad(20)), width / height, top, height);
+  const { distance, raise } = frameMap(w, h, Math.tan(THREE.MathUtils.degToRad(20)), width / height, top, height, [], bottom);
   const up = new THREE.Vector3(0, Math.sin(TILT), -Math.cos(TILT)).multiplyScalar(raise);
   camera.position.set(0, Math.cos(TILT) * distance, Math.sin(TILT) * distance).add(up);
   camera.lookAt(up);
@@ -146,6 +146,12 @@ test("3D 只取一块时，一格正好 READ_CELL 像素宽，整块都在状态
   assert.ok(r.top >= top + 25.9 && r.bottom <= height - 9.9, `${r.top} ${r.bottom}`);
   const { distance } = frameMap(room.w, room.h, tan, width / height, top, height);
   assert.ok(Math.abs(height / (2 * tan * distance) - READ_CELL) < 0.1);
+});
+
+test("底下压着底座时整张图落在底座上面", () => {
+  const r = onScreen(20, 14, 1280, 800, 90, 158);
+  assert.ok(r.top >= 90 + 25.9 && r.bottom <= 800 - 158 - 9.9, `${r.top} ${r.bottom}`);
+  assert.ok(r.top < 90 + 27 || r.right - r.left > 1280 * 0.95, "放得更大才对");
 });
 
 test("状态条收短后，只取一块的地图短出一格半才往上挪，整张图不动", () => {
