@@ -273,7 +273,7 @@ export function Squad({ seat, view, pkg, units, selectedId, onSelect, pickGroups
       </ul>
       {away.length > 0 && (
         <button className="desk-more" aria-expanded={all} onClick={() => setAll(!all)}>
-          {all ? "收起" : `场下 ${away.length} 组`}
+          {all ? "收起" : `场下 ${away.length}\u00a0组`}
         </button>
       )}
     </section>
