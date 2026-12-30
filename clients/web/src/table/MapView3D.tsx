@@ -313,8 +313,9 @@ type Hud = { tag: THREE.Sprite; bar: THREE.Sprite };
 type Plate = { hp: number; max: number; thing?: boolean; no?: string; seat?: string; conds?: string[]; markers?: number; locked?: boolean };
 /** 分段多到画不清时，一段顶几点。 */
 const PIPS = 16;
-/** 平时最高大约这么多（屏幕像素）：下面一行带编号，上面一行状态点。取景给它让位。 */
-const PLATE_H = 24;
+/** 最高大约这么多（屏幕像素）：下面一行带编号，上面一行状态点。取景给它让位；写着点数的不跟着缩小，至少留 PLATE_HOT。 */
+const PLATE_H = 28;
+const PLATE_HOT = 24;
 function plateMaterial(p: Plate, hot: boolean) {
   const text = hot && p.max > 0 ? `${p.hp}/${p.max}` : "";
   const conds = p.conds ?? [];
@@ -1496,7 +1497,7 @@ class Board3D {
       if (!g.userData.hud || at.x < b.x || at.x > b.x + b.w || at.z < b.y || at.z > b.y + b.h) return [];
       const scale = g.scale.x;
       const wide = (g.userData.size as [number, number])[0] * scale;
-      return [{ z: at.z - (b.y + b.h / 2), y: at.y + (g.userData.head as number) * scale, label: (cell: number) => (ink.skin ? PLATE_H : LABEL_H) * lifeZoom(cell * wide) }];
+      return [{ z: at.z - (b.y + b.h / 2), y: at.y + (g.userData.head as number) * scale, label: (cell: number) => (ink.skin ? Math.max(PLATE_HOT, PLATE_H * lifeZoom(cell * wide)) : LABEL_H * lifeZoom(cell * wide)) }];
     });
   }
 

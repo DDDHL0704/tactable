@@ -1705,6 +1705,10 @@
       grid-template-columns: 1fr;
       gap: 1px;
     }
+    .desk-fin > .desk-key.next b {
+      font-size: 12px;
+      white-space: nowrap;
+    }
     .desk-body.pick {
       height: 158px;
       justify-content: safe center;
@@ -1733,8 +1737,11 @@
       max-width: calc(100% - 16px);
     }
     .table.desk .foe-beat {
-      bottom: calc(var(--dock-h) + 72px);
-      max-width: calc(100% - 16px);
+      inset: auto 8px calc(var(--dock-h) + 72px);
+      width: fit-content;
+      max-width: none;
+      margin-inline: auto;
+      translate: none;
     }
     .table.desk .board-dock,
     .table.desk .board-dock:is(.near, .far) {

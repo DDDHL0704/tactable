@@ -1146,7 +1146,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const named = [
     ...pickTargets.flatMap((id): { target: AttackTarget; label: string; at: { x: number; y: number } | null }[] => {
       const f = view.figures.find((x) => x.id === id);
-      if (f) return [{ target: { kind: "figure", id }, label: interactName(id) ?? figureName(f, units), at: f.x === null || f.y === null ? null : { x: f.x, y: f.y } }];
+      if (f) return [{ target: { kind: "figure", id }, label: interactName(id) ?? (bridge ? pieceName(f, units, view.groups) : figureName(f, units)), at: f.x === null || f.y === null ? null : { x: f.x, y: f.y } }];
       const t = view.tokens.find((x) => x.id === id);
       if (t) return [{ target: { kind: "token", id }, label: interactName(id) ?? tokenName(t, t.defId ? tokenDefs.get(t.defId) : undefined), at: { x: t.x, y: t.y } }];
       const d = doors.find((x) => x.id === id);
