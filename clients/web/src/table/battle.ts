@@ -64,6 +64,13 @@ export function surgeLine(r: Roll): { text: string; left: number; spent: { label
 /** 伤害算式的一项：sign 是前面的运算符号，第一项没有。 */
 export type Term = { sign?: "+" | "−"; n: number; text: string };
 
+/** 这一下有几点穿透。没有明细时，花电买来的服务器没单独写，从结果倒回去：格挡没拦满的就是被穿透的。 */
+export function pierceOf(r: Roll): number {
+  if (r.steps) return r.steps.damage.pierce;
+  const net = r.tally?.netDamage ?? 0;
+  return Math.max(r.modifiers.pierce, net > 0 ? Math.max(0, r.tally?.block ?? 0) - ((r.tally?.damage ?? 0) - net) : 0);
+}
+
 /** 伤害那一行的算式；未命中时没有算式。off 是还没定命中、按现在的骰面打不中。 */
 export function damageTerms(r: Roll, off = false): { terms: Term[]; net: number } {
   if (r.tally?.hit === false || off) return { terms: [], net: 0 };
@@ -71,8 +78,7 @@ export function damageTerms(r: Roll, off = false): { terms: Term[]; net: number 
   const rolled = d?.dice ?? r.tally?.damage ?? 0;
   const block = Math.max(0, d?.block ?? r.tally?.block ?? 0);
   const net = d?.net ?? r.tally?.netDamage ?? 0;
-  // 没有明细时，花电买来的穿透服务器没单独写，从结果倒回去：格挡没拦满的就是被穿透的。
-  const pierce = d ? d.pierce : Math.max(r.modifiers.pierce, net > 0 ? block - (rolled - net) : 0);
+  const pierce = pierceOf(r);
   const stopped = Math.max(0, block - pierce);
   const listed = d ? (r.steps!.modifiers.filter((m) => m.field === "damage" && m.amount !== 0)) : [];
   const rest = (d?.modifiers ?? 0) - listed.reduce((n, m) => n + m.amount, 0);

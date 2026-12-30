@@ -1,0 +1,397 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type Ref, type RefObject } from "react";
+import { assetUrl } from "../api/rest";
+import type { DieDef, Roll } from "../api/types";
+import type { Combatant } from "./attackPlan";
+import type { Term } from "./battle";
+import type { ChoiceOption } from "./choiceDice";
+import type { Counter, Counters } from "./counters";
+import { faceText, type RollAnim } from "./DicePanel";
+import type { DiceTray, DieSpot, TrayDie } from "./diceTray";
+import { Glyph } from "./glyphs";
+import { zhName } from "./labels";
+import { reducedMotion } from "./moments";
+import { StageDice, type PickedDie, type useStage } from "./StageShell";
+import "./bridge-stage.css";
+
+// “指挥舱”的战斗画面。从确认到结果只有这一副：左边谁打、右边打谁、中间一块屏幕、下面一排键，位置都不变，只换屏幕里的东西。
+// 攻击和检定、确认和过程共用这里的几块；算什么、问什么、提交什么仍在各自的组件里。
+
+/** 演出的节奏：骰子落定后每隔这么久一步，掷骰、抵消、出结果合起来不超过两秒半。停下来问人的在第 2 步，问完从那里接着演。 */
+export const BRIDGE_PACE = { gap: 340, resume: 2 };
+
+/** 立体骰子要的那一包，桌面一开就先取，免得第一次掷骰时等它。 */
+export const warmTray = () => void import("./diceTray").then((m) => m.diceTray()).catch(() => {});
+
+/** 整副画面。above 在屏幕上方（标记和大数字），how 是“怎么算的”，点开时屏幕往上长出一截来写。 */
+export function BridgeFrame({ label, box, still, left, right, above, screen, how, lip, say, keys, asking, onClick, onLeave }: {
+  label: string;
+  box: RefObject<HTMLElement | null>;
+  /** 从确认接到过程：同一副画面，不再入场一次。 */
+  still?: boolean;
+  left: ReactNode;
+  right: ReactNode;
+  above?: ReactNode;
+  screen: ReactNode;
+  how?: ReactNode;
+  lip?: ReactNode;
+  say?: ReactNode;
+  keys?: ReactNode;
+  /** 正在等自己拿主意：屏幕亮一圈，视线往下面的键走。 */
+  asking?: boolean;
+  onClick?: () => void;
+  onLeave?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="modal-backdrop duel-backdrop bt-backdrop" onClick={(e) => e.target === e.currentTarget && onLeave?.()}>
+      <section className={["bt", still && "still", asking && "asking"].filter(Boolean).join(" ")} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={box} onClick={onClick}>
+        {left}
+        <div className="bt-mid">
+          <div className="bt-above">{above}</div>
+          <div className="bt-tray">
+            {open && how && <div className="bt-how" onClick={(e) => e.stopPropagation()}>{how}</div>}
+            <div className="bt-screen">{screen}</div>
+            <div className="bt-lip" onClick={(e) => e.stopPropagation()}>
+              <button type="button" className="bt-switch" aria-expanded={open} disabled={!how} onClick={() => setOpen(!open)}>
+                怎么算的
+              </button>
+              {lip}
+            </div>
+          </div>
+          <div className="bt-ctl">
+            <div className="bt-say">{say}</div>
+            <div className="bt-keys">{keys}</div>
+          </div>
+        </div>
+        {right}
+      </section>
+    </div>
+  );
+}
+
+/** 一方的整张牌：图铺满，名字、武器、生命压在下面。was 是挨打以前的生命，掉的那几格先亮红再灭。fate 是这一下的下场，盖个印在图上。 */
+export function BridgeCard({ who, foe, gear, dice, was, fate, children }: { who: Combatant; foe?: boolean; gear?: ReactNode; /** 要掷的骰子，画成一排小色块。 */ dice?: (DieDef | undefined)[]; was?: number; fate?: string | null; children?: ReactNode }) {
+  const hurt = fate === "负伤";
+  return (
+    <div className={["bt-card", foe && "foe", who.seat ?? "neutral", fate && !hurt && "down"].filter(Boolean).join(" ")} style={who.color ? { ["--seat" as string]: who.color } : undefined}>
+      {who.image ? <img src={assetUrl(who.image)} alt="" /> : <b className="bt-initial">{who.name.slice(0, 1)}</b>}
+      {children && <div className="bt-gear">{children}</div>}
+      <div className="bt-plate">
+        {who.conditions.length > 0 && (
+          <span className="bt-conds">
+            {who.conditions.map((c) => (
+              <span key={c.id} style={{ ["--c" as string]: c.color }} title={c.textZh ?? undefined}>
+                {zhName(c)}
+              </span>
+            ))}
+          </span>
+        )}
+        <strong>{who.name}</strong>
+        {(gear || dice) && (
+          <small>
+            {gear}
+            {dice?.map((d, i) => <i key={i} className="bt-swatch" style={{ background: d?.color ?? "#777" }} title={d ? zhName(d) : undefined} />)}
+          </small>
+        )}
+      </div>
+      {fate && <b className="bt-fell" aria-hidden>{fate}</b>}
+      {who.max > 0 && <Life left={who.left} max={who.max} was={was ?? who.left} anew={hurt} />}
+    </div>
+  );
+}
+
+/** 格子一格一点，太多就画成一整条。 */
+const CELLS = 16;
+
+/** anew 是负伤翻了面：先掉空，停一停再换成新一面的生命，不然只看到挨了打血反而满了。 */
+function Life({ left: end, max, was, anew }: { left: number; max: number; was: number; anew: boolean }) {
+  const [empty, setEmpty] = useState(false);
+  useLayoutEffect(() => {
+    if (!anew || reducedMotion()) return;
+    setEmpty(true);
+    const t = window.setTimeout(() => setEmpty(false), 1300);
+    return () => window.clearTimeout(t);
+  }, [anew]);
+  const left = empty ? 0 : end;
+  const level = left / max > 0.6 ? "high" : left / max > 0.3 ? "mid" : "low";
+  return (
+    <div className={`bt-life ${level}`}>
+      <b>
+        {left}
+        <i>/{max}</i>
+      </b>
+      {max <= CELLS ? (
+        <span className="bt-cells" aria-hidden>
+          {Array.from({ length: max }, (_, i) => <i key={i} className={i < left ? "on" : i < was ? "lost" : undefined} />)}
+        </span>
+      ) : (
+        <span className="bt-cells whole" aria-hidden>
+          <i className="lost" style={{ width: `${(was / max) * 100}%` }} />
+          <i className="on" style={{ width: `${(left / max) * 100}%` }} />
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** 确认时屏幕里的大数。 */
+export function Readout({ items, stale }: { items: { n: ReactNode; label: string; tone?: "good" | "bad" }[]; stale?: boolean }) {
+  return (
+    <div className={stale ? "bt-readout stale" : "bt-readout"}>
+      {items.map((x) => (
+        <div key={x.label} className={x.tone}>
+          <b>{x.n}</b>
+          <span>{x.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** 一个有厚度的键。fire 是开火，power 是花电，go 是现在该按的，别的是象牙白。idle 是用不上，压灰但照样能按。 */
+export function Key({ tone, note, idle, children, ref, ...rest }: { tone?: "fire" | "power" | "go"; note?: ReactNode; idle?: boolean; children: ReactNode; ref?: Ref<HTMLButtonElement> } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "type">) {
+  return (
+    <button {...rest} type="button" ref={ref} className={["bt-key", tone, idle && "idle", rest.className].filter(Boolean).join(" ")}>
+      <span>{children}</span>
+      {idle ? <small>用不上</small> : note && <small>{note}</small>}
+    </button>
+  );
+}
+
+/** 花几点电，画在键的最前面。 */
+export const Bolts = ({ n }: { n: number }) => (
+  <i className="bt-bolts" title={`花 ${n} 点电`}>
+    {Array.from({ length: n }, (_, i) => (
+      <Glyph key={i} kind="surge" />
+    ))}
+  </i>
+);
+
+type Shell = ReturnType<typeof useStage>["shell"];
+
+/** 屏幕下沿的小开关：快速结算；停下来等人选时能先看地图。 */
+export function StageLip({ shell: s }: { shell: Shell }) {
+  return (
+    <>
+      {!s.applied && s.done && (
+        <button type="button" className="bt-switch" onClick={s.battle.fold}>
+          看地图
+        </button>
+      )}
+      <label className="bt-switch" title="骰子和结果一次出完">
+        <input type="checkbox" checked={s.fast} onChange={(e) => s.pickFast(e.target.checked)} />
+        快速结算
+      </label>
+    </>
+  );
+}
+
+/** 看完了按的那个键。演的时候不摆，点哪儿都是跳过。 */
+export const GoOn = ({ shell: s }: { shell: Shell }) =>
+  s.settled ? (
+    <Key tone="go" className="duel-go" ref={s.go} onClick={(e) => (e.stopPropagation(), s.next())}>
+      {s.battle.review ? "关闭" : "继续"}
+    </Key>
+  ) : null;
+
+/** 屏幕里的骰子。能重掷的直接点；画不了立体图时摆平面的。 */
+export function TrayDice(p: { roll: Roll; dice: DieDef[]; rolling: RollAnim | null; reroll?: Map<number, ChoiceOption[]>; pick: PickedDie; sending: boolean; onResolve: (id: string) => void; empty: string }) {
+  const { roll: r, rolling, reroll, pick, sending, onResolve } = p;
+  const host = useRef<HTMLDivElement>(null);
+  const [tray, setTray] = useState<DiceTray | "flat" | null>(null);
+  const [spots, setSpots] = useState<DieSpot[]>([]);
+  const [size, setSize] = useState("");
+  const def = (id: string) => p.dice.find((d) => d.id === id);
+  // 这一把是什么时候扔的：骰子那一包来晚了、窗口变了大小时接着演，不从头滚，才跟得上标记。
+  const thrown = useRef({ token: 0, at: 0 });
+  if (rolling && rolling.token !== thrown.current.token) thrown.current = { token: rolling.token, at: performance.now() };
+  useEffect(() => {
+    let live = true;
+    import("./diceTray").then((m) => m.diceTray()).then(
+      (t) => live && setTray(t),
+      (e) => {
+        console.info(`[tactable] 立体骰子画不了，改摆平面的：${e instanceof Error ? e.message : String(e)}`);
+        if (live) setTray("flat");
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (!tray || tray === "flat") return;
+    const el = host.current!;
+    el.prepend(tray.canvas);
+    const watch = new ResizeObserver(() => setSize(`${el.clientWidth} ${el.clientHeight}`));
+    watch.observe(el);
+    return () => {
+      watch.disconnect();
+      tray.clear();
+      tray.canvas.remove();
+    };
+  }, [tray]);
+  const faces = r.dice.map((d) => `${d.dieId}:${d.face}:${d.resultRemoved ? 1 : 0}`).join();
+  useLayoutEffect(() => {
+    if (!tray || tray === "flat") return;
+    const list = r.dice.map((d): TrayDie => ({ def: def(d.dieId), face: d.face, side: d.pool === "attack" ? -1 : d.pool === "defense" ? 1 : 0, faded: Boolean(d.resultRemoved) }));
+    setSpots(tray.show(list, rolling?.land ?? null, thrown.current.at));
+  }, [tray, faces, rolling?.token, size]);
+
+  if (tray === "flat")
+    return (
+      <div className="bt-dice flat">
+        {(["attack", "test", "defense"] as const).map((pool) => r.dice.some((d) => d.pool === pool) && <StageDice key={pool} {...p} pool={pool} />)}
+      </div>
+    );
+  return (
+    <div className="bt-dice" ref={host}>
+      {!r.dice.length && <em>{p.empty}</em>}
+      {spots.map((s, i) => {
+        const d = r.dice[i];
+        if (!d) return null;
+        const style = { left: `${s.left}%`, top: `${s.top}%`, width: `${s.width}%`, height: `${s.height}%` };
+        const what = `${def(d.dieId) ? zhName(def(d.dieId)!) : "骰子"}${rolling ? "" : `：${faceText(def(d.dieId)?.faces[d.face])}`}`;
+        const ways = reroll?.get(i);
+        const many = ways && ways.length > 1;
+        return ways ? (
+          <button
+            key={i}
+            type="button"
+            className="bt-spot duel-reroll"
+            data-spot={i}
+            style={style}
+            disabled={sending}
+            aria-pressed={many ? pick.die === i : undefined}
+            aria-label={`重掷${what}`}
+            title={what}
+            onClick={(e) => (e.stopPropagation(), many ? pick.pick(i) : onResolve(ways[0].id))}
+          />
+        ) : (
+          <span key={i} className="bt-spot" data-spot={i} style={style} role="img" aria-label={what} title={what} />
+        );
+      })}
+    </div>
+  );
+}
+
+/** 一排最多画几个圆标记，再多就写“×几”。 */
+const MANY = 9;
+
+function Lane({ marks, name }: { marks: Counter[]; name: string }) {
+  if (!marks.length) return null;
+  const on = marks.filter((m) => m.state === "on").length;
+  if (marks.length > MANY)
+    return (
+      <span className="bt-lane" role="img" aria-label={`${name} ${on}`}>
+        <i className={`bt-mark ${marks[0].kind}`}>
+          <Glyph kind={marks[0].kind} />
+        </i>
+        <b>×{on}</b>
+      </span>
+    );
+  return (
+    <span className="bt-lane" role="img" aria-label={`${name} ${on}`}>
+      {marks.map((m, i) => (
+        <i key={`${m.kind}${i}`} className={`bt-mark ${m.kind} ${m.state}`} data-die={m.die ?? undefined}>
+          <Glyph kind={m.kind} />
+        </i>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * 屏幕上方那一排：够不够得着、几点电、几点伤害、挡住几点。符号从骰子上飞出来排好，抗电撞掉电，格挡撞掉伤害，
+ * 剩下亮着的就是真打出去的。children 是最后压下来的大数字。
+ */
+export function CounterBoard({ c, step, children }: { c: Counters; step: number; children?: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useFlights(box, step);
+  const total = c.surge.length + c.damage.length + c.guard.length;
+  const reach = c.range && c.range.total >= c.range.need;
+  return (
+    <div className={`bt-count ${total > 11 ? "small" : total > 7 ? "middle" : ""}`} ref={box}>
+      {children}
+      {step >= 1 && (
+        <div className="bt-lanes">
+          {c.range && (
+            <span className="bt-reach">
+              <span className={reach ? "bt-chip good" : "bt-chip bad"}>
+                <Glyph kind="accuracy" />
+                <b>{c.range.total}</b>
+                {reach ? "够得着" : `差 ${c.range.need - c.range.total} 格`}
+              </span>
+            </span>
+          )}
+          <Lane marks={c.surge} name="电" />
+          <Lane marks={c.damage} name="伤害" />
+          <Lane marks={c.guard.filter((m) => m.kind === "dodge")} name="大防御" />
+          <Lane marks={c.guard.filter((m) => m.kind === "block")} name="格挡" />
+          <Lane marks={c.guard.filter((m) => m.kind === "evade")} name="抗电" />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 标记的飞法：第 1 步从骰子上飞出来，第 2 步抗电撞电，第 3 步格挡撞伤害。跳过、刷新时步子不是挨着走的，不飞。 */
+function useFlights(box: RefObject<HTMLElement | null>, step: number) {
+  const seen = useRef(step);
+  useLayoutEffect(() => {
+    const was = seen.current;
+    seen.current = step;
+    const el = box.current;
+    if (!el || step !== was + 1 || reducedMotion()) return;
+    const at = (x: Element) => {
+      const b = x.getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    };
+    const move = (from: Element, to: Element) => {
+      const [a, b] = [at(from), at(to)];
+      return `translate(${b.x - a.x}px, ${b.y - a.y}px)`;
+    };
+    const marks = (name: string) => [...el.querySelectorAll<HTMLElement>(`.bt-mark.${name}`)];
+    if (step === 1) {
+      [...el.querySelectorAll<HTMLElement>("[data-die]")].forEach((m, i) => {
+        const die = el.closest(".bt")?.querySelector(`[data-spot="${m.dataset.die}"]`);
+        if (die) m.animate([{ transform: `${move(m, die)} scale(0.4)`, opacity: 0 }, { opacity: 1, offset: 0.35 }, { transform: "none", opacity: 1 }], { duration: 300, delay: Math.min(i * 22, 180), easing: "cubic-bezier(0.2, 0.8, 0.3, 1)", fill: "backwards" });
+      });
+      return;
+    }
+    const [guards, hit] = step === 2 ? [marks("evade.gone"), marks("surge.gone")] : step === 3 ? [marks("block.gone"), marks("damage.gone")] : [[], []];
+    guards.forEach((g, i) => {
+      const target = hit.at(-1 - i);
+      if (!target) return;
+      const delay = (i * 140) / guards.length;
+      g.animate([{ transform: "none", opacity: 1 }, { transform: `${move(g, target)} scale(1.2)`, opacity: 1, offset: 0.8 }, { transform: `${move(g, target)} scale(0.6)`, opacity: 0 }], { duration: 260, delay, easing: "ease-in", fill: "backwards" });
+      // 撞上之前先亮着。
+      target.animate([{ opacity: 1, filter: "none" }, { opacity: 1, filter: "none" }], { duration: delay + 210 });
+    });
+  }, [step]);
+}
+
+/** 结果：一个大数字或者三个字，下面一句话说清是谁、为什么。 */
+export function Verdict({ big, word, miss, children }: { big: ReactNode; /** 是字不是数，字号小一档。 */ word?: boolean; miss?: boolean; children: ReactNode }) {
+  return (
+    <div className={miss ? "bt-verdict miss" : "bt-verdict"} role="status">
+      <b className={word ? "word" : undefined}>{big}</b>
+      <p>{children}</p>
+    </div>
+  );
+}
+
+/** 检定：要几个成功就摆几个空位，有一个填一个；多出来的接在后面。不全是这次掷出来的，就写清另外几个哪来的。 */
+export function Successes({ have, need, terms }: { have: number; need: number; terms: Term[] }) {
+  return (
+    <div className="bt-lanes">
+      {terms.length > 1 && <span className="bt-reach"><span className="bt-chip">{terms.map((t) => `${t.sign ?? ""} ${t.text} ${t.n}`).join(" ")}</span></span>}
+      <span className="bt-lane" role="img" aria-label={`要 ${need} 个成功，有 ${have} 个`}>
+        {Array.from({ length: Math.min(MANY, Math.max(have, need)) }, (_, i) => (
+          <i key={i} className={i < have ? "bt-mark surge on" : "bt-mark socket"}>
+            <Glyph kind="surge" />
+          </i>
+        ))}
+      </span>
+    </div>
+  );
+}

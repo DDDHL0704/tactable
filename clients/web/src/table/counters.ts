@@ -1,0 +1,72 @@
+// 掷完以后摆在屏幕上方的那一排标记：电、伤害、防御各几个，哪些被抵掉、花掉、挡掉了。
+// 数都来自服务器的逐步明细，没有明细的旧记录用骰卡汇总，再没有就数骰面。这里只决定每个标记从哪颗骰出来、现在亮不亮。
+
+import type { DieFace, Roll, RollDie } from "../api/types";
+import { needOf, pierceOf } from "./battle";
+import { unquoted } from "./attackPlan";
+
+/** die 是从第几颗骰出来的，加成、电买来的是 null。gone 是抵掉了，spent 是花掉的电、被穿透的格挡。 */
+export type Counter = { kind: "surge" | "damage" | "block" | "evade" | "dodge"; die: number | null; state: "on" | "gone" | "spent" };
+export type Counters = {
+  /** 掷出的距离和要的距离；近战不用比就是 null。 */
+  range: { total: number; need: number } | null;
+  surge: Counter[];
+  damage: Counter[];
+  guard: Counter[];
+};
+
+type Field = "damage" | "surge" | "accuracy" | "block" | "evade" | "dodge";
+
+/**
+ * step 是演到哪了：1 标记刚飞出来，2 抗电抵掉电，3 格挡抵掉伤害（没打中就全灭）。
+ * 停下来问人的时候最多到 2：伤害还会变，先不抵。
+ */
+export function counters(r: Roll, faceOf: (d: RollDie) => DieFace | undefined, step: number): Counters {
+  const [s, t] = [r.steps, r.tally];
+  const rolled = (k: Field) => r.dice.reduce((n, d) => n + (d.resultRemoved ? 0 : (faceOf(d)?.[k] ?? 0)), 0);
+  const added = (k: Field) => (s?.modifiers ?? []).reduce((n, m) => n + (m.field === k ? m.amount : 0), 0);
+  const need = needOf(r);
+  const accuracy = s?.accuracy.total ?? t?.accuracy ?? rolled("accuracy");
+  const evades = Math.max(0, t?.evade ?? rolled("evade") + added("evade"));
+  const dodges = Math.max(0, t?.dodge ?? rolled("dodge") + added("dodge"));
+
+  const surge = Math.max(0, s ? s.surge.dice + s.surge.modifiers : (t?.surge ?? rolled("surge")));
+  const evaded = Math.min(surge, s?.surge.evaded ?? evades);
+  const spent = Math.min(surge - evaded, s?.surge.spent ?? r.modifiers.surgeSpent);
+
+  const damage = Math.max(0, s ? s.damage.dice + s.damage.modifiers + s.damage.surge : (t?.damage ?? rolled("damage")));
+  const block = Math.max(0, s?.damage.block ?? t?.block ?? rolled("block"));
+  const pierced = Math.min(block, pierceOf(r));
+  const missed = t?.hit === false;
+  const stopped = missed ? 0 : Math.min(damage, block - pierced);
+
+  // 第 i 个标记从哪颗骰出来：照骰面一颗颗数过去，多出来的是加成给的。
+  const from = (k: Field) => r.dice.flatMap((d, i) => (d.resultRemoved ? [] : Array<number>(faceOf(d)?.[k] ?? 0).fill(i)));
+  const row = (kind: Counter["kind"], n: number, state: (i: number) => Counter["state"]): Counter[] => {
+    const dice = from(kind);
+    return Array.from({ length: n }, (_, i) => ({ kind, die: dice[i] ?? null, state: state(i) }));
+  };
+  return {
+    range: need === null ? null : { total: accuracy, need },
+    // 左边留着能花的，花掉的、抵掉的依次在右边，靠着防御那一头。
+    surge: row("surge", surge, (i) => (step >= 2 && i >= surge - evaded ? "gone" : i >= surge - evaded - spent && i < surge - evaded ? "spent" : "on")),
+    damage: row("damage", damage, (i) => (step >= 3 && (missed || i >= damage - stopped) ? "gone" : "on")),
+    guard: [
+      ...row("dodge", dodges, () => "on"),
+      ...row("block", block, (i) => (i >= block - pierced ? "spent" : step >= 3 && i < stopped ? "gone" : "on")),
+      ...row("evade", evades, (i) => (step >= 2 && i < evaded ? "gone" : "on")),
+    ],
+  };
+}
+
+/**
+ * 花电的这一项现在用不用得上：距离已经够了还加距离，没有格挡可穿还买穿透，都是白花。
+ * 只认得出这两种；一项里带着别的好处，或者认不出写的什么，都当用得上。
+ */
+export function idleSurge(label: string, r: Roll): boolean {
+  const need = needOf(r);
+  const enough = need === null || (r.steps?.accuracy.total ?? r.tally?.accuracy ?? 0) >= need;
+  const bare = Math.max(0, r.steps?.damage.block ?? r.tally?.block ?? 0) <= pierceOf(r);
+  const parts = unquoted(label).replace(/^花 \d+ 点：/, "").replace(/（第 \d+ 项）$/, "").split(/[，、]/).map((x) => x.trim());
+  return parts.every((x) => (/^\+\d+ ?距离$/.test(x) && enough) || (/^穿透 ?\d+$/.test(x) && bare));
+}

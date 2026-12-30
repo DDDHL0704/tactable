@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { createServer } from "vite";
+
+let vite, c;
+before(async () => {
+  vite = await createServer({ configFile: false, appType: "custom", server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true } });
+  c = await vite.ssrLoadModule("/src/table/counters.ts");
+});
+after(() => vite.close());
+
+// 0 号面：两点伤害；1 号面：一点伤害、一点电；2 号面：两个格挡；3 号面：一个抗电。
+const FACES = [{ damage: 2, accuracy: 3 }, { damage: 1, surge: 1, accuracy: 2 }, { block: 2 }, { evade: 1 }];
+const faceOf = (d) => FACES[d.face];
+const die = (face, pool = "attack", more = {}) => ({ dieId: "x", pool, face, rerolled: false, ...more });
+const MODS = { damage: 0, surge: 0, accuracy: 0, block: 0, evade: 0, pierce: 0, surgeSpent: 0, notes: [] };
+const steps = (more = {}) => ({
+  attackSources: [], modifiers: [], accuracy: { dice: 5, modifiers: 0, surge: 0, total: 5, need: 4 }, surge: { dice: 1, modifiers: 0, evaded: 0, spent: 0, left: 1 }, surgesSpent: [],
+  damage: { dice: 3, modifiers: 0, surge: 0, block: 2, pierce: 0, net: 1 }, rerolls: [], target: null, others: [], conditions: [], ...more,
+});
+const roll = (more = {}) => ({
+  id: "r", seq: 1, seat: "p1", kind: "attack", label: null, measure: { distance: 4, los: true, ranged: true }, modifiers: MODS, applied: true,
+  dice: [die(0), die(1), die(2, "defense")], tally: { damage: 3, surge: 1, accuracy: 5, block: 2, evade: 0, dodge: 0, netSurge: 1, netDamage: 1, hit: true }, steps: steps(), ...more,
+});
+const marks = (list) => list.map((m) => `${m.kind}${m.die ?? "-"}${m.state === "on" ? "" : ` ${m.state}`}`);
+
+test("标记从哪颗骰出来，格挡从右往左抵掉伤害", () => {
+  const out = c.counters(roll(), faceOf, 1);
+  assert.deepEqual(out.range, { total: 5, need: 4 });
+  assert.deepEqual(marks(out.surge), ["surge1"]);
+  assert.deepEqual(marks(out.damage), ["damage0", "damage0", "damage1"]);
+  assert.deepEqual(marks(out.guard), ["block2", "block2"]);
+  const end = c.counters(roll(), faceOf, 3);
+  assert.deepEqual(marks(end.damage), ["damage0", "damage0 gone", "damage1 gone"]);
+  assert.deepEqual(marks(end.guard), ["block2 gone", "block2 gone"]);
+});
+
+test("电：被抗电抵掉的靠右，花掉的变暗，剩下的在左边", () => {
+  const s = steps({ surge: { dice: 1, modifiers: 2, evaded: 1, spent: 1, left: 1 } });
+  const r = roll({ dice: [die(1), die(3, "defense")], steps: s, tally: { ...roll().tally, evade: 1 } });
+  assert.deepEqual(marks(c.counters(r, faceOf, 1).surge), ["surge0", "surge- spent", "surge-"]);
+  const out = c.counters(r, faceOf, 2);
+  assert.deepEqual(marks(out.surge), ["surge0", "surge- spent", "surge- gone"]);
+  assert.deepEqual(marks(out.guard.filter((m) => m.kind === "evade")), ["evade1 gone"]);
+});
+
+test("电买来的伤害接在后面；穿透掉的格挡变暗，不抵伤害", () => {
+  const s = steps({ damage: { dice: 3, modifiers: 0, surge: 1, block: 2, pierce: 1, net: 3 } });
+  const out = c.counters(roll({ steps: s }), faceOf, 3);
+  assert.deepEqual(marks(out.damage), ["damage0", "damage0", "damage1", "damage- gone"]);
+  assert.deepEqual(marks(out.guard), ["block2 gone", "block2 spent"]);
+});
+
+test("没打中：伤害全灭，格挡没用上；近战不写距离；移除结果的骰子不算", () => {
+  const miss = roll({ tally: { ...roll().tally, hit: false, netDamage: 0 } });
+  const out = c.counters(miss, faceOf, 3);
+  assert.ok(out.damage.every((m) => m.state === "gone"));
+  assert.ok(out.guard.every((m) => m.state === "on"));
+  assert.equal(c.counters(roll({ steps: steps({ accuracy: { dice: 5, modifiers: 0, surge: 0, total: 5, need: null } }) }), faceOf, 1).range, null);
+  const old = roll({ steps: undefined, tally: null, dice: [die(0, "attack", { resultRemoved: true }), die(1), die(2, "defense")] });
+  assert.deepEqual(marks(c.counters(old, faceOf, 1).damage), ["damage1"]);
+});
+
+test("用不上的花电：距离够了还加距离，没有格挡还穿透；带着别的好处就算用得上", () => {
+  const r = roll();
+  assert.equal(c.idleSurge("花 1 点：+2 距离", r), true);
+  assert.equal(c.idleSurge("花 1 点：+2 距离", roll({ steps: steps({ accuracy: { dice: 3, modifiers: 0, surge: 0, total: 3, need: 4 } }) })), false);
+  assert.equal(c.idleSurge("花 1 点：穿透 1", r), false);
+  const bare = roll({ steps: steps({ damage: { dice: 3, modifiers: 0, surge: 0, block: 0, pierce: 0, net: 3 } }) });
+  assert.equal(c.idleSurge("花 1 点：穿透 1", bare), true);
+  assert.equal(c.idleSurge("花 2 点：+2【距离】，穿透 1（第 2 项）", bare), true);
+  assert.equal(c.idleSurge("花 1 点：+1 伤害，+2 距离", bare), false);
+  assert.equal(c.idleSurge("花 1 点：流血", bare), false);
+});
