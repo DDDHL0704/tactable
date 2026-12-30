@@ -582,6 +582,10 @@
     top: 92px;
     width: 84px;
   }
+  /* 名字折行的那张高一点，别把旁边的牌撑大。 */
+  .pick-pile .sd-card {
+    align-content: start;
+  }
   .pick-pile .sd-name {
     font-size: 15px;
   }
