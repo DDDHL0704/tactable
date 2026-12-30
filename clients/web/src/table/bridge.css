@@ -1645,12 +1645,11 @@
       align-items: flex-start;
       gap: 1px;
     }
-    /* 每轮涨多少另起一行，宽度让给头像。 */
+    /* 每轮涨多少另起一行，宽度让给头像；开头那个逗号挪到框外，不露。 */
     .desk-values .hud-gain {
       display: block;
-    }
-    .desk-values .hud-gain > span {
-      display: none;
+      overflow: hidden;
+      text-indent: -1em;
     }
     .desk-squad > header b {
       font-size: 15px;
