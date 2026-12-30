@@ -78,7 +78,7 @@ import { beatLines, FoeBeat } from "./FoeBeat";
 import type { Follower } from "./follow";
 import { doorSides } from "./frameMap";
 import { LayerMenu } from "./LayerMenu";
-import { conditionTip, figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markerText, origName, TOKEN_BACK, tokenLook, tokenName, zhName } from "./labels";
+import { conditionTip, figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markerText, origName, pieceName, TOKEN_BACK, tokenLook, tokenName, zhName } from "./labels";
 import { useUnitPeek, ZoomArt } from "./Peek";
 import { AttributeDice, cardImage, UnitAbilities, UnitStats } from "./UnitStats";
 import { mapHints, roughHints, tokenRules } from "./hints";
@@ -1506,6 +1506,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
           card: (
             <Inspector
               figure={selected}
+              bare={bridge}
               view={view}
               pkg={pkg}
               unit={figureFace(units.get(selected.unitDefId), selected, view, pkg)}
@@ -1707,7 +1708,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             bring: broughtCells !== null,
             glide,
             // 该自己动了、又没在跟着看：跟着看时挪开、放大的地图这时放回来。
-            settled: !glide && awaitingMe(live) !== null,
+            // 指挥舱点开详情也会让，关掉就放回来。
+            settled: !glide && awaitingMe(live) !== null && !(bridge && details),
             focusWide: seekFocus || hotTile.length || choiceCells.length || choiceFocus.length || targetFocus || pickMarks.length || askedFor || (fightCells && !walkOn) || !mover || !walkCells ? undefined : [...walkCells, ...(fightCells ?? [])],
             topInset: hudBottom,
             hudSpace: hudBase,
@@ -1926,7 +1928,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             <MapView {...mapProps} />
           );
         })()}
-        <MapTip point={mapPoint} tell={(p) => describe(p, { figures: view.figures, tokens: mapTokens, doors, units, tokenDefs, map: view.map, hints, zones: p1Regions, names: { units, trackers: view.trackers, seatName } })} />
+        <MapTip point={mapPoint} tell={(p) => describe(p, { figures: view.figures, tokens: mapTokens, doors, units, tokenDefs, map: view.map, hints, zones: p1Regions, names: { units, trackers: view.trackers, seatName }, groups: bridge ? view.groups : undefined })} />
         {!bridge && settled && live.campaignId && (
           <a className="settled-banner" href={`#/campaign/${encodeURIComponent(live.campaignId)}`}>
             任务已结算 · 回战役
@@ -2908,11 +2910,7 @@ function StatusHud({
   if (desk) {
     const current = view.activation?.figureId ? view.figures.find((f) => f.id === view.activation!.figureId) : undefined;
     const actionsLeft = view.action?.actionsLeft ?? view.activation?.actionsLeft ?? 0;
-    // 一组只有一枚的（英雄、独特单位）不写编号。
-    const nameOf = (f: Figure) => {
-      const g = view.groups.find((x) => x.figureIds.includes(f.id));
-      return g?.figureIds.length === 1 ? groupName(g, units.get(f.unitDefId)) : figureName(f, units);
-    };
+    const nameOf = (f: Figure) => pieceName(f, units, view.groups);
     // 要在地图上点的待选，问话写到顶上那句，眼睛不用在地图和底座之间来回；要在底座上按的，问话就写在按钮旁边。
     const mapAsk = view.action?.choice;
     const asked = mapAsk?.id && !choiceOnStage && mapAsk.options?.some((o) => optionCell(mapAsk.kind, o)) ? unquoted(mapAsk.prompt ?? "").replace(/ 1，第 1\/1 枚/, "") || null : null;
@@ -5168,6 +5166,8 @@ function Carrying({ figure, view, pkg, run }: { figure: Figure; view: TableView;
 
 function Inspector(p: {
   figure: Figure;
+  /** 指挥舱：一组只有一枚的，名字后面不写编号。 */
+  bare?: boolean;
   view: TableView;
   pkg: ContentPackage;
   unit: Face | undefined;
@@ -5285,7 +5285,7 @@ function Inspector(p: {
             ) : (
               name
             )}{" "}
-            <span className="muted">{figureNo(figure, unit)}{groupSuffix(figure)}</span>
+            <span className="muted">{p.bare && group?.figureIds.length === 1 ? "" : figureNo(figure, unit)}{groupSuffix(figure)}</span>
             {stateTags(figure).map((t) => (
               <span key={t.text} className="face-tag" title={t.title}>
                 {t.text}
@@ -5456,7 +5456,7 @@ function Inspector(p: {
               title={endOption && !endOption.enabled ? (endOption.reason ?? "") : "正在行动的棋子到此为止；这一组等下次轮到本方时再激活"}
               onClick={() => void p.run({ type: "activation.end" })}
             >
-              先结束{busyUnit ? `${zhName(busyUnit)} ${figureNo(busy, busyUnit)} ` : "正在行动的棋子"}的激活
+              先结束{busyUnit ? (p.bare ? pieceName(busy, new Map([[busyUnit.id, busyUnit]]), view.groups) : `${zhName(busyUnit)} ${figureNo(busy, busyUnit)} `) : "正在行动的棋子"}的激活
             </button>
           )}
           {canSwitch && (

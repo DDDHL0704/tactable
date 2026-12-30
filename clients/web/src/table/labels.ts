@@ -66,6 +66,12 @@ export const figureName = (f: Figure | undefined, units: Map<string, UnitDef>, w
   return `${unit ? zhName(unit) : "?"} ${figureNo(f, unit)}${withGroup ? groupSuffix(f) : ""}`;
 };
 
+/** 一组只有一枚的（英雄、独特单位）不写编号，别的同 figureName。 */
+export const pieceName = (f: Figure, units: Map<string, UnitDef>, groups: Group[]) => {
+  const unit = units.get(f.unitDefId);
+  return unit && groups.find((g) => g.figureIds.includes(f.id))?.figureIds.length === 1 ? `${zhName(unit)}${groupSuffix(f)}` : figureName(f, units);
+};
+
 type Named = { name: string; nameZh?: string | null };
 
 /** 显示名：内容包给了中文名就用中文名，没给用原名。 */

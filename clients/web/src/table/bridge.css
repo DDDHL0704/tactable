@@ -1248,7 +1248,8 @@
   .table.desk .board-dock:is(.near, .far) {
     width: 344px;
     max-width: calc(100% - 2 * var(--side-w) - 4 * var(--edge));
-    inset-block: calc(var(--edge) + 58px) calc(var(--dock-h) + 24px);
+    /* 顶上那句说着下一步点哪里，不压它。 */
+    inset-block: max(var(--edge) + 58px, var(--hud-bottom, 0px) + 22px) calc(var(--dock-h) + 24px);
   }
   .table.desk .board-dock.near {
     left: calc(var(--side-w) + 2 * var(--edge));

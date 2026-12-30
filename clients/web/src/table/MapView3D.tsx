@@ -858,8 +858,8 @@ class Board3D {
    * 换了皮多打两盏灯，跟着镜头转：正面一盏照亮朝着玩家的那一面，背后一盏冷光勾出轮廓，人才看得清脸和枪。
    * 两盏都放得低，平躺的地图只沾到一点。不投影子。
    */
-  private front = new THREE.DirectionalLight(0xfff6ea, 2.7);
-  private rim = new THREE.DirectionalLight(0x9fd2ea, 1.7);
+  private front = new THREE.DirectionalLight(0xfff6ea, 4);
+  private rim = new THREE.DirectionalLight(0x9fd2ea, 2.2);
   private mapLayer = new THREE.Group();
   private doorLayer = new THREE.Group();
   /** 门上的锁和生命小牌，单独一层：伤害变了只换小牌，不重建地图。 */
@@ -1180,8 +1180,8 @@ class Board3D {
     const cellPx = (o: THREE.Object3D) => (this.viewHeight * p5) / (2 * Math.max(0.1, -o.getWorldPosition(at).applyMatrix4(this.camera.matrixWorldInverse).z));
     const turn = this.controls.getAzimuthalAngle();
     const step = 1 - Math.exp(-ms / 70);
-    this.front.position.setFromSphericalCoords(1, Math.PI / 2 - 0.28, turn - 0.5);
-    this.rim.position.setFromSphericalCoords(1, Math.PI / 2 - 0.4, turn + Math.PI - 0.7);
+    this.front.position.setFromSphericalCoords(1, Math.PI / 2 - 0.2, turn - 0.45);
+    this.rim.position.setFromSphericalCoords(1, Math.PI / 2 - 0.3, turn + Math.PI - 0.7);
     // 地上的字转到正对镜头的那一边，按直角转，不斜出格子。
     const side = Math.round(turn / (Math.PI / 2)) * (Math.PI / 2);
     for (const layer of [this.markLayer, this.hintLayer]) for (const o of layer.children) if (o.userData.note) o.rotation.z = side;
@@ -1224,6 +1224,14 @@ class Board3D {
       if (hud.tag.userData.px) sizeBadge(hud.tag);
       if (hud.bar.userData.px) sizeBadge(hud.bar);
     }
+  }
+
+  /** 头顶小牌的上沿离地图顶多少像素：指着的名字写在它上面，不盖住刚写出来的点数。没有小牌是无穷大。 */
+  private plateTop(id: string) {
+    const bar = (this.pieces.get(id)?.userData.hud as Hud | undefined)?.bar;
+    if (!bar?.visible || !bar.userData.plate) return Infinity;
+    const at = bar.getWorldPosition(new THREE.Vector3()).project(this.camera);
+    return ((1 - at.y) / 2) * this.viewHeight - (bar.userData.px as [number, number])[1] - 6;
   }
 
   /** 换了皮：指到、选中、打得到的，头顶的小牌写出还剩几点。 */
@@ -1454,6 +1462,7 @@ class Board3D {
     if (!slack && this.steady()) return;
     const grow = this.regrow && (close || this.cut(top) || this.placed.distance > this.place(b, top).distance * 1.1);
     if (grow) this.regrow = false;
+    if (ink.skin && back) return this.glide(() => this.recenter());
     // 只取一块时换个地方看是滑过去的，和 2D 一样。
     if (close && this.framed.close && (back || grow || walked || slack)) return this.glide(() => this.recenter());
     if (base || back || grow || close !== this.framed.close || (top > this.fitted && Math.min(this.screenY(0, this.framed.b.y), this.headTop()) < inset + 6)) return this.recenter();
@@ -1978,7 +1987,7 @@ class Board3D {
     const tag = (height: number) => {
       hit.scale.y = Math.max(0.3, height + 0.06);
       hit.position.y = hit.scale.y / 2;
-      g.userData.head = hud.position.y = Math.max(0.26, height + 0.18);
+      g.userData.head = hud.position.y = Math.max(0.26, height + (ink.skin ? 0.06 : 0.18));
       this.barsStale = true;
     };
     if (unit?.model) {
@@ -2276,6 +2285,12 @@ class Board3D {
     }
     camera.updateMatrixWorld();
     return ((1 - new THREE.Vector3(x, y, z).project(camera).y) / 2) * this.viewHeight;
+  }
+
+  /** 换了皮，让开也是滑过去的，点开详情时图不会跳一下。 */
+  giveWay(...at: [cells: { x: number; y: number }[], topInset: number, covers: () => Cover[], beat: undefined, span: { x: number; y: number }[] | undefined]) {
+    if (ink.skin) this.glide(() => this.reveal(...at));
+    else this.reveal(...at);
   }
 
   /**
@@ -2849,7 +2864,7 @@ class Board3D {
     this.warm();
     if (!named) return this.latest.current.onPoint?.(null);
     const box = this.box.getBoundingClientRect();
-    this.latest.current.onPoint?.({ ...named, x: at!.clientX - box.left, y: at!.clientY - box.top - 14 });
+    this.latest.current.onPoint?.({ ...named, x: at!.clientX - box.left, y: Math.min(at!.clientY - box.top - 14, this.plateTop(named.id)) });
   }
 
   private queueHover(e: PointerEvent) {
@@ -3026,7 +3041,7 @@ export function MapView3D(props: MapViewProps & { duel?: { x: number; y: number 
   const showFocus = () => {
     const [cells, covers] = [focusKey ? (latest.current.focus ?? []) : [], () => latest.current.dock?.measure() ?? []];
     if (ready && (latest.current.glide || latest.current.bring) && cells.length) boardRef.current?.follow(cells, topInset, covers, cells.map((c) => linesOver(latest.current.bursts ?? [], c)), Boolean(latest.current.bring));
-    else if (ready) boardRef.current?.reveal(cells, topInset, covers, undefined, latest.current.focusSpan);
+    else if (ready) boardRef.current?.giveWay(cells, topInset, covers, undefined, latest.current.focusSpan);
   };
   const dueling = Boolean(props.duel?.length);
   // 刚打完那一下由 closeUp 退回去以后再露，免得镜头在半路跳一下。
