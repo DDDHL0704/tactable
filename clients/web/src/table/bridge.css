@@ -368,11 +368,21 @@
     grid-template-rows: minmax(var(--chip-h), auto) minmax(var(--key-h), 1fr);
     gap: 8px 16px;
   }
+  /* 小灯和键排在一起，放不下就换行，不横着藏：费用、还差几点都得看得见。 */
   .desk-top {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
+    justify-content: flex-end;
+    gap: 6px;
     min-width: 0;
+  }
+  .desk-pips,
+  .desk-stuck {
+    margin-right: auto;
+  }
+  .desk-pips:has(+ .desk-stuck) {
+    margin-right: 4px;
   }
   .desk-pips {
     flex: none;
@@ -400,21 +410,13 @@
     font-size: 13px;
     color: var(--ink-2);
   }
-  /* 放不下就换行，不横着藏：费用、还差几点都得看得见。 */
-  .desk-free {
-    margin-left: auto;
-    min-width: 0;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 6px;
-  }
-  .desk-free.off {
-    display: none;
-  }
+  .desk-free,
   .desk-free .hud-effects,
   .desk-free .hud-prompt-group {
     display: contents;
+  }
+  .desk-free.off {
+    display: none;
   }
   .desk-free .why-box {
     max-width: 100%;
@@ -458,11 +460,10 @@
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
-    max-width: 12em;
+    max-width: 14em;
     overflow: hidden;
     white-space: normal;
     text-align: left;
-    text-wrap: balance;
   }
   /* 技能很多时上排占满整行，结束键缩到下排。 */
   .desk-body.act:has(.desk-free .hud-effects > :nth-child(4)) {
@@ -473,7 +474,7 @@
       grid-area: 2 / 2;
     }
   }
-  /* 五个往上要占三行：底座高多少，旁边的队伍就抬多少，不盖住人。 */
+  /* 键多到要再加一行：底座高多少，旁边的队伍就抬多少，不盖住人。各种窗口能放几个不一样，后面分别写。 */
   .table.desk:has(.desk-free .hud-effects > :nth-child(5)) {
     --dock-h: 190px;
   }
@@ -1450,8 +1451,11 @@
 
   /* 窗口小一些：人和血条收窄，键照旧四个。 */
   @media (max-width: 1099px), (max-height: 700px) {
-    .table.desk:has(.desk-free .hud-effects > :nth-child(5)) {
-      --dock-h: 176px;
+    .table.desk:has(.desk-free .hud-effects > :nth-child(4)) {
+      --dock-h: 148px;
+    }
+    .table.desk:has(.desk-free .hud-effects > :nth-child(6)) {
+      --dock-h: 180px;
     }
     .desk-plate {
       gap: 12px;
@@ -1555,7 +1559,8 @@
     .table.desk:has(.desk-squad.near .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate) .desk-squad.near {
       max-height: calc(100% - var(--dock-h) - var(--edge) - 154px);
     }
-    /* 五个人在矮窗口里：只有正在行动的写疲劳、速度和经验，别人的点开详情里有。 */
+    /* 五个人，或者底座因为技能多抬高了：只有正在行动的写疲劳、速度和经验，别人的点开详情里有。 */
+    .table.desk:has(.desk-free .hud-effects > :nth-child(4)) .desk-squad.near .desk-mate:not(.now) .desk-mate-more,
     .table.desk:has(.desk-squad.near .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate) .desk-squad.near .desk-mate:not(.now) .desk-mate-more {
       display: none;
     }
@@ -1781,7 +1786,7 @@
       font-size: 13px;
       line-height: 1.3;
     }
-    /* 技能多了：“行动”两个字让出来，只留小灯；三个往上要占两行，上面那排头像跟着抬。 */
+    /* 技能多了：“行动”两个字让出来，只留小灯；三个往上要换行，上面那排头像跟着抬。 */
     .desk-top:has(.hud-effects > :nth-child(2)) .desk-pips {
       font-size: 0;
       gap: 6px;
@@ -1789,8 +1794,11 @@
     .table.desk:has(.desk-free .hud-effects > :nth-child(3), .desk-free .hud-prompt-group ~ .hud-prompt-group, .desk-free .hud-prompt-group > :nth-child(4)) {
       --dock-h: 228px;
     }
-    .table.desk:has(.desk-free .hud-effects > :nth-child(5)) {
+    .table.desk:has(.desk-free .hud-effects > :nth-child(4)) {
       --dock-h: 278px;
+    }
+    .table.desk:has(.desk-free .hud-effects > :nth-child(6)) {
+      --dock-h: 328px;
     }
     .desk-keys {
       gap: 9px;
@@ -1904,8 +1912,14 @@
   }
   /* 右上角那排键高了，对面的队伍跟着往下让。 */
   @media (pointer: coarse) and (min-width: 601px) {
-    .table.desk:has(.desk-free .hud-effects > :nth-child(5)) {
-      --dock-h: 230px;
+    .table.desk:has(.desk-free .hud-effects > :nth-child(4)) {
+      --dock-h: 190px;
+    }
+    .table.desk:has(.desk-free .hud-effects > :nth-child(6)) {
+      --dock-h: 240px;
+    }
+    .table.desk:has(.desk-free .hud-effects > :nth-child(6)) .desk-squad.near .desk-mate:not(.now) .desk-mate-more {
+      display: none;
     }
     .desk-squad.far {
       top: calc(var(--edge) + 57px);
