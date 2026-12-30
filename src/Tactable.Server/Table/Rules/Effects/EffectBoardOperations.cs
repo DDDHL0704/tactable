@@ -246,7 +246,7 @@ internal sealed partial class EffectExecution
             {
                 var reachable = MovementDestinations(figure, mode);
                 var destination = Target("destination", item => item.Kind == "space" && reachable.ContainsKey(item.Point.Cell),
-                    $"选择把 {GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}移到哪一格",
+                    $"选择把{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}移到哪一格",
                     optional: optional || voluntarySpaces && EffectRuntime.Text(EffectRuntime.Field(raw, "kind")) == "playerChoice");
                 if (destination is null)
                     return;
@@ -362,7 +362,7 @@ internal sealed partial class EffectExecution
             $"移动到{CellLabel.For(item.Value.Cell.X, item.Value.Cell.Y)}") {
                 Cell = item.Value.Cell, MoveCost = new(item.Value.Cost, item.Value.DifficultExtra, item.Value.EnemyExtra)
             }).ToArray();
-        var destination = Pick("movement", options, $"选择把 {GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}移到哪一格",
+        var destination = Pick("movement", options, $"选择把{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}移到哪一格",
             optional: true, choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat, figureId: figure.Id);
         if (destination is not null)
         {
@@ -389,7 +389,7 @@ internal sealed partial class EffectExecution
         if (Target(legal: requireCandidate ? CanPlaceFigure : null)?.Figure is not { X: not null, Y: not null } figure)
             return;
         var placements = PlacementOptions(figure);
-        var prompt = $"选择把 {GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}放到哪一格";
+        var prompt = $"选择把{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}放到哪一格";
         var destination = Target("destination", item => placements.ContainsKey(item.Id), prompt, optional: Read<bool>("optional"));
         if (destination is null)
             return;

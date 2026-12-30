@@ -1117,7 +1117,7 @@ public sealed class InteractActionsTests
         };
         BoardActions.AddGroup(room.Board, supporter, "p2", "支援组");
         room.Board.Figures[^1] = room.Board.Figures[^1] with { X = tester.X, Y = tester.Y + 1 };
-        room = room with { Package = room.Package with { Effects = [effect] } };
+        room = room with { Package = room.Package with { Units = [.. room.Package.Units, supporter], Effects = [effect] } };
         var context = Context(room, new RuleBatch("检定批次"));
         var window = new EffectWindow(Seat: "p2", FigureId: tester.Id, AttackId: "检定记录");
         var trigger = new RuleTrigger(RuleTiming.TestResolve, "检定记录",
@@ -1179,7 +1179,7 @@ public sealed class InteractActionsTests
         };
         BoardActions.AddGroup(room.Board, supporter, "p2", "支援组");
         room.Board.Figures[^1] = room.Board.Figures[^1] with { X = tester.X, Y = tester.Y + 1 };
-        room = room with { Package = room.Package with { Effects = [response] } };
+        room = room with { Package = room.Package with { Units = [.. room.Package.Units, supporter], Effects = [response] } };
         var batch = new RuleBatch("检定批次");
         Apply(room, "interact", new
         {
