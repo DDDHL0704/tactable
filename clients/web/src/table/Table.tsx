@@ -49,7 +49,7 @@ import { useArm, useSeatPalette } from "../campaign/StoryParts";
 import { finger } from "../ui/finger";
 import { announceCampaignVersion } from "../campaign/versionPing";
 import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, type StoryText, type Storybook } from "../campaign/story";
-import { canActivate, doorActor, faceOf, figureFace, firstFigures, hasActivations, inStatusPhase, maxHealth, maxStrain, nextFigures, noOwnActivation, perFigure, regionStep, tokensOf, tokenUse, turnKnown, usedOf, soleInteraction, startable, stateTags, option, storyDeployWindow, storyDeploySeat, whoseTurn, WOUNDED } from "./activation";
+import { canActivate, doorActor, faceOf, figureFace, firstFigures, hasActivations, inStatusPhase, maxHealth, maxStrain, nextFigures, noOwnActivation, perFigure, regionShort, regionStep, shortText, tokensOf, tokenUse, turnKnown, usedOf, soleInteraction, startable, stateTags, option, storyDeployWindow, storyDeploySeat, whoseTurn, WOUNDED } from "./activation";
 import { awaitingMe, leadOf } from "./awaiting";
 import { SkirmishEnd } from "./SkirmishEnd";
 import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
@@ -4021,7 +4021,7 @@ function activationParts({ view, units, run, onMove, onAttack, onInteract }: Act
   const buttons: { type: string; label: string; enabled: boolean; title: string; note?: string | null }[] = view.action
     ? view.action.available
         .filter((o) => handlers[o.type] && (o.type !== "action.strainMove" || hero))
-        .map((o) => ({ type: o.type, label: o.label, enabled: o.enabled, title: o.enabled ? titles[o.type] : (o.reason ?? ""), note: o.type === "interact" ? sole : null }))
+        .map((o) => ({ type: o.type, label: o.label, enabled: o.enabled, title: o.enabled ? titles[o.type] : (shortText(o) ?? o.reason ?? ""), note: o.type === "interact" ? sole : null }))
     : [
         ...(current && actionsLeft > 0
           ? [
@@ -4203,17 +4203,26 @@ function DeskActs({ figure, idle, aim, ...p }: ActingProps & { figure: Figure | 
   const ending = live ? a!.ending : undefined;
   const used = live && a!.actionsLeft === 0;
   const more = live && a!.nexts.length > 0;
+  // 站在撤离口上只差移动点：写在“用疲劳多走”旁边。行动用完、疲劳又补得够时该按的是它，不是“结束”。
+  const short = live ? regionShort(option(view, "interact")) : null;
+  const patch = Boolean(short && used && strainMove?.enabled && (view.action?.strainMoveRemaining ?? 0) >= short.missing);
   return (
     <>
       <div className="desk-top">
         {a && <DeskPips total={a.pips} left={a.actionsLeft} onSet={live && view.freeSetup ? a.setActions : undefined} />}
-        {points > 0 && a!.stuck && !aim && <span className="desk-stuck">{a!.stuck.slice(1)}</span>}
+        {points > 0 && a!.stuck && !aim && !short && <span className="desk-stuck">{a!.stuck.slice(1)}</span>}
         {aim && <span className="desk-free">{aim.picks}</span>}
         <span className={aim ? "desk-free off" : "desk-free"}>
+          {short && (
+            <span className="desk-short">
+              <span>{short.label}：</span>
+              <span>还差 {short.missing} 点移动</span>
+            </span>
+          )}
           {strainMove && (strainMove.enabled || a!.actionsLeft > 0) && (
-            <WhyButton on={strainMove.enabled} reason={strainMove.enabled ? null : strainMove.title} title={strainMove.title} onClick={a!.handlers["action.strainMove"]}>
+            <WhyButton className={patch ? "go" : undefined} on={strainMove.enabled} reason={strainMove.enabled ? null : strainMove.title} title={strainMove.title} onClick={a!.handlers["action.strainMove"]}>
               用疲劳多走
-              {strainMove.enabled && view.action?.strainMoveRemaining !== undefined && <small>还能补 {view.action.strainMoveRemaining} 点</small>}
+              {strainMove.enabled && !short && view.action?.strainMoveRemaining !== undefined && <small>还能补 {view.action.strainMoveRemaining} 点</small>}
             </WhyButton>
           )}
           {live &&
@@ -4253,7 +4262,7 @@ function DeskActs({ figure, idle, aim, ...p }: ActingProps & { figure: Figure | 
           <SwitchButton
             key={`${view.seq}:${a!.nexts[0].id}`}
             view={view}
-            className={used ? "desk-key next ready" : "desk-key next"}
+            className={used && !patch ? "desk-key next ready" : "desk-key next"}
             title={`${a!.current ? sayFigure(a!.current, units, view) : ""}到此为止，${a!.nexts.length > 1 ? "再挑下一枚" : `换 ${sayFigure(a!.nexts[0], units, view)}`}`}
             onSwitch={onSwitchNext}
           >
@@ -4261,7 +4270,7 @@ function DeskActs({ figure, idle, aim, ...p }: ActingProps & { figure: Figure | 
             <b>换下一个</b>
           </SwitchButton>
         )}
-        {!aim && <DeskKey kind="end" look={used && !more ? "ready" : ""} label="结束" title={ending?.title} on={Boolean(ending?.enabled)} reason={ending ? ending.title : idle} onClick={ending ? a!.handlers.endActivation : () => {}} />}
+        {!aim && <DeskKey kind="end" look={used && !more && !patch ? "ready" : ""} label="结束" title={ending?.title} on={Boolean(ending?.enabled)} reason={ending ? ending.title : idle} onClick={ending ? a!.handlers.endActivation : () => {}} />}
       </div>
     </>
   );

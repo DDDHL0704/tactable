@@ -23,6 +23,7 @@ import { MuteButton } from "../ui/sound";
 import { MissionPicks } from "./MissionFace";
 import { MissionPick } from "./MissionPick";
 import { Upgrade } from "./Upgrade";
+import { Shop } from "./Shop";
 
 // 本地样例页 #/fixture/story?s=brief&seat=p1：挨个看战役剧本的仪式界面，不连房间。
 // 默认用仓库里的占位内容。加 pkg=<内容包> 时改读本机后端里的内容包：地图、标记、棋子都用它的，
@@ -302,6 +303,8 @@ export function StoryGallery() {
             </div>
           ) : screen === "prep" && pages && step === "upgrade" ? (
             <Upgrade key={seat} {...prepRound(step, seat)} tools={<MuteButton />} onAside={() => {}} />
+          ) : screen === "prep" && pages && step === "trade" ? (
+            <Shop key={seat} {...prepRound(step, seat)} pkg={pkg} tools={<MuteButton />} onAside={() => {}} />
           ) : screen === "prep" ? (
             <div className="campaign-page">
               {step === "setup" ? <PrepSetup {...prepSetup()} you={seat} /> : <PrepRound key={`${step}${seat}`} {...prepRound(step, seat)} />}

@@ -14,6 +14,7 @@ import { Journey, Sides } from "./StoryCampaign";
 import { Paras, skin, SkipTale, useSeatPalette } from "./StoryParts";
 import { bookName, earnedLines, linkedMissions, reserving, sideName, storyZh, type MissionLoadout, type SkippedStep, type Storybook } from "./story";
 import { Upgrade, upgradeOpen } from "./Upgrade";
+import { Shop, shopOpen } from "./Shop";
 import { onCampaignVersion } from "./versionPing";
 import { campaignWaits, choosingIn, type ActiveChoice } from "./activeChoices";
 
@@ -594,19 +595,19 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
     onFinish: () => (agendaChoice?.options.some((o) => o.id === "finish") ? choose("finish") : void prepare("finish")),
   };
   // 对方还没入席时留在战役页：邀请链接在那里。
-  const upgrade = Boolean(pages && round && joined && upgradeOpen(round.prep, you));
+  const stage = !pages || !round || !joined ? null : upgradeOpen(round.prep, you) ? "upgrade" : shopOpen(round.prep, you) ? "shop" : null;
   const story = campaign.story;
   const strip = deck?.built && story && <SideDeckStrip campaignId={campaign.id} deck={deck} config={config?.sideDeck ?? null} progress={story} cards={cards} />;
   // 选关屏：有任务在打、本席当场定下一关、整备都做完了只等出发。当场定时另一席看不到候选，战役页上写着在等谁。
   const deciding = reserving(story) && asked ? asked.options.flatMap((o) => (o.id.startsWith("mission:") ? [o.id] : [])) : [];
   const leaving = Boolean(story && (story.next.length || story.choicesBy)) && !effectChoice && (hold === null || hold === EDITING);
-  const picking = pages && book && story && joined && !upgrade && (campaign.activeRoomId || deciding.length || leaving) ? `pick:${story.played.length}:${campaign.activeRoomId ?? [...deciding, ...story.next].join()}` : null;
+  const picking = pages && book && story && joined && !stage && (campaign.activeRoomId || deciding.length || leaving) ? `pick:${story.played.length}:${campaign.activeRoomId ?? [...deciding, ...story.next].join()}` : null;
   // 现在要做的那一步（开局设置、挑支线、整备买卖）排在书名下面、星图上面，打开页面第一眼就看到，不用往下翻。
   const current = (
     <>
-      {upgrade && (
+      {stage && (
         <button className="primary" onClick={() => setAside(null)}>
-          回到升级
+          {stage === "upgrade" ? "回到升级" : you === "p2" ? "回到买卖" : "回到买议程"}
         </button>
       )}
       {/* 开局设置只有指挥官方做；英雄方等的那句话已经写在星图的下一站上，这里不再重复。 */}
@@ -650,13 +651,15 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
       }}
     />
   );
-  if (upgrade && aside !== round!.prep.status![you!])
+  if (stage && aside !== round!.prep.status![you!]) {
+    const shell = { ...round!, error: notice, tools: <MuteButton />, onAside: () => setAside(round!.prep.status![you!]) };
     return (
       <>
-        <Upgrade {...round!} error={notice} tools={<MuteButton />} onAside={() => setAside(round!.prep.status![you!])} />
+        {stage === "upgrade" ? <Upgrade {...shell} /> : <Shop {...shell} pkg={pkg ?? null} />}
         {tale}
       </>
     );
+  }
   if (picking && aside !== picking)
     return (
       <>

@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { doorActor, regionStep, soleInteraction, tokenUse } = await vite.ssrLoadModule("/src/table/activation.ts");
+const { doorActor, regionShort, regionStep, shortText, soleInteraction, tokenUse } = await vite.ssrLoadModule("/src/table/activation.ts");
 const { optionFace, placed } = await vite.ssrLoadModule("/src/table/choiceText.ts");
 const { errorText } = await vite.ssrLoadModule("/src/table/errorText.ts");
 const { roomEntry } = await vite.ssrLoadModule("/src/campaign/activeChoices.ts");
@@ -81,6 +81,16 @@ test("走到撤离口还差那 1 点移动：服务器列了才说，说清花�
   // 两处都行时说不准是哪一处。
   assert.equal(at({ targetRegions: [{ id: "r" }, { id: "s" }], targetLabels: { r: "撤离（1 移动点）", s: "登船（2 移动点）" } }), null);
   assert.equal(regionStep(undefined), null);
+});
+
+test("站在撤离口上移动点不够：说清是哪一处、还差几点", () => {
+  const at = (o) => shortText(interact({ enabled: false, regionShortfalls: [{ id: "r", label: "撤离口", cost: 2, missing: 1 }], ...o }));
+  assert.equal(at(), "撤离口：还差 1 点移动");
+  // 几处都差时先说差得少的；互动已经能按、服务器没给时不说。
+  assert.equal(at({ regionShortfalls: [{ id: "s", label: "船舱", cost: 3, missing: 3 }, { id: "r", label: "撤离口", cost: 1, missing: 1 }] }), "撤离口：还差 1 点移动");
+  assert.equal(at({ enabled: true }), null);
+  assert.equal(at({ regionShortfalls: null }), null);
+  assert.equal(regionShort(undefined), null);
 });
 
 test("只有同名的按钮带位置", () => {

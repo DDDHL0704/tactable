@@ -896,6 +896,8 @@ export type ActionOption = {
   description?: string | null;
   /** 互动项里能选的区域（#1147）：点区域任一格都提交 target {kind: "region", id}。没有区域时不带。 */
   targetRegions?: TargetRegion[] | null;
+  /** 互动项里已经站进去、只差移动点的区域（#1536）：只是提示，不能提交。没有差额时不带。 */
+  regionShortfalls?: { id: string; label: string; cost: number; missing: number }[] | null;
 };
 /** 互动能选的一块区域（#1147），格子是当前地图阶段公开的。 */
 export type TargetRegion = { id: string; label: string; cells: { x: number; y: number }[] };
