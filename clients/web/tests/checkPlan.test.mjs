@@ -50,6 +50,8 @@ test("后果取战报里紧跟着这次检定的几条，不串到别的步子�
   const passed = roll(t({ rolled: 3, total: 3, retained: 0, passed: true }));
   const log = [line(4, "巡逻兵 1 检定「力量」掷出 3 点，累计 3/3，成功"), line(4, "别的门开了"), line(5, "巡逻兵 1 检定「力量」掷出 3 点，累计 3/3，成功"), line(5, "打开闸门"), line(6, "结束激活")];
   assert.deepEqual(c.checkResults(passed, { log }), { lines: ["打开闸门"], more: 0 });
+  // 单枚的单位不带编号，名字后面也就没有空格。
+  assert.deepEqual(c.checkResults(passed, { log: [log[2], line(5, "突击兵与 闸门 互动"), line(5, "打开闸门")] }).lines, ["打开闸门"]);
   // 重掷过的检定，结算比掷骰晚几步。
   assert.deepEqual(c.checkResults(passed, { log: log.map((l) => (l.seq >= 5 ? { ...l, seq: l.seq + 2 } : l)) }).lines, ["打开闸门"]);
   // 效果检定的措辞；同一步里后面那次检定不算进来。
