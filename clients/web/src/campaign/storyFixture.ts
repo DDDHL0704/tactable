@@ -296,6 +296,13 @@ export const sampleReserveStory = (you: "p1" | "p2"): CampaignStory => ({
   waitingFor: you === "p2" ? null : "p2",
 });
 
+/** 指挥官方买过一张支线议程：三选一里多出来的那关，打别的支线对方就拿到「火力压制」。 */
+export const samplePlot = {
+  card: { id: "a-light", name: "灯塔换岗", deck: "agenda", textZh: "地点\u3000灯塔。\n支线任务「盐仓暗哨」。\n奖励\u3000「火力压制」。\n\n守塔的人昨晚换了。新来的不看海，只看路。", preparation: { agendaKind: "sideMission" as const, missionId: "side-1", otherSideMissionRewardCardDefId: "c-cover" } },
+  owned: { id: "o-light", cardDefId: "a-light", seat: "p1" as const, source: "purchase" as const, visibility: "all" as const },
+};
+export const samplePlotStory: CampaignStory = { ...sampleChoiceStory, next: [...sampleChoiceStory.next, "side-1"], agendaSideMissionIds: ["side-1"] };
+
 /** 打完第一关、一下子能选十八个支线的时候（星图一列排不开）。 */
 export const sampleCrowdedStory: CampaignStory = {
   ...sampleChoiceStory,
