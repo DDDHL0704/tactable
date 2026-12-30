@@ -674,7 +674,37 @@ export function editLoadout(loadout: MissionLoadoutView, owned: OwnedCard[], car
       const used = mods.filter((x) => x !== m && mountedOn(x) === w).length;
       return used < slotsOf(w);
     });
-  return { loadout, draft, items, mods, holder, mountedOn, withWeapon, carried, fits, extraSlots, slotsOf, next: dirty ? next : null };
+  // 同一件武器不能装两件特性一样的改装（服务器也这样校验）。
+  const clash = (m: Item, w: Item) => mods.some((x) => x !== m && mountedOn(x) === w && modOf(x)?.traits?.some((t) => modOf(m)?.traits?.includes(t)));
+  /** 把一件交给谁带。武器连着装好的改装一起过去；奖励改装不能转交，那个人槽位少装不下的，留在原来那人手里。 */
+  const hand = (id: string, heroId: string): LoadoutDraft => {
+    const w = byId.get(id);
+    const room = (weaponOf(w)?.modificationSlots ?? 0) + extraSlots(heroId);
+    const along = weaponOf(w) ? mods.filter((m) => mountedOn(m) === w && m.transferable).slice(0, room) : [];
+    const to = { ...draft.to, [id]: heroId, ...Object.fromEntries(along.map((m) => [m.ownedCardId, heroId])) };
+    return { ...draft, to, left: draft.left.filter((x) => x !== id) };
+  };
+  /**
+   * 这名英雄每类带了几件、哪几件挤在超了的类别或同一组里、最少还要少带几件。
+   * 同一限制组每人只能带 1 件；一件可能同时占着类别和组，放下它两边都松，所以先数这样的。
+   */
+  const load = (heroId: string) => {
+    const mine = items.filter((i) => holder(i) === heroId && carried(i.ownedCardId));
+    const pressing = (list: Item[]) => (i: Item) =>
+      Number(Boolean(i.itemCategory) && list.filter((x) => x.itemCategory === i.itemCategory).length > loadout.limits[i.itemCategory!]) +
+      Number(Boolean(i.itemLimitGroup) && list.filter((x) => x.itemLimitGroup === i.itemLimitGroup).length > 1);
+    const press = pressing(mine);
+    let rest = mine;
+    for (;;) {
+      const now = pressing(rest);
+      const worst = rest.reduce<Item | null>((m, i) => (now(i) > (m ? now(m) : 0) ? i : m), null);
+      if (!worst) break;
+      rest = rest.filter((i) => i !== worst);
+    }
+    const count = Object.fromEntries(CATEGORIES.map((c) => [c, mine.filter((i) => i.itemCategory === c).length])) as Record<ItemCategory, number>;
+    return { count, crowd: mine.filter(press).map((i) => i.ownedCardId), over: mine.length - rest.length };
+  };
+  return { loadout, draft, items, mods, holder, mountedOn, withWeapon, carried, fits, clash, extraSlots, slotsOf, hand, load, next: dirty ? next : null };
 }
 
 /**
@@ -709,11 +739,7 @@ export function LoadoutPanel(props: {
     return h ? heroName(h) : heroId;
   };
   // 谁带多了：超了的方案开不了任务，这一栏得自己展开，不等点“开始任务”被拒才知道。
-  const tooMany = heroes.filter((h) => {
-    const mine = items.filter((i) => holder(i) === h.id && carried(i.ownedCardId));
-    const groups = mine.flatMap((i) => i.itemLimitGroup ?? []);
-    return CATEGORIES.some((c) => mine.filter((i) => i.itemCategory === c).length > loadout.limits[c]) || new Set(groups).size < groups.length;
-  });
+  const tooMany = heroes.filter((h) => edit.load(h.id).over > 0);
   // 展开过就一直开着，改到不超了也不能当着人的面收起来；玩家自己收起的不再撑开。
   const want = Boolean(plan) || tooMany.length > 0;
   const [opened, setOpened] = useState(want);

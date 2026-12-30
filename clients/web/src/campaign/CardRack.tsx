@@ -10,7 +10,7 @@ import { useDismiss } from "../ui/dismiss";
 
 const nameOf = (card: CardDef | undefined, id: string) => (card ? zhName(card) : id);
 /** 名字有几个字宽，字母数字算半个多一点：长的缩小一号，尽量不折行，正文才不会被顶出牌边。 */
-const wide = (name: string) => [...name].reduce((n, c) => n + (c > "\u00ff" ? 1 : 0.55), 0);
+export const wide = (name: string) => [...name].reduce((n, c) => n + (c > "\u00ff" ? 1 : 0.55), 0);
 
 /** 一张牌的图；没有图就只剩底色，名字另写。 */
 export const CardArt = ({ card }: { card: CardDef | undefined }) => (card?.image ? <img src={assetUrl(card.image)} alt="" loading="lazy" draggable={false} /> : null);
@@ -26,7 +26,7 @@ const without = (text: string, drop: RegExp) =>
     .join("\n");
 
 /** 牌面文字：先中文后原文，一段一行；【伤害】这类词加粗去掉括号，行首花几个电画成闪电，引号里的闲话压淡，架上不写。 */
-function CardText({ card, drop }: { card: CardDef | undefined; drop?: RegExp }) {
+export function CardText({ card, drop }: { card: CardDef | undefined; drop?: RegExp }) {
   const full = card?.textZh?.trim() || card?.text?.trim();
   const text = full && (drop ? without(full, drop) : full);
   if (!text) return null;
@@ -54,8 +54,8 @@ function CardText({ card, drop }: { card: CardDef | undefined; drop?: RegExp }) 
   );
 }
 
-/** 打人用什么骰子、有几个改装槽；不是武器就没有。 */
-export function Specs({ card, pkg }: { card: CardDef | undefined; pkg: Pick<ContentPackage, "dice"> }) {
+/** 打人用什么骰子、有几个改装槽；不是武器就没有。槽另外画的时候从 children 给，给空的就不写。 */
+export function Specs({ card, pkg, children }: { card: CardDef | undefined; pkg: Pick<ContentPackage, "dice">; children?: ReactNode }) {
   const w = card?.weapon;
   if (!w) return null;
   return (
@@ -66,7 +66,7 @@ export function Specs({ card, pkg }: { card: CardDef | undefined; pkg: Pick<Cont
           <DiceRow pkg={pkg} ids={w.attack.dice} />
         </>
       )}
-      {Boolean(w.modificationSlots) && <span>改装槽 {w.modificationSlots}</span>}
+      {children !== undefined ? children : Boolean(w.modificationSlots) && <span>改装槽 {w.modificationSlots}</span>}
     </span>
   );
 }
@@ -139,13 +139,13 @@ export function CardRack({ list, cards, pick, view, goods, more, onPick }: { lis
   );
 }
 
-/** 选中的那张：原图和全文。off 是不在架上的（已经有的）：手机上架子里摊不开它，就摆在架子上面。 */
-export function BigCard({ id, card, off, goods, children }: { id: string; card: CardDef | undefined; off: boolean; goods?: Goods; children?: ReactNode }) {
+/** 选中的那张：原图和全文。off 是不在架上的（已经有的）：手机上架子里摊不开它，就摆在架子上面。slots 见 Specs。 */
+export function BigCard({ id, card, off, goods, slots, children }: { id: string; card: CardDef | undefined; off: boolean; goods?: Goods; slots?: ReactNode; children?: ReactNode }) {
   return (
     <article className={off ? "rack-big off" : "rack-big"}>
       <Original card={card} className="rack-face" />
       <h3>{nameOf(card, id)}</h3>
-      {goods && <Specs card={card} pkg={goods} />}
+      {goods && <Specs card={card} pkg={goods} children={slots} />}
       <CardText card={card} drop={goods ? DRAWN : undefined} />
       {children}
     </article>

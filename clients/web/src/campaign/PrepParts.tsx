@@ -42,12 +42,13 @@ export function OwnCards({ who, own, cards, on, onPick }: { who: Who; own: Owned
   );
 }
 
-const Face = ({ who }: { who: Who }) => (who.image ? <img src={assetUrl(who.image)} alt="" draggable={false} /> : <i aria-hidden>{who.name.slice(0, 1)}</i>);
+export const Face = ({ who }: { who: Who }) => (who.image ? <img src={assetUrl(who.image)} alt="" draggable={false} /> : <i aria-hidden>{who.name.slice(0, 1)}</i>);
 
-/** team 里的 can 是还有东西能拿的人，亮着；num 是各人自己的数，大家共用一份钱时不写。 */
-export type Mate = { who: Who; can: boolean; num?: number };
+/** team 里的 can 是还有东西能拿的人，亮着；num 是各人自己的数，大家共用一份钱时不写；over 是物品带多了几件。 */
+export type Mate = { who: Who; can: boolean; num?: number; over?: number };
 
-export function WhoPanel({ me, num, unit, team, own, onWho }: { me: Who; num: number; unit: string; team: Mate[]; own: React.ReactNode; onWho: (id: string) => void }) {
+/** 整理物品那一屏没有钱和经验，num 不给，名字下面就不写数。 */
+export function WhoPanel({ me, num, unit = "", team, own, onWho }: { me: Who; num?: number; unit?: string; team: Mate[]; own?: React.ReactNode; onWho: (id: string) => void }) {
   const spent = useArrived(me.id, [String(num)]).length > 0;
   return (
     <aside className="up-who">
@@ -55,21 +56,24 @@ export function WhoPanel({ me, num, unit, team, own, onWho }: { me: Who; num: nu
         {me.heroId && <Face who={me} />}
         <figcaption>
           <strong>{me.name}</strong>
-          <span>
-            <b key={num} className={spent ? "tick" : undefined}>
-              {num}
-            </b>
-            {unit}
-          </span>
+          {num !== undefined && (
+            <span>
+              <b key={num} className={spent ? "tick" : undefined}>
+                {num}
+              </b>
+              {unit}
+            </span>
+          )}
         </figcaption>
         {!me.heroId && own}
       </figure>
       {team.length > 1 && (
         <nav className="up-team">
-          {team.map(({ who, can, num }) => (
-            <button key={who.id} type="button" aria-pressed={who.id === me.id} aria-label={num === undefined ? who.name : `${who.name}，${num} ${unit}`} className={can ? "can" : undefined} onClick={() => onWho(who.id)}>
+          {team.map(({ who, can, num, over }) => (
+            <button key={who.id} type="button" aria-pressed={who.id === me.id} aria-label={over ? `${who.name}，多带 ${over} 件` : num === undefined ? who.name : `${who.name}，${num} ${unit}`} className={can ? "can" : undefined} onClick={() => onWho(who.id)}>
               <Face who={who} />
               {num !== undefined && <b>{num}</b>}
+              {Boolean(over) && <b className="over">多 {over}</b>}
             </button>
           ))}
         </nav>

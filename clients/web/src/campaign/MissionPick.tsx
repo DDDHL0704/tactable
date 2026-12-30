@@ -12,8 +12,8 @@ import { CardArt } from "./CardRack";
 import { missionCard, type MissionCard } from "./MissionFace";
 import { DROPPED, nextStep } from "./nextStep";
 import { PageKey, PageShell } from "./PageShell";
-import { cardIndex, heroName, type editLoadout } from "./Preparation";
-import { reserving, sideName, type CampaignHero, type CampaignStory, type OwnedCard, type Storybook } from "./story";
+import { cardIndex } from "./Preparation";
+import { reserving, sideName, type CampaignStory, type OwnedCard, type Storybook } from "./story";
 import { Emblem, useArm } from "./StoryParts";
 import "./bridge-prep.css";
 import "./bridge-pick.css";
@@ -62,18 +62,6 @@ export function goKey(sel: Pick<Goal, "name" | "ready">, at: { solo: boolean; re
 
 /** 服务器的提示里，“请选择……”“或跳过”顶上那句和底座的键已经说了，只留别的，比如选定后不能更改。 */
 export const promptRest = (prompt: string) => prompt.split(/[，。]/).filter((s) => s && !/^(请选择|或跳过)/.test(s)).join("，");
-
-/** 谁带多了：超过上限的方案开不了任务，在出发键上先说。和关前整理那一栏同一个算法。 */
-export function overloaded(edit: ReturnType<typeof editLoadout>, heroes: CampaignHero[]): string[] {
-  const { items, holder, carried, loadout } = edit;
-  return heroes
-    .filter((h) => {
-      const mine = items.filter((i) => holder(i) === h.id && carried(i.ownedCardId));
-      const groups = mine.flatMap((i) => i.itemLimitGroup ?? []);
-      return Object.entries(loadout.limits).some(([c, max]) => mine.filter((i) => i.itemCategory === c).length > max) || new Set(groups).size < groups.length;
-    })
-    .map(heroName);
-}
 
 const phone = "(max-width: 600px)";
 const onPhone = (changed: () => void) => {
@@ -222,8 +210,8 @@ type Props = {
   hold?: string | true | null;
   /** 支线牌堆：还剩几张，点开看翻开的牌。没有牌堆的书可以登记翻开的几张。 */
   pile?: { left: number; view: ReactNode } | null;
-  /** 英雄方关前能整理物品：谁带多了。 */
-  gear?: { over: string[] } | null;
+  /** 英雄方关前能整理物品：谁带多了，open 打开整理屏。 */
+  gear?: { over: string[]; open: () => void } | null;
   /** 整备做到一半买了强制任务：指挥官方开房前还能退回这张议程。 */
   paused?: boolean;
   /** 右上角的小键（静音）。 */
@@ -235,7 +223,7 @@ type Props = {
   onChoices: (missionIds: string[]) => void;
   onSkip: (stepId: string) => void;
   onUndo: () => void;
-  /** 去看整张战役页；整理物品也在那里。 */
+  /** 去看整张战役页。 */
   onAside: () => void;
 };
 
@@ -469,7 +457,7 @@ export function MissionPick(props: Props) {
     }
     if (activeRoomId) add("abandon", leave.armed ? "再点一次放弃" : "放弃", () => leave.press("abandon", props.onAbandon), { className: leave.armed ? "pick-drop sure" : "pick-drop" });
     if (paused && you === "p1") add("undo", "撤销购买", props.onUndo);
-    if (gear && !activeRoomId && !reserve.length) add("gear", "整理物品", props.onAside, { note: over.length ? `${over.join("、")}带多了` : undefined, go: over.length > 0, idle: true });
+    if (gear && !activeRoomId && !reserve.length) add("gear", "整理物品", gear.open, { note: over.length ? `${over.join("、")}带多了` : undefined, go: over.length > 0, idle: true });
     if (pile) add("pile", "支线牌堆", () => setPiling(true), { note: `剩 ${pile.left} 张`, idle: true });
     // 没有电子牌堆的书，桌上翻开了哪几张要登记；和看牌堆同一个键，两样不会同时有。
     if (step.canRegister) add("mark", "支线牌堆", () => (setPick(null), setMarks(new Set())), { note: "登记翻开的", idle: true });

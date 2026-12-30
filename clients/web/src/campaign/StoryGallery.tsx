@@ -18,7 +18,8 @@ import { SettleModal } from "./SettleModal";
 import { BridgeEnd } from "./BridgeEnd";
 import { heroEnds, payout } from "./payout";
 import { linkedBook, reserveEffect, samplePay, type SamplePay, sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, samplePlot, samplePlotStory, sampleReserveStory, sampleNewObjectives, sampleSettlePreview, sampleSides, sampleStory, storybooks, storyPackage, storyView } from "./storyFixture";
-import { LoadoutSample } from "./LoadoutSample";
+import { LoadoutPageSample, LoadoutSample } from "./LoadoutSample";
+import { OpeningSample } from "./OpeningSample";
 import { MuteButton } from "../ui/sound";
 import { MissionPicks } from "./MissionFace";
 import { MissionPick } from "./MissionPick";
@@ -49,7 +50,9 @@ import { Shop } from "./Shop";
 //   deck=pre     星图下面摆支线牌堆，首关前还没翻牌
 //   deck=open    同上，打完首关翻开两张（每次打开本页都重播翻牌）；sd 指定用哪几张卡，逗号分隔
 //   deck=choose  英雄方挑放进牌堆的支线（seat=p1 时是指挥官方在等）
-//   step=setup / upgrade / trade  整备页看哪一步（默认 upgrade）；地址另带 ?pages=bridge 看“指挥舱”的买卖屏，?pages=off 看旧样子
+//   step=setup / upgrade / trade  整备页看哪一步（默认 upgrade）；地址另带 ?pages=bridge 看“指挥舱”的买卖屏和下面几步，?pages=off 看旧样子
+//   step=setup（指挥官方）/ side（英雄方）  开局组牌的两屏，也只有“指挥舱”有
+//   step=over / fit / pick  关前整理：有人带多了、正好、正好但有几关可去；只有“指挥舱”有
 
 const SCREENS = [
   ["shelf", "选书"],
@@ -147,7 +150,7 @@ export function StoryGallery() {
   const s = q.get("s");
   const screen = (SCREENS.some(([k]) => k === s) ? s : "brief") as Screen;
   const seat: Seat = q.get("seat") === "p2" ? "p2" : "p1";
-  const step = (q.get("step") ?? "upgrade") as PrepStep;
+  const step = (q.get("step") ?? "upgrade") as PrepStep | "over" | "fit" | "pick" | "side";
   const pkgId = q.get("pkg");
   // 选关样例的登记结果：null 是没登记。和后端一样，登记后 next 只留交集，交集可能为空。
   const [registered, setRegistered] = useState<string[] | null>(() => (readQuery().get("choice") === "empty" ? [] : null));
@@ -312,9 +315,13 @@ export function StoryGallery() {
             <Upgrade key={seat} {...prepRound(step, seat)} tools={<MuteButton />} onAside={() => {}} />
           ) : screen === "prep" && screens.shop && step === "trade" ? (
             <Shop key={seat} {...prepRound(step, seat)} pkg={pkg} tools={<MuteButton />} onAside={() => {}} />
+          ) : screen === "prep" && screens.loadout && (step === "over" || step === "fit" || step === "pick") ? (
+            <LoadoutPageSample key={step} step={step} />
+          ) : screen === "prep" && screens.loadout && ((step === "setup" && seat === "p1") || step === "side") ? (
+            <OpeningSample key={step} side={step === "side"} />
           ) : screen === "prep" ? (
             <div className="campaign-page">
-              {step === "setup" ? <PrepSetup {...prepSetup()} you={seat} /> : <PrepRound key={`${step}${seat}`} {...prepRound(step, seat)} />}
+              {step === "setup" ? <PrepSetup {...prepSetup()} you={seat} /> : <PrepRound key={`${step}${seat}`} {...prepRound(step === "trade" ? step : "upgrade", seat)} />}
             </div>
           ) : screens.pick && !aside && (!sdState || sdState.built) ? (
             <MissionPick
@@ -327,7 +334,7 @@ export function StoryGallery() {
               busy={false}
               hold={choice === "editing" && seat === "p1" ? "英雄正在整理装备" : null}
               pile={sdState?.built ? { left: sdState.remaining, view: <SideDeckStrip campaignId="fixture" deck={sdState} config={sdConfig} progress={progress} cards={cardIndex(pkg.cards)} /> } : null}
-              gear={seat === "p2" && q.get("gear") ? { over: q.get("gear") === "over" ? ["码头工"] : [] } : null}
+              gear={seat === "p2" && q.get("gear") ? { over: q.get("gear") === "over" ? ["码头工"] : [], open: () => go({ s: "prep", step: q.get("gear") === "over" ? "over" : "fit" }) } : null}
               paused={choice === "forced"}
               tools={<MuteButton />}
               onStart={() => go({ s: "brief" })}
