@@ -1,4 +1,4 @@
-/* “指挥舱”的整备几屏：牌架（升级、商店共用）和升级屏。外壳在 bridge-pages.css。 */
+/* “指挥舱”的整备几屏：牌架、左边是谁、底座里已有的牌，升级和买卖共用。外壳在 bridge-pages.css。 */
 @keyframes rack-in {
   from {
     opacity: 0;
@@ -41,7 +41,7 @@
   .rack {
     --lines: 7;
     display: grid;
-    grid-template-columns: repeat(4, var(--rack-w));
+    grid-template-columns: repeat(var(--cols), var(--rack-w));
     place-content: center;
     gap: 14px;
     min-height: 0;
@@ -85,7 +85,7 @@
     background: var(--key-face);
   }
   .rack-head strong {
-    font-size: clamp(15px, 11.6cqw, 21px);
+    font-size: max(13px, min(clamp(15px, 11.6cqw, 21px), (100cqw - 20px) / var(--len)));
     line-height: 1.2;
     font-weight: 600;
   }
@@ -118,6 +118,18 @@
   .rack-card b {
     font-weight: 700;
   }
+  .rack-surge {
+    margin-right: 3px;
+    color: var(--amber);
+  }
+  .rack-surge svg {
+    width: 1em;
+    height: 1em;
+    vertical-align: -0.12em;
+  }
+  .rack-card .rack-surge {
+    color: #a55a00;
+  }
   .rack-card:hover {
     translate: 0 -3px;
   }
@@ -144,8 +156,90 @@
     translate: 0 -4px;
     box-shadow: 0 0 0 1px #0b0d0d, 0 0 0 4px var(--amber), 0 0 26px rgba(243, 166, 59, 0.55);
   }
-  .rack-corner {
+  .rack-corner,
+  .rack-more {
     display: none;
+  }
+
+  /* 摆货：原图上的画截出来放牌头，名字压在画的下沿；下面是骰子和效果。 */
+  .rack.goods {
+    --lines: 5;
+  }
+  .rack.goods.many {
+    align-content: safe center;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .goods .rack-card {
+    aspect-ratio: auto;
+    height: min(var(--rack-w) * 1.2, var(--row-h));
+  }
+  .rack-head.art {
+    position: relative;
+    height: 38%;
+    align-content: space-between;
+    background: color-mix(in srgb, var(--side) 34%, #1a1410);
+  }
+  .rack-head.art > img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    /* 横版的画在牌名和类型条中间；改装牌的画顶着牌边。 */
+    object-position: 50% 17%;
+  }
+  .rack-head.art.atop > img {
+    object-position: 50% 2%;
+  }
+  .rack-head.art::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to top, color-mix(in srgb, var(--side) 38%, #15100c) 14%, transparent 66%);
+  }
+  /* 武器原图右下角压着一枚写骰子的圆章，骰子下面已经画了，盖掉。 */
+  .rack-head.art:not(.atop)::after {
+    background: linear-gradient(to top, color-mix(in srgb, var(--side) 38%, #15100c) 14%, transparent 66%), linear-gradient(to top left, color-mix(in srgb, var(--side) 38%, #15100c) 18%, transparent 46%);
+  }
+  .rack-head.art > :is(em, strong) {
+    position: relative;
+    z-index: 1;
+  }
+  .rack-head.art strong {
+    text-shadow: 0 1px 3px #000;
+  }
+  .rack-head s {
+    margin-right: 6px;
+    font-weight: 500;
+    opacity: 0.6;
+  }
+  .rack li.dim .rack-head.art > img {
+    filter: brightness(0.42) saturate(0.35);
+  }
+  .goods .rack-text {
+    font-size: clamp(13px, 7.4cqw, 16px);
+  }
+  .rack-specs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px 9px;
+    font-size: 14px;
+    line-height: 1.3;
+  }
+  .rack-specs .die b {
+    width: 13px;
+    height: 13px;
+    border-color: rgba(0, 0, 0, 0.45);
+  }
+  .rack-card > .rack-specs {
+    margin: 8px 8px 0;
+    font-weight: 600;
+  }
+  .rack-card > .rack-specs + .rack-text {
+    --lines: 4;
+    margin-top: 4px;
   }
 
   .rack-big {
@@ -196,6 +290,40 @@
   .rack-big .rack-text b {
     font-weight: 600;
     color: #ffd796;
+  }
+  .rack-big > .rack-specs {
+    justify-content: center;
+  }
+  /* 和身上的比：放大的那张下面，隔一道线。 */
+  .shop-worn {
+    flex: none;
+    display: grid;
+    gap: 7px;
+    padding-top: 10px;
+    border-top: 1px solid var(--glass-line);
+    font-size: 14px;
+  }
+  .shop-worn p {
+    margin: 0;
+    color: var(--text-2);
+  }
+  .shop-worn > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px 10px;
+  }
+  .shop-worn strong {
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .shop-worn .surge {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .shop-worn .surge svg {
+    color: var(--amber);
   }
   /* 原牌铺满屏幕看，点哪里都收。 */
   .rack-zoom {
@@ -250,7 +378,8 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
-    object-position: 46% 20%;
+    /* 立绘的脸都在正中靠上（内容包按这个截），几处都照这个取景。 */
+    object-position: 50% 0;
   }
   .up-face > i {
     position: absolute;
@@ -311,7 +440,10 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
-    object-position: 46% 10%;
+    object-position: 50% 0;
+    /* 头像格小，凑近了只看脸。 */
+    scale: 1.6;
+    transform-origin: 50% 8%;
   }
   .up-team i {
     font-size: 24px;
@@ -343,6 +475,9 @@
   }
 
   /* 底座：撤销，学会的牌，学，完成。 */
+  .up-own:empty {
+    display: none;
+  }
   .up-own {
     --own-w: 70px;
     --own-h: calc(var(--pg-dock) - 46px);
@@ -354,7 +489,7 @@
     gap: 9px;
     margin: 0;
     padding: 0 12px;
-    overflow-x: auto;
+    overflow: auto hidden;
     scrollbar-width: none;
     list-style: none;
     border-radius: 6px;
@@ -365,6 +500,8 @@
     flex: none;
   }
   .up-own li.fresh {
+    /* 放大时往左撑：往右会把这一排撑出滚动条，闪一下。 */
+    transform-origin: 100% 50%;
     animation: own-drop 0.24s cubic-bezier(0.3, 0.7, 0.3, 1);
   }
   .up-own button {
@@ -394,6 +531,8 @@
     padding: 12px 4px 4px;
     font-size: 13px;
     line-height: 1.2;
+    white-space: normal;
+    text-wrap: balance;
     text-align: center;
     background: linear-gradient(transparent, rgba(8, 15, 18, 0.94) 40%);
   }
@@ -421,7 +560,7 @@
     min-height: 0;
     margin: 0;
     padding: 0;
-    overflow-y: auto;
+    overflow: hidden auto;
     scrollbar-width: none;
     list-style: none;
   }
@@ -455,6 +594,47 @@
   .up-learn {
     flex: 1 0 0;
   }
+
+  /* 买卖：中间上面分档，一档一页；一页两行，高宽各按放得下的来。 */
+  .up-room:has(.rack.goods) {
+    --row-h: calc((100dvh - var(--pg-dock) - 204px) / 2);
+    --rack-w: min((100vw - 2 * var(--pg-edge) - var(--who-w) - var(--big-w) - 2 * var(--gap) - 28px) / 3, 230px);
+  }
+  .up-room:has(.rack.many) {
+    --rack-w: min((100vw - 2 * var(--pg-edge) - var(--who-w) - var(--big-w) - 2 * var(--gap) - 42px) / 4, 230px);
+  }
+  .shop .rack-face {
+    height: min(100%, 216px);
+  }
+  .up-shelf {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .up-shelf > .rack {
+    flex: 1;
+  }
+  .up-tabs {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+  }
+  .up-tabs button {
+    min-height: 44px;
+    padding: 0 20px;
+    border: 0;
+    border-radius: 7px;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text-2);
+    background: var(--glass);
+    box-shadow: inset 0 0 0 1px var(--glass-line);
+  }
+  .up-tabs button[aria-pressed="true"] {
+    color: var(--lit);
+    box-shadow: inset 0 0 0 1px var(--glass-line), inset 0 -3px 0 var(--amber);
+  }
   .up-done {
     width: 146px;
   }
@@ -479,6 +659,9 @@
     .rack-face {
       height: min(100%, 440px);
     }
+    .shop .rack-face {
+      height: min(100%, 340px);
+    }
   }
   @media (max-width: 1099px), (max-height: 700px) {
     .up-room {
@@ -493,6 +676,22 @@
     }
     .rack-face {
       height: min(100%, 210px);
+    }
+    .shop .rack-face {
+      height: 120px;
+    }
+    .up-room:has(.rack.goods) {
+      --row-h: calc((100dvh - var(--pg-dock) - 180px) / 2);
+    }
+    .rack.goods {
+      --lines: 4;
+    }
+    .rack-card > .rack-specs {
+      margin-top: 6px;
+      font-size: 13px;
+    }
+    .rack-card > .rack-specs + .rack-text {
+      --lines: 3;
     }
     .rack-head {
       padding: 5px 7px 6px;
@@ -520,6 +719,12 @@
       width: 134px;
     }
   }
+  /* 小窗口的格子窄，八个字以上的名字还是要折行：正文让出一行。 */
+  @media (min-width: 601px) and (max-width: 1099px), (min-width: 601px) and (max-height: 700px) {
+    .rack:not(.goods) .rack-card:has(.long) > .rack-text {
+      --lines: 4;
+    }
+  }
   /* 手机：头像一排，牌两列往下滚，选中的那张就地占满一行。 */
   @media (max-width: 600px) {
     .up-room {
@@ -538,11 +743,9 @@
       height: 104px;
       margin: 10px 10px 20px;
     }
-    /* 横条里只放得下上半身：贴着顶取景，脸才在里面；左边让出去一点，藏掉原图的角标。 */
+    /* 横条里只放得下一张脸：比贴着顶再往下一点，下巴才在里面。 */
     .up-face > img {
-      left: -12%;
-      width: 112%;
-      object-position: 50% 0;
+      object-position: 50% 12%;
     }
     .up-face figcaption {
       inset: 0;
@@ -666,8 +869,57 @@
       max-height: none;
       margin-top: 8px;
     }
-    .rack {
+    :is(.rack, .up-shelf) {
       order: 2;
+    }
+    .up-shelf > .rack {
+      flex: none;
+    }
+    .up-tabs button {
+      flex: 1;
+    }
+    .rack.goods:is(*, .many) {
+      --lines: 5;
+      overflow: visible;
+    }
+    .goods .rack-card {
+      height: 100%;
+    }
+    .rack-head.art {
+      height: 92px;
+      flex: none;
+    }
+    .goods li.on .rack-head.art {
+      height: 132px;
+    }
+    .goods li.on:has(.rack-corner) .rack-head strong {
+      padding-right: 84px;
+    }
+    .rack.goods li.on .rack-text::before {
+      content: none;
+    }
+    .goods li.on .rack-specs {
+      margin: 12px 12px 0;
+      font-size: 15px;
+    }
+    .rack-card > .rack-specs + .rack-text {
+      --lines: 5;
+    }
+    .rack-big > .rack-specs {
+      justify-content: start;
+    }
+    .rack-more {
+      scroll-margin: 14px;
+      display: block;
+      grid-column: 1 / -1;
+      padding: 12px 14px;
+      border-radius: 8px;
+      background: var(--glass);
+      box-shadow: inset 0 0 0 1px var(--glass-line);
+    }
+    .rack-more .shop-worn {
+      padding: 0;
+      border: 0;
     }
     /* 撤销、小图、完成一行，“学会”独占下面一行。小图不写名字，点了再看。 */
     .up-own {

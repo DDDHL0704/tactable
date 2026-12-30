@@ -21,7 +21,7 @@ const { prepRound } = await vite.ssrLoadModule("/src/campaign/prepFixture.ts");
 const page = (props) => renderToStaticMarkup(createElement(Upgrade, { ...props, onAside: () => {} }));
 const text = (html) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 const dock = (html) => text(html.slice(html.indexOf('class="pg-plate"')));
-const rack = (html) => text(html.slice(html.indexOf('<ul class="rack">'), html.indexOf('class="rack-big')));
+const rack = (html) => text(html.slice(html.indexOf('<ul class="rack"'), html.indexOf('class="rack-big')));
 
 test("先看第一个还有牌能学的人；学过的牌在底座里，不占牌架", () => {
   const html = page(prepRound("upgrade", "p2"));
@@ -39,7 +39,9 @@ test("先看第一个还有牌能学的人；学过的牌在底座里，不占�
 test("钱都不够：学的键按不动，完成亮起来", () => {
   const p = prepRound("upgrade", "p2");
   const html = page({ ...p, side: { ...p.side, values: p.side.values.map((v) => (v.resource === "xp" ? { ...v, value: 0 } : v)) } });
+  // 还能学时顶上只有一句，都学不起才多说一句现状。
   assert.match(html, /经验不够再学了/);
+  assert.match(page(p), /<strong>轮到你升级<\/strong><\/header>/);
   assert.match(html, /<button(?=[^>]* disabled="")[^>]*up-learn/);
   assert.match(html, /class="pg-key go up-done"/);
 });
