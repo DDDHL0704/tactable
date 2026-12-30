@@ -212,6 +212,10 @@ public sealed class CampaignPreparationTests
         Assert.Contains(preview.Calculations!, line => line.Text.Contains("保密调令"));
         Assert.DoesNotContain(heroPreview.Calculations!, line => line.Text.Contains("保密调令"));
         var fixedGrant = Assert.Single(heroPreview.CardGrants!, grant => grant.CardDefId == "fixed-reward");
+        Assert.Null(fixedGrant.Note);
+        var secret = Assert.Single(preview.CardGrants!, grant => grant.CardDefId == "secret-reward");
+        Assert.Equal("密封奖励提示", secret.Note);
+        Assert.Contains(secret.Note, preview.Notes);
         Assert.Equal("scout", fixedGrant.HeroId);
         Assert.Null(fixedGrant.ChooseHero);
         var failed = await hero.Do(new { type = "campaign.settle", campaignVersion = version, sides = preview.Sides }, token);
@@ -556,7 +560,7 @@ public sealed class CampaignPreparationTests
         using var setup = await officerHttp.PostAsJsonAsync($"{path}/preparation/setup",
             new { version = 0, commanderDeckId = "commander", agendaSetIds = new[] { "agenda" } }, token);
         setup.EnsureSuccessStatusCode();
-        await Settle(await Start("first"));
+        await Settle(await Start("first"), first: true);
 
         if (legacyRound)
         {
@@ -666,7 +670,7 @@ public sealed class CampaignPreparationTests
             return (string)(await response.Content.ReadFromJsonAsync<JsonObject>(token))!["roomId"]!;
         }
 
-        async Task Settle(string roomId)
+        async Task Settle(string roomId, bool first = false)
         {
             await using var officerAtTable = new TableSession(app, officer.PlayerId);
             await using var heroAtTable = new TableSession(app, hero.PlayerId);
@@ -675,6 +679,25 @@ public sealed class CampaignPreparationTests
             if (joined.You is null)
                 Assert.True((await heroAtTable.Invoke<Table.TableResult>("TakeSeat", ["p2"], token)).Ok);
             var ended = await officerAtTable.Apply(new { type = "story.end", resultId = "done" }, token);
+            if (first)
+            {
+                var preview = ended.Story!.Result!.RewardPreview!;
+                var other = (await heroAtTable.View(view => view.Seq == ended.Seq, token)).Story!.Result!.RewardPreview!;
+                if (agendaReward)
+                {
+                    var draw = Assert.Single(preview.AgendaDrawGrants!);
+                    Assert.Equal("p1", draw.Seat);
+                    Assert.Equal(1, draw.Amount);
+                    Assert.Equal("额外议程抽牌", draw.Label);
+                    Assert.Equal(drawChoice is not null, draw.Optional);
+                    Assert.Equal(draw, Assert.Single(other.AgendaDrawGrants!));
+                }
+                else
+                {
+                    Assert.Null(preview.AgendaDrawGrants);
+                    Assert.Null(other.AgendaDrawGrants);
+                }
+            }
             await officerAtTable.Apply(new { type = "campaign.settle", sides = ended.Story!.Result!.RewardPreview!.Sides }, token);
         }
 

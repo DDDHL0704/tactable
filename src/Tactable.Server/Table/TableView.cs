@@ -139,6 +139,7 @@ public sealed record ActivationView(string GroupId, string Seat, string? FigureI
 }
 public sealed record PendingDefeatView(string FigureId);
 public sealed record StatusDeploymentView(string[] DeployableGroupIds, string[] ReinforceableGroupIds);
+public sealed record RegionShortfall(string Id, string Label, int Cost, int Missing);
 public sealed record InteractionRegionView(string Id, string Label, Cell[] Cells);
 public sealed record ActionOptionView(
     string Id, string Type, string Label, bool Enabled, string? Reason = null,
@@ -154,6 +155,8 @@ public sealed record ActionOptionView(
     public string? Description { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Cost { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RegionShortfall[]? RegionShortfalls { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public InteractionRegionView[]? TargetRegions { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
