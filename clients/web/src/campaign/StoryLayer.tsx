@@ -195,7 +195,7 @@ export function StoryLayer({
   if (view.mode !== "campaign") return brief && !hold && scenario?.notes?.trim() ? <Briefing scenario={scenario} map={view.map} seat={seat} onStart={closeBrief} /> : null;
 
   const prompt = choice?.prompt ?? "";
-  const pick = picking ? { id: choice!.id!, prompt, options: choice!.options!, prize: askedGrant(preview, prompt, (id) => zhName(cards.get(id) ?? { name: id })), sending: choiceSending, onPick: onResolveChoice } : hand.pick;
+  const pick = picking ? { id: choice!.id!, prompt, options: choice!.options!, prize: askedGrant(preview, choice!, (id) => zhName(cards.get(id) ?? { name: id })), sending: choiceSending, onPick: onResolveChoice } : hand.pick;
   const end = result && {
     result,
     why: endReason(view),

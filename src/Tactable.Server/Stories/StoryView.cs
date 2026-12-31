@@ -4,7 +4,8 @@ using Tactable.Server.Campaigns;
 
 namespace Tactable.Server.Stories;
 
-public sealed record SupplyCratesView(int Total, IReadOnlyDictionary<string, int> ByHero);
+public sealed record OpenedSupply(string HeroId, string CardId, bool Used);
+public sealed record SupplyCratesView(int Total, IReadOnlyDictionary<string, int> ByHero, IReadOnlyList<OpenedSupply> Opened);
 
 public sealed record StoryScriptToken(string Ref, string DefId, string Name, string? NameZh);
 public sealed record ObjectiveProgress(string ObjectiveId, string Seat, StoryText Label, int Done, int Total)
@@ -15,8 +16,42 @@ public sealed record ObjectiveProgress(string ObjectiveId, string Seat, StoryTex
     public string[]? TokenIds { get; init; }
 }
 
+public sealed record ObjectiveView(string Id, string Seat, string? Audience, string Text, string? TextZh,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ObjectiveCount[]? Counts);
+
+public sealed record ObjectiveCount(string Kind, string Label, int Current, int Target, string Op)
+{
+    public string Direction => Op switch
+    {
+        "lte" => "down",
+        "gte" => "up",
+        _ => Current > Target || Current == Target && Target == 0 ? "down" : "up"
+    };
+    public long Missing => Math.Max(0, Direction == "down" ? (long)Current - Target : (long)Target - Current);
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TrackerId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? TokenIds { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Seat { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? FigureIds { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RegionId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RegionLabel { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int[][]? Cells { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int[][]? ActorCells { get; init; }
+
+    // 仅供同一份快照的互动提示查找，不把剧本编号发给页面。
+    internal string? InteractionId { get; init; }
+}
+
 public sealed record StoryView(
-    string StorybookId, string MissionId, int MissionNo, StoryText Briefing, Objective[] Objectives,
+    string StorybookId, string MissionId, int MissionNo, StoryText Briefing, ObjectiveView[] Objectives,
     StoryEventView[] Events, StoryDoor[] Doors)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

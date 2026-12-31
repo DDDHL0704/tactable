@@ -164,6 +164,47 @@ public sealed class CampaignSideDeckTests
         Assert.Equal("sides", (string?)empty["story"]!["skippableStepId"]);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LobbyCountsEligibleSeatsForMixedOrdinaryAndAgendaSides(bool useDeck)
+    {
+        await using var app = new TactableApp();
+        using var game = new Game(app);
+        var package = await SideDeckPackage(game.Officer);
+        if (!useDeck)
+        {
+            var book = package["storybooks"]![0]!;
+            book["preparation"]!.AsObject().Remove("sideDeck");
+            book["flow"]!["steps"]!.AsArray().Single(step => (string?)step!["id"] == "sides")!["chooseBy"] = "p1";
+        }
+        await game.Create(package);
+        await game.Join(game.Hero);
+        await game.Setup();
+        await game.Settle(await game.Open(game.Officer, "first"));
+        Assert.Equal(useDeck ? "chooseMission" : "wait", await NextAction(game.Hero));
+        Assert.Equal(useDeck ? "wait" : "chooseMission", await NextAction(game.Officer));
+
+        var adjusted = await game.Post(game.Officer, "adjust", new
+        {
+            reason = "补记已发放的卡牌", addCards = new[] { new { cardDefId = "side-agenda" } }
+        });
+        var agendaId = (string)adjusted["ownedCards"]!.AsArray().Single(card => (string?)card!["cardDefId"] == "side-agenda")!["id"]!;
+        var mixed = await game.Post(game.Officer, "resolve-agenda", new { ownedCardId = agendaId });
+        var missions = Ids(mixed["story"]!["next"]!);
+        Assert.Contains("agenda-side", missions);
+        Assert.Contains(missions, id => id != "agenda-side");
+        Assert.Equal("chooseMission", await NextAction(game.Hero));
+        Assert.Equal(useDeck ? "wait" : "chooseMission", await NextAction(game.Officer));
+
+        async Task<string?> NextAction(HttpClient client)
+        {
+            var summary = Assert.Single((await client.GetFromJsonAsync<JsonArray>("/api/campaigns", game.Token))!)!;
+            Assert.Equal("missionSelection", (string?)summary["phase"]);
+            return (string?)summary["nextAction"];
+        }
+    }
+
     [Fact]
     public async Task ThreatDeckIsRevealedSeparatelyAndLendsItsRewardWhileActive()
     {
@@ -305,6 +346,8 @@ public sealed class CampaignSideDeckTests
         Assert.Equal(2, game.Version);
         var joined = useGeneralJoin ? await game.Join(game.Hero) : await game.Post(game.Hero, "side-deck/join", new { });
         Assert.Equal("p2", (string?)joined["story"]!["you"]);
+        var recovery = await game.Hero.GetFromJsonAsync<JsonObject>($"{game.Path}/recovery-code", game.Token);
+        Assert.Equal("p2", (string?)recovery!["seat"]);
         Assert.Equal(4, Deck(joined)["chooseOptions"]!.AsArray().Count);
         Assert.Equal("guide", (string?)Deck(joined)["chooseOptions"]![0]!["allyKey"]);
         Assert.Equal(2, game.Version);

@@ -101,6 +101,10 @@ internal static class ActionEngine
 
     public static ActivationView? BeginAction(RuleBatchContext rules, string operation, OperationInput input, bool payOnSelection)
     {
+        var manualInteraction = operation is "token.interact" or "token.claimSupply";
+        if (manualInteraction && !rules.Room.FreeSetup && rules.Board.Activation?.FigureId is null)
+            throw new OperationError("先让一个单位行动");
+
         if (rules.Board.Story?.DeploymentWindowOpen == true
             && !(rules.Seat == "p1" && (operation is "status.deploy" or "status.deployDone" or "plan.apply"
                 || operation == "status.reinforce" && rules.Board.Story.DeploymentWindow?.AllowReinforcement == true
@@ -117,8 +121,9 @@ internal static class ActionEngine
             && EffectRuntime.InteractionBlocked(rules.Room, rules.Board, actor) is { } interactionBlocked)
             throw new OperationError(interactionBlocked);
 
-        // 旧桌面在没有激活时仍可手动掷攻击骰或处理剧情标记。
-        if (!payOnSelection && rules.Board.Activation is null && operation is "attack.roll" or "token.interact" or "token.claimSupply")
+        // 手动掷骰保留原入口。只有自由桌面允许在激活外互动。
+        if (!payOnSelection && rules.Board.Activation is null
+            && (operation == "attack.roll" || manualInteraction && rules.Room.FreeSetup))
         {
             if (operation == "attack.roll" && rules.Board.Figures.Find(figure =>
                     figure.Id == input.OptionalText("attackerFigureId")) is { } attacker
@@ -337,8 +342,7 @@ internal static class ActionEngine
         if (operation == "activation.start" && board.Activation is { FigureId: not null } started)
             EnqueueActivation(rules, RuleTiming.ActivationStart, started);
 
-        var close = operation == "activation.end"
-            || (operation == "activation.figure" && board.Activation?.FigureId is not null);
+        var close = (operation is "activation.end" or "activation.figure") && board.Activation?.FigureId is not null;
         var round = rules.Room.Board.Round;
         while (true)
         {
@@ -365,7 +369,8 @@ internal static class ActionEngine
                 return;
             if (wasInserted)
                 previous = board.Activation;
-            if (isPaused())
+            // 部署窗口不产生待选。留守要等关窗后再继续，下一枚才能按部署后的站位结算。
+            if (isPaused() || board.ActionState.EndRemaining && board.Story?.DeploymentWindowOpen == true)
             {
                 // 击败或负伤可能发生在提出待选的同一个钩子里。
                 if (previous is { FigureId: not null } && (CurrentFigure(board) is not { } current || BecameWounded(rules, current)))
@@ -417,6 +422,14 @@ internal static class ActionEngine
                 continue;
             }
 
+            // 开始和结束钩子都可能提问，等队列排空再处理下一枚，不花行动。
+            if (board.ActionState.EndRemaining && board.Activation is { FigureId: not null } staying)
+            {
+                EndActivation(rules, staying);
+                previous = null;
+                continue;
+            }
+
             if (board.Activation is { ActionsLeft: 0 } spent && board.ActionState.ActionsSpent
                 && board.ActionState.MovementPoints == 0
                 && !CanUseFreeInteraction(rules.Room, board, spent.Seat)
@@ -464,7 +477,8 @@ internal static class ActionEngine
                     continue;
                 }
 
-                var nextFigureId = board.ActionState.NextFigureId;
+                var stay = board.ActionState.EndRemaining;
+                var nextFigureId = stay ? remainingFigures[0].Id : board.ActionState.NextFigureId;
                 board.ActionState = new()
                 {
                     UsedCompanionLimits = board.ActionState.UsedCompanionLimits
@@ -472,9 +486,14 @@ internal static class ActionEngine
                 if (remainingFigures.FirstOrDefault(figure => figure.Id == nextFigureId) is not { } nextFigure)
                     return;
                 var startedFigure = StartFigure(board, waiting, nextFigure);
+                if (stay)
+                    board.ActionState = board.ActionState with { EndRemaining = true };
                 EnqueueActivation(rules, RuleTiming.ActivationStart, startedFigure);
-                var done = startedFigure.DoneFigureIds.Length;
-                rules.Log("activation.figure", BoardActions.StartFigureLog(rules.Room, board, nextFigure, done + 1, done + remainingFigures.Length));
+                if (!stay)
+                {
+                    var done = startedFigure.DoneFigureIds.Length;
+                    rules.Log("activation.figure", BoardActions.StartFigureLog(rules.Room, board, nextFigure, done + 1, done + remainingFigures.Length));
+                }
                 previous = startedFigure;
                 continue;
             }
@@ -689,11 +708,13 @@ internal static class ActionEngine
                 // 等这枚棋子的结束钩子完成后，再开始下一枚。
                 board.ActionState = new()
                 {
+                    EndRemaining = board.ActionState.EndRemaining,
                     NextFigureId = board.ActionState.NextFigureId,
                     UsedCompanionLimits = board.ActionState.UsedCompanionLimits
                 };
                 EnqueueActivation(rules, RuleTiming.ActivationEnd, active, hasAttacked);
-                rules.Log("activation.figure.end", "当前棋子的激活结束");
+                if (!board.ActionState.EndRemaining)
+                    rules.Log("activation.figure.end", "当前棋子的激活结束");
                 return;
             }
 
@@ -701,6 +722,7 @@ internal static class ActionEngine
             board.Story?.PendingRoundEndGroups?.Remove(group.Id);
             BoardActions.UpdateActivations(board, index, group.ActivationTokens, group.ActivationsUsed + 1);
         }
+        var stay = board.ActionState.EndRemaining;
         board.Activation = null;
         board.ActionState = new()
         {
@@ -710,8 +732,11 @@ internal static class ActionEngine
         };
         if (active.FigureId is not null)
             EnqueueActivation(rules, RuleTiming.ActivationEnd, active, hasAttacked);
-        var count = index < 0 ? null : board.Groups[index].ActivationCount(board);
-        rules.Log("activation.end", count is null ? "本次激活结束" : $"本次激活结束，{count}");
+        if (!stay)
+        {
+            var count = index < 0 ? null : board.Groups[index].ActivationCount(board);
+            rules.Log("activation.end", count is null ? "本次激活结束" : $"本次激活结束，{count}");
+        }
         EnqueueActivation(rules, RuleTiming.ActivationGroupEnd, active with { FigureId = null });
         if (index >= 0)
             SkirmishOpening.AfterGroup(rules, board.Groups[index]);

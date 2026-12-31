@@ -70,7 +70,7 @@ export function doorCells(door: { edgeIds: string[] }): { x: number; y: number }
 }
 
 /**
- * 待选项说的是哪扇门。服务器只给门边的一格，没给门号：挨着那一格的门里，选项写了名字的就是它；
+ * 旧待选说的是哪扇门。那时只给门边的一格，没给门号：挨着那一格的门里，选项写了名字的就是它；
  * 没写名字、但提到“门”，又只挨着一扇时也算。认错了只是框画偏，选哪项照旧按选项编号交。
  */
 export function doorAt<T extends { edgeIds: string[]; name: string | null }>(doors: T[], cell: { x: number; y: number }, label: string): T | undefined {

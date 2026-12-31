@@ -38,6 +38,11 @@ internal sealed partial class RoomService
 
         var previous = room.Board;
         long? undoneSeq = null;
+        long? undoneToSeq = null;
+        int undoCount = 0;
+        OwnedCard[]? restoredAgendas = null;
+        UndoSnapshot? replaced = null;
+        bool canReselect = false;
         string? kind = null;
         string type;
         string text;
@@ -50,6 +55,7 @@ internal sealed partial class RoomService
         LogChange[]? changes = null;
         IReadOnlyList<StoryLog>? storyActions = null;
         var batchId = RoomState.NewId();
+        IReadOnlyList<PendingSupply> completedSupplies = [];
         RuleBatch? pending = null;
         try
         {
@@ -68,12 +74,26 @@ internal sealed partial class RoomService
                 return Remember(room, client.PlayerId, requestId, new TableResult(false, "任务已结算"));
             if (type is "undo" or "undo.answer" or "undo.cancel")
             {
-                var step = room.UndoSnapshots.LastOrDefault();
-                if (input.OptionalText("undoTargetId") is { } expected && expected != step?.TargetId)
+                var expected = input.OptionalText("undoTargetId");
+                var request = room.UndoRequest;
+                if (type != "undo")
+                {
+                    if (request is null || request.RequestId != input.Text("undoRequestId"))
+                        throw new OperationError("撤销请求已失效");
+                    // 答复只能执行发起时锁定的目标。
+                    if (expected is not null && expected != request.TargetId)
+                        throw new OperationError("撤销目标已变化，请重新确认");
+                    expected = request.TargetId;
+                }
+                var steps = room.UndoSteps(seat).ToArray();
+                var index = expected is null ? 0 : Array.FindIndex(steps, step => step.TargetId == expected);
+                if (index < 0)
                     return Remember(room, client.PlayerId, requestId,
                         new TableResult(false, "撤销目标已变化，请重新确认", Code: "staleUndoTarget"));
-                if (step is null || previous.SkirmishReadySeats is not null && step.Seat != seat)
+                if (steps.Length == 0)
                     throw new OperationError("没有可撤销的操作");
+                var step = steps[index];
+                undoCount = index + 1;
                 if (type == "undo")
                 {
                     if (room.UndoRequest is not null)
@@ -81,15 +101,17 @@ internal sealed partial class RoomService
                     // 看席位绑定，不能把断线当作离座。私有开场仍由本席自行撤回。
                     if (previous.SkirmishReadySeats is null && room.Seats.Values.All(s => s.PlayerId is not null))
                     {
-                        var request = new UndoRequestView(RoomState.NewId(), seat, step.TargetId, UndoSummary(room, step));
+                        var destination = $"回到第 {step.Seq} 步之前";
+                        var description = undoCount == 1 ? $"{destination}，{UndoSummary(room, step)}"
+                            : $"{destination}，共撤销 {undoCount} 步";
+                        request = new(RoomState.NewId(), seat, step.TargetId, description, undoCount, step.Seq);
                         return NotifyUndo(room with { UndoRequest = request, UndoResult = null, UndoResultSeat = null },
                             client.PlayerId, requestId, "requested");
                     }
                 }
                 else
                 {
-                    var request = room.UndoRequest;
-                    if (request is null || request.RequestId != input.Text("undoRequestId") || request.TargetId != step.TargetId)
+                    if (request is null || request.Steps != undoCount)
                         throw new OperationError("撤销请求已失效");
                     if (type == "undo.cancel")
                     {
@@ -103,13 +125,13 @@ internal sealed partial class RoomService
                         return NotifyUndo(room.FinishUndoRequest("declined"), client.PlayerId, requestId, "declined");
                     seat = request.Requester;
                 }
-                undoneSeq = step.Seq;
+                undoneSeq = steps[0].Seq;
+                undoneToSeq = undoCount > 1 ? step.Seq : null;
+                restoredAgendas = steps.Take(undoCount).Select(s => s.DiscardedAgenda).OfType<OwnedCard>().ToArray();
                 board = step.Board;
                 pending = step.PendingBatch;
                 audience = step.Audience;
-                if (step.DiscardedAgenda is { } card)
-                    agenda = new(room.Seats[seat].PlayerId!.Value, card, "restore", null);
-                text = $"撤销第 {step.Seq} 步";
+                text = undoCount == 1 ? $"撤销第 {step.Seq} 步" : $"撤销 {undoCount} 步，回到第 {step.Seq} 步之前";
             }
             else
             {
@@ -121,6 +143,9 @@ internal sealed partial class RoomService
                     throw new OperationError("请重新开启任务以载入开局布置");
                 // 从独立副本执行，失败的操作不会改动当前桌面。
                 SkirmishOpening.RequireRosterAction(previous, seat, type, input);
+                replaced = ActivationReselection.Prepare(room, seat, ref type, ref input);
+                if (replaced is not null)
+                    previous = replaced.Board;
                 board = CopyBoard(previous);
                 if (type == "campaign.useAgenda")
                 {
@@ -131,8 +156,10 @@ internal sealed partial class RoomService
                 else
                 {
                     var batch = new RuleBatch(batchId);
-                    var rules = CreateRules(room, board, seat, room.Seq + 1, batch);
-                    var payOnSelection = new BoardActions(room, board, seat, input, rules).PaysInteractionOnSelection(type);
+                    // 规则也要看到选人前的桌面。原房间留到整步成功后才替换。
+                    var start = replaced is null ? room : room.WithBoard(previous);
+                    var rules = CreateRules(start, board, seat, room.Seq + 1, batch);
+                    var payOnSelection = new BoardActions(start, board, seat, input, rules).PaysInteractionOnSelection(type);
                     var action = ActionEngine.BeginAction(rules, type, input, payOnSelection);
                     (text, audience) = ApplyOperation(rules, client, type, input);
                     if (type == "round.end" && (room.Mode == "campaign" ||
@@ -149,21 +176,45 @@ internal sealed partial class RoomService
                     if (pending is null)
                         SkirmishScoring.Update(rules, previous);
                     storyActions = RuleLogs(rules);
+                    canReselect = pending is null && ActivationReselection.IsSelection(type, rules, storyActions);
+                    if (replaced is not null)
+                    {
+                        var groupId = previous.Activation?.GroupId ?? input.Text("groupId");
+                        var group = previous.Groups.Single(g => g.Id == groupId);
+                        var target = input.OptionalText("figureId")
+                            ?? (board.Activation?.GroupId == groupId ? board.Activation.FigureId : null);
+                        var name = previous.Figures.Find(f => f.Id == target) is { } figure
+                            ? GroupDisplay.InSentence(start, previous, figure) : GroupDisplay.Group(previous, group);
+                        text = $"改由{name}行动";
+                    }
+                    // 只有交棒或阶段切换时合为一行，真正的触发效果保留自己的受众和顺序。
+                    else if (type == "activation.end" && input.OptionalBool("endRemaining") == true
+                        && storyActions is [{ Type: "activation.turn" or "round.status" } transition])
+                    {
+                        text += $"，{transition.Text}";
+                        kind = transition.Kind;
+                        storyActions = [];
+                    }
                     movement = rules.OperationMovement;
                     order = rules.OperationOrder;
                     changes = rules.TakeChanges();
                     summary = rules.PlacementSummary(text);
+                    completedSupplies = rules.CompletedSupplies;
                 }
             }
             if (board.SkirmishReadySeats is not null)
                 audience = StoryVisibility.Only(seat);
             var recorded = RecordOperation(room.WithBoard(board) with { PendingBatch = pending }, seat,
-                text, undoneSeq, storyActions, audience, batchId, movement: movement, kind: kind, changes: changes, order: order, summary: summary);
+                text, undoneSeq ?? replaced?.Seq, storyActions, audience, batchId, movement: movement,
+                kind: replaced is null ? kind : "activation.reselect", changes: changes, order: order,
+                summary: summary, undoneToSeq: undoneToSeq);
             var snapshots = room.UndoSnapshots.ToList();
-            if (undoneSeq is not null)
-                snapshots.RemoveAt(snapshots.Count - 1);
+            if (undoCount > 0)
+                snapshots.RemoveRange(snapshots.Count - undoCount, undoCount);
             else
             {
+                if (replaced is not null)
+                    snapshots.RemoveAt(snapshots.Count - 1);
                 if (previous.SkirmishReadySeats is not null && board.SkirmishReadySeats is null)
                 {
                     // 已经看过对方阵容。可撤销选区和部署，不能再退回编辑阵容。
@@ -171,14 +222,15 @@ internal sealed partial class RoomService
                     previous = previous with { SkirmishReadySeats = ["p1", "p2"] };
                 }
                 snapshots.Add(new(batchId, recorded.Seq, previous, audience,
-                    agenda is { Action: "discard" } ? agenda.Card : null) { Seat = seat });
+                    agenda is { Action: "discard" } ? agenda.Card : null) { Seat = seat, CanReselect = canReselect });
                 if (snapshots.Count > UndoLimit)
                     snapshots.RemoveAt(0);
                 KeepAgendasPublic(previous, board, snapshots, agenda);
             }
+            CampaignSupply.AttachClaims(recorded.Log, batchId, completedSupplies);
             var result = new TableResult(true, Seq: recorded.Seq, UndoStatus: undoneSeq is null ? null : "undone");
             recorded = WithReplay(recorded with { UndoSnapshots = snapshots }, requestId, client.PlayerId, result);
-            room = Save(recorded, type, undoneSeq, storyActions: storyActions, agenda: agenda);
+            room = Save(recorded, type, restoredAgendas, storyActions: storyActions, agenda: agenda);
         }
         catch (OperationError exception)
         {
@@ -309,6 +361,7 @@ internal sealed partial class RoomService
         resumed = RecordOperation(resumed, seat, "完成规则选择", storyActions: storyActions,
             batchId: batch.Id, continuing: !startsDeployment, changes: rules.TakeChanges(),
             movement: rules.OperationMovement, order: rules.OperationOrder);
+        CampaignSupply.AttachClaims(resumed.Log, batch.Id, rules.CompletedSupplies);
         room = Save(WithReplay(resumed, requestId, player, result),
             startsDeployment ? choice.HandlerId : null, storyActions: storyActions);
         Log(room, seat, "choice.resolve");
@@ -343,7 +396,7 @@ internal sealed partial class RoomService
         JsonSerializer.Deserialize<BoardState>(JsonSerializer.SerializeToUtf8Bytes(board, Database.Json), Database.Json)!;
 
     private TableView View(RoomState room, Guid player, HashSet<Guid> connected) =>
-        room.View(player, connected, order => CanCompleteDeployment(room, order));
+        room.View(player, connected, order => PreviewDeployment(room, order));
 
     private void FilterDeploymentChoices(RoomState room, BoardState board, RuleBatch batch)
     {
@@ -353,13 +406,13 @@ internal sealed partial class RoomService
         // 跳过前一道减费后，后面的方案可能付不起或放不下。逐项从当前待选继续试算，不动真实费用和牌。
         var preview = order with { PreviewWithoutPlacement = true };
         var options = choice.Options.Where(option =>
-            CanCompleteDeployment(room, preview, board, batch, option.Id)).ToArray();
+            PreviewDeployment(room, preview, board, batch, option.Id).Available).ToArray();
         if (options.Length == 0)
             throw new OperationError("没有可结算的部署费用方案");
         batch.Choice = choice with { Options = options };
     }
 
-    private bool CanCompleteDeployment(RoomState room, StatusDeploymentOrder order,
+    private DeploymentPreview PreviewDeployment(RoomState room, StatusDeploymentOrder order,
         BoardState? current = null, RuleBatch? pending = null, string? selected = null)
     {
         var remainingOptions = 256;
@@ -368,32 +421,56 @@ internal sealed partial class RoomService
             start.PendingDeployment = order;
         return CanFinish(CopyBoard(current ?? room.Board), start, selected);
 
-        bool CanFinish(BoardState board, RuleBatch batch, string? optionId)
+        DeploymentPreview CanFinish(BoardState board, RuleBatch batch, string? optionId)
         {
+            RuleBatchContext? rules = null;
             try
             {
-                var rules = CreateRules(room, board, batch.Choice?.Seat ?? "p1", room.Seq + 1, batch, preview: true);
+                rules = CreateRules(room, board, batch.Choice?.Seat ?? "p1", room.Seq + 1, batch, preview: true);
                 if (optionId is null)
                     BoardActions.PreviewStatusDeployment(rules, order);
                 else
                     rules.Resolve(optionId);
                 rules.Drain();
                 if (batch.Choice is not { } choice || batch.PendingDeployment is null)
-                    return order.PreviewWithoutPlacement
+                {
+                    var placed = order.PreviewWithoutPlacement
                         ? batch.Choice is null && board.Story?.ResultId is null
                         : StatusDeployment.Placed(room.Board, board, order);
+                    return placed ? new(rules.PreviewDeploymentCost, 0)
+                        : DeploymentPreview.Blocked("本次不能完成部署或增援");
+                }
+
+                // 找到一条可行路径就够了。费用仍待选，不能把试选分支的价格当作报价。
+                var allLackSpace = choice.Options.Length > 0;
                 foreach (var option in choice.Options)
                 {
                     if (remainingOptions-- <= 0)
+                    {
+                        allLackSpace = false;
                         break;
-                    if (CanFinish(CopyBoard(board), batch.Copy(), option.Id))
-                        return true;
+                    }
+                    var result = CanFinish(CopyBoard(board), batch.Copy(), option.Id);
+                    if (result.Available)
+                        return new(CostPending: true);
+                    allLackSpace &= result.ReasonCode == "noSpace";
                 }
-                return false;
+                return allLackSpace
+                    ? new(CostPending: true, ReasonCode: "noSpace", Reason: "部署区放不下全部棋子")
+                    : new(CostPending: true, ReasonCode: "restricted", Reason: "没有可结算的费用方案");
+            }
+            catch (DeploymentError error)
+            {
+                var cost = rules?.PreviewDeploymentCost;
+                return new(cost, cost is null ? null : error.Shortfall ?? 0, ReasonCode: error.Code, Reason: error.Message);
+            }
+            catch (PreviewRequiresRoll)
+            {
+                return new(CostPending: true, ReasonCode: "restricted", Reason: "需要先结算费用窗口");
             }
             catch (Exception exception) when (exception is OperationError or OverflowException)
             {
-                return false;
+                return DeploymentPreview.Blocked("本次不能完成部署或增援");
             }
         }
     }
@@ -653,7 +730,7 @@ internal sealed partial class RoomService
     internal static RoomState RecordOperation(RoomState room, string seat, string text, long? undoneSeq = null,
         IReadOnlyList<StoryLog>? storyActions = null, string? audience = null, string? batchId = null,
         bool continuing = false, MovementView? movement = null, string? kind = null, LogChange[]? changes = null,
-        int? order = null, string? summary = null)
+        int? order = null, string? summary = null, long? undoneToSeq = null)
     {
         var seq = continuing ? room.Seq : room.Seq + 1;
         batchId ??= RoomState.NewId();
@@ -661,8 +738,9 @@ internal sealed partial class RoomService
         {
             BatchId = batchId,
             Audience = audience,
-            Kind = undoneSeq.HasValue ? "undo" : kind,
+            Kind = kind ?? (undoneSeq.HasValue ? "undo" : null),
             UndoneSeq = undoneSeq,
+            UndoneToSeq = undoneToSeq,
             Summary = summary,
             Order = order,
             Changes = changes,
@@ -678,7 +756,8 @@ internal sealed partial class RoomService
                 entry = entry with { Changes = [.. changes ?? [], .. interaction] };
             details = [.. details[..duplicate], .. details[(duplicate + 1)..]];
         }
-        var log = room.Log.TakeLast(199 - details.Length).Select(item => item.Seq == undoneSeq ? item with { Undone = true } : item).ToList();
+        var log = room.Log.TakeLast(199 - details.Length).Select(item =>
+            item.Seq >= (undoneToSeq ?? undoneSeq) && item.Seq <= undoneSeq ? item with { Undone = true } : item).ToList();
         log.Add(entry);
         log.AddRange(details.Select(detail => new LogEntry(seq, entry.At, seat, detail.Text, false)
         {
@@ -692,7 +771,7 @@ internal sealed partial class RoomService
             Changes = detail.Changes,
             Movement = detail.Movement
         }));
-        return room.FinishUndoRequest(undoneSeq is null ? "expired" : "accepted") with { Seq = seq, Log = log };
+        return room.FinishUndoRequest(entry.Kind == "undo" ? "accepted" : "expired") with { Seq = seq, Log = log };
     }
 
     private TableResult Settle(RoomState room, string seat, Guid player, OperationInput input, string? requestId)

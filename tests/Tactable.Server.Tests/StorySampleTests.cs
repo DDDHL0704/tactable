@@ -107,6 +107,7 @@ public sealed class StorySampleTests
             Assert.False((await officer.Do(new { type = "story.trigger", eventId = "inspection" }, token)).Ok);
             await hero.Apply(new { type = "door.toggle", doorId = "north" }, token);
             await officer.Apply(new { type = "story.trigger", eventId = "inspection" }, token);
+            await hero.Apply(new { type = "activation.start", groupId = scout.GroupId, figureId = scout.Id }, token);
             var signaled = await hero.Apply(new
             {
                 type = "token.interact", tokenId = opened.Tokens.Single(item => item.DefId == "beacon").Id, figureId = scout.Id
@@ -131,6 +132,7 @@ public sealed class StorySampleTests
             Assert.Equal("p1", sideOfficer.You);
             Assert.Equal("p2", sideStart.You);
             Assert.Equal(2, sideStart.Story?.MissionNo);
+            await hero.Apply(new { type = "activation.start", groupId = Scout(sideStart).GroupId }, token);
             await hero.Apply(new { type = "token.interact", tokenId = Assert.Single(sideStart.Tokens).Id, figureId = Scout(sideStart).Id }, token);
             await hero.Apply(new { type = "round.end" }, token);
             var sideEnd = await officer.Apply(new { type = "round.statusDone" }, token);

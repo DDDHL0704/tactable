@@ -44,7 +44,7 @@ internal sealed record ConditionEvent(ConditionTiming Timing)
     internal string? SpecialActionDiscardInstanceId { get; init; }
 }
 internal sealed record ConditionEventResult(
-    AppliedCondition[] Conditions, int SufferStrain, string[] RemovedInstanceIds);
+    AppliedCondition[] Conditions, int SufferStrain, string[] RemovedInstanceIds, string? StrainConditionId);
 
 internal static class ConditionEngine
 {
@@ -124,6 +124,7 @@ internal static class ConditionEngine
         var remaining = new List<AppliedCondition>();
         var removed = new List<string>();
         var strain = 0;
+        string? strainConditionId = null;
         foreach (var condition in conditions)
         {
             if (condition.InstanceId == context.SpecialActionDiscardInstanceId)
@@ -142,7 +143,15 @@ internal static class ConditionEngine
                     || trigger.RequiresRollParticipation
                         && context.Roll?.ParticipatingInstanceIds.Contains(condition.InstanceId) != true)
                     continue;
-                strain = checked(strain + trigger.SufferStrain);
+                // 只认实际触发的状态。多个不同来源合计时不能把整笔归给其中一个。
+                if (trigger.SufferStrain > 0)
+                {
+                    if (strain == 0)
+                        strainConditionId = condition.Id;
+                    else if (strainConditionId != condition.Id)
+                        strainConditionId = null;
+                    strain = checked(strain + trigger.SufferStrain);
+                }
                 remove |= trigger.Remove;
             }
             if (remove)
@@ -150,7 +159,7 @@ internal static class ConditionEngine
             else
                 remaining.Add(condition);
         }
-        return new(remaining.ToArray(), strain, removed.ToArray());
+        return new(remaining.ToArray(), strain, removed.ToArray(), strainConditionId);
     }
 
     private static void ValidateEvent(IReadOnlyList<AppliedCondition> conditions,

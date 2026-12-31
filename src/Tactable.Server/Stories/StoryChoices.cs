@@ -25,7 +25,7 @@ internal sealed partial class StoryEngine
             interactingFigureId, pickedUp, tokenCheck, parentId, extra, interactedDoorId, moveGrant, storySignal, signalEventStart,
             TokenInteractionId, tokenSteps.Count == 0 ? null : [.. tokenSteps]);
 
-    internal static bool PublicChoice(RoomState room, PendingChoice choice)
+    internal static bool PublicChoice(RoomState room, PendingChoice choice, string? viewer)
     {
         // 任务来源公开不代表引出选择的事件也已公开。旧待选缺少父事件时不提示。
         if (choice.Data is not { ValueKind: JsonValueKind.Object } data
@@ -35,7 +35,8 @@ internal sealed partial class StoryEngine
         var script = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId).Script;
         return script?.Events.SingleOrDefault(item => item.Id == id) is { } definition
             && StoryVisibility.CanSeeEvent(definition, entry.Actions, "p1")
-            && StoryVisibility.CanSeeEvent(definition, entry.Actions, "p2");
+            && StoryVisibility.CanSeeEvent(definition, entry.Actions, "p2")
+            && (viewer is not null || StoryVisibility.CanSeeEvent(definition, entry.Actions, null));
     }
 
     private bool IsChoiceOption(string id) => script.Events.Any(item => item.Choice?.Options.Contains(id) == true);
@@ -153,7 +154,9 @@ internal sealed partial class StoryEngine
         if (extra)
             prompt = $"{prompt}，再选一项";
         batch!.Ask(choice.Seat, ChoiceKind, prompt, options.ToArray(), ChoiceKind,
-            JsonSerializer.SerializeToElement(continuation, Database.Json), source: ChoiceSource.Mission(room));
+            JsonSerializer.SerializeToElement(continuation, Database.Json), source: ChoiceSource.Mission(room),
+            hideOptionCount: choice.RepeatResourceId is { } resource && board.Trackers.Any(tracker =>
+                tracker.Id == resource && !StoryVisibility.CanSeeTracker(room, tracker, null)));
     }
 
     public void ResumeStoryChoice(string option, JsonElement data)
@@ -162,6 +165,8 @@ internal sealed partial class StoryEngine
         RestoreChoiceSignals(continuation);
         if (option != SkipChoiceOption)
             RunStoryChoiceOption(option, continuation);
+        else if (script.Events.SingleOrDefault(item => item.Id == continuation.ParentId)?.Choice?.Seat == "p2")
+            logs.Add(new("event", "已跳过本次选择", StoryVisibility.Only("p2")));
         if (batch!.IsPaused)
             return;
         if (state.OpeningRulesPending && script.Setup?.BeforeHeroPlacementEventId is { } opening
@@ -186,6 +191,9 @@ internal sealed partial class StoryEngine
             || !Matches(item.When, continuation.Timing, manual: true)
             || !CanPayChoiceCost(item, choice!, surcharge))
             throw new OperationError("该剧情选项已不可用");
+        // 作答不代表可以读后续剧情。只回执给答题席，不抄主持人提示、事件名或选项内容。
+        if (choice?.Seat == "p2" && !StoryVisibility.Allows(item.Audience, "p2"))
+            logs.Add(new("event", "你的选择已记录", StoryVisibility.Only("p2")));
         var threatCost = ChoiceCost(item, surcharge);
         if (threatCost > 0)
             logs.Add(SetTracker(ModePreset.Threat, -threatCost, true) with { Audience = null });

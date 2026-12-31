@@ -84,9 +84,12 @@ test("永久取得的单位只列给指挥官方", () => {
 
 test("正在分的是哪一笔：对不上问句的不摆", () => {
   const preview = { sides: before, cardGrants: [{ id: "c1", cardDefId: "lamp", count: 1, seat: "p2", chooseHero: true }], resourceGrants: [money("g1", "credits", 100, { mayDefer: true })] };
-  assert.deepEqual(askedGrant(preview, "确认奖励「提灯」", () => "提灯"), { cardId: "lamp" });
-  assert.equal(askedGrant(preview, "确认奖励「绳子」", () => "提灯"), null);
-  assert.deepEqual(askedGrant({ ...preview, cardGrants: [] }, "确认奖励「100 信用点」", () => ""), { amount: "+100", label: "信用点" });
+  assert.deepEqual(askedGrant(preview, { prompt: "确认奖励「提灯」" }, () => "提灯"), { cardId: "lamp" });
+  assert.equal(askedGrant(preview, { prompt: "确认奖励「绳子」" }, () => "提灯"), null);
+  assert.deepEqual(askedGrant({ ...preview, cardGrants: [] }, { prompt: "确认奖励「100 信用点」" }, () => ""), { amount: "+100", label: "信用点" });
+  // 服务器写了是哪一笔就照它，不看问句，也不看先后。
+  assert.deepEqual(askedGrant(preview, { grantId: "g1", prompt: "这笔给谁？" }, () => ""), { amount: "+100", label: "信用点" });
+  assert.equal(askedGrant(preview, { grantId: "x", prompt: "确认奖励「提灯」" }, () => "提灯"), null);
 });
 
 test("手动宣布的结局：先牌后数目逐笔问给谁，选好的写回账上，随结算一起交", () => {

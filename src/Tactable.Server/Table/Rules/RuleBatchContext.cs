@@ -32,6 +32,7 @@ internal sealed partial class RuleBatchContext
     // 只用来拦住互相触发的死循环。回合末几个单位各走几格，“进入一格”的效果正常就会触发二十多次。
     internal const int MaxPerEffectAndTiming = 64;
     internal int SavedAgendaEffectCount { get; }
+    internal bool ActivationInterrupted { get; set; }
     private const int MaxHooksPerBatch = 256;
     private readonly List<StoryLog> logs = [];
     private readonly HashSet<string> recordedTokenRemovals = [];
@@ -141,6 +142,8 @@ internal sealed partial class RuleBatchContext
     internal CheckPreviewRun? PreviewCheck { get; set; }
     internal PreviewRun? PreviewAttack { get; set; }
     internal bool IsPreview { get; }
+    // 只在部署试算中记录费用窗口的最终报价，不进存档。
+    internal long? PreviewDeploymentCost { get; set; }
     public bool IsPaused => batch.Choice is not null;
     internal bool IsDraining => draining;
     internal bool RoundEndPending
@@ -325,7 +328,10 @@ internal sealed partial class RuleBatchContext
         get
         {
             // 响应可能引出其他响应。全部结算后再继续伤害或弃掉打出的指令牌。
-            var continuation = batch.Queue.FindIndex(hook => hook.Continuation &&
+            // 规则参考手册第 9 页。轮末任务连锁（含击败和续步）先于剩下的轮末能力。
+            var continuation = batch.Queue.FindIndex(hook =>
+                Board.Story?.AdvanceAfterRoundEnd == true && hook.Trigger.Timing == RuleTiming.RoundEnd && !hook.Continuation
+                || hook.Continuation &&
                 hook.EffectId is EffectRuntime.DamageContinuationId or CommandPlay.Discard or CommandPlay.Next
                     or SkirmishHazards.Damage or SkirmishHazards.Reposition);
             return continuation >= 0 ? continuation : batch.Queue.Count;
@@ -376,6 +382,7 @@ internal sealed partial class RuleBatchContext
         if (seat is not ("p1" or "p2") || options.Length == 0 ||
             options.Select(option => option.Id).Distinct(StringComparer.Ordinal).Count() != options.Length)
             throw new OperationError("规则待选的座位或选项无效");
+        ActivationInterrupted = true;
         hooks.ChoiceHandler(handlerId);
         if (placement is not null)
             prompt = $"{prompt}（{placement.FigureLabel}，第 {placement.Index}/{placement.Total} 枚）";

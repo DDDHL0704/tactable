@@ -32,7 +32,8 @@ UPDATE rooms SET snapshot = json_remove(snapshot, '$.package')
 WHERE archived = 0 AND json_type(snapshot, '$.package') = 'object';
 COMMIT;
 
--- 桌面操作明细。撤销也占一条，undone_seq 指向被撤销的操作。
+-- SQLite 桌面操作明细，可重复建表。整段撤销只写一行，从 undone_seq 往回到 undone_to_seq（含）。
+-- 单步撤销和直接换人只填 undone_seq。旧库由 Database 启动时检查并补列，不改旧行。
 CREATE TABLE IF NOT EXISTS room_operations (
     room_id TEXT NOT NULL REFERENCES rooms(id),
     seq INTEGER NOT NULL,
@@ -41,6 +42,7 @@ CREATE TABLE IF NOT EXISTS room_operations (
     type TEXT NOT NULL,
     text TEXT NOT NULL,
     undone_seq INTEGER,
+    undone_to_seq INTEGER,
     PRIMARY KEY (room_id, seq)
 );
 
@@ -68,6 +70,14 @@ CREATE TABLE IF NOT EXISTS campaign_index (
     id TEXT PRIMARY KEY REFERENCES campaigns(id) ON DELETE CASCADE,
     updated_at TEXT NOT NULL,
     document TEXT NOT NULL
+);
+
+-- SQLite 故事书战役每席一条恢复码。可单独重复执行，老存档由服务启动时补齐。
+CREATE TABLE IF NOT EXISTS campaign_recovery (
+    campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+    seat TEXT NOT NULL CHECK (seat IN ('p1', 'p2')),
+    code TEXT NOT NULL UNIQUE CHECK (length(code) = 8 AND code NOT GLOB '*[^23456789ABCDEFGHJKMNPQRSTUVWXYZ]*'),
+    PRIMARY KEY (campaign_id, seat)
 );
 
 -- 玩家保存的开局方案。可以重复执行。

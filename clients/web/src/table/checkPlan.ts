@@ -57,17 +57,17 @@ export function checkResults(r: Roll, view: TableView): { lines: string[]; more:
   const mine = end < 0 ? after : after.slice(0, end);
   // 触发了剧情就写到这一句为止：剧情带来的变化由接着弹出的剧情自己说。
   const story = mine.findIndex((l) => isKind(l, "story.trigger"));
-  const all = logBatches(story < 0 ? mine : mine.slice(0, story + 1), view.rolls).flatMap((b) => b.summary);
-  // “某某与某某互动”面板顶上已经写着了，只有它一条时才留。旧战报里前后各有一个空格，两种都认。
   // 为什么触发（“门的状态满足条件，”）是给战报看的，这里只写触发了哪一段。
-  const told = all.filter((text) => !/^.+与.+互动$/.test(text)).map((text) => text.replace(/^.+，(触发剧情「.+」)。?$/, "$1"));
+  const all = logBatches(story < 0 ? mine : mine.slice(0, story + 1), view.rolls).flatMap((b) => b.summary.map((text, i) => (isKind(b.from[i], "story.trigger") ? text.replace(/^.+，(触发剧情「.+」)。?$/, "$1") : text)));
+  // “某某与某某互动”面板顶上已经写着了，只有它一条时才留。旧战报里前后各有一个空格，两种都认。
+  const told = all.filter((text) => !/^.+与.+互动$/.test(text));
   const lines = told.length ? told : all;
   // 只多一条时直接写出来，“还有 1 条”占的地方一样大。
   return lines.length <= MOST + 1 ? { lines, more: 0 } : { lines: lines.slice(0, MOST), more: lines.length - MOST };
 }
 
-/** 互动选项去掉末尾的“（力量检定）”“（可能检定：力量）”：属性另外写在骰子上面。 */
-export const deedOf = (o: Pick<InteractionOptionPreview, "label">) => o.label.replace(/（([^（）]*检定|可能检定：[^（）]*)）$/, "").replace(/^互动[：\s]/, "");
+/** 这一项做什么，不带“（力量检定）”“（可能检定：力量）”：属性另外写在骰子上面。旧服务器没分开给，从末尾去掉。 */
+export const deedOf = (o: Pick<InteractionOptionPreview, "label" | "actionLabel">) => (o.actionLabel ?? o.label).replace(/（([^（）]*检定|可能检定：[^（）]*)）$/, "").replace(/^互动[：\s]/, "");
 
 /** 标记还盖着时可能考的几项，只作说明。能定下来的是空的。 */
 export const possibleChecks = (p: InteractionPreview) => (p.undecided ? p.options.flatMap((o) => o.check ?? []) : []);

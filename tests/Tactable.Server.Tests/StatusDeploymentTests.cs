@@ -5,6 +5,8 @@ using Microsoft.Data.Sqlite;
 using Tactable.Server.Storage;
 using Tactable.Server.Table;
 
+using Tactable.Server.Table.Rules;
+
 namespace Tactable.Server.Tests;
 
 public sealed class StatusDeploymentTests
@@ -259,6 +261,11 @@ public sealed class StatusDeploymentTests
         var heroStatus = await hero.View(view => view.Seq == status.Seq, token);
         Assert.Null(heroStatus.StatusDeployment);
         Assert.DoesNotContain(heroStatus.Groups, group => group.Id == reserveId);
+        Assert.DoesNotContain(heroStatus.Groups, group => group.Id == groupId);
+        var shortage = Assert.Single(status.StatusDeployment.Unavailable, item => item.GroupId == groupId);
+        Assert.Equal("shortfall", shortage.ReasonCode);
+        Assert.Equal(5L - Threat(status), shortage.Shortfall);
+        Assert.Contains("还差", shortage.Reason);
         Assert.False((await hero.Do(deploy, token)).Ok);
         var unaffordable = await commander.Do(deploy, token);
         Assert.False(unaffordable.Ok);
@@ -266,6 +273,9 @@ public sealed class StatusDeploymentTests
 
         var funded = await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 8 }, token);
         Assert.Equal(groupId, Assert.Single(funded.StatusDeployment!.DeployableGroupIds));
+        var quote = Assert.Single(funded.StatusDeployment.Candidates, item => item.GroupId == groupId);
+        Assert.True(quote is { Kind: "deploy", Cost: 5, BaseCost: 5, ActualCost: 5, Shortfall: 0, Resource: "threat" });
+        Assert.Null(quote.Reason);
         var stagedFigure = funded.Figures.First(figure => figure.GroupId == groupId);
         var freePlacement = await commander.Do(new { type = "figure.move", figureId = stagedFigure.Id, x = 0, y = 0 }, token);
         Assert.False(freePlacement.Ok);
@@ -280,6 +290,16 @@ public sealed class StatusDeploymentTests
         }
         var choice = await commander.Apply(new { type = "status.deploy", groupId, chooseCells = true }, token);
         Assert.Equal(new[] { "0,0", "11,0" }, choice.Action.Choice!.Options!.Select(o => o.Id).Order());
+        Assert.Equal(2, choice.Action.Choice.OptionCount);
+        await using var spectator = new TableSession(app);
+        var observing = await spectator.Connect(room, "旁观", token);
+        var waiting = await hero.View(view => view.Seq == choice.Seq && view.Action.Choice is not null, token);
+        foreach (var view in new[] { waiting, observing })
+        {
+            Assert.Equal("p1", view.Action.WaitingFor);
+            Assert.Equal(new ChoiceView(0), view.Action.Choice);
+            Assert.DoesNotContain(view.Groups, group => group.Id == groupId);
+        }
         var next = await commander.Apply(new { type = "choice.resolve", choiceId = choice.Action.Choice.Id, seq = choice.Seq, requestId = Guid.NewGuid(), optionId = "11,0" }, token);
         Assert.Equal(new[] { "10,0", "10,1", "11,1" }, next.Action.Choice!.Options!.Select(o => o.Id).Order());
         var last = await commander.Apply(new { type = "choice.resolve", choiceId = next.Action.Choice.Id, seq = next.Seq, requestId = Guid.NewGuid(), optionId = "10,1" }, token);
@@ -289,6 +309,8 @@ public sealed class StatusDeploymentTests
         Assert.Equal(3, Threat(placed));
         var third = await commander.Apply(new { type = "undo" }, token);
         Assert.Equal(last.Action.Choice.Id, third.Action.Choice?.Id);
+        await using var rejoined = new TableSession(app);
+        Assert.Equal(new ChoiceView(0), (await rejoined.Connect(room, "旁观", token)).Action.Choice);
         Assert.Equal(Threat(choice), Threat(third));
         var second = await commander.Apply(new { type = "undo" }, token);
         Assert.Equal(next.Action.Choice.Id, second.Action.Choice?.Id);
@@ -304,6 +326,9 @@ public sealed class StatusDeploymentTests
         Assert.All(figures, figure => Assert.InRange(figure.X!.Value, 0, 1));
         Assert.Equal(3, figures.Select(figure => (figure.X, figure.Y)).Distinct().Count());
         Assert.Empty(deployed.StatusDeployment!.DeployableGroupIds);
+        var full = Assert.Single(deployed.StatusDeployment.Unavailable, item => item.GroupId == groupId);
+        Assert.True(full is { Kind: "reinforce", ReasonCode: "full", OnMap: 3, Total: 3, Cost: 2 });
+        Assert.Contains("满编", full.Reason);
         var stagedAgain = await commander.Apply(new { type = "undo" }, token);
         Assert.Equal(8, Threat(stagedAgain));
         Assert.All(stagedAgain.Figures.Where(figure => figure.GroupId == groupId), figure => Assert.Null(figure.X));
@@ -312,12 +337,17 @@ public sealed class StatusDeploymentTests
         var figureId = figures[1].Id;
         var afterDefeat = await commander.Apply(new { type = "figure.defeat", figureId }, token);
         Assert.Equal(groupId, Assert.Single(afterDefeat.StatusDeployment!.ReinforceableGroupIds));
+        Assert.Contains(afterDefeat.StatusDeployment.Candidates, item => item.GroupId == groupId &&
+            item is { Kind: "reinforce", Cost: 2, ActualCost: 2, Shortfall: 0, OnMap: 2, Total: 3 });
         Assert.False((await commander.Do(new { type = "status.reinforce", groupId, cell = new { x = 5, y = 0 } }, token)).Ok);
         // 仓库仍有人，入口空着。两个点各自最近的格都可用于补员。
         var options = await commander.Apply(new { type = "status.reinforce", groupId, chooseCells = true }, token);
         Assert.NotNull(options.Action.Choice);
         Assert.Contains(options.Action.Choice.Options!, option => option.Id == "11,0");
         Assert.Contains(options.Action.Choice.Options!, option => option.Id == "1,0");
+        // 同一组落地后已公开，补员照常显示数量。
+        var watching = await spectator.View(view => view.Seq == options.Seq && view.Action.Choice is not null, token);
+        Assert.Equal(new ChoiceView(options.Action.Choice.Options!.Length), watching.Action.Choice);
         await commander.Apply(new { type = "undo" }, token);
         var byRegion = await commander.Apply(new { type = "status.reinforce", groupId, regionId = "depot" }, token);
         Assert.Contains(byRegion.Figures, f => f.Id == figureId && f.X == 1 && f.Y == 0);
@@ -366,7 +396,10 @@ public sealed class StatusDeploymentTests
 
         Assert.Equal(expected, ModePreset.ThreatPerRound(room));
         Assert.Equal(1, board.Story.AllyThreatPayments);
-        ModePreset.StartStatus(room, board);
+        var rules = new RuleBatchContext(room, board, "p1", null, new RuleHooks(), new("status"));
+        ModePreset.StartStatus(room, board, rules);
+        Assert.Contains(skipRegular ? "跳过" : "威胁", rules.Logs[0].Text);
+        Assert.Contains("盟友威胁", rules.Logs[1].Text);
         Assert.Equal(expected, board.Trackers[0].Value - before);
         Assert.Equal(0, board.Story.AllyThreatPayments);
     }
@@ -494,6 +527,9 @@ public sealed class StatusDeploymentTests
         Assert.False(Assert.Single(status.Groups, group => group.Id == guard.Id).Activated);
         Assert.Empty(status.StatusDeployment!.DeployableGroupIds);
         Assert.Equal(guard.Id, Assert.Single(status.StatusDeployment.ReinforceableGroupIds));
+        var blocked = Assert.Single(status.StatusDeployment.Unavailable, item => item.GroupId == reserve.Id);
+        Assert.Equal("restricted", blocked.ReasonCode);
+        Assert.Contains("本次状态阶段不能部署", blocked.Reason);
         var rejected = await commander.Do(deploy, token);
         Assert.False(rejected.Ok);
         Assert.Contains("本次状态阶段不能部署", rejected.Error);
@@ -771,9 +807,14 @@ public sealed class StatusDeploymentTests
         var offer = Assert.Single(opened.Action.Available, option => option.Type == "status.deploy");
         Assert.Equal(reserve.Id, Assert.Single(offer.TargetIds!));
         Assert.Contains("基础费用 3", offer.Label);
+        var quote = Assert.Single(opened.StatusDeployment!.Candidates, item => item.GroupId == reserve.Id);
+        Assert.True(quote is { Kind: "deploy", Cost: 5, BaseCost: 3, ActualCost: 2, Shortfall: 0, RegionId: "depot" });
         Assert.Equal(2, Threat(opened));
         var after = await commander.Apply(new { type = "status.deploy", groupId = reserve.Id }, token);
         Assert.Equal(0, Threat(after));
+
+        Assert.Contains(after.Log, item => item.Seq == after.Seq && item.Summary?.Contains("费用3→2") == true
+            && item.Summary.Contains("威胁2→0"));
 
         // 两个名额只用掉一个，重启后关窗也不能再领取空窗补偿。
         await using var restarted = new TactableApp(app.DataPath);
@@ -834,6 +875,17 @@ public sealed class StatusDeploymentTests
 
         Check(opened, "status.deploy", canDeploy ? reserve.Id : null);
         Check(opened, "status.reinforce", canReinforce ? guard.Id : null);
+        var menu = opened.StatusDeployment!;
+        foreach (var (id, kind, cost, allowed) in new[] { (reserve.Id, "deploy", 3, canDeploy),
+            (guard.Id, "reinforce", 2, canReinforce) })
+        {
+            var quote = Assert.Single(allowed ? menu.Candidates : menu.Unavailable, item => item.GroupId == id);
+            Assert.Equal(kind, quote.Kind);
+            Assert.Equal(cost, quote.Cost);
+            Assert.Equal(discount == kind ? 0L : cost, quote.ActualCost);
+            Assert.Equal(allowed ? 0L : cost - threat, quote.Shortfall);
+            Assert.Equal(allowed ? null : "shortfall", quote.ReasonCode);
+        }
         Assert.Equal(threat, Threat(opened));
         Assert.True(Assert.Single(opened.Action.Available, item => item.Type == "status.deployDone").Enabled);
         var waiting = await hero.View(view => view.Seq == opened.Seq, token);
@@ -960,6 +1012,12 @@ public sealed class StatusDeploymentTests
         var deploy = Assert.Single(view.Action.Available, option => option.Type == "status.deploy");
         Assert.Equal(!indoor, deploy.TargetIds!.Contains(group.Id));
         Assert.Equal(!indoor, deploy.Enabled);
+        if (indoor)
+        {
+            var blocked = Assert.Single(view.StatusDeployment!.Unavailable, item => item.GroupId == group.Id);
+            Assert.Equal("noSpace", blocked.ReasonCode);
+            Assert.Equal(strict ? "depot" : null, blocked.RegionId);
+        }
         if (!indoor)
         {
             if (strict)
@@ -1163,6 +1221,8 @@ public sealed class StatusDeploymentTests
         var funded = await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 8 }, token);
 
         Assert.Empty(funded.StatusDeployment!.DeployableGroupIds);
+        Assert.Contains(funded.StatusDeployment.Unavailable, item => item.GroupId == groupId
+            && item is { ReasonCode: "noSpace", Reason: "没有可用部署区", Shortfall: 0 });
         var result = await commander.Do(new { type = "status.deploy", groupId }, token);
         Assert.False(result.Ok);
         Assert.Contains("没有可用部署区", result.Error);
@@ -1204,6 +1264,7 @@ public sealed class StatusDeploymentTests
 
         var waiting = await commander.Apply(new { type = "status.deploy", groupId = group.Id }, token);
         Assert.DoesNotContain(waiting.Action.Choice!.Options!, option => option.Id == occupiedId);
+        Assert.Equal(new ChoiceView(0), (await hero.Connect(room, "巡查员", token)).Action.Choice);
         Assert.Equal("story.placeCell", waiting.Action.Choice.Kind);
         Assert.Equal(8, Threat(waiting));
         var chosen = new[] { "0,0", "1,0", "2,0" };
@@ -1296,6 +1357,9 @@ public sealed class StatusDeploymentTests
         await using var restored = new TableSession(restarted, commander.PlayerId);
         var persisted = await restored.Connect(room, "指挥员", token);
         Assert.Equal(choice.Id, persisted.Action.Choice!.Id);
+        Assert.Equal(1, persisted.Action.Choice.OptionCount);
+        await using var observer = new TableSession(restarted);
+        Assert.Equal(0, (await observer.Connect(room, "旁观", token)).Action.Choice!.OptionCount);
         var selection = new { type = "choice.resolve", choiceId = choice.Id, optionId = group.FigureIds[0], seq = waiting.Seq,
             requestId = "resume-deploy" };
         var deployed = await restored.Apply(selection, token);
@@ -1361,6 +1425,11 @@ public sealed class StatusDeploymentTests
         var group = staging.Groups.Last(g => g.Owner == "p1");
         await commander.Apply(new { type = "round.end" }, token);
         var funded = await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 3 * count }, token);
+        var pendingCost = Assert.Single(funded.StatusDeployment!.Candidates, item => item.GroupId == group.Id);
+        Assert.True(pendingCost is { Cost: 9, BaseCost: 9, CostPending: true, ActualCost: null, Shortfall: null });
+        var fields = JsonSerializer.SerializeToNode(pendingCost, Database.Json)!.AsObject();
+        Assert.False(fields.ContainsKey("actualCost"));
+        Assert.False(fields.ContainsKey("shortfall"));
         Assert.Contains(group.Id, funded.StatusDeployment!.DeployableGroupIds);
         var waiting = await commander.Apply(new { type = "status.deploy", groupId = group.Id }, token);
         // 首次跳过仍有便宜的方案，第二次跳过则无法足额支付。
@@ -1498,6 +1567,8 @@ public sealed class StatusDeploymentTests
             ? Assert.Single(view.Action.Available, action => action.Type == "status.deploy").TargetIds!
             : view.StatusDeployment!.DeployableGroupIds;
         Assert.Equal(west.GroupId, Assert.Single(candidates));
+        Assert.Contains(view.StatusDeployment!.Unavailable, item => item.GroupId == east.GroupId
+            && item.ReasonCode == "restricted" && item.Reason!.Contains("不能重新部署"));
         var rejected = await restored.Do(new { type = "status.deploy", groupId = east.GroupId }, token);
         Assert.False(rejected.Ok);
         Assert.Contains("不能部署", rejected.Error);
@@ -1583,6 +1654,10 @@ public sealed class StatusDeploymentTests
         Assert.True(defeated.Figures.Single(figure => figure.Id == group.FigureIds[0]).Defeated,
             string.Join("\n", defeated.Log.Select(entry => entry.Text)));
         Assert.Equal(otherGroup.Id, Assert.Single(defeated.StatusDeployment!.DeployableGroupIds));
+        Assert.Contains(defeated.StatusDeployment.Unavailable, item => item.GroupId == group.Id
+            && item is { Cost: 5, ActualCost: 7, Shortfall: 2, ReasonCode: "shortfall" });
+        Assert.Contains(defeated.StatusDeployment.Candidates, item => item.GroupId == otherGroup.Id
+            && item is { Cost: 5, ActualCost: 5, Shortfall: 0 });
         var unaffordable = await commander.Do(new { type = "status.deploy", groupId = group.Id }, token);
         Assert.False(unaffordable.Ok);
         Assert.Equal("还差2威胁，需要7，现有5", unaffordable.Error);

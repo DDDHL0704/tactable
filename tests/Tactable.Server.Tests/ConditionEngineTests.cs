@@ -99,6 +99,7 @@ public sealed class ConditionEngineTests
         var first = ConditionEngine.ResolveEvent(conditions, Definitions, context);
         var second = ConditionEngine.ResolveEvent(first.Conditions, Definitions, context);
         Assert.Equal(expectedStrain, first.SufferStrain);
+        Assert.Equal(ownActivation ? "action-tax" : null, first.StrainConditionId);
         Assert.Equal(expectedStrain, second.SufferStrain);
         Assert.Equal(conditions, second.Conditions);
         Assert.Empty(second.RemovedInstanceIds);
@@ -122,6 +123,11 @@ public sealed class ConditionEngineTests
             IsOwnActivation = true, SpecialActionDiscardInstanceId = "tax"
         });
         Assert.Equal(2, result.SufferStrain);
+        Assert.Equal("other-tax", result.StrainConditionId);
+        var combined = ConditionEngine.ResolveEvent(conditions, definitions,
+            new(ConditionTiming.ActionResolved) { IsOwnActivation = true });
+        Assert.Equal(3, combined.SufferStrain);
+        Assert.Null(combined.StrainConditionId);
         Assert.Equal("other", Assert.Single(result.Conditions).InstanceId);
         Assert.Equal(["tax"], result.RemovedInstanceIds);
         Assert.Equal(2, conditions.Length);

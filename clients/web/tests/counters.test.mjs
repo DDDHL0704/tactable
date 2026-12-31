@@ -80,12 +80,19 @@ test("没打中：伤害全灭，格挡没用上；近战不写距离；移除�
 
 test("用不上的花电：距离够了还加距离，没有格挡还穿透；带着别的好处就算用得上", () => {
   const r = roll();
-  assert.equal(c.idleSurge("花 1 点：+2 距离", r), true);
-  assert.equal(c.idleSurge("花 1 点：+2 距离", roll({ steps: steps({ accuracy: { dice: 3, modifiers: 0, surge: 0, total: 3, need: 4 } }) })), false);
-  assert.equal(c.idleSurge("花 1 点：穿透 1", r), false);
+  const idle = (label, at) => c.idleSurge({ label }, at);
+  const far = roll({ steps: steps({ accuracy: { dice: 3, modifiers: 0, surge: 0, total: 3, need: 4 } }) });
+  assert.equal(idle("花 1 点：+2 距离", r), "距离已够");
+  assert.equal(idle("花 1 点：+2 距离", far), null);
+  assert.equal(idle("花 1 点：穿透 1", r), null);
   const bare = roll({ steps: steps({ damage: { dice: 3, modifiers: 0, surge: 0, block: 0, pierce: 0, net: 3 } }) });
-  assert.equal(c.idleSurge("花 1 点：穿透 1", bare), true);
-  assert.equal(c.idleSurge("花 2 点：+2【距离】，穿透 1（第 2 项）", bare), true);
-  assert.equal(c.idleSurge("花 1 点：+1 伤害，+2 距离", bare), false);
-  assert.equal(c.idleSurge("花 1 点：流血", bare), false);
+  assert.equal(idle("花 1 点：穿透 1", bare), "没有格挡可穿");
+  assert.equal(idle("花 2 点：+2【距离】，穿透 1（第 2 项）", bare), "距离已够，也没有格挡可穿");
+  assert.equal(idle("花 1 点：+1 伤害，+2 距离", bare), null);
+  assert.equal(idle("花 1 点：流血", bare), null);
+  // 服务器写了只有哪样好处就照它，没写的就是还有别的，文字再像也不算白花。
+  const now = (surgeOnly, at) => c.idleSurge({ label: "花 1 点：+2 距离", surgeLabel: "+2 距离", surgeOnly }, at);
+  assert.deepEqual([now("accuracy", r), now("pierce", bare), now("accuracyPierce", bare), now("accuracyPierce", r), now(undefined, bare)], ["距离已够", "没有格挡可穿", "距离已够，也没有格挡可穿", null, null]);
+  const melee = roll({ steps: steps({ accuracy: { dice: 0, modifiers: 0, surge: 0, total: 0, need: null } }) });
+  assert.equal(now("accuracy", melee), "不需要距离");
 });

@@ -193,7 +193,7 @@ public sealed class StoryPlacementTests
             await guard.Join(room, "守卫", "p1", token);
             var waiting = await hero.Apply(new { type = "door.toggle", doorId = "north" }, token);
             Assert.Equal("p1", waiting.Action.WaitingFor);
-            Assert.Equal(new ChoiceView(2), waiting.Action.Choice! with { Source = null });
+            Assert.Equal(new ChoiceView(0), waiting.Action.Choice! with { Source = null });
             paused = await guard.View(item => item.Seq == waiting.Seq, token);
             Assert.Equal("story.placeCell", paused.Action.Choice!.Kind);
             Assert.Matches("^把.+放到.+的哪格？$", paused.Action.Choice.Prompt);
@@ -207,7 +207,8 @@ public sealed class StoryPlacementTests
         await using var rejoined = new TableSession(restarted, guardId);
         await using var heroRejoined = new TableSession(restarted, heroId);
         var restored = await rejoined.Connect(room, "守卫", token);
-        await heroRejoined.Connect(room, "运输队", token);
+        Assert.Equal(0, (await heroRejoined.Connect(room, "运输队", token)).Action.Choice!.OptionCount);
+        Assert.Equal(2, restored.Action.Choice!.OptionCount);
         Assert.Equal(paused.Action.Choice!.Id, restored.Action.Choice!.Id);
         Assert.Equal(paused.Action.Choice.Options, restored.Action.Choice.Options);
         Assert.True((await rejoined.Do(Resolve(restored, "6,4"), token)).Ok);
@@ -317,6 +318,7 @@ public sealed class StoryPlacementTests
         Assert.Contains(point.Log, entry => entry.Text.Contains("守卫选择了「派遣守卫」。"));
         var waiting = await hero.View(view => view.Seq == point.Seq, token);
         Assert.DoesNotContain(waiting.Log, entry => entry.Text.Contains("派遣守卫"));
+        Assert.Equal(0, waiting.Action.Choice!.OptionCount);
         Assert.Null(point.Action.Choice.Placement);
         Assert.Equal(new[] { "4,4", "7,4" }, point.Action.Choice.Options!.Select(option => option.Id));
         Assert.Equal("choiceOption", (await guard.Do(Resolve(point, "1,4"), token)).Code);
@@ -394,6 +396,11 @@ public sealed class StoryPlacementTests
         var choice = Assert.IsType<PlacementChoiceView>(second.Action.Choice!.Placement);
         Assert.Equal(2, choice.Index);
         Assert.Equal(new Cell(0, 0), Assert.Single(choice.SelectedCells));
+        Assert.Equal(3, second.Action.Choice.OptionCount);
+        var hidden = await hero.View(view => view.Seq == second.Seq && view.Action.Choice is not null, token);
+        Assert.Equal(0, hidden.Action.Choice!.OptionCount);
+        await using var observer = new TableSession(app);
+        Assert.Equal(0, (await observer.Connect(room, "旁观", token)).Action.Choice!.OptionCount);
         Assert.Equal(new[] { "1,0", "0,1", "1,1" }, second.Action.Choice.Options!.Select(option => option.Id));
         Assert.False((await guard.Do(Resolve(second, "3,0"), token)).Ok);
 
@@ -906,7 +913,7 @@ public sealed class StoryPlacementTests
 
         Assert.Equal("requested", (await hero.Do(new { type = "undo" }, token)).UndoStatus);
         var request = (await guard.View(v => v.UndoRequest != null && v.Seq == twoBack.Seq, token)).UndoRequest!;
-        Assert.Equal("已选择部署位置，撤销后重选这枚棋子的落点", request.Summary);
+        Assert.Equal($"回到第 {request.Seq} 步之前，已选择部署位置，撤销后重选这枚棋子的落点", request.Summary);
         var next = await guard.Apply(new { type = "choice.resolve", choiceId = twoBack.Action.Choice!.Id,
             optionId = twoBack.Action.Choice.Options![0].Id, seq = twoBack.Seq, requestId = "place-again" }, token);
         Assert.Null(next.UndoRequest);

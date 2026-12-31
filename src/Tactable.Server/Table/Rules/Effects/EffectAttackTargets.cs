@@ -18,14 +18,30 @@ internal sealed record AttackSightChange(bool IgnoreFigures, int? OriginRange, b
 internal static partial class EffectRuntime
 {
     internal static bool HasAttackTargeting(RoomState room) =>
-        room.Package.Effects?.Any(effect => effect.Timing.Contains(RuleTiming.AttackTargeting)) == true;
+        EffectsAt(room.Package, RuleTiming.AttackTargeting).Length > 0;
 
-    internal static bool HasPassiveAttackTargets(RoomState room) =>
-        room.Package.Effects?.Any(effect => effect.Timing.Contains(RuleTiming.AttackTargetCheck)) == true;
-
-    internal static bool HasPassiveAttackReach(RoomState room) =>
-        room.Package.Effects?.Any(effect => effect.Timing.Contains(RuleTiming.AttackTargetCheck)
-            && effect.Operations is [{ Type: "extendAttackReach" }]) == true;
+    // 先排除场上没有来源的效果，再为每个目标建立含视线、距离的预览窗口。
+    // 指令复制和临时授予不要求原牌还在场，交给 Discover 核实。
+    internal static bool HasTargetPreview(RoomState room, BoardState board, string timing, string? operation = null)
+    {
+        foreach (var (effect, _) in EffectsAt(room.Package, timing))
+        {
+            if (operation is not null && (effect.Operations.Length != 1 || effect.Operations[0].Type != operation))
+                continue;
+            var source = effect.Source;
+            if (source.Kind switch
+            {
+                "unit" => board.Figures.Any(f => f.UnitDefId == source.Ref && InPlay(f)),
+                "condition" => board.Figures.Any(f => InPlay(f) && f.Conditions.Contains(source.Ref)),
+                "card" => source.ActivationGrant || source.RoundGrant || source.CommandThisRound
+                    || source.CommandFollowUp || source.CommandResponse is not null
+                    || board.Zones.Any(zone => zone.Cards.Any(card => card.DefId == source.Ref)),
+                _ => true
+            })
+                return true;
+        }
+        return false;
+    }
 
     internal static bool HasPassiveAttackTargetRule(RoomState room, BoardState board, BoardGeometry geometry,
         FigureView attacker, string seat, string weaponType, AttackCandidate candidate, AttackWeapon? weapon, string operation, string? sourceEffectId)

@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
 using Tactable.Server.Table;
 using PreparationGame = Tactable.Server.Tests.CampaignAgendaTests.PreparationGame;
 
@@ -7,6 +8,61 @@ namespace Tactable.Server.Tests;
 
 public sealed class CampaignOpeningTests
 {
+    [Fact]
+    public async Task OldOpeningChoiceRestoresOnlyMissingTotalsFromTheRoomPackage()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        string room, player;
+        OpenGroupCandidate[] original;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            var package = await StoryDataTests.StoryPackage(http);
+            var setup = package["scenarios"]![0]!["script"]!["setup"]!;
+            setup["openGroupCount"] = 2;
+            setup["sharedOpenSlotLimits"] = JsonNode.Parse("""{"p1-unit-1":2}""");
+            var units = package["units"]!.AsArray().ToDictionary(u => (string)u!["id"]!, u => u!);
+            units["p1-unit-2"]["deploymentCopies"] = 3;
+            units["p1-unit-4"]["openGroupEligible"] = false;
+            using var imported = await StoryDataTests.Import(http, package);
+            imported.EnsureSuccessStatusCode();
+            await using var hero = new TableSession(app);
+            await using var officer = new TableSession(app);
+            player = officer.PlayerId;
+            room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+            await hero.Connect(room, "英雄方", token);
+            var view = await officer.Join(room, "指挥官方", "p1", token);
+            original = view.Action.Choice!.OpenGroups!.Candidates;
+            Assert.Equal([2, 3, 1], original.Select(c => c.Total));
+            Assert.Equal([1, 3, 1], original.Select(c => c.Remaining));
+        }
+
+        // 升级前的待选只存了候选、剩余数和共享名额。
+        await using (var db = new SqliteConnection($"Data Source={Path.Combine(storage.DataPath, "tactable.db")}"))
+        {
+            await db.OpenAsync(token);
+            using var command = db.CreateCommand();
+            command.CommandText = """
+                UPDATE rooms SET snapshot = json_remove(snapshot,
+                    '$.pendingBatch.choice.openGroups.candidates[0].total',
+                    '$.pendingBatch.choice.openGroups.candidates[1].total',
+                    '$.pendingBatch.choice.openGroups.candidates[2].total',
+                    '$.pendingBatch.choice.openGroups.unavailable')
+                WHERE id = $id AND json_extract(snapshot, '$.pendingBatch.choice.openGroups.candidates[0].total') = 2
+                """;
+            command.Parameters.AddWithValue("$id", room);
+            Assert.Equal(1, await command.ExecuteNonQueryAsync(token));
+        }
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var reader = new TableSession(restarted, player);
+        var resumed = await reader.Connect(room, "指挥官方", token);
+        var menu = resumed.Action.Choice!.OpenGroups!;
+        Assert.Equal(original, menu.Candidates);
+        Assert.Empty(menu.Unavailable);
+    }
+
     [Fact]
     public async Task OpeningRosterCombinesCardsAndChargesReservedVariants()
     {
@@ -33,6 +89,8 @@ public sealed class CampaignOpeningTests
         var candidate = Assert.Single(initial.Action.Choice!.OpenGroups!.Candidates);
         Assert.Equal("p1-unit-2", candidate.UnitDefId);
         Assert.Equal(1, candidate.Remaining);
+        Assert.Equal(2, candidate.Total);
+        Assert.Empty(initial.Action.Choice.OpenGroups.Unavailable);
     }
 
     [Fact]
@@ -46,6 +104,11 @@ public sealed class CampaignOpeningTests
         var script = package["scenarios"]![0]!["script"]!;
         script["chooseOpeningHeroPlacement"] = true;
         script["setup"]!["openGroupCount"] = 2;
+        package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p1-unit-1")!["deploymentCopies"] = 2;
+        script["regions"]![0]!["cells"] = JsonNode.Parse("[[1,1],[2,1],[3,1]]");
+        script["setup"]!["groups"]!.AsArray().Add(JsonNode.Parse("""
+            {"ref":"guard-2","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}
+            """));
         using var imported = await StoryDataTests.Import(http, package);
         imported.EnsureSuccessStatusCode();
         await using var hero = new TableSession(app);
@@ -57,6 +120,15 @@ public sealed class CampaignOpeningTests
         Assert.Equal("story.openGroups", choice.Kind);
         Assert.Equal(2, choice.OpenGroups!.Count);
         Assert.DoesNotContain(choice.OpenGroups.Candidates, c => c.UnitDefId == "p1-unit-1");
+        var missing = Assert.Single(choice.OpenGroups.Unavailable);
+        Assert.Equal("p1-unit-1", missing.UnitDefId);
+        Assert.Equal(2, missing.Total);
+        Assert.Contains("已用完 2 张", missing.Reason);
+        var definition = package["units"]!.AsArray().Single(u => (string?)u!["id"] == missing.UnitDefId)!;
+        Assert.Equal((int)definition["cost"]!, missing.Cost);
+        await using var spectator = new TableSession(app);
+        Assert.Null((await spectator.Connect(room, "旁观", token)).Action.Choice!.OpenGroups);
+        Assert.All(choice.OpenGroups.Candidates, item => Assert.Equal(1, item.Total));
         Assert.Null(waiting.Action.Choice!.OpenGroups);
         Assert.Equal("选开放组", waiting.Action.Choice.WaitText);
         object Answer(params string[] unitDefIds) => new { type = "choice.resolve", choiceId = choice.Id,
@@ -174,7 +246,7 @@ public sealed class CampaignOpeningTests
                 await other.Connect(room, "指挥官方", token);
                 Assert.Equal("requested", (await hero.Do(new { type = "undo" }, token)).UndoStatus);
                 var request = (await other.View(v => v.UndoRequest != null, token)).UndoRequest!;
-                Assert.Equal($"已摆放 {view.Figures.Count(f => f.Owner == "p2")} 枚英雄棋子，撤销后重新选择先摆哪名英雄", request.Summary);
+                Assert.Equal($"回到第 {request.Seq} 步之前，已摆放 {view.Figures.Count(f => f.Owner == "p2")} 枚英雄棋子，撤销后重新选择先摆哪名英雄", request.Summary);
                 var undone = await other.Apply(new { type = "undo.answer", undoRequestId = request.RequestId, accept = true }, token);
                 Check(await hero.View(v => v.Seq == undone.Seq, token));
                 return;

@@ -235,6 +235,8 @@ internal static partial class EffectRuntime
         var state = Prepare(rules, hook, onlyRecordDefeat);
         if (state is null)
             return;
+        // 只在条件命中后记录。仅扫描到响应牌不能影响换人资格。
+        rules.ActivationInterrupted = true;
         var source = state.Source;
         var effect = source.Definition;
         if (effect.Fallback == "manual")
@@ -570,7 +572,9 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         });
 
     // 费用或发动意愿尚未确认时，即使只有一项也不能替玩家决定。
-    private bool PublicEffectStarted => state.CostPaid && !Source.Hidden && Audience is null or "all"
+    private bool PublicEffectStarted => state.CostPaid && PublicSource;
+
+    internal bool PublicSource => !Source.Hidden && Audience is null or "all"
         && (Source.FigureId is null || StoryVisibility.CanSeeFigure(Board, Source.FigureId, null));
 
     private bool AttackResultChangeBlocked(string operation) =>

@@ -1,3 +1,4 @@
+using Tactable.Server.Content;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
 
@@ -13,6 +14,22 @@ internal sealed partial class StoryEngine
             && effect.Source.Ref == room.ScenarioId
             && effect.Operations.Any(op => op.Type == "selectOpenDeploymentGroups"));
 
+    private static int OpeningTotal(UnitDef unit, Dictionary<string, int> shared) =>
+        shared.GetValueOrDefault(unit.Id, unit.DeploymentCopies ?? 1);
+
+    internal static void RestoreOpeningTotals(RuleBatch? batch, PackageDef package, string scenarioId)
+    {
+        if (batch?.Choice is not { OpenGroups: { } menu } choice || menu.Candidates.All(item => item.Total > 0))
+            return;
+
+        // 旧档已确定候选和剩余数。只按开房时的包补总数，不重算选择资格。
+        var shared = package.Scenarios.Single(item => item.Id == scenarioId).Script?.Setup?.SharedOpenSlotLimits ?? [];
+        var units = package.Units.ToDictionary(unit => unit.Id);
+        var candidates = menu.Candidates.Select(item => item.Total > 0 ? item
+            : item with { Total = OpeningTotal(units[item.UnitDefId], shared) }).ToArray();
+        batch.Choice = choice with { OpenGroups = menu with { Candidates = candidates } };
+    }
+
     internal void OfferOpeningGroups(RuleBatchContext rules)
     {
         if (ScriptSelectsGroups())
@@ -24,11 +41,12 @@ internal sealed partial class StoryEngine
         var shared = setup.SharedOpenSlotLimits ?? [];
         var limits = room.Package.Units.Where(unit => unit.Side == "p1" && unit.HasDeploymentCard != false && unit.OpenGroupEligible != false
                 && (!unit.Unique || state.UnearnedUniqueUnits?.Contains(unit.Id) != true))
-            .ToDictionary(unit => unit.Id, unit => shared.GetValueOrDefault(unit.Id, unit.DeploymentCopies ?? 1));
+            .ToDictionary(unit => unit.Id, unit => OpeningTotal(unit, shared));
         var remaining = RemainingOpeningDeploymentCopies(limits);
-        var units = AvailableOpeningDeploymentUnits([.. limits.Keys], remaining);
+        var exhausted = new List<UnitDef>();
+        var units = AvailableOpeningDeploymentUnits([.. limits.Keys], remaining, exhausted: exhausted);
         var candidates = units.Select(unit => new OpenGroupCandidate(unit.Id, unit.Cost,
-            unit.Unique ? 1 : remaining[unit.Id], shared.ContainsKey(unit.Id))).ToArray();
+            unit.Unique ? 1 : remaining[unit.Id], shared.ContainsKey(unit.Id), limits[unit.Id])).ToArray();
         // 同名的不同版本只能选其一。共享名额中的所有牌合占一格。
         var ordinary = units.Where(unit => !shared.ContainsKey(unit.Id)).ToArray();
         var names = ordinary.Where(unit => unit.Unique).Select(unit => unit.Name).ToHashSet();
@@ -42,7 +60,11 @@ internal sealed partial class StoryEngine
             return;
         }
         rules.Ask("p1", OpenGroupsKind, $"有{count}个名额，选哪些开放组？", [new("confirm", "确认开放组")],
-            OpenGroupsKind, hideOptionCount: true, openGroups: new(count, candidates));
+            OpenGroupsKind, hideOptionCount: true, openGroups: new(count, candidates)
+            {
+                Unavailable = exhausted.Select(unit => new UnavailableOpenGroup(unit.Id, unit.Cost, limits[unit.Id],
+                    $"本关初始组和预备组已用完 {limits[unit.Id]} 张")).ToArray()
+            });
     }
 
     internal void SelectOpeningGroups(OpenGroupSelection menu, string[] ids)

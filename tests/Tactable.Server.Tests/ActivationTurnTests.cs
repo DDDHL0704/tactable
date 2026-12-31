@@ -33,6 +33,7 @@ public sealed class ActivationTurnTests
         var started = await red.Apply(new { type = "activation.start", groupId = first.Id }, token);
         Assert.Equal("p1", started.ActivationTurn);
         Assert.False((await blue.Do(new { type = "activationTurn.set", seat = "p2" }, token)).Ok);
+        await red.Apply(new { type = "activation.end" }, token);
         var switched = await red.Apply(new { type = "activation.figure", figureId = first.FigureIds[1] }, token);
         Assert.Equal("p1", switched.ActivationTurn);
         var handedOff = await red.Apply(new { type = "activation.end" }, token);
@@ -109,6 +110,68 @@ public sealed class ActivationTurnTests
         await using var upgraded = new TactableApp(storage.DataPath);
         await using var rejoined = new TableSession(upgraded, redId);
         Assert.Equal("p1", (await rejoined.Connect(roomId, "红队", token)).ActivationTurn);
+    }
+
+    [Fact]
+    public async Task ThreeReselectionsAreOneUndoPointForBothSeats()
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var ct = timeout.Token;
+        var room = await TableSession.Create(app.CreateClient(), ct);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红队", "p1", ct);
+        await blue.Join(room, "蓝队", "p2", ct);
+        var team = await CreateGroup(red, "p1", "p1-unit-1", ct);
+        var reserve = await CreateGroup(red, "p1", "p1-unit-3", ct);
+        var enemy = await CreateGroup(blue, "p2", "p2-unit-3", ct);
+        for (var i = 0; i < 3; i++)
+            await Deploy(red, team.FigureIds[i], i + 1, ct);
+        await Deploy(blue, enemy.FigureIds[0], 5, ct);
+        var before = await Deploy(red, reserve.FigureIds[0], 4, ct);
+        var start = new { type = "activation.start", groupId = team.Id };
+        var other = new { type = "activation.start", groupId = reserve.Id };
+        var first = await red.Apply(start, ct);
+        Assert.Equal([reserve.Id], Assert.Single(first.Action.Available, o => o.Type == "activation.start" && o.Reselect).TargetIds);
+        Assert.DoesNotContain((await blue.View(v => v.Seq == first.Seq, ct)).Action.Available, o => o.Reselect);
+        Assert.False((await red.Do(new { type = "activation.start", groupId = enemy.Id }, ct)).Ok);
+        Assert.False((await blue.Do(new { type = "activation.start", groupId = enemy.Id }, ct)).Ok);
+        Assert.Equal("requested", (await blue.Do(new { type = "undo", undoTargetId = before.UndoTarget!.Id }, ct)).UndoStatus);
+        var pending = (await red.View(v => v.UndoRequest != null, ct)).UndoRequest!;
+        var second = await red.Apply(new { type = "activation.figure", figureId = team.FigureIds[1] }, ct);
+        Assert.Null(second.UndoRequest);
+        Assert.Equal("expired", (await blue.View(v => v.Seq == second.Seq, ct)).UndoResult!.Status);
+        Assert.False((await red.Do(new { type = "undo.answer", undoRequestId = pending.RequestId, accept = true }, ct)).Ok);
+        Assert.Empty(second.Activation!.DoneFigureIds);
+        Assert.Equal(first.Seq + 1, second.Seq);
+        await red.Apply(other, ct);
+        var last = await red.Apply(start, ct);
+        foreach (var view in new[] { last, await blue.View(v => v.Seq == last.Seq, ct) })
+        {
+            Assert.Null(view.UndoRequest);
+            Assert.Equal(team.FigureIds[0], view.Activation!.FigureId);
+            Assert.Equal(2, view.Activation.ActionsLeft);
+            Assert.Equal(before.UndoPoints, view.UndoPoints.Skip(1));
+            Assert.All(view.Log.Where(l => l.Seq >= first.Seq && l.Seq < last.Seq), l => Assert.True(l.Undone));
+            Assert.Contains(view.Log, l => l.Seq == last.Seq && !l.Undone && l.Text.Contains("改由") && l.Text.Contains("行动"));
+            Assert.All(view.Groups, g => Assert.Equal(0, g.ActivationsUsed));
+        }
+        var back = await red.Apply(new { type = "undo" }, ct);
+        Assert.Null(back.Activation);
+        Assert.Equal(before.UndoPoints, back.UndoPoints);
+        await red.Apply(start, ct);
+        var moved = await red.Apply(new { type = "action.move" }, ct);
+        Assert.DoesNotContain(moved.Action.Available, o => o.Reselect);
+        Assert.False((await red.Do(other, ct)).Ok);
+        var waiting = await red.Apply(new { type = "activation.end" }, ct);
+        var next = await red.Apply(new { type = "activation.figure", figureId = team.FigureIds[1] }, ct);
+        Assert.Equal([team.FigureIds[2]], Assert.Single(next.Action.Available, o => o.Reselect).TargetIds);
+        Assert.False((await red.Do(other, ct)).Ok);
+        Assert.False((await red.Do(new { type = "activation.figure", figureId = team.FigureIds[0] }, ct)).Ok);
+        var changed = await red.Apply(new { type = "activation.figure", figureId = team.FigureIds[2] }, ct);
+        Assert.Equal([team.FigureIds[0]], changed.Activation!.DoneFigureIds);
+        Assert.Equal(waiting.UndoPoints, changed.UndoPoints.Skip(1));
     }
 
     private static async Task<GroupView> CreateGroup(TableSession player, string owner, string unitDefId, CancellationToken token) =>

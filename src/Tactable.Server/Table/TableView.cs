@@ -49,6 +49,7 @@ public sealed record TableView(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public UndoTargetView? UndoTarget { get; init; }
+    public UndoPointView[] UndoPoints { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public UndoRequestView? UndoRequest { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -65,7 +66,10 @@ public sealed record TableView(
 // 暗面只给枚数，不给编号和次序，翻回去后也认不出是哪一枚。
 public sealed record TokenPoolView(string Id, string Name, string[] FaceUp, int FaceDown);
 
-public sealed record UndoRequestView(string RequestId, string Requester, string TargetId, string Summary);
+public sealed record UndoRequestView(string RequestId, string Requester, string TargetId, string Summary,
+    int Steps = 1, long Seq = 0);
+public sealed record UndoPointView(string Id, long Seq,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Seat);
 public sealed record UndoResultView(string RequestId, string Status);
 public sealed record UndoTargetView(string Id,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Seat = null,
@@ -138,7 +142,32 @@ public sealed record ActivationView(string GroupId, string Seat, string? FigureI
     public string[]? CompanionFigureIds { get; init; }
 }
 public sealed record PendingDefeatView(string FigureId);
-public sealed record StatusDeploymentView(string[] DeployableGroupIds, string[] ReinforceableGroupIds);
+public sealed record StatusDeploymentView(string[] DeployableGroupIds, string[] ReinforceableGroupIds)
+{
+    public DeploymentOptionView[] Candidates { get; init; } = [];
+    public DeploymentOptionView[] Unavailable { get; init; } = [];
+}
+
+public sealed record DeploymentOptionView(string GroupId, string UnitDefId, string Kind, string Resource,
+    int OnMap, int Total,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Cost,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? BaseCost)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? ActualCost { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? Shortfall { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CostPending { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Prepaid { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RegionId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReasonCode { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Reason { get; init; }
+}
 public sealed record RegionShortfall(string Id, string Label, int Cost, int Missing);
 public sealed record InteractionRegionView(string Id, string Label, Cell[] Cells)
 {
@@ -147,10 +176,30 @@ public sealed record InteractionRegionView(string Id, string Label, Cell[] Cells
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ActionLabel { get; init; }
 }
+public sealed record ObjectiveShortfall(string Kind, int? Missing = null, int? Current = null,
+    int? Limit = null, string? RegionId = null, string? RegionLabel = null, string? Seat = null);
+
+public sealed record ObjectiveInteractionView(string ObjectiveId, string Seat, string FigureId, AttackTarget Target,
+    string Label, int? Distance, bool Enabled, ObjectiveShortfall[] Shortfalls,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Wins = false)
+{
+    public bool Objective => true;
+}
+
 public sealed record ActionOptionView(
     string Id, string Type, string Label, bool Enabled, string? Reason = null,
     string[]? TargetIds = null, int[][]? CellOptions = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Reselect { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Objective { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Wins { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? ObjectiveTargetIds { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? WinningTargetIds { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CardId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -189,8 +238,12 @@ public sealed record ChoiceAttack(string AttackerFigureId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WeaponCardId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Cell? Cell);
 
-public sealed record OpenGroupCandidate(string UnitDefId, int Cost, int Remaining, bool Shared);
-public sealed record OpenGroupSelection(int Count, OpenGroupCandidate[] Candidates);
+public sealed record OpenGroupCandidate(string UnitDefId, int Cost, int Remaining, bool Shared, int Total);
+public sealed record UnavailableOpenGroup(string UnitDefId, int Cost, int Total, string Reason);
+public sealed record OpenGroupSelection(int Count, OpenGroupCandidate[] Candidates)
+{
+    public UnavailableOpenGroup[] Unavailable { get; init; } = [];
+}
 
 public sealed record ChoiceView(int OptionCount,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Id = null,
@@ -259,6 +312,8 @@ public sealed record ChoiceOptionView(string Id, string Label)
     public int? Face { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? SurgeCost { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DeploymentOptionView? Deployment { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SurgeLabel { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -453,6 +508,8 @@ public sealed record LogEntry(long Seq, DateTimeOffset At, string? Seat, string 
     public string? RollId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? UndoneSeq { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? UndoneToSeq { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Order { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

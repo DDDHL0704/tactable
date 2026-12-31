@@ -29,16 +29,10 @@ export function surgeText(s: SurgeOption, conditions: ConditionDef[] = []): stri
 export const damageText = (net: number, real: number) => (net === real ? `造成 ${net} 点伤害` : `结算 ${net}，实际扣 ${real}`);
 
 /**
- * 棋子编号：后端的标签带单位名（如“步兵 2”），地图和侧栏只要后面的编号。
- * 有中文名的单位，新建的棋子标签用中文名，老房间里的还是原名，两种前缀都认。
+ * 棋子编号：标签是单位名加它在组里排第几（如“步兵 2”），地图和侧栏只要后面的数。
+ * 只看末尾的数，不比对名字：改过译名的老房间照样认得出。
  */
-export function figureNo(f: Figure, unit: UnitDef | undefined) {
-  const label = f.label.trim();
-  for (const name of [unit?.nameZh?.trim(), unit?.name]) {
-    if (name && label.startsWith(name)) return label.slice(name.length).trim() || label;
-  }
-  return label;
-}
+export const figureNo = (f: Pick<Figure, "label">) => /(?:^|\s)(\d+)$/.exec(f.label.trim())?.[1] ?? f.label.trim();
 
 /**
  * 同名组的组号（#267）：服务器的 displayLabel 是 label 后面接“（第 N 组）”。只取这段后缀，
@@ -63,7 +57,7 @@ export function groupName(g: Group, unit: UnitDef | undefined) {
 export const figureName = (f: Figure | undefined, units: Map<string, UnitDef>, withGroup = true) => {
   if (!f) return "?";
   const unit = units.get(f.unitDefId);
-  return `${unit ? zhName(unit) : "?"} ${figureNo(f, unit)}${withGroup ? groupSuffix(f) : ""}`;
+  return `${unit ? zhName(unit) : "?"} ${figureNo(f)}${withGroup ? groupSuffix(f) : ""}`;
 };
 
 type InPlay = Pick<TableView, "groups" | "figures">;

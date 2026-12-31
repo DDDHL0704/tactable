@@ -184,7 +184,7 @@ internal static class FigureDamage
         ChangeStrain(context, figureId, mode, amount, out _);
 
     internal static FigureView ChangeStrain(RuleBatchContext context, string figureId, StrainMode mode, int amount,
-        out int damageSuffered, string? audience = null, string? sourceFigureId = null)
+        out int damageSuffered, string? audience = null, string? sourceFigureId = null, string? conditionId = null)
     {
         var figure = RequireFigure(context.Board, figureId);
         damageSuffered = 0;
@@ -193,7 +193,7 @@ internal static class FigureDamage
         var damageCapacity = mode == StrainMode.Suffer ? SufferedDamage(context.Board, figure, context.Room.Package, int.MaxValue) : (int?)null;
         var changed = ChangeStrain(context.Room, context.Board, figure, mode, amount, damageCapacity, context, audience);
         changed = ResolveStrain(context, figure, changed, audience);
-        context.NoteFigure(figure, changed, audience, sourceFigureId);
+        context.NoteFigure(figure, changed, audience, sourceFigureId, conditionId);
         // 负伤或击败会重置棋子的伤害，先保留本次实际承受量。
         damageSuffered = Math.Max(0, changed.Damage - figure.Damage);
         return damageSuffered > 0 ? ResolveDamage(context, figure, changed, audience, sourceFigureId) : Store(context.Board, changed);

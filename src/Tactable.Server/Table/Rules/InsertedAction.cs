@@ -87,16 +87,19 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         Ask(rules, figure, options);
     }
 
-    internal bool CanAttack(RuleBatchContext rules, FigureView figure) =>
-        (!CountsAsAttack && !CountsAsAction || ActionEngine.PaidAttackReason(rules.Room, rules.Board, figure) is null)
-        // 计为行动时还要付得起。和开始攻击时用同一套检查，避免列出后又拒绝。
-        && (!CountsAsAction || ActionEngine.ActionReason(rules.Room, rules.Board, rules.Board.Activation!, figure, "attack") is null)
-        && FigureConditionHooks.AttackBlocked(rules.Room.Package, rules.Board, figure) is null
-        && new BoardActions(rules.Room, rules.Board, ChooseSeat ?? figure.Owner, default, attackSourceEffectId: SourceEffectId)
+    internal bool CanAttack(RuleBatchContext rules, FigureView figure) => AttackTargets(rules, figure).Length > 0;
+
+    internal string[] AttackTargets(RuleBatchContext rules, FigureView figure, IReadOnlySet<string>? excluded = null)
+    {
+        if ((CountsAsAttack || CountsAsAction) && ActionEngine.PaidAttackReason(rules.Room, rules.Board, figure) is not null
+            || CountsAsAction && ActionEngine.ActionReason(rules.Room, rules.Board, rules.Board.Activation!, figure, "attack") is not null
+            || FigureConditionHooks.AttackBlocked(rules.Room.Package, rules.Board, figure) is not null)
+            return [];
+        return new BoardActions(rules.Room, rules.Board, ChooseSeat ?? figure.Owner, default, attackSourceEffectId: SourceEffectId)
             .AttackOptions(figure, Target, Attack, weaponSelector: Weapon,
-                weaponAttackType: WeaponAttackType, modifiers: Modifiers, excludedTargetIds: ExcludedTargets?.ToHashSet(),
-                excludedWeaponCardId: ExcludedWeapon, borrowedWeapons: BorrowedWeapons)
-            .Targets.Length > 0;
+                weaponAttackType: WeaponAttackType, modifiers: Modifiers, excludedTargetIds: excluded ?? ExcludedTargets?.ToHashSet(),
+                excludedWeaponCardId: ExcludedWeapon, borrowedWeapons: BorrowedWeapons).Targets;
+    }
 
     private void Ask(RuleBatchContext rules, FigureView figure, List<ChoiceOptionView> options)
     {
@@ -310,7 +313,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         seat = figure.Owner, figure.GroupId, figureId = figure.Id, kind, operation = HandlerId, PartOfPaidAction
     }, Database.Json);
 
-    private IEnumerable<MovementReach> Reach(RuleBatchContext rules, FigureView figure)
+    internal IEnumerable<MovementReach> Reach(RuleBatchContext rules, FigureView figure)
     {
         if (ActionKind == "attack" || !ActionEngine.CanGainMovementPoints(rules.Board, figure, moveAction: !MovementPointsOnly)
             || ActionEngine.MoveBlocked(rules.Room, rules.Board, figure) is not null)

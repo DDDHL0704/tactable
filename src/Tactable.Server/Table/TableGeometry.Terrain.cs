@@ -58,17 +58,24 @@ internal static partial class TableGeometry
         var passages = new Dictionary<string, Cell[]?>(StringComparer.Ordinal);
         foreach (var edge in board.Map.Edges)
         {
-            var rules = (edge.PassThrough ?? []).Where(rule => (moving || !rule.MovementOnly) && Matches(board, actor, rule)
+            var rules = (edge.PassThrough ?? []).Where(rule => (moving || !rule.MovementOnly) && (rule.OpenForAll || Matches(board, actor, rule))
                 && (rule.TokenDefIds is null || HasMatchingEdgeTokens(board, edge.Id, rule.TokenDefIds))).ToArray();
             if (rules.Length == 0)
                 continue;
             // 只合并显式同组门段的相邻格。每段本身能否通行仍单独检查。
-            passages[edge.Id] = rules.Any(rule => !rule.Adjacent) ? null
-                : rules.Any(rule => rule.AdjacentGroup is not null)
+            var adjacent = rules.Any(rule => rule.AdjacentGroup is not null)
                     ? board.Map.Edges.Where(other => other.Id == edge.Id || other.PassThrough?.Any(candidate =>
                         candidate.AdjacentGroup is { } group && rules.Any(rule => rule.AdjacentGroup == group)) == true)
                         .SelectMany(other => EdgeCells(other.Id)).Distinct().ToArray()
                     : EdgeCells(edge.Id);
+            // 寻路时移动者在棋盘上仍停在起点。只固定旁人的判定，移动者用每步出发时的底座。
+            if (rules.Any(rule => !rule.Adjacent || rule.OpenForAll && board.Figures.Any(figure =>
+                    (!moving || actor?.Id != figure.Id) && figure is { Defeated: false, X: not null, Y: not null }
+                    && Matches(board, figure, rule)
+                    && Cells(figure, board.Map.Width, board.Map.Height).Any(adjacent.Contains))))
+                passages[edge.Id] = null;
+            else if (rules.Any(rule => !rule.OpenForAll || moving && actor is not null && Matches(board, actor, rule)))
+                passages[edge.Id] = adjacent;
         }
 
         return passages.Count == 0 ? null : (id, footprint) =>

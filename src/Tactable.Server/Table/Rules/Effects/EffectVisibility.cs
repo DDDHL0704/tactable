@@ -58,9 +58,9 @@ internal static partial class EffectRuntime
     {
         if (board.ActionState.IgnoreAttackFigureBlockers && board.Activation?.FigureId == observer.Id)
             return sight with { IgnoreFigures = true };
-        if (sight.IgnoreFigures || room.Package.Effects?.Any(effect => effect.Timing.Contains(RuleTiming.VisibilityCheck)
-                && (effect.Operations[0].Arguments?.ContainsKey("transparent") == true
-                    || subject is not null && effect.Operations[0].Type == "ignoreFigureBlockers")) != true)
+        if (sight.IgnoreFigures || !EffectsAt(room.Package, RuleTiming.VisibilityCheck).Any(item =>
+                item.Effect.Operations[0].Arguments?.ContainsKey("transparent") == true
+                || subject is not null && item.Effect.Operations[0].Type == "ignoreFigureBlockers"))
             return sight;
 
         // 附属牌可覆盖整个组。对每枚来源棋子单独测距，只移除符合条件的遮挡。
@@ -93,7 +93,7 @@ internal static partial class EffectRuntime
     internal static bool BlocksFigureSight(RoomState room, BoardState board, BoardGeometry geometry,
         FigureView observer, FigureView subject)
     {
-        if (room.Package.Effects?.Any(effect => effect.Timing.Contains(RuleTiming.VisibilityCheck)) != true)
+        if (EffectsAt(room.Package, RuleTiming.VisibilityCheck).Length == 0)
             return false;
 
         var window = VisibilityWindow(geometry, observer, subject);
