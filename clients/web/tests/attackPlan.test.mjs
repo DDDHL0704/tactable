@@ -93,6 +93,9 @@ test("自己的骰子没挑够时服务器给的骰子是空的：先照牌面�
   assert.deepEqual(defenseIds({ defenseDice: [{ dieId: "d" }] }, printed), ["d"]);
   assert.deepEqual(defenseIds({ defenseDice: [] }, printed), []);
   assert.deepEqual(defenseIds(needs, null), []);
+  // 能打、但开火后局面会变，服务器算不出骰池：也照印的摆。
+  const unsure = { odds: null, attackDice: [], defenseDice: [] };
+  assert.deepEqual([attackIds(unsure, printed), defenseIds(unsure, printed)], [["a"], ["d", "d"]]);
 });
 
 test("被拿掉的骰子：攻防分开，同一来源的并在一起，写少几颗；不知道来源就只有骰子", () => {
@@ -236,7 +239,7 @@ test("服务器的规则文字：去掉【】，没算进去的不写两遍", ()
 
 test("开火后还要选一项的：写清由谁选、数字先按哪一项算", () => {
   const both = [{ source: "讲价", option: "+2【伤害】", seat: "p2" }, { source: "备战", option: null, seat: "p1" }];
-  assert.equal(assumedText(both, "p1"), "「讲价」由对方选，先按“+2伤害”算；「备战」开火后再选，没算进去");
+  assert.equal(assumedText(both, "p1"), "「讲价」由对方选，先按“+2伤害”算；「备战」开火后再选，数字可能会变");
   assert.equal(assumedText(undefined, "p1"), "");
 });
 
