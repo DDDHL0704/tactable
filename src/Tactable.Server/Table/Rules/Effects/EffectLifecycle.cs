@@ -147,7 +147,9 @@ internal static partial class EffectRuntime
 
     private static IEnumerable<(ActiveEffect Effect, ActionOptionView Option)> ActivationButtons(RuleBatchContext rules, bool acting)
     {
-        var buttons = AvailableActivations(rules)
+        var trigger = ActivationTrigger(rules, null);
+        var buttons = Discover(rules, trigger, offerActivated: true)
+            .Where(effect => CanActivate(rules, effect, trigger, inserted: false))
             .Where(effect => acting || effect.Definition.Source.DuringAnyActivation)
             .Select(effect => (Effect: effect, Label: ButtonLabel(effect))).ToArray();
         // 只比较本席此刻能用的按钮，不能让隐藏或不可用的能力影响显示。
@@ -165,7 +167,8 @@ internal static partial class EffectRuntime
                 if (counts[label] > 1 && description is { Length: > 0 })
                     label = description;
             }
-            return (effect, new ActionOptionView(effect.Id, "effect.activate", label, true)
+            var (ids, reason) = EffectExecution.OpeningTargets(rules, effect, trigger);
+            return (effect, new ActionOptionView(effect.Id, "effect.activate", label, reason is null, reason, ids)
             {
                 Description = description is { Length: > 0 } && description != label ? description : null,
                 Cost = CostLabel(effect, label),
@@ -203,10 +206,11 @@ internal static partial class EffectRuntime
             ? null : string.Join("、", parts);
     }
 
-    internal static IEnumerable<ActiveEffect> AvailableInsertedActivations(RuleBatchContext rules, string seat)
+    internal static IEnumerable<(ActiveEffect Effect, string[]? Targets)> AvailableInsertedActivations(
+        RuleBatchContext rules, string seat)
     {
         var preview = new RuleBatchContext(rules.Room, rules.Board, seat, null, ProjectedHooks, new("inserted-action"));
-        return AvailableActivations(preview, inserted: true);
+        return AvailableEffects(preview, inserted: true);
     }
 
     // 秘密议程不算，否则激活迟迟不结束会让对方猜到手里有牌可用。
@@ -215,11 +219,20 @@ internal static partial class EffectRuntime
         && AvailableActivations(new(room, board, seat, null, ProjectedHooks, new("activation-end")))
             .Any(effect => !effect.Definition.Source.SecretAgenda);
 
-    internal static IEnumerable<ActiveEffect> AvailableActivations(RuleBatchContext rules, bool inserted = false)
+    internal static IEnumerable<ActiveEffect> AvailableActivations(RuleBatchContext rules) =>
+        AvailableEffects(rules, inserted: false).Select(item => item.Effect);
+
+    private static IEnumerable<(ActiveEffect Effect, string[]? Targets)> AvailableEffects(RuleBatchContext rules, bool inserted)
     {
         var trigger = ActivationTrigger(rules, null, inserted);
-        return Discover(rules, trigger, offerActivated: true)
-            .Where(effect => CanActivate(rules, effect, trigger, inserted));
+        foreach (var effect in Discover(rules, trigger, offerActivated: true))
+        {
+            if (!CanActivate(rules, effect, trigger, inserted))
+                continue;
+            var (ids, reason) = EffectExecution.OpeningTargets(rules, effect, trigger);
+            if (reason is null)
+                yield return (effect, ids);
+        }
     }
 
     private static RuleTrigger ActivationTrigger(RuleBatchContext rules, string? id, bool inserted = false)
@@ -303,7 +316,7 @@ internal static partial class EffectRuntime
             && execution.HasRequiredAttackCandidate();
     }
 
-    internal static string Activate(RuleBatchContext rules, string id, bool inserted = false)
+    internal static string Activate(RuleBatchContext rules, string id, bool inserted = false, string? targetId = null)
     {
         if (!inserted && !CanActivateNormally(rules) && !InOptionalDeployment(rules) && !InFigureActivation(rules))
             throw new OperationError("当前不能使用主动效果");
@@ -312,7 +325,17 @@ internal static partial class EffectRuntime
         if (available.Length != 1)
             throw new OperationError("找不到可用的主动效果，请指定场上实例");
 
-        Enqueue(rules, trigger.Timing, trigger.Key, ReadWindow(rules, trigger) with { EffectId = available[0].Id });
+        var (targets, reason) = EffectExecution.OpeningTargets(rules, available[0], trigger);
+        if (reason is not null)
+            throw new OperationError(reason);
+        var window = ReadWindow(rules, trigger) with { EffectId = available[0].Id };
+        if (targetId is not null)
+        {
+            if (targets?.Contains(targetId) != true)
+                throw new OperationError("请选择这项能力当前可用的目标");
+            window.Values!["activation.target"] = JsonSerializer.SerializeToElement(targetId);
+        }
+        Enqueue(rules, trigger.Timing, trigger.Key, window);
         // 日志可能在双方可见的操作条目中，效果内容由独立日志按座位投影。
         return "使用主动效果";
     }
