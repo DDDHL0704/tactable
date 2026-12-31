@@ -1091,8 +1091,8 @@
     display: flex;
     align-items: baseline;
     gap: 8px;
-    padding: 0;
-    margin-bottom: 10px;
+    padding: 7px 0; /* 点得到的地方上下各多 7px，看着还在原处 */
+    margin: -7px 0 3px;
     border: 0;
     font-size: 17px;
     font-weight: 600;
@@ -1202,7 +1202,7 @@
     grid-row: 2 / 4;
     gap: 14px;
     margin-top: 14px;
-    padding-bottom: 20px;
+    padding: 0 16px 20px 0; /* 右边留给滚动条，不然压住费用数字 */
     min-height: 0;
     mask-image: linear-gradient(to top, transparent, #000 20px);
     overflow-y: auto;
