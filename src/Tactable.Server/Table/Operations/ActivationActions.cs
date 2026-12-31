@@ -335,9 +335,14 @@ internal sealed partial class BoardActions
     private string EndActivation()
     {
         var active = CurrentActivation();
+        var group = board.Groups[GroupIndex(active.GroupId)];
+        if (input.OptionalBool("endRemaining") == true)
+        {
+            board.ActionState = board.ActionState with { EndRemaining = true };
+            return $"{GroupDisplay.Group(board, group)}结束本组激活，其余留守";
+        }
         if (active.FigureId is null)
             throw new OperationError("请先选择下一枚激活棋子");
-        var group = board.Groups[GroupIndex(active.GroupId)];
         return RemainingActivationFigures(board, active).Any() ? "结束当前棋子的激活" : $"结束激活，{GroupDisplay.Group(board, group)}";
     }
 }

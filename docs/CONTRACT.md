@@ -1060,7 +1060,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `activation.start` | `groupId, figureId?` | 轮到的一方开始激活本方可激活的组，同时只能激活一个组。可指定本次可行动的棋子。省略时取第一个可行动棋子。有共享同伴可行动时，省略后等待用 `activation.figure` 选择首枚棋子。每枚初始剩 2 个行动。英雄开始激活时复位自己 `p2-hero-<heroId>` 区里的职业、装备和奖励牌。补给牌按牌面使用 |
 | `activation.figure` | `figureId` | 选择本次尚未激活的棋子，含本次登记的共享同伴。标有 `reselect` 时直接换人。否则当前棋子仍在激活时，先结束它的激活并放弃余点。结束钩子处理完才开始下一枚，下一枚有 2 个行动 |
 | `activation.setActions` | `actionsLeft, reason?` | 手动修正剩余行动，范围 0～2。可填修正理由，双方日志可见。普通操作由服务器扣减 |
-| `activation.end` | 无 | 结束当前棋子的激活并放弃余点。等待选择下一枚棋子时请用 `activation.figure`。组内可激活棋子都结束后用掉一个激活标记，再按下文规则交棒。若结束响应打开部署窗口，关闭后才交棒或进入状态阶段 |
+| `activation.end` | `endRemaining?: boolean` | 默认结束当前棋子的激活并放弃余点。等待选择下一枚棋子时请用 `activation.figure`。传 `endRemaining: true` 可在当前棋子行动中或等选组内棋子时结束本组。余下棋子按组内顺序逐枚激活，不执行行动。每枚的开始、结束响应照常提问，答完继续。合记一步、一条留守记录、一个撤销点，触发的效果另记。组内可激活棋子都结束后用掉一个激活标记，再按下文规则交棒。若响应打开部署窗口，留守暂停。部署或跳过并关窗后，才继续处理下一枚、交棒或进入状态阶段 |
 | `activation.pass` | 无 | 遭遇战常规让过，或剧本允许的让过。交给对方，不消耗激活标记 |
 | `activation.passTurn`、`activationTurn.set` | `seat, reason` | 两次组激活之间，手动交给仍有可激活组的一方。须填写理由，记日志，可撤销 |
 | `action.move` | 无 | 当前棋子花 1 个行动，获得当前速度对应的移动点 |
@@ -2296,7 +2296,7 @@ type StoryResultDef = {
 
 可提前公开的事件用 `earlyReveal` 写给双方看的触发条件和规则。任务简报和结果由各自的字段定义。选定后，`story.revealedEvents` 返回 `{id, seq, title, text}`，其中 `text` 来自 `earlyReveal`。正常触发的记录仍由 `story.events` 提供，按原有可见范围投影。提前公开随原批次保存与撤销。
 
-必须当场选择的剧情在自动事件上写 `choice`。事件执行自身动作后，服务器按 `options` 的顺序列出当前时点满足条件的手动事件。至少有一项时暂停本批次。`action.choice` 使用 `kind: "story.event"`，指定座位看到事件名和选项，其他连接看到 `action.waitingFor`。用 `choice.resolve` 提交其中一项，只有选中的事件执行，随后在同一时点续跑。换轮、激活等操作要等待选完成。待选和原批次一起恢复与撤销。
+必须当场选择的剧情在自动事件上写 `choice`。事件执行自身动作后，服务器按 `options` 的顺序列出当前时点满足条件的手动事件。至少有一项时暂停本批次。`action.choice` 使用 `kind: "story.event"`，指定座位看到事件名和选项，其他连接看到 `action.waitingFor`。用 `choice.resolve` 提交其中一项，只有选中的事件执行，随后在同一时点续跑。换轮、激活等操作要等待选完成。待选和原批次一起恢复与撤销。英雄方作答后，两席应读到的结果写在选中事件的 `story`，手动事件的 `hint` 不作公开结果。跳过或结果仅指挥官方可读时，英雄方只收到自己的简短回执。
 
 `options` 填同一剧本中的手动事件编号，每项只填一次。选项事件只从 `action.choice` 提交，普通手动事件仍由指挥官方从 `story.pending` 触发。自动触发事件和选项事件均通过本组待选定义调度，`event.run` 只调用其他事件。换图使用原手动换图入口。
 
