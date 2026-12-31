@@ -14525,6 +14525,7 @@ public sealed partial class EffectRuntimeTests
         var message = $"展示牌堆顶牌「{Assert.Single(first.Options!).Label}」。";
         var other = await blue.View(table => table.Seq == view.Seq, token);
         Assert.Null(other.Action.Choice?.Options);
+        Assert.Equal(0, other.Action.Choice!.OptionCount);
         Assert.Equal(reveal, other.Log.Any(entry => entry.Text == message));
         static LogChange[] Shows(TableView table) => table.Log.SelectMany(l => l.Changes ?? [])
             .Where(c => c.Kind == "reveal").ToArray();
@@ -14542,6 +14543,10 @@ public sealed partial class EffectRuntimeTests
             seq = view.Seq, requestId = Guid.NewGuid()
         }, token);
         var position = Assert.IsType<ChoiceView>(afterCard.Action.Choice);
+        await using var observer = new TableSession(app);
+        var waiting = await observer.Connect(room, "旁观", token);
+        Assert.Equal(0, waiting.Action.Choice!.OptionCount);
+        Assert.Equal(shown, Shows(waiting));
         var resolved = await red.Apply(new
         {
             type = "choice.resolve", choiceId = position.Id, optionId = "bottom",
