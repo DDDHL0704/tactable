@@ -21,8 +21,8 @@ export const AGAIN_MS = 280;
 export const BEAT_MS = 260;
 /** 换轮那一道亮出来要这么久，之后它自己淡掉，不挡后面的。 */
 const ROUND_MS = 500;
-/** 一项变化演多久。 */
-const CHANGE_MS: Record<LogChange["kind"], number> = {
+/** 一项变化演多久。没列的（进账、翻牌、交接、裁定）桌面上还没有画，不占时间。 */
+const CHANGE_MS: Partial<Record<LogChange["kind"], number>> = {
   damage: 320, heal: 320, strain: 320, "condition.add": 320, "condition.remove": 320,
   wound: 300, defeat: 300, deploy: 300, reinforce: 300,
   interact: 240, supply: 240, "door.open": 240, "door.destroy": 240, "token.remove": 240, "token.destroy": 240,
@@ -90,7 +90,7 @@ function inOrder(lines: LogEntry[]): Item[] {
     const items = batches.get(key) ?? [];
     batches.set(key, items);
     if (line.movement || line.rollId) items.push({ order: line.order, line });
-    for (const change of line.changes ?? []) items.push({ order: change.order, line, change });
+    for (const change of line.changes ?? []) if (CHANGE_MS[change.kind]) items.push({ order: change.order, line, change });
   }
   return [...batches.values()].flatMap((items) => (items.every((x) => x.order !== undefined) ? items.sort((a, b) => a.order! - b.order!) : items));
 }
@@ -127,7 +127,7 @@ export function cuesOf(lines: LogEntry[], thrown: Thrown[], prev: TableView, end
     if (change) {
       const last = cues.at(-1);
       if (last?.kind === "change" && last.changes[0].kind === change.kind && !last.changes.some((c) => target(c) === target(change))) last.changes.push(change);
-      else add({ kind: "change", changes: [change], ms: CHANGE_MS[change.kind] ?? 240 });
+      else add({ kind: "change", changes: [change], ms: CHANGE_MS[change.kind]! });
     } else if (line.rollId && !rolls.has(line.rollId)) {
       rolls.add(line.rollId);
       const t = thrown.find((x) => x.rollId === line.rollId);

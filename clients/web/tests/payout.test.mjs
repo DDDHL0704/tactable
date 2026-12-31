@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { askedGrant, assigned, extraNotes, nextGrant, recipientsOf, tellsMore, payout } = await vite.ssrLoadModule("/src/campaign/payout.ts");
+const { askedGrant, assigned, extraNotes, nextGrant, recipientsOf, summed, tellsMore, payout } = await vite.ssrLoadModule("/src/campaign/payout.ts");
 
 const xp = (heroId, value) => ({ name: "经验值", group: heroId, value, resource: "xp", heroId });
 const credits = (value) => ({ name: "信用点", value, resource: "credits" });
@@ -30,6 +30,15 @@ test("逐笔列着的照着列，叫法写在旁边，余额里不再数第二�
   assert.deepEqual(pay.p2[1].crates, { count: 2, each: 50 });
   assert.equal(pay.p2[1].was, undefined);
   assert.deepEqual(pay.p1, []);
+});
+
+test("摆出来时同一种资源合成一个总数，来处一笔笔留着；没定的、延后的、手动改的、一件件的不合", () => {
+  const row = (amount, label, more) => ({ id: `${amount}${label}`, amount, label, heroIds: [], ...more });
+  const rows = summed([row("+400", "信用点", { from: "任务奖励" }), row("+1", "线索"), row("+200", "信用点", { from: "物资箱", crates: { count: 4, each: 50 } })]);
+  assert.deepEqual(rows.map((r) => [r.amount, r.label, r.parts?.map((p) => `${p.amount} ${p.from}`)]), [["+600", "信用点", ["+400 任务奖励", "+200 物资箱"]], ["+1", "线索", undefined]]);
+  assert.equal(rows[0].parts[1].crates.count, 4);
+  const apart = [row("+400", "信用点"), row("+100", "信用点", { state: "later" }), row("+50", "信用点", { was: "+100" }), row("+1 件", "医疗包"), row("+1 件", "医疗包"), row("+1", "经验值", { heroIds: ["a"] }), row("+1", "经验值", { heroIds: ["b"] })];
+  assert.deepEqual(summed(apart), apart);
 });
 
 test("每名英雄都有的并成一笔，给得不一样多的分开写", () => {

@@ -536,6 +536,12 @@
     animation: bt-beat 1.2s ease-in-out infinite;
     cursor: pointer;
   }
+  /* 手机上骰子只有三十几高：点得着的地方往外放到 44。 */
+  .bt-spot.duel-reroll::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, (100% - 44px) / 2);
+  }
   .bt-spot.duel-reroll:hover:not(:disabled) {
     background: rgba(243, 166, 59, 0.18);
     animation: none;
@@ -764,6 +770,90 @@
     justify-content: center;
     font-size: 15px;
   }
+  /* 花电排好的单子：和顶上的电一样金色，写着第几个，点一项拿掉。占的就是问话那两行，键不挪位。 */
+  .bt-say:has(.duel-order) {
+    min-height: 50px;
+    align-content: center;
+  }
+  .bt .duel-order {
+    justify-content: center;
+    margin: 0;
+    gap: 6px 4px;
+    text-shadow: none;
+  }
+  .bt .duel-order li {
+    gap: 4px;
+    animation: bt-mark-in 0.2s cubic-bezier(0.2, 1.3, 0.4, 1);
+  }
+  .bt .duel-order .slot {
+    min-height: 40px;
+    padding: 4px 10px 4px 5px;
+    border: 0;
+    border-radius: 20px;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.25;
+    color: #2a1c08;
+    background: var(--mark-power);
+    box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35), inset 0 0 0 2px rgba(255, 255, 255, 0.26);
+  }
+  .bt .duel-order .slot b {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    font: 700 17px/1 var(--font-num);
+    color: var(--lit);
+    background: #2a1c08;
+  }
+  .bt .duel-order .slot i {
+    color: inherit;
+  }
+  .bt .duel-order .slot > svg {
+    opacity: 0.65;
+  }
+  .bt .duel-order .slot:hover:not(:disabled) {
+    filter: brightness(1.08);
+  }
+  .bt .duel-order .slot:hover:not(:disabled) > svg {
+    opacity: 1;
+  }
+  .bt .duel-order .swap {
+    min-height: 40px;
+    width: 34px;
+    border: 0;
+    color: var(--sky);
+    background: none;
+  }
+  .bt .duel-order .swap:hover:not(:disabled) {
+    color: var(--lit);
+    background: none;
+  }
+  .bt .duel-order .swap svg {
+    width: 20px;
+    height: 20px;
+  }
+  .bt .duel-order button:focus-visible {
+    outline: 3px solid var(--sky);
+    outline-offset: 2px;
+  }
+  /* 排上别的以后，“选了会怎样”那句就不准了：不写，位置留着，键不缩。 */
+  .stacked .bt-key.power:not(.idle) small {
+    visibility: hidden;
+  }
+  /* 换成“为什么不能点”时，原来那句还占着地方：键一样大，不重新排行。 */
+  .bt-key .held {
+    display: grid;
+  }
+  .bt-key .held i {
+    grid-area: 1 / 1;
+    font-style: normal;
+  }
+  .bt-key .held [aria-hidden] {
+    visibility: hidden;
+  }
   .bt-keys {
     max-width: 100%;
     display: flex;
@@ -802,6 +892,8 @@
     gap: 6px;
   }
   .bt .bt-key small {
+    justify-items: center;
+    text-align: center;
     font-size: 13px;
     font-weight: 500;
     color: var(--ink-2);
@@ -833,6 +925,13 @@
   .bt .bt-key.go {
     min-width: 150px;
     background: linear-gradient(#ffd48b, var(--amber) 60%, #d98a1d);
+  }
+  .bt .surge .bt-key {
+    min-height: 56px;
+  }
+  /* 结束键换了字也一样宽，同一排的键不跟着挪。 */
+  .bt .surge .bt-key:not(.power) {
+    min-width: 150px;
   }
   .bt .bt-key.power {
     background: linear-gradient(#ffe6a6, #f6c04d);
@@ -1094,6 +1193,40 @@
     .bt-ctl {
       gap: 8px;
       padding-top: 10px;
+    }
+    /* 三项排在一行里：花几点看顶上暗掉的电，这里只写第几个、是什么。 */
+    .bt .duel-order,
+    .bt .duel-order li {
+      column-gap: 0;
+    }
+    .bt .duel-order :is(.slot, .swap) {
+      min-height: 44px;
+    }
+    .bt .duel-order .swap {
+      width: 28px;
+    }
+    .bt .duel-order .slot {
+      gap: 4px;
+      padding: 4px 7px 4px 4px;
+      font-size: 14px;
+    }
+    .bt .duel-order .slot b {
+      width: 22px;
+      height: 22px;
+      font-size: 15px;
+    }
+    .bt .duel-order .slot i {
+      display: none;
+    }
+    .bt .duel-order .slot > svg {
+      width: 12px;
+      height: 12px;
+    }
+    /* 名字长、花法多，一屏放不下时，确认键留在屏幕下沿。 */
+    .bt .stacked .bt-key.go {
+      position: sticky;
+      bottom: 0;
+      z-index: 1;
     }
     .bt-keys {
       width: 100%;

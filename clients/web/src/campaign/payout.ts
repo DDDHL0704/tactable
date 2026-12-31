@@ -132,6 +132,23 @@ export function payout(at: { before: CampaignSides; after?: CampaignSides | null
   return { p1: one("p1"), p2: one("p2") };
 }
 
+/** 合成一个总数的几笔，各是多少、怎么来的。 */
+export type PayPart = Pick<PayRow, "amount" | "from" | "crates">;
+/**
+ * 同一样东西、给同一批人的几笔合成一个总数，各笔的来处留在 parts 里：两个一样的“+400 信用点”摆在一起，看着像写重了。
+ * 还没定的、延后的、手动改过的仍单独一笔，旁边那句话不能丢；几件物品、奖励牌不是数目，也不合。
+ */
+export function summed(rows: PayRow[]): (PayRow & { parts?: PayPart[] })[] {
+  const out: (PayRow & { parts?: PayPart[] })[] = [];
+  for (const r of rows) {
+    const plain = (x: PayRow) => /^[+-]\d+$/.test(x.amount ?? "") && !x.state && x.was === undefined;
+    const at = plain(r) ? out.findIndex((x) => plain(x) && x.label === r.label && x.heroIds.join() === r.heroIds.join()) : -1;
+    if (at < 0) out.push(r);
+    else out[at] = { ...out[at], amount: signed(Number(out[at].amount) + Number(r.amount)), parts: [...(out[at].parts ?? [out[at]]), r] };
+  }
+  return out;
+}
+
 /** 奖励牌的说明值不值得写：整句只讲谁拿哪张的，牌名和头像已经说清了，不写；多出条件、限期这类话的才写。 */
 export const tellsMore = (note: string) => !/^[^，；。]*(获得|交给)[^，；。]*。?$/.test(note.trim());
 
