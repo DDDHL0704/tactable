@@ -46,7 +46,7 @@ test("底下的空位跟着名额走，共用的摆在同一个位子", () => {
 });
 
 test("合占一个名额的在牌上写明：能带几份的说几份都算一组，只有一份的说和谁合占", () => {
-  const say = (i, list = ask.candidates) => sharedText(list[i], list, (id) => `【${id}】`);
+  const say = (i, list = ask.candidates) => sharedText({ ...list[i] }, list, (id) => `【${id}】`);
   assert.equal(say(0), null);
   assert.equal(say(3), "带几份都只占 1 组");
   assert.equal(say(2), "和【s2】合占 1 组");
@@ -63,7 +63,7 @@ test("一张候选一张牌，写费用和枚数；没挑齐不能确认", () =>
   assert.equal(html.match(/剩 1 张，共 2 张/g).length, 1);
   assert.equal(html.match(/>共 2 张/g).length, 1);
   assert.equal(html.match(/带几份都只占 1 组/g).length, 1);
-  assert.equal(html.match(/合占 1 组/g).length, 1);
+  assert.equal(html.match(/>和[^、<]+合占 1 组</g).length, 1);
   // 用鼠标的点牌就带上，牌角没有键。
   assert.doesNotMatch(html, /og-more/);
   assert.equal(html.match(/og-seat empty/g).length, 3);

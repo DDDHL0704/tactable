@@ -16,7 +16,7 @@ export const stockText = ({ remaining, total }: Pick<Candidate, "remaining" | "t
 export function sharedText(c: Candidate, candidates: readonly Candidate[], nameOf: (id: string) => string) {
   if (!c.shared) return null;
   if (c.remaining > 1) return "带几份都只占 1 组";
-  const mates = candidates.filter((x) => x.shared && x !== c).map((x) => nameOf(x.unitDefId));
+  const mates = candidates.filter((x) => x.shared && x.unitDefId !== c.unitDefId).map((x) => nameOf(x.unitDefId));
   return mates.length ? `和${mates.join("、")}合占 1 组` : null;
 }
 
