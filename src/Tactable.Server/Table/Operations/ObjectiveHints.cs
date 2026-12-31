@@ -76,7 +76,7 @@ internal sealed partial class BoardActions
                 var options = selectableInteractions.Where(c => c.Target == target).ToArray();
                 // 非行动席只看双方都明知的公开机会，不发送对方手牌、私有代价或完整候选。
                 if (acting && observer is not null && open && goal.Audience == "all"
-                    && (ordinary || rule is { Check: null, When: null or { Type: "figure", State: "inside", Selector.Seat: not null } })
+                    && rule is null or { Check: null, When: null or { Type: "figure", State: "inside", Selector.Seat: not null } }
                     && (token is null || StoryVisibility.CanSeeToken(story, token.Id, null))
                     && EffectRuntime.InteractionBlocked(room, board, actor) is null)
                     options = observer.InteractionOptions(geometry, actor, target, strict: false)
