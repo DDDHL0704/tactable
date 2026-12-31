@@ -2,7 +2,8 @@ using System.Text.Json;
 
 namespace Tactable.Server.Table;
 
-internal sealed class OperationError(string message) : Exception(message);
+internal class OperationError(string message) : Exception(message);
+internal sealed class PreviewRequiresRoll(string message) : OperationError(message);
 
 internal readonly struct OperationInput(JsonElement data)
 {

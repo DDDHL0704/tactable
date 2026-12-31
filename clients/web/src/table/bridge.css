@@ -453,6 +453,7 @@
     color: var(--accent-ink);
   }
   .desk-free small {
+    font-size: 12px;
     color: #b8c3c0;
   }
   /* 名字太长先折成两行，再长才省略；费用不跟着省。宽度刚好放下“走某某暗道（1 移动点，受 1 疲劳）”，数字和单位不拆开。 */
@@ -1071,7 +1072,7 @@
   }
   .desk-mate .desk-ails i {
     padding: 0 5px;
-    font-size: 11px;
+    font-size: 12px;
     line-height: 16px;
     white-space: nowrap;
   }
@@ -1818,7 +1819,7 @@
       text-overflow: ellipsis;
     }
     .desk-name > span {
-      font-size: 11px;
+      font-size: 12px;
       line-height: 1.2;
       white-space: nowrap;
     }
@@ -1833,7 +1834,7 @@
       gap: 12px;
     }
     .desk-meter {
-      font-size: 11px;
+      font-size: 12px;
       gap: 2px;
     }
     .desk-meter > strong {

@@ -2105,11 +2105,11 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
           onSettle={() => setSettling(true)}
           onResolveChoice={resolveChoice}
           choiceSending={choiceSending !== null}
-          onConfirm={async () => {
+          onConfirm={async (recipients) => {
             // 服务器自动结束的任务：按最新预填（待选选完后的资料和版本）直接结算。
             const p = live.story?.result?.rewardPreview;
             if (!p) return "还没有结算预填";
-            const r = await settle(cleanSides(p.sides), null, p.campaignVersion ?? live.campaignVersion, {});
+            const r = await settle(cleanSides(p.sides), null, p.campaignVersion ?? live.campaignVersion, recipients);
             return r ? r.error : null;
           }}
         />

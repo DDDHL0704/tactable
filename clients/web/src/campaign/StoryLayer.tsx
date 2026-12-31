@@ -7,6 +7,7 @@ import { endReason, guarded, standing } from "../table/goals";
 import { zhName } from "../table/labels";
 import { tokenDefMap } from "../table/tokenIcons";
 import { BridgeEnd } from "./BridgeEnd";
+import { useHandOut } from "./handOut";
 import { askedGrant, heroEnds, payout } from "./payout";
 import { cardIndex, GrantList, needsHero } from "./Preparation";
 import { scriptFor } from "./scriptText";
@@ -14,6 +15,7 @@ import { earnedLines, rewardLines, sideName, storyZh, type CampaignHero } from "
 import { useEndTale, type StoryNews } from "./storyNews";
 import { mapSwitchOf, MapSwitchPlan, type MapMoves } from "./MapSwitch";
 import { ScriptBook } from "./ScriptBook";
+import type { Recipients } from "./SettleModal";
 import { Briefing, MissionEnd, StoryCommand, StoryComm, type RewardLines } from "./StoryParts";
 
 /** 顶栏要它重新打开简报、结局，或指挥官方要看剧本时传进来；n 每次不同，同一个请求点两次也能再开。 */
@@ -52,8 +54,8 @@ export function StoryLayer({
   /** 简报开着没有：要对着任务挑的东西等它关了再问。 */
   onBrief?: (open: boolean) => void;
   onSettle: () => void;
-  /** 服务器自动结束的任务：按最新预填直接结算（见 MissionEnd）。 */
-  onConfirm?: () => Promise<string | null>;
+  /** 按最新预填直接结算（见 MissionEnd）；手动宣布的结局带上选好的“奖励给谁”。 */
+  onConfirm?: (recipients: Recipients) => Promise<string | null>;
   /** 结局页里的奖励待选和状态条下的待选区共用同一个提交。 */
   onResolveChoice: (optionId: string) => void;
   choiceSending: boolean;
@@ -170,13 +172,15 @@ export function StoryLayer({
         perCrate={perCrate}
       />
     ) : null;
-  const pay = useMemo(
-    () => (bridge && rewards?.before ? payout({ before: rewards.before, after: rewards.task?.after, preview: rewards.task ? rewards.task.rewardPreview : preview, perCrate }) : null),
-    // 读回一份新的才重算，免得桌面每动一下账单都闪。
-    [bridge, rewards, preview, perCrate],
-  );
-  // 还有要手选英雄的条目（手动结束的任务）：走结算弹窗；都定了才能在结局页直接确认。
+  // 还有要手选英雄的条目（手动宣布的结局，服务器不来问）：新结算屏里自己选，旧画面走结算弹窗；都定了才能直接确认。
   const needsPick = [...(preview?.cardGrants ?? []), ...(preview?.resourceGrants ?? [])].some(needsHero);
+  const hand = useHandOut({ on: bridge && needsPick && !choice && !settled && seat !== null, resultId: result?.id, preview, heroes: rewards?.heroes });
+  const recipients: Recipients | null = needsPick ? hand.recipients : {};
+  const pay = useMemo(
+    () => (bridge && rewards?.before ? payout({ before: rewards.before, after: rewards.task?.after, preview: rewards.task ? rewards.task.rewardPreview : hand.preview, perCrate }) : null),
+    // 读回一份新的才重算，免得桌面每动一下账单都闪。
+    [bridge, rewards, hand.preview, perCrate],
+  );
 
   useEffect(() => {
     if (ask?.what === "brief") setBrief(true);
@@ -191,7 +195,7 @@ export function StoryLayer({
   if (view.mode !== "campaign") return brief && !hold && scenario?.notes?.trim() ? <Briefing scenario={scenario} map={view.map} seat={seat} onStart={closeBrief} /> : null;
 
   const prompt = choice?.prompt ?? "";
-  const pick = picking ? { prompt, options: choice!.options!, prize: askedGrant(preview, prompt, (id) => zhName(cards.get(id) ?? { name: id })), sending: choiceSending, onPick: onResolveChoice } : null;
+  const pick = picking ? { id: choice!.id!, prompt, options: choice!.options!, prize: askedGrant(preview, prompt, (id) => zhName(cards.get(id) ?? { name: id })), sending: choiceSending, onPick: onResolveChoice } : hand.pick;
   const end = result && {
     result,
     why: endReason(view),
@@ -209,7 +213,7 @@ export function StoryLayer({
     onSettle,
     onClose: () => setEndOpen(false),
     waitingFor: choice && !picking ? sideName(book, view.action?.waitingFor ?? (seat === "p1" ? "p2" : "p1")) : null,
-    onConfirm: preview && !needsPick && seat !== null ? onConfirm : undefined,
+    onConfirm: preview && recipients && seat !== null && onConfirm ? () => onConfirm(recipients) : undefined,
   };
 
   return (
@@ -234,6 +238,7 @@ export function StoryLayer({
           cards={cards}
           units={units}
           pick={pick}
+          onRedo={hand.onRedo}
         />
       )}
       {veil === "end" && result && end && !bridge && <MissionEnd {...end} scenario={scenario} choice={choiceNode} grants={grantsNode} />}

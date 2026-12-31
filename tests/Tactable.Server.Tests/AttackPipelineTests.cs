@@ -3086,6 +3086,12 @@ public sealed class AttackPipelineTests
         var transport = await Deploy(defender, "p2-unit-1", "p2", 2, 1, token);
         await attacker.Apply(new { type = "activation.start", groupId = patrol.GroupId }, token);
 
+        var preview = await attacker.Invoke<AttackPreview>("QueryAttackPreview", [Attack(patrol.Id, transport.Id)], token);
+        Assert.True(preview.CanSubmit, preview.Reason);
+        Assert.Null(preview.Odds);
+        Assert.Equal(1, preview.Distance);
+        Assert.NotNull(preview.TargetHealth);
+
         var rolled = await attacker.Apply(Attack(patrol.Id, transport.Id), token);
         Assert.Equal(2, rolled.Rolls.Count());
         if (testSurge == 0)

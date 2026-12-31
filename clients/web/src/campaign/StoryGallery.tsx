@@ -16,6 +16,7 @@ import { Briefing, MissionEnd, StoryComm } from "./StoryParts";
 import { rewardLines, sideName, storyZh, type CampaignStory, type SideDeckConfig, type SideDeckState, type Storybook } from "./story";
 import { SettleModal } from "./SettleModal";
 import { BridgeEnd } from "./BridgeEnd";
+import { useHandOut } from "./handOut";
 import { heroEnds, payout } from "./payout";
 import { linkedBook, reserveEffect, samplePay, type SamplePay, sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, samplePlot, samplePlotStory, sampleReserveStory, sampleNewObjectives, sampleSettlePreview, sampleSides, sampleStory, storybooks, storyPackage, storyView } from "./storyFixture";
 import { LoadoutPageSample, LoadoutSample } from "./LoadoutSample";
@@ -430,6 +431,7 @@ function SampleEnd({ kind, tale, view, pkg, book, seat, cards, onSettle, onClose
   const picked = cards.length ? cards : (faces.length > 2 ? faces : pkg.cards).slice(0, 3).map((c) => c.id);
   const units = new Map(pkg.units.map((u) => [u.id, u]));
   const p = samplePay(kind, picked, heroes, pkg.units);
+  const hand = useHandOut({ on: kind === "manual", preview: p.preview, heroes: heroes.map((h) => ({ id: h.id, unitDefId: "", name: h.name })) });
   const label = (id: string) => zhName(index.get(id) ?? { name: id });
   return (
     <BridgeEnd
@@ -441,7 +443,7 @@ function SampleEnd({ kind, tale, view, pkg, book, seat, cards, onSettle, onClose
       settled={p.settled}
       telling={telling}
       onTold={() => setTelling(false)}
-      pay={kind === "failed" ? null : payout({ before: p.before, after: p.after, preview: p.preview, perCrate: 50 })}
+      pay={kind === "failed" ? null : payout({ before: p.before, after: p.after, preview: hand.preview, perCrate: 50 })}
       lines={null}
       rewardReady={kind !== "failed"}
       rewardError={kind === "failed" ? "连不上服务器" : undefined}
@@ -451,12 +453,20 @@ function SampleEnd({ kind, tale, view, pkg, book, seat, cards, onSettle, onClose
       heroes={heroes}
       cards={index}
       units={units}
-      pick={p.options && { prompt: p.prizeId ? `确认奖励「${label(p.prizeId)}」` : "选择一张奖励牌", options: p.options.map((o) => ({ ...o, label: o.id.startsWith("card:") ? label(o.label) : o.label })), prize: p.prizeId ? { cardId: p.prizeId } : null, sending: false, onPick: onPicked }}
+      pick={hand.pick ?? (p.options && { id: kind, prompt: p.prizeId ? `确认奖励「${label(p.prizeId)}」` : "选择一张奖励牌", options: p.options.map((o) => ({ ...o, label: o.id.startsWith("card:") ? label(o.label) : o.label })), prize: p.prizeId ? { cardId: p.prizeId } : null, sending: false, onPick: onPicked })}
+      onRedo={hand.onRedo}
       waitingFor={kind === "wait" ? book.sides[seat === "p1" ? "p2" : "p1"].name : null}
       onSettle={onSettle}
       onClose={onClose}
       campaignHref="#/fixture/story?s=journey"
-      onConfirm={kind === "manual" ? undefined : async () => null}
+      onConfirm={
+        kind === "manual" && !hand.recipients
+          ? undefined
+          : async () => {
+              if (hand.recipients) console.info("样例结算", hand.recipients);
+              return null;
+            }
+      }
     />
   );
 }
