@@ -3,7 +3,7 @@ import { playCue } from "../ui/sound";
 import { Side } from "./AttackConfirm";
 import { nobody, roller, checkTarget } from "./attackPlan";
 import type { BattleStageProps } from "./BattleStage";
-import { BRIDGE_PACE, BridgeCard, BridgeFrame, GoOn, Key, StageLip, Successes, TrayDice, Verdict } from "./BridgeStage";
+import { BRIDGE_PACE, BridgeCard, BridgeFrame, GoOn, Key, QUICK_PACE, StageLip, Successes, TrayDice, Verdict } from "./BridgeStage";
 import { diceUse } from "./choiceDice";
 import { CHECK_STEPS, checkConclusion, checkResults, checkTerms, keptText } from "./checkPlan";
 import { attributeName } from "./labels";
@@ -15,7 +15,7 @@ import { SurgeIcon } from "./UnitStats";
 export function CheckStage({ look, battle, choice, panel, sending, onResolve, name, still, skin, roll: r }: BattleStageProps & { roll: Roll }) {
   const { view, pkg } = look;
   const t = r.test!;
-  const { step, done, settled, rolling, shell } = useStage({ battle, roll: r, last: skin && !r.applied ? BRIDGE_PACE.resume : CHECK_STEPS, still, pace: skin ? BRIDGE_PACE : undefined, onSettled: () => t.passed && playCue("pass") });
+  const { step, done, settled, rolling, shell } = useStage({ battle, roll: r, last: skin && !r.applied ? BRIDGE_PACE.resume : CHECK_STEPS, still, pace: battle.motion ? QUICK_PACE : skin ? BRIDGE_PACE : undefined, onSettled: () => t.passed && playCue("pass") });
   const me = roller(r, look);
   // 对自己做的检定、效果和剧情引出的检定没有对象。
   const on = r.target && !(r.target.kind === "figure" && r.target.id === r.attackerFigureId) ? r.target : null;

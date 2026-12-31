@@ -183,9 +183,9 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const tokenDefs = useMemo(() => tokenDefMap(pkg.tokens), [pkg]);
   const conditions = useMemo(() => new Map(pkg.conditions.map((c) => [c.id, c])), [pkg]);
   // 这一步的变化：短动画和音效。不在这一页时只响“轮到你”，掷骰、命中这些不出声。
-  const moments = useMoments(live, connection === "online");
+  const moments = useMoments(live, connection === "online", follow);
   // 正在打的这次攻击。双方看到的是同一份，分出胜负也要先看完，所以不按座位。
-  const battle = useBattle(live);
+  const battle = useBattle(live, follow);
   // 刚打完的攻击由过程面板演到目标那一行再响，这里不抢着响。
   const cuedBattle = useRef<string | null>(null);
   useEffect(() => {
@@ -1110,7 +1110,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const news = useStoryNews(live);
   const storyOn = news.told && !stageOn;
   // 换轮说一声变了什么，排在看结果、念剧情后面。任务打完了就不说了。
-  const { recap, open: openRound, done: closeRecap, cut: cutRecap } = useRecap(live);
+  const { recap, open: openRound, done: closeRecap, cut: cutRecap } = useRecap(live, follow?.motion);
   const recapOn = recap !== null && !briefOpen && !stageOn && !storyOn && !armiesShown && !live.story?.result && !live.skirmishResult?.winner;
   // 左下角说着对方刚做了什么。换轮小结说着同一件事，它在的时候让开。
   const beatOn = Boolean(foeStep) && !stageOn && !battle.folded && !recapOn;
@@ -2497,18 +2497,18 @@ function RosterStatus({ view, roster, name, run, onPlan }: { view: TableView; ro
 
 /**
  * 前后两份桌面差了什么（见 moments.ts），地图动画和音效共用。两秒后不再给出，切换平面和立体时不会重播旧的。
- * 断线期间落下的步子不补播：重连后的第一份桌面只当起点。
+ * 断线期间落下的步子不补播：重连后的第一份桌面只当起点。新的演法在 follow 里已经比过一次，直接拿来用。
  */
-function useMoments(view: TableView, online: boolean): Moments | null {
+function useMoments(view: TableView, online: boolean, follow: Follower | null): Moments | null {
   const ref = useRef<{ view: TableView; online: boolean; moments: Moments | null }>({ view, online, moments: null });
   // 在渲染里算：棋子在新位置第一次画出来之前，就要知道它从哪滑过来。
-  if (ref.current.view !== view || ref.current.online !== online) {
+  if (!follow?.motion && (ref.current.view !== view || ref.current.online !== online)) {
     const next = online && ref.current.online ? diffMoments(ref.current.view, view, performance.now()) : null;
     // 撤销、换图、重连补上来的：连正在播的也不要了，棋子直接回到该在的位置。
     const kept = jumped(ref.current.view, view) ? null : ref.current.moments;
     ref.current = { view, online, moments: next ? carryOver(kept, next) : kept };
   }
-  const { moments } = ref.current;
+  const moments = follow?.motion ? follow.play?.moments : ref.current.moments;
   return moments && performance.now() - moments.at < 2000 ? moments : null;
 }
 

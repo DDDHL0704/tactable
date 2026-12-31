@@ -10,6 +10,7 @@ import type { DiceTray, DieSpot, TrayDie } from "./diceTray";
 import { Glyph } from "./glyphs";
 import { zhName } from "./labels";
 import { reducedMotion } from "./moments";
+import { BEAT_MS } from "./play";
 import { StageDice, type PickedDie, type useStage } from "./StageShell";
 import "./bridge-stage.css";
 
@@ -22,6 +23,8 @@ import "./bridge-stage.css";
  */
 export const BRIDGE_PACE = { gap: 340, resume: 2 };
 export const HOLD = 420;
+/** 新的演法：一步挨一步，从掷到减血 1.1 秒（play.ts）。 */
+export const QUICK_PACE = { gap: BEAT_MS, resume: 2 };
 
 /** 立体骰子要的那一包，桌面一开就先取，免得第一次掷骰时等它。 */
 export const warmTray = () => void import("./diceTray").then((m) => m.diceTray()).catch(() => {});
@@ -74,10 +77,10 @@ export function BridgeFrame({ label, box, still, left, right, above, screen, how
 }
 
 /** 一方的整张牌：图铺满，名字、武器、生命压在下面。was 是挨打以前的生命，掉的那几格先亮红再灭。fate 是这一下的下场，盖个印在图上。 */
-export function BridgeCard({ who, foe, gear, dice, was, fate, busy, children }: { who: Combatant; foe?: boolean; /** 正等这一方拿主意。 */ busy?: boolean; gear?: ReactNode; /** 要掷的骰子，画成一排小色块。 */ dice?: (DieDef | undefined)[]; was?: number; fate?: string | null; children?: ReactNode }) {
+export function BridgeCard({ who, foe, gear, dice, was, fate, busy, quick, hit, children }: { who: Combatant; foe?: boolean; /** 新的演法：负伤翻面也快。 */ quick?: boolean; /** 刚掉了生命：整张牌震一下。 */ hit?: boolean; /** 正等这一方拿主意。 */ busy?: boolean; gear?: ReactNode; /** 要掷的骰子，画成一排小色块。 */ dice?: (DieDef | undefined)[]; was?: number; fate?: string | null; children?: ReactNode }) {
   const hurt = fate === "负伤";
   return (
-    <div className={["bt-card", foe && "foe", who.seat ?? "neutral", fate && !hurt && "down", busy && "busy"].filter(Boolean).join(" ")} style={who.color ? { ["--seat" as string]: who.color } : undefined}>
+    <div className={["bt-card", foe && "foe", who.seat ?? "neutral", fate && !hurt && "down", busy && "busy", hit && "hit"].filter(Boolean).join(" ")} style={who.color ? { ["--seat" as string]: who.color } : undefined}>
       {who.image ? <img src={assetUrl(who.image)} alt="" /> : <b className="bt-initial">{who.name.slice(0, 1)}</b>}
       {children && <div className="bt-gear">{children}</div>}
       <div className="bt-plate">
@@ -99,7 +102,7 @@ export function BridgeCard({ who, foe, gear, dice, was, fate, busy, children }: 
         )}
       </div>
       {fate && <b className="bt-fell" aria-hidden>{fate}</b>}
-      {who.max > 0 && <Life left={who.left} max={who.max} was={was ?? who.left} anew={hurt} />}
+      {who.max > 0 && <Life left={who.left} max={who.max} was={was ?? who.left} anew={hurt} quick={quick} />}
     </div>
   );
 }
@@ -108,12 +111,12 @@ export function BridgeCard({ who, foe, gear, dice, was, fate, busy, children }: 
 const CELLS = 16;
 
 /** anew 是负伤翻了面：先掉空，停一停再换成新一面的生命，不然只看到挨了打血反而满了。 */
-function Life({ left: end, max, was, anew }: { left: number; max: number; was: number; anew: boolean }) {
+function Life({ left: end, max, was, anew, quick }: { left: number; max: number; was: number; anew: boolean; quick?: boolean }) {
   const [empty, setEmpty] = useState(false);
   useLayoutEffect(() => {
     if (!anew || reducedMotion()) return;
     setEmpty(true);
-    const t = window.setTimeout(() => setEmpty(false), 1300);
+    const t = window.setTimeout(() => setEmpty(false), quick ? 300 : 1300);
     return () => window.clearTimeout(t);
   }, [anew]);
   const left = empty ? 0 : end;
@@ -308,9 +311,9 @@ function Lane({ marks, name }: { marks: Counter[]; name: string }) {
  * 屏幕上方那一排：够不够得着、几点电、几点伤害、挡住几点。符号从骰子上飞出来排好，抗电撞掉电，格挡撞掉伤害，
  * 剩下亮着的就是真打出去的。children 是最后压下来的大数字。
  */
-export function CounterBoard({ c, step, children }: { c: Counters; step: number; children?: ReactNode }) {
+export function CounterBoard({ c, step, quick, children }: { c: Counters; step: number; /** 新的演法：飞得快。 */ quick?: boolean; children?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
-  useFlights(box, step);
+  useFlights(box, step, quick ? FLY.quick : FLY.slow);
   const total = c.surge.length + c.damage.length + c.guard.length;
   const reach = c.range && c.range.total >= c.range.need;
   return (
@@ -340,18 +343,23 @@ export function CounterBoard({ c, step, children }: { c: Counters; step: number;
   );
 }
 
+/** 飞多久：第 1 步从骰子上出来（stagger 是一个比一个晚多少，lag 是最多晚多少），第 2、3 步去抵。 */
+const FLY = { slow: { out: 300, stagger: 22, lag: 180, evade: 330, block: 560, wait: 110 }, quick: { out: 150, stagger: 8, lag: 40, evade: 170, block: 260, wait: 25 } };
+
 /**
  * 标记的飞法：第 1 步从骰子上飞出来，第 2 步抗电去找电，第 3 步格挡去找伤害。斜搭上去停一下，看得见底下挡的是哪一个，
  * 然后两个一起暗，再回到自己的位置。
  * 跳过、刷新时步子不是挨着走的，不飞。
  */
-function useFlights(box: RefObject<HTMLElement | null>, step: number) {
+function useFlights(box: RefObject<HTMLElement | null>, step: number, fly: typeof FLY.slow) {
   const seen = useRef(step);
   useLayoutEffect(() => {
     const was = seen.current;
     seen.current = step;
     const el = box.current;
     if (!el || step !== was + 1 || reducedMotion()) return;
+    // 上一步还没飞完就到了下一步：先落到位，不然量到的是半路上的位置。
+    if (fly === FLY.quick) el.getAnimations({ subtree: true }).forEach((a) => a.finish());
     const at = (x: Element) => {
       const b = x.getBoundingClientRect();
       return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
@@ -365,15 +373,15 @@ function useFlights(box: RefObject<HTMLElement | null>, step: number) {
     if (step === 1) {
       [...el.querySelectorAll<HTMLElement>("[data-die]")].forEach((m, i) => {
         const die = el.closest(".bt")?.querySelector(`[data-spot="${m.dataset.die}"]`);
-        if (die) m.animate([{ transform: `${move(m, die)} scale(0.4)`, opacity: 0 }, { opacity: 1, offset: 0.35 }, { transform: "none", opacity: 1 }], { duration: 300, delay: Math.min(i * 22, 180), easing: "cubic-bezier(0.2, 0.8, 0.3, 1)", fill: "backwards" });
+        if (die) m.animate([{ transform: `${move(m, die)} scale(0.4)`, opacity: 0 }, { opacity: 1, offset: 0.35 }, { transform: "none", opacity: 1 }], { duration: fly.out, delay: Math.min(i * fly.stagger, fly.lag), easing: "cubic-bezier(0.2, 0.8, 0.3, 1)", fill: "backwards" });
       });
       return;
     }
-    const [guards, hit, time] = step === 2 ? [marks("evade.gone"), marks("surge.gone"), 330] : step === 3 ? [marks("block.gone"), marks("damage.gone"), 560] : [[], [], 0];
+    const [guards, hit, time] = step === 2 ? [marks("evade.gone"), marks("surge.gone"), fly.evade] : step === 3 ? [marks("block.gone"), marks("damage.gone"), fly.block] : [[], [], 0];
     guards.forEach((g, i) => {
       const target = hit.at(-1 - i);
       if (!target) return;
-      const timing = { duration: time, delay: Math.min(110, 220 / guards.length) * i, fill: "backwards" as const };
+      const timing = { duration: time, delay: Math.min(fly.wait, (2 * fly.wait) / guards.length) * i, fill: "backwards" as const };
       const [lit, over] = [{ filter: "none" }, move(g, target, 0.32)];
       // 样式表里已经是暗的，不写最后一帧就落到那个样子。
       g.animate([{ ...lit, transform: "none", easing: "cubic-bezier(0.3, 0, 0.2, 1)" }, { ...lit, transform: over, offset: 0.36 }, { ...lit, transform: over, offset: 0.68 }, { transform: over, offset: 0.8 }, { transform: "none" }], timing);

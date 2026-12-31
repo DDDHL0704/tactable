@@ -18,7 +18,7 @@ after(() => vite.close());
 const kept = new Map();
 globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => void kept.set(k, v), removeItem: (k) => void kept.delete(k) };
 const open = (search) => (globalThis.location = { search });
-const { deskPages, pageOn } = await vite.ssrLoadModule("/src/table/skin.ts");
+const { deskPages, motionOn, pageOn } = await vite.ssrLoadModule("/src/table/skin.ts");
 const on = () => ["upgrade", "shop", "pick", "loadout", "settle"].filter((p) => pageOn(p));
 
 test("默认只有升级和结算是新画面，别的要带地址才看得到", () => {
@@ -42,4 +42,15 @@ test("牌桌退回旧样子，盖在上面的结算也是旧的", () => {
   assert.equal(deskPages(), false);
   open("?skin=bridge");
   assert.equal(deskPages(), true);
+});
+
+test("新的演法默认关着，打开后记在本机", () => {
+  open("");
+  assert.equal(motionOn(), false);
+  open("?motion=on");
+  assert.equal(motionOn(), true);
+  open("");
+  assert.equal(motionOn(), true);
+  open("?motion=off");
+  assert.equal(motionOn(), false);
 });

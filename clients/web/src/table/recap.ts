@@ -64,9 +64,12 @@ export function firstLook(view: TableView): Said {
   return { view, base: view, recap: null, due: opening && settingUp(view) };
 }
 
-/** 拿新的一份桌面和说过的比：要说就给出 recap。撤销了连没说完的也不说，从恢复后的桌面重新记；断线补上来的只报第几回合。 */
-export function nextRecap(was: Said, view: TableView): Said {
-  const next = turned(was, view);
+/**
+ * 拿新的一份桌面和说过的比：要说就给出 recap。撤销了连没说完的也不说，从恢复后的桌面重新记；断线补上来的只报第几回合。
+ * brief 是新的演法：只在换到下一回合时报一声第几回合，变了什么看战报；断线、撤销的不报，正报着的也收起。
+ */
+export function nextRecap(was: Said, view: TableView, brief = false): Said {
+  const next = brief ? { view, base: view, recap: jumped(was.view, view) ? null : view.round > was.view.round ? plain(view) : was.recap } : turned(was, view);
   if (!was.due || next.recap) return next;
   return settingUp(view) ? { ...next, due: true } : { ...next, recap: plain(view) };
 }
@@ -84,12 +87,12 @@ function turned({ view: prev, base, recap }: Said, view: TableView): Said {
 }
 
 /** open 是开局关了简报，报一声第几回合，还在摆就等摆完再报；cut 是正说着被攻击、检定打断。 */
-export function useRecap(view: TableView): { recap: Recap | null; open: () => void; done: () => void; cut: () => void } {
+export function useRecap(view: TableView, brief = false): { recap: Recap | null; open: () => void; done: () => void; cut: () => void } {
   const ref = useRef<Said>(null!);
   const [, redraw] = useState(0);
   ref.current ??= firstLook(view);
   // 在渲染里算：它盖着地图时，这一步的变化要从第一次画出来就攒着。
-  if (ref.current.view !== view) ref.current = nextRecap(ref.current, view);
+  if (ref.current.view !== view) ref.current = nextRecap(ref.current, view, brief);
   const set = (recap: Recap | null) => {
     ref.current = { ...ref.current, recap };
     redraw((n) => n + 1);

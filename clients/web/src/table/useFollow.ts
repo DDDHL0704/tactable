@@ -1,20 +1,24 @@
 import { useEffect, useReducer, useRef } from "react";
 import type { Op, Result, TableView } from "../api/types";
 import { Follower } from "./follow";
+import { useMotion } from "./skin";
 
 /** 服务器推来的桌面交给它，从 view 取现在该画的那一份。push 在推送里直接调，不经过 React：同时来两份也各画一次。 */
 export function useFollow(first?: TableView) {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const motion = useMotion();
   const ref = useRef<Follower | null>(null);
-  if (first) ref.current ??= new Follower(first, redraw);
+  if (first) ref.current ??= new Follower(first, redraw, undefined, motion);
   const push = useRef((view: TableView) => {
     if (ref.current) ref.current.push(view);
     else {
-      ref.current = new Follower(view, redraw);
+      ref.current = new Follower(view, redraw, undefined, motion);
       ref.current.hold("away", document.hidden);
       redraw();
     }
   }).current;
+  // 断线后第一份桌面直接摆出来，不补演。
+  const link = useRef((online: boolean) => ref.current?.lose("offline", !online)).current;
   useEffect(() => {
     // 切到别的标签页时先攒着，回来再一步步放。
     const away = () => ref.current?.hold("away", document.hidden);
@@ -24,7 +28,7 @@ export function useFollow(first?: TableView) {
       ref.current?.stop();
     };
   }, []);
-  return { follow: ref.current, push };
+  return { follow: ref.current, push, link };
 }
 
 /** 桌面还没跟上时不发操作：点的是旧样子，先跳到现在让人看一眼。 */

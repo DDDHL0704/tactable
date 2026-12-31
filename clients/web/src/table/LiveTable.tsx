@@ -17,7 +17,7 @@ import { Table, type TableActions } from "./Table";
  * reviewOf 是从哪个战役存档的任务记录来回看的（#664）：进房被拒（房间已归档、找不到）就带着原因回那条记录。
  */
 export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: string }) {
-  const { follow, push } = useFollow();
+  const { follow, push, link } = useFollow();
   const view = follow?.view ?? null;
   const [pkg, setPkg] = useState<ContentPackage | null>(null);
   const [connection, setConnection] = useState<ConnectionState>("connecting");
@@ -36,6 +36,7 @@ export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: str
     const offView = client.onView(push);
     const offState = client.onState((s) => {
       setConnection(s);
+      link(s === "online");
       setRefused(client.failure);
       setArchived(client.archived);
     });
