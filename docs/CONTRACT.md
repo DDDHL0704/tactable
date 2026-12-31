@@ -155,7 +155,7 @@ type InteractionPreview = {
 
 - 成功省略 `reason`。目标不可见（包括本席看不见的私有区域）、编号不存在、空地或越权同回 `ok=false` 和 `reason.code=unavailable`，不回显目标。其他失败只给一个结构化原因。页面自己写句子，`sourceLabel` 仅用于本席可见的规则名称。
 - 先处理待选 `waiting`、次数用尽 `used`、不可选 `ineligible`、检定资格 `check`（`attribute`），再看 `protected`（`protectorId`）、行动 `action` 和移动点 `movement`，最后看关门 `doorClosed`、距离 `distance`、视线 `sight`。费用和格距给 `current/limit/missing`，无法数格时不报差值。远程精度在掷骰后比较。可确认的遮挡给 `blocker{kind,id?,x?,y?,edgeId?}`，棋子或地形标格，墙和门标边。
-- `positionRelated=true` 表示位置影响判定。可换位时给 `nearest{x,y,cost,usesMoveAction,path:[{x,y,rotate}]}`。先试现有点数，再试花一个移动行动，仍须付得起目标操作。按总路费、步数、行、列取最近格，`cost` 含沿路加价。按费用分层，两次合计最多复核 32 个候选。按本席公开信息沿路径逐步扣点、累计伤害并应用必发限制，再查同一操作。途中强制停步、负伤翻面、退场、出手被禁止或需等待不确定的响应时不推荐这条路。没有可靠落点仍回原因。页面先确认是否走，按 `usesMoveAction` 决定是否先做移动行动，局面变化后重查。查询结果不替代正式提交。
+- `positionRelated=true` 表示位置影响判定。可换位时给 `nearest{x,y,cost,usesMoveAction,path:[{x,y,rotate}]}`。先试现有点数，再试花一个移动行动，仍须付得起目标操作。按总路费、步数、行、列取最近格，`cost` 含沿路加价。按费用分层，两次合计最多复核 16 个候选。买点会触发公开响应时不推荐花行动的路线，待选择结束后重查。按本席公开信息沿路径逐步扣点、累计伤害并应用必发限制，再查同一操作。途中强制停步、负伤翻面、退场、出手被禁止或需等待不确定的响应时不推荐这条路。没有可靠落点仍回原因。页面先确认是否走，按 `usesMoveAction` 决定是否先做移动行动，局面变化后重查。查询结果不替代正式提交。
 
 `QueryAttackPreview` 在桌面副本上按声明攻击的规则校验，不扣行动、不改变选择、也不写入房间。仅已入座的攻击方可查。请求对应的视图或选项已改变时丢弃旧结果。不能声明时只读 `canSubmit=false` 和 `reason`。目标有多个合法占格时传所选格。需要选骰时返回 `needsDiceChoice` 和 `odds=null`，选齐后把整组 `attackDice` 带上重查。
 

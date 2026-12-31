@@ -80,6 +80,52 @@ public sealed class TargetReasonTests
     }
 
     [Fact]
+    public void BuyingPointsWaitsForThePublicAllyMoveButExistingPointsDoNot()
+    {
+        var room = Create();
+        var b = room.Board;
+        b.Map = b.Map with { Height = 2, Terrain = ["........", "........"] };
+        b.Story!.HeroGroups.Add(b.Figures[0].GroupId);
+        b.Figures[2] = b.Figures[2] with { X = 1, Y = 1, Owner = "p2" };
+        b.Groups[2] = b.Groups[2] with { Owner = "p2" };
+        var rule = new EffectDef("support", 1, new("unit", "guard"), "triggered", [RuleTiming.MoveAction],
+            [JsonSerializer.Deserialize<EffectOp>(
+                """{"type":"extraMovement","target":{"kind":"self"},"points":2,"immediateOutsideActivation":true}""",
+                Database.Json)!])
+        {
+            Visibility = "all", Conditions = new("hasTargets") { Target = new("context") {
+                Selector = "movement.figure", ObjectKind = "hero", Relation = "ally", Range = 3, ExcludeRef = "source.figure" } }
+        };
+        room = room with { Package = room.Package with { Effects = [rule] } };
+        Assert.True(Ask(room).Reason!.Nearest!.UsesMoveAction);
+        b.Story.UnrevealedReserveGroups.Clear();
+        var reason = Ask(room).Reason!;
+        Assert.Equal("distance", reason.Code);
+        Assert.Null(reason.Nearest);
+        b.ActionState = b.ActionState with { MovementPoints = 3 };
+        Assert.False(Ask(room).Reason!.Nearest!.UsesMoveAction);
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(2, false)]
+    public void OnlyANonemptyPublicLoopCanInterruptThePath(int range, bool suggest)
+    {
+        var room = Create();
+        var rule = new EffectDef("pass", 1, new("unit", "guard"), "triggered", [RuleTiming.FigureLeaveSpace],
+            [JsonSerializer.Deserialize<EffectOp>($$"""
+                {"type":"forEachTarget","limit":8,"target":{"kind":"range","anchor":"movement.fromSpace",
+                "range":{{range}},"relation":"enemy","objectKind":"figure"},"operations":[{"type":"damage","amount":1}]}
+                """, Database.Json)!])
+        {
+            Visibility = "all", Conditions = new("compare") { Ref = "movement.figure", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" }) }
+        };
+        room = room with { Package = room.Package with { Effects = [rule] } };
+        Assert.Equal(suggest, Ask(room).Reason!.Nearest is not null);
+    }
+
+    [Fact]
     public void ClosedDoorDisconnectingTheCorridorPrecedesMeleeDistance()
     {
         var room = Create(edges: [new("v:2,0", "door", false)]);
@@ -192,13 +238,13 @@ public sealed class TargetReasonTests
     }
 
     [Fact]
-    public void StopsAfterThirtyTwoCandidatesAndKeepsReason()
+    public void StopsAfterSixteenCandidatesAndKeepsReason()
     {
-        var room = Create(width: 40);
-        room.Board.Figures[1] = room.Board.Figures[1] with { X = 34 };
-        room.Board.ActionState = room.Board.ActionState with { MovementPoints = 36 };
+        var room = Create(width: 20);
+        room.Board.Figures[1] = room.Board.Figures[1] with { X = 18 };
+        room.Board.ActionState = room.Board.ActionState with { MovementPoints = 18 };
         var reason = Ask(room).Reason!;
         Assert.Null(reason.Nearest);
-        Assert.Equal(33, reason.Missing);
+        Assert.Equal(17, reason.Missing);
     }
 }

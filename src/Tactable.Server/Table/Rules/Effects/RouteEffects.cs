@@ -20,21 +20,31 @@ internal static partial class EffectRuntime
             _ => true
         }));
 
+    // 只读查询共用正式响应的来源、条件、费用和首步候选，不执行待选。
+    internal static IEnumerable<(ActiveEffect Source, EffectExecution Execution)> RouteResponses(
+        RuleBatchContext rules, string timing, EffectWindow window, HashSet<string>? seen = null)
+    {
+        var trigger = new RuleTrigger(timing, "route", JsonSerializer.SerializeToElement(window, Database.Json), rules.Seat);
+        foreach (var source in Discover(rules, trigger).DistinctBy(s => s.Id))
+        {
+            var def = source.Definition;
+            if (source.Hidden || !PublicRouteRule(def) || seen?.Contains(source.Id) == true
+                || Prepare(rules, new(source.Id, trigger), source: source) is not { } state)
+                continue;
+            var execution = new EffectExecution(rules, state);
+            if (execution.CanPayPreviewCosts() && execution.CanStart() && execution.HasRouteTargets())
+                yield return (source, execution);
+        }
+    }
+
     internal static void RouteEvents(RuleBatchContext rules, EffectWindow window, string timing, Cell[] changed,
         HashSet<string> seen, List<RouteEvent> events)
     {
         if (changed.Length == 0)
             return;
-        var trigger = new RuleTrigger(timing, "route", JsonSerializer.SerializeToElement(window, Database.Json), rules.Seat);
-        foreach (var source in Discover(rules, trigger).DistinctBy(s => s.Id))
+        foreach (var (source, execution) in RouteResponses(rules, timing, window, seen))
         {
             var def = source.Definition;
-            if (source.Hidden || !PublicRouteRule(def) || seen.Contains(source.Id)
-                || Prepare(rules, new(source.Id, trigger), source: source) is not { } state)
-                continue;
-            var execution = new EffectExecution(rules, state);
-            if (!execution.CanPayPreviewCosts() || !execution.CanStart())
-                continue;
             var at = execution.RouteCell(def.Conditions, changed) ?? changed[0];
             var label = def.NameZh ?? def.Name ?? ChoiceSource.Of(rules, source, rules.Seat).Label;
             var optional = def.Cost?.Optional == true || def.Choices is { Length: > 0 } || def.Fallback == "manual";
@@ -119,7 +129,7 @@ internal static partial class EffectRuntime
         "any" => condition.Any!.All(PublicCondition),
         "not" => PublicCondition(condition.Not),
         "compare" => KnownRef(condition.Ref) && condition.Value is { } value && PublicValue(value),
-        "hasTargets" => condition.Target is { ObjectKind: "figure" or "space" or "token",
+        "hasTargets" => condition.Target is { ObjectKind: "figure" or "hero" or "space" or "token",
             Kind: "context" or "adjacent" or "range" or "self" } spec
             && (spec.Kind != "context" || KnownRef(spec.Selector)),
         "tag" or "sharedTag" or "phase" or "round" or "distance" or "lineOfSight" or "figureState"
@@ -141,6 +151,10 @@ internal static partial class EffectRuntime
 
 internal sealed partial class EffectExecution
 {
+    // CanStart 不会展开遍历。与正式 ForEach 一样，空集不执行内层动作。
+    internal bool HasRouteTargets() => state.Steps is not [{ Operation.Type: "forEachTarget" }]
+        || TargetSpecFor("target") is { } spec && Candidates(spec, limit: true, targetable: true).Length > 0;
+
     // 和 forEachTarget 共用范围、阵营和目标资格，不能把同格友方也报成受伤。
     internal IEnumerable<FigureView> DisplacedTargets(TargetSpec spec) =>
         Candidates(spec, limit: true, targetable: true).Select(t => t.Figure).OfType<FigureView>();

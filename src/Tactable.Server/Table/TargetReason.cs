@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Tactable.Geometry;
 using Tactable.Server.Stories;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
 
@@ -123,7 +124,7 @@ internal sealed partial class RoomService
         // 方底座没有转向。没有零费格和跨区通路时，每点最多沿任一轴走一格。
         var ordinarySteps = inRange is not null && actor.W == actor.H && !TokenEntryCosts.CanMoveFree(b)
             && (actor.W > 1 || StoryMovementLinks.Resolve(room, b, actor.Owner) is null);
-        var left = 32;
+        var left = 16;
         // 先试已有点数。买一次移动行动后，仍要在扣过行动和路费的局面验证出手。
         var free = points > 0 || TokenEntryCosts.CanMoveFree(b) ? Search(b, false) : null;
         if (free is not null || left == 0 || ActionEngine.ActionReason(room, b, active, actor, "move") is not null
@@ -152,6 +153,16 @@ internal sealed partial class RoomService
             if (ordinarySteps && !inRange!(actor, mp))
                 return null;
             visible ??= MovementPreview.VisibleBoard(b, seat);
+            // 买点后可能先轮到别的棋子选落点，不能保证建议的路径还走得通。
+            if (paid)
+            {
+                var after = visible with { Activation = budget.Activation, ActionState = budget.ActionState };
+                var rules = MovementPreview.Context(room with { Board = after }, seat);
+                if (EffectRuntime.HasRouteRules(rules, RuleTiming.MoveAction)
+                    && EffectRuntime.RouteResponses(rules, RuleTiming.MoveAction,
+                        new(seat, actor.Id, Values: EffectRuntime.Fields(("movement.figure", actor.Id)))).Any())
+                    return null;
+            }
             movement ??= ActionEngine.Movement(room, visible, actor, seat);
             foreach (var step in Candidates(movement, actor, mp))
             {
