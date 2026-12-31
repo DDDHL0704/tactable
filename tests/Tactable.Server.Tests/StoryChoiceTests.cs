@@ -660,7 +660,10 @@ public sealed class StoryChoiceTests
             Assert.Equal(4, followUp.Trackers.Single(item => item.Id == "threat").Value);
             var heroView = await hero.View(view => view.Seq == followUp.Seq
                 && view.Trackers.Single(item => item.Id == "threat").Value == 4, token);
-            Assert.Contains(heroView.Log, line => !line.Undone && line.Text.Contains("7 → 4"));
+            var payment = Assert.Single(heroView.Log.Where(line => !line.Undone && line.Text.Contains("7 → 4"))
+                .SelectMany(line => line.Changes ?? []), change => change.Resource == "threat");
+            Assert.Equal(-3d, payment.Delta);
+            Assert.True(payment.Order > 0);
             Assert.Equal(new[] { "reinforce", "$skip" }, followUp.Action.Choice!.Options!.Select(option => option.Id));
             Assert.Contains("4 威胁", followUp.Action.Choice.Options![0].Label);
             Assert.Equal("仓库防守", first.Action.Choice.Prompt);
@@ -675,6 +678,10 @@ public sealed class StoryChoiceTests
         Assert.Equal(restored.Round + 1, finished.Round);
         Assert.Null(finished.Action.Choice);
         Assert.Equal(0, finished.Trackers.Single(item => item.Id == "threat").Value);
+        var surcharge = Assert.Single(finished.Log.Where(line => !line.Undone && line.Text.Contains("4 → 0"))
+            .SelectMany(line => line.Changes ?? []), change => change.Resource == "threat");
+        Assert.Equal(-4d, surcharge.Delta);
+        Assert.True(surcharge.Order > 0);
         Assert.Single(finished.Story!.Events, item => item.Id == "inspect");
         Assert.Single(finished.Story.Events, item => item.Id == "reinforce");
 

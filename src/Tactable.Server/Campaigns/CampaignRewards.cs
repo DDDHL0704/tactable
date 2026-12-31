@@ -395,14 +395,16 @@ internal static class CampaignRewards
             Calculations = calculations.Count == 0 ? null : [.. calculations] };
     }
 
-    public static Campaign Confirm(Campaign campaign, CampaignSettlement settlement, RewardPreview preview)
+    public static Campaign Confirm(Campaign campaign, CampaignSettlement settlement, RewardPreview preview,
+        List<LogChange>? ledger = null)
     {
         var sides = PreparationRules.KeepResourceRows(campaign.Sides, settlement.Sides);
-        return Grant(campaign with { Sides = sides }, preview, settlement.CardRecipients, settlement.ResourceRecipients);
+        return Grant(campaign with { Sides = sides }, preview, settlement.CardRecipients, settlement.ResourceRecipients, ledger);
     }
 
     // 最后一项后续任务消失后，固定奖励立即到账。需指定英雄的奖励留给所属座位逐项选择。
-    internal static Campaign ClaimFinalRewards(Campaign campaign, string? grantId = null, string? heroId = null)
+    internal static Campaign ClaimFinalRewards(Campaign campaign, string? grantId = null, string? heroId = null,
+        List<LogChange>? ledger = null)
     {
         var story = campaign.Story!;
         if (story.DeferredCards.Length == 0 && story.DeferredResources.Length == 0)
@@ -416,7 +418,7 @@ internal static class CampaignRewards
                 ? grant : grant with { Deferred = false, ChooseHero = null,
                     HeroId = grant.ChooseHero == true ? heroId : grant.HeroId }).ToArray()
         };
-        return Grant(campaign, preview, null, null);
+        return Grant(campaign, preview, null, null, ledger);
     }
 
     internal static (string Id, string Seat, string Label, bool ChooseHero)? FinalReward(Campaign campaign)
@@ -431,7 +433,7 @@ internal static class CampaignRewards
     }
 
     private static Campaign Grant(Campaign campaign, RewardPreview preview, RewardRecipient[]? cardChoices,
-        RewardRecipient[]? resourceChoices)
+        RewardRecipient[]? resourceChoices, List<LogChange>? ledger)
     {
         var cards = (preview.CardGrants ?? []).Where(grant => !grant.Deferred).ToArray();
         var resources = (preview.ResourceGrants ?? []).Where(grant => !grant.Deferred).ToArray();
@@ -450,7 +452,8 @@ internal static class CampaignRewards
         foreach (var grant in resources)
         {
             var hero = grant.ChooseHero == true ? resourceRecipients[grant.Id] : grant.HeroId;
-            sides = PreparationRules.AddBalance(campaign, sides, grant.Seat, grant.Resource, hero, grant.Amount);
+            sides = PreparationRules.AddBalance(campaign, sides, grant.Seat, grant.Resource, hero, grant.Amount,
+                ledger: ledger, source: grant.Label ?? "任务奖励");
         }
         return campaign with
         {

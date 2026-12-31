@@ -196,13 +196,14 @@ internal sealed partial class StoryEngine
             logs.Add(new("event", "你的选择已记录", StoryVisibility.Only("p2")));
         var threatCost = ChoiceCost(item, surcharge);
         if (threatCost > 0)
-            logs.Add(SetTracker(ModePreset.Threat, -threatCost, true) with { Audience = null });
+            RecordLog(SetTracker(ModePreset.Threat, -threatCost, true) with { Audience = null });
         if (item.ResourceCost is { } resourceCost)
         {
             var tracker = board.Trackers.Single(tracker => tracker.Id == choice!.RepeatResourceId);
             var updated = ModePreset.SetTracker(room, board, board.Trackers.IndexOf(tracker), tracker.Value - resourceCost);
-            logs.Add(new("tracker.adjust", $"剧情支付 {resourceCost} 点{updated.Name}，剩余 {updated.Value}。",
-                StoryVisibility.PaymentAudience(room, tracker)));
+            RecordLog(new("tracker.adjust", $"剧情支付 {resourceCost} 点{updated.Name}，剩余 {updated.Value}。",
+                StoryVisibility.PaymentAudience(room, tracker),
+                Changes: LogChange.TrackerBalance(room, tracker, updated, "剧情支付") is { } payment ? [payment] : null));
         }
         if (item.MaxUses.HasValue)
             state.ChoiceUses[option] = state.ChoiceUses.GetValueOrDefault(option) + 1;

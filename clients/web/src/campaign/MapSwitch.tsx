@@ -337,7 +337,7 @@ export function MapSwitchPlan(props: {
             id: f.id,
             kind: "figure" as const,
             name: sayFigure(f, units, view),
-            label: figureNo(f, units.get(f.unitDefId)),
+            label: figureNo(f),
             unitDefId: f.unitDefId,
             mobile: Boolean(f.mobile),
             seat: f.owner,

@@ -82,7 +82,8 @@ internal static class GroupAttachments
         {
             CampaignCards.Reveal(rules.Board, agenda, placeIfMissing: false);
             rules.Board.AgendaEffects.Add(new(agenda, "reveal", influenceCost));
-            rules.Log("agenda.reveal", $"公开议程「{label}」。", kind: "agenda.reveal");
+            rules.Log("agenda.reveal", $"公开议程「{label}」。", kind: "agenda.reveal",
+                changes: [LogChange.Reveal(agenda.CardDefId, "stay")]);
         }
 
         var audience = StoryVisibility.CanSeeGroup(rules.Board, group.Id, null) ? null : group.Owner;

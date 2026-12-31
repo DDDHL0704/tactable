@@ -83,6 +83,7 @@ test("后果按骰卡编号对，同名同点数的两次检定各归各的", ()
 
 test("互动选项去掉属性后缀，柱子补齐空档", () => {
   assert.equal(c.deedOf({ label: "撬开闸门（力量检定）" }), "撬开闸门");
+  assert.equal(c.deedOf({ label: "撬开闸门，1 移动点（力量）", actionLabel: "撬开闸门" }), "撬开闸门");
   assert.equal(c.deedOf({ label: "打开货柜（可能检定：力量）" }), "打开货柜");
   assert.equal(c.deedOf({ label: "互动：终端（近）" }), "终端（近）");
   const bars = c.successBars([{ value: 1, p: 0.5 }, { value: 9, p: 0.5 }], 2);

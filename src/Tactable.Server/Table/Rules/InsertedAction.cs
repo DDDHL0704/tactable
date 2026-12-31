@@ -44,8 +44,10 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
     public string? ExcludedWeapon { get; init; }
     public AttackWeapon[]? BorrowedWeapons { get; init; }
 
+    internal string? PublicSource => Source?.For(null) is { } source ? source.Ability ?? source.Label : null;
+
     private bool Unrestricted => ActionKind is "general" or "additional";
-    private bool UsesActionWindow => Unrestricted || ActionKind is "moveAttackSpecial" or "attackSpecial";
+    internal bool UsesActionWindow => Unrestricted || ActionKind is "moveAttackSpecial" or "attackSpecial";
 
     private FigureView? FindFigure(RuleBatchContext rules) =>
         rules.Board.Figures.Find(figure => figure.Id == FigureId && !figure.IsWithdrawn && StatusDeployment.IsOnMap(figure));
@@ -145,6 +147,8 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
 
         var move = order.Reach(rules, figure).FirstOrDefault(item => CellId(item.Cell) == option)
             ?? throw new OperationError("插入行动的目标格不可达");
+        if (!order.UsesActionWindow)
+            rules.StartInsertedTurn(figure, order, order.MoveBudget(rules, figure));
         var end = MovementFootprint.Of(figure) with { Cell = move.Cell };
         var report = MovementView.Travel(figure, move.Path, null, false,
             order.CountSpaces ? null : ActionEngine.Movement(rules.Room, rules.Board, figure));
@@ -325,11 +329,14 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         if (ActionKind == "attack" || !ActionEngine.CanGainMovementPoints(rules.Board, figure, moveAction: !MovementPointsOnly)
             || ActionEngine.MoveBlocked(rules.Room, rules.Board, figure) is not null)
             return [];
-        var points = Points ?? ActionEngine.Speed(rules.Room, rules.Board, figure);
-        if (!MovementPointsOnly)
-            points = SkirmishAttachments.MoveBudget(rules.Room, rules.Board, figure, points);
-        return ActionEngine.Movement(rules.Room, rules.Board, figure).Reach(points, countSpaces: CountSpaces)
+        return ActionEngine.Movement(rules.Room, rules.Board, figure).Reach(MoveBudget(rules, figure), countSpaces: CountSpaces)
             .Where(move => move.CanEnd && (move.Cell.X != figure.X || move.Cell.Y != figure.Y));
+    }
+
+    private int MoveBudget(RuleBatchContext rules, FigureView figure)
+    {
+        var points = Points ?? ActionEngine.Speed(rules.Room, rules.Board, figure);
+        return MovementPointsOnly ? points : SkirmishAttachments.MoveBudget(rules.Room, rules.Board, figure, points);
     }
 
     private static string CellId(Cell cell) => $"cell:{cell.X}:{cell.Y}";

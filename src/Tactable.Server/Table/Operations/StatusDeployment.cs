@@ -252,7 +252,7 @@ internal sealed partial class BoardActions
             UpdateActivations(board, GroupIndex(group.Id), group.ActivationTokens, exhaust ? group.ActivationTokens : 0);
         if (payThreat)
         {
-            ModePreset.SetTracker(room, board, index, threat.Value - cost);
+            ModePreset.SetTracker(room, board, index, threat.Value - cost, rules, reinforce ? "增援" : "部署");
             if (window?.MaxTotalCost is not null)
                 window.SpentThreat += cost;
         }

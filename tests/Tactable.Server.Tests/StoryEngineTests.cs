@@ -13,6 +13,44 @@ namespace Tactable.Server.Tests;
 
 public sealed class StoryEngineTests
 {
+    [Fact]
+    public async Task PrivateThreatPaymentsKeepBothEntriesEvenAtZeroNetChange()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
+            [{"id":"resupply","name":"补给调配","when":{"type":"manual"},"mode":"manual","audience":"p1",
+              "hint":{"text":"核对补给"},"actions":[{"type":"tracker.adjust","id":"threat","delta":3},
+                {"type":"tracker.adjust","id":"threat","delta":-1}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        await officer.Apply(new { type = "tracker.set", trackerId = "threat", value = 19 }, token);
+        var result = await officer.Apply(new { type = "story.trigger", eventId = "resupply" }, token);
+        var entries = result.Log.Where(line => line.Seq == result.Seq).SelectMany(line => line.Changes ?? [])
+            .Where(change => change.Kind == "balance").OrderBy(change => change.Order).ToArray();
+        Assert.Equal(new double?[] { 19, 20 }, entries.Select(change => change.Before));
+        Assert.Equal(new double?[] { 20, 19 }, entries.Select(change => change.After));
+        Assert.Equal(new double?[] { 1, -1 }, entries.Select(change => change.Delta));
+        Assert.True(entries[0].Order < entries[1].Order);
+        Assert.All(entries, entry =>
+        {
+            Assert.Equal("p1", entry.Seat);
+            Assert.Equal("threat", entry.Resource);
+            Assert.NotNull(entry.SourceLabel);
+        });
+        var other = await hero.View(view => view.Seq == result.Seq, token);
+        Assert.Empty(other.Log.Where(line => line.Seq == result.Seq).SelectMany(line => line.Changes ?? []));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

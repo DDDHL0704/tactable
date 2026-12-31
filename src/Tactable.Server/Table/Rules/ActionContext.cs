@@ -13,6 +13,10 @@ public sealed record ActionContext(
     public ObjectiveInteractionView[]? ObjectiveInteractions { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, int>? TargetDistances { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TurnView[]? Suspended { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TurnView? InsertedActor { get; init; }
     public int BaseActions { get; init; }
     public int StrainMoveRemaining { get; init; }
     public string? DeploymentWindowSeat { get; init; }

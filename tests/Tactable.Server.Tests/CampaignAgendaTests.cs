@@ -2192,6 +2192,11 @@ public sealed class CampaignAgendaTests
         }
 
         Assert.Equal(group.Id, Assert.Single(Cards(resolved, "p1-play"), card => card.OwnedCardId == cardId).AttachedToGroupId);
+        var reveal = Assert.Single(resolved.Log.SelectMany(l => l.Changes ?? []), c => c.Kind == "reveal");
+        Assert.Equal("secret-agenda", reveal.CardId);
+        Assert.Equal("stay", reveal.Destination);
+        Assert.NotNull(reveal.RevealId);
+        Assert.True(reveal.Order > 0);
         await using var hero = new TableSession(app, game.HeroId);
         await hero.Join(room, "运输队", "p2", game.Token);
         Assert.Equal(cardId, OwnedId(await game.Read(game.HeroHttp), "secret-agenda"));
@@ -3432,7 +3437,13 @@ public sealed class CampaignAgendaTests
         Assert.Equal(view.CampaignVersion + 1, revealed.CampaignVersion);
         var publicView = await hero.View(item => item.Seq == revealed.Seq, game.Token);
         AssertPublic(publicView);
-        Assert.Contains(publicView.Log, line => line.Text.Contains("公开议程「保密巡查」"));
+        var line = Assert.Single(publicView.Log, entry => entry.Text.Contains("公开议程「保密巡查」"));
+        var reveal = Assert.Single(line.Changes!);
+        Assert.Equal("reveal", reveal.Kind);
+        Assert.Equal("secret-agenda", reveal.CardId);
+        Assert.Equal("stay", reveal.Destination);
+        Assert.NotNull(reveal.RevealId);
+        Assert.Equal(1, reveal.Order);
         AssertPublic(await observer.View(item => item.Seq == revealed.Seq, game.Token));
 
         var undone = await officer.Apply(new { type = "undo" }, game.Token);

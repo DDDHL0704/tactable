@@ -30,7 +30,10 @@ internal static class SkirmishBonusPoints
                     var before = rules.Board.Trackers[index];
                     if (before.Value == value)
                         continue;
-                    rules.Board.Trackers[index] = before with { Value = value };
+                    var updated = before with { Value = value };
+                    rules.Board.Trackers[index] = updated;
+                    if (LogChange.TrackerBalance(rules.Room, before, updated, before.Name) is { } change)
+                        rules.Note(change);
                     rules.Log("skirmish.bonus", $"{rules.Room.Seats[seat].Label} 的{before.Name} {before.Value} → {value}");
                 }
     }

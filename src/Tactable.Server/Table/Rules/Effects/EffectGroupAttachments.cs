@@ -181,6 +181,12 @@ internal sealed partial class EffectExecution
             return;
         }
 
+        if (influenceCost > 0)
+        {
+            var before = AvailableInfluence(rules.Story!.ActiveCampaign());
+            rules.Note(LogChange.Balance("p1", "influence", before, before - influenceCost, Source.Label,
+                audience: EffectRuntime.EventAudience(state.Window)));
+        }
         GroupAttachments.Attach(rules, group, entry, agenda, state.Window, influenceCost);
         state.LoggedAttachment = true;
         state.Changed = true;

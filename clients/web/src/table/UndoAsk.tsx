@@ -36,7 +36,7 @@ export function UndoAsk({ talk, seat, name, send }: { talk: UndoTalk | null; sea
   return (
     <div className={`undo-ask ${talk.kind === "answer" ? seat : ""}`} role={talk.kind === "answer" ? "alertdialog" : "status"} aria-label="撤销请求">
       <p>
-        <strong>{talk.kind === "answer" ? `${name}想撤销` : `等${name}同意撤销`}</strong>
+        <strong>{talk.kind === "answer" ? `${name}想撤销` : `等${name}答复撤销请求`}</strong>
         <span>{talk.what}</span>
       </p>
       {talk.kind === "answer" ? (

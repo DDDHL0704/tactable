@@ -53,6 +53,17 @@ public sealed class StoryDamageImmunityTests
         var apply = new { type = "attack.apply", rollId = roll.Id };
         var resolved = await hero.Apply(apply, token);
         Assert.Equal(removeShield ? 1 : 0, resolved.Figures.Single(f => f.Id == target.Id).Damage);
+        var rulings = resolved.Log.SelectMany(l => l.Changes ?? []).Where(c => c.Kind == "ruling");
+        if (removeShield)
+            Assert.Empty(rulings);
+        else
+        {
+            var ruling = Assert.Single(rulings);
+            Assert.Equal("immune", ruling.Reason);
+            Assert.Equal("damage", ruling.Subject);
+            Assert.Equal(target.Id, ruling.FigureId);
+            Assert.Equal(1, ruling.Amount);
+        }
         await hero.Apply(new { type = "undo" }, token);
         await officer.Apply(new { type = "figure.defeat", figureId = target.Id }, token);
         Assert.Contains("不在场", (await hero.Do(apply, token)).Error);

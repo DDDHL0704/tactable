@@ -528,7 +528,11 @@ internal sealed partial class BoardActions
     {
         var replacement = TakeAttackOutputs(rules, "replaceDamage").FirstOrDefault();
         if (replacement is not null)
-            board.Attack = CurrentAttack with { DamageReplacement = replacement.Arguments["resource"].GetString() };
+            board.Attack = CurrentAttack with
+            {
+                DamageReplacement = replacement.Arguments["resource"].GetString(),
+                DamageReplacementLabel = replacement.Source?.AttackLabel(CurrentAttack)
+            };
         // 承伤响应也能移动防守者。只续跑测量和结算，保留已消费的替代与爆炸扣减。
         if (CurrentAttack.TargetStillLegal && CurrentAttack.Position!.Target.Kind == "figure"
             && !RefreshRolledTarget(rules, RuleTiming.AttackDamage))

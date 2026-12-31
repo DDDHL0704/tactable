@@ -22,28 +22,32 @@ const dice = [
 ];
 const keys = (c, r = roll()) => [...d.rerollWays(c, r)].map(([i, ways]) => [i, ways.map((o) => o.id)]);
 
-// 服务器现在发的：同一颗骰照原样重掷、换成别的骰重掷各是一项；横置一张牌改成某一面的那项还没带下标。
+// 服务器现在发的：同一颗骰照原样重掷、换成别的骰重掷、横置一张牌改成某一面，各是一项。
 const swaps = {
   kind: "effect", purpose: "reroll", rollId: "r1", prompt: "请选择要重掷的攻击骰", options: [
-    { id: "0", label: "第 1 颗，重击骰", dieIndex: 0 }, { id: "0:blue", label: "第 1 颗，重击骰，换成精准骰重掷", dieIndex: 0 },
-    { id: "face:0:1:card9", label: "第 1 颗，重击骰，横置「校准器」改为重击骰 第 2 面（伤害 2）" },
+    { id: "0", label: "第 1 颗，重击骰", dieIndex: 0 }, { id: "0:blue", label: "第 1 颗，重击骰，换成精准骰重掷", dieIndex: 0, dieId: "blue" },
+    { id: "face:0:1:card9", label: "第 1 颗，重击骰，横置「校准器」改为重击骰 第 2 面（伤害 2）", dieIndex: 0, dieId: "red", face: 1 },
     { id: "2", label: "第 3 颗，精准骰", dieIndex: 2 }, { id: "finish", label: "结束重掷" },
   ],
 };
-const strip = (c) => ({ ...c, purpose: undefined, options: c.options.map(({ dieIndex: _, dieId: __, ...o }) => o) });
+const strip = (c) => ({ ...c, purpose: undefined, options: c.options.map(({ dieIndex: _, dieId: __, face: ___, ...o }) => o) });
 
 test("同一颗骰有几种重掷法时归在一起，结束那一项不丢", () => {
   assert.deepEqual(keys(swaps), [[0, ["0", "0:blue", "face:0:1:card9"]], [2, ["2"]]]);
   const ask = shell.asking({ id: "c1", optionCount: 5, ...swaps }, roll(), [], { action: null }, () => "");
   assert.deepEqual(ask.others.map((o) => o.id), ["finish"]);
   const ways = ask.reroll.get(0);
-  assert.deepEqual(d.wayList(ways).map((o) => o.text), ["直接重掷", "换成精准骰重掷", "横置「校准器」改成 伤害 2"]);
+  const said = ["直接重掷", "换成精准骰重掷", "横置「校准器」改成 伤害 2"];
+  assert.deepEqual(d.wayList(ways, dice).map((o) => o.text), said);
+  // 有字段就不看句子：服务器换了说法，按钮照旧。旧待选从句子里拆，写出来一样。
+  assert.deepEqual(d.wayList(ways.map((o) => ({ ...o, label: o.face == null ? "换了说法" : "横置「校准器」，这颗改掉" })), dice).map((o) => o.text), said);
+  assert.deepEqual(d.wayList(strip({ options: ways }).options, dice).map((o) => o.text), said);
   // 骰子上有两面一样，改成哪一面都一样，只摆一项；手里有两张不同的牌各摆各的。
-  const same = [...ways, { ...ways[2], id: "face:0:4:card9", label: "第 1 颗，重击骰，横置「校准器」改为重击骰 第 5 面（伤害 2）" }, { ...ways[2], id: "face:0:1:card7", label: "第 1 颗，重击骰，横置「瞄具」改为重击骰 第 2 面（伤害 2）" }];
-  assert.deepEqual(d.wayList(same).map((o) => o.id), ["0", "0:blue", "face:0:1:card9", "face:0:1:card7"]);
+  const same = [...ways, { ...ways[2], id: "face:0:4:card9", label: "第 1 颗，重击骰，横置「校准器」改为重击骰 第 5 面（伤害 2）", face: 4 }, { ...ways[2], id: "face:0:1:card7", label: "第 1 颗，重击骰，横置「瞄具」改为重击骰 第 2 面（伤害 2）" }];
+  assert.deepEqual(d.wayList(same, [{ ...dice[0], faces: [...dice[0].faces, {}, {}, { damage: 2 }] }, dice[1]]).map((o) => o.id), ["0", "0:blue", "face:0:1:card9", "face:0:1:card7"]);
   // 开头对不上时写全句。
   const odd = [{ id: "a", label: "甲" }, { id: "b", label: "乙" }];
-  assert.deepEqual(d.wayList(odd).map((o) => o.text), ["甲", "乙"]);
+  assert.deepEqual(d.wayList(odd, dice).map((o) => o.text), ["甲", "乙"]);
 });
 
 test("一种重掷法的骰子点了就交；有几种的点了只是选中，几种都摆出来", () => {
@@ -53,7 +57,7 @@ test("一种重掷法的骰子点了就交；有几种的点了只是选中，�
   const draw = (pick) => renderToStaticMarkup(h(shell.StageDice, { roll: roll(), pool: "attack", dice, rolling: null, reroll: ask.reroll, pick, sending: false, onResolve: () => {}, empty: "" }));
   assert.deepEqual([...draw(none).matchAll(/class="duel-reroll"[^>]*?(aria-pressed="\w+"|aria-label)/g)].map((m) => m[1]), ['aria-pressed="false"', "aria-label"]);
   assert.ok(draw(at).includes('aria-pressed="true"'));
-  const row = (pick) => renderToStaticMarkup(h(shell.RerollRow, { ask, options: ask.others, ways: pick.ways, sending: false, onResolve: () => {} })).split("<button").length - 1;
+  const row = (pick) => renderToStaticMarkup(h(shell.RerollRow, { dice, ask, options: ask.others, ways: pick.ways, sending: false, onResolve: () => {} })).split("<button").length - 1;
   assert.deepEqual([row(none), row(at)], [1, 4]);
 });
 
@@ -84,15 +88,18 @@ test("选来做什么：专用待选自己说明，通用的看用途，旧的�
   // 去掉重掷过的那颗的结果：提示里有“重掷”，但不是让人重掷。
   assert.equal(use({ kind: "effect", prompt: "选择要移除结果的重掷骰", options: [one] }), null);
   assert.equal(use({ kind: "effect", prompt: "请选择要设置骰面的攻击骰" }), "setFace");
+  // 掷骰前移走、换掉一颗：不是重掷，也不算改骰面。
+  for (const purpose of ["removeDie", "replaceFrom", "replaceTo"]) assert.equal(d.rerollWays({ kind: "effect", purpose, options: [one] }, roll()).size, 0, purpose);
   assert.equal(use({ kind: "effect", prompt: "是否重掷一颗骰" }), "askReroll");
   const text = (choice) => awaitingMe({ you: "p1", action: { choice: { id: "c", optionCount: 1, options: [one], ...choice } } });
   assert.equal(text({ kind: "effect", purpose: "setFace", prompt: "请选择新的结果" }), "等你改骰");
   assert.equal(text({ kind: "effect", purpose: "defense", prompt: "选一颗" }), "等你选防御");
   assert.equal(text({ kind: "effect", prompt: "选择要移除结果的重掷骰" }), "等你选择");
+  assert.equal(text({ kind: "effect", purpose: "replaceTo", prompt: "换成哪种骰？" }), "等你选骰子");
 });
 
 test("按钮前画哪颗骰：掷出的画现在这一面，选骰面画那一面，还没掷的只有颜色", () => {
-  const face = { kind: "effect", purpose: "setFace", prompt: "请选择这颗骰的新结果", options: [{ id: "2", label: "精准骰 第 3 面（1 电）", dieId: "blue" }, { id: "@skip", label: "跳过" }] };
+  const face = { kind: "effect", purpose: "setFace", prompt: "请选择这颗骰的新结果", options: [{ id: "2", label: "精准骰 第 3 面（1 电）", dieId: "blue", face: 2 }, { id: "@skip", label: "跳过" }] };
   for (const c of [face, strip(face)]) {
     assert.deepEqual(c.options.map((o) => d.optionDie(c, o, dice)?.face), [2, undefined]);
     assert.deepEqual(c.options.map((o) => d.dieIndexOf(c, o)), [null, null]);

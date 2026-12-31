@@ -4972,6 +4972,17 @@ public sealed class AttackPipelineTests
         var roll = Assert.Single(current.Rolls);
         Assert.Equal(1, roll.Tally!.NetDamage);
         Assert.Equal(replaceDamage ? 0 : 1, roll.DamageSuffered);
+        var rulings = current.Log.SelectMany(l => l.Changes ?? []).Where(c => c.Kind == "ruling");
+        if (replaceDamage)
+        {
+            var ruling = Assert.Single(rulings);
+            Assert.Equal("replace", ruling.Reason);
+            Assert.Equal("zero", ruling.ToResource);
+            Assert.Equal(primary, ruling.FigureId);
+            Assert.Equal(1, ruling.Amount);
+        }
+        else
+            Assert.Empty(rulings);
         var steps = Assert.IsType<AttackSteps>(roll.Steps);
         Assert.Equal(roll.DamageSuffered, steps.Target!.Before - steps.Target.After);
         Assert.Equal(replaceDamage ? 0 : 7, steps.Others.Where(o => o.FigureId == adjacent).Sum(o => o.Damage));
@@ -5021,7 +5032,8 @@ public sealed class AttackPipelineTests
         await heroes.Join(room, "蓝方", "p2", token);
         var attacker = await Deploy(commander, "p1-unit-1", "p1", 1, 1, token);
         var defender = await Deploy(heroes, "p2-unit-1", "p2", 2, 1, token);
-        await heroes.Apply(new { type = "figure.adjust", figureId = defender.Id, strain }, token);
+        if (strain != 0)
+            await heroes.Apply(new { type = "figure.adjust", figureId = defender.Id, strain }, token);
         await heroes.Apply(new { type = "activation.start", groupId = defender.GroupId }, token);
         await heroes.Apply(new { type = "activation.end" }, token);
         await commander.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
@@ -5088,6 +5100,10 @@ public sealed class AttackPipelineTests
         var target = settled.Figures.Single(figure => figure.Id == defender.Id);
         Assert.True(observed);
         Assert.Equal(expectedDamage, Assert.Single(settled.Rolls).DamageSuffered);
+        var ruling = Assert.Single(settled.Log.SelectMany(l => l.Changes ?? []), c => c.Kind == "ruling");
+        Assert.Equal("replace", ruling.Reason);
+        Assert.Equal("strain", ruling.ToResource);
+        Assert.Equal(3, ruling.Amount);
         Assert.Equal(expectedStrain, target.Strain);
         Assert.Equal(wounded, target.IsWounded);
         Assert.Equal(wounded ? 0 : expectedDamage, target.Damage);
@@ -5719,6 +5735,9 @@ public sealed class AttackPipelineTests
         var seen = await hero.View(view => view.Seq == done.Seq, token);
         var log = Assert.Single(seen.Log, item => item.Text.Contains("展示部署牌"));
         Assert.Contains(selected.Label, log.Text);
+        var reveal = Assert.Single(log.Changes!, c => c.Kind == "reveal");
+        Assert.Equal("stay", reveal.Destination);
+        Assert.Equal(selection == "reserve" ? "p1-unit-2" : "p1-unit-3", Assert.Single(reveal.Revealed!));
         Assert.DoesNotContain(seen.Groups, group => group.UnitDefId is "p1-unit-2" or "p1-unit-3");
         var target = seen.Figures.Single(figure => figure.Id == defender.Id);
         Assert.Equal(selection == "reserve", target.Markers?.Any(marker => marker.Id == "charge") == true);

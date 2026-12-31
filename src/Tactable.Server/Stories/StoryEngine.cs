@@ -267,6 +267,16 @@ internal sealed partial class StoryEngine
         ActionEngine.Drain(rules, () => batch.Choice is not null, "mission.start");
         room = room with { PendingBatch = batch.Choice is null ? null : batch };
         var entries = engine.Logs.ToArray();
+        // 开场没有玩家操作摘要，把开场收支附在已有的可见记录里。
+        if (rules.TakeBalances() is { } balances)
+        {
+            foreach (var group in balances.GroupBy(change => change.Audience))
+            {
+                var index = Array.FindLastIndex(entries, entry => entry.Audience == group.Key || entry.Audience is null or "all");
+                if (index >= 0)
+                    entries[index] = entries[index] with { Changes = [.. entries[index].Changes ?? [], .. group] };
+            }
+        }
         var log = entries.TakeLast(200).Select(entry => new LogEntry(0, room.UpdatedAt, null, entry.Text, false)
         {
             Audience = entry.Audience,
@@ -279,6 +289,7 @@ internal sealed partial class StoryEngine
             Changes = entry.Changes,
             Movement = entry.Movement
         }).ToList();
+        RuleBatchContext.CompleteReveals(log, batch.Id, rules.RevealResults);
         return room with { Log = log, InitialStoryLogs = entries };
     }
 

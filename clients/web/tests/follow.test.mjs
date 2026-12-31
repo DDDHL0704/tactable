@@ -140,5 +140,5 @@ test("走路说走了几格，不写坐标；说得出是谁", () => {
   assert.equal(actorOf(scout, { view: steps[4], units }).id, "f7");
   // 开门的战报只有字：认开头的名字；没写棋子的就没有头像。
   assert.equal(actorOf(beatOf(steps[0], steps[1], "p1").step, { view: steps[1], units }).id, "f9");
-  assert.equal(actorOf({ ...step, lines: [{ ...step.lines[0], movement: undefined }], summary: ["部署 重装兵 ×1 到北门"] }, { view: steps[0], units }), undefined);
+  assert.equal(actorOf({ ...step, lines: [{ ...step.lines[0], movement: undefined }], from: [{ text: "部署 重装兵 ×1 到北门" }] }, { view: steps[0], units }), undefined);
 });
