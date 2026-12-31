@@ -56,7 +56,7 @@ test("等对方选时写明在等哪枚棋子的哪个能力", () => {
 });
 
 test("重掷那一行先写来源，再写请选择", () => {
-  const options = [{ id: "0", label: "第 1 颗，红骰" }, { id: "1", label: "第 2 颗，红骰" }, { id: "pass", label: "结束重掷" }];
+  const options = [{ id: "0", label: "第 1 颗，红骰" }, { id: "1", label: "第 2 颗，红骰" }, { id: "finish", label: "结束重掷" }];
   const row = (source) => {
     const ask = asking({ id: "c", kind: "effect", prompt: "请选择要重掷的攻击骰", optionCount: 3, options, source }, roll, names, view, name);
     assert.deepEqual([...ask.reroll.keys()], [0, 1]);
