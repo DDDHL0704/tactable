@@ -25,7 +25,7 @@ internal static partial class EffectRuntime
 
     private sealed record ResultDependency(bool ReadsTotal);
 
-    internal static bool MayChangeSurgeResult(RuleBatchContext rules, bool dodged, bool hasPierce)
+    internal static bool MayChangeSurgeResult(RuleBatchContext rules, bool dodged, bool hasPierce, bool previewOrder = false)
     {
         var board = rules.Board;
         var room = rules.Room;
@@ -34,7 +34,25 @@ internal static partial class EffectRuntime
         foreach (var timing in Later.Append(RuleTiming.AttackAfter))
         foreach (var (effect, _) in EffectsAt(room.Package, timing))
         {
-            if (timing is RuleTiming.AttackDamage or RuleTiming.AttackAfter)
+            // 排单时已逐项检查所购能力。未购买的电能力不会响应本次付款。
+            if (previewOrder && (effect.Cost?.Type == "surge"
+                || effect.Source.SecretAgenda && board.Story is null
+                || effect.Source.CommandResponse is not null && room.Mode != "skirmish"))
+                continue;
+            if (previewOrder && timing is RuleTiming.AttackResolve or RuleTiming.DefenseResolve
+                && effect is { Mode: not "activated", Cost: null, Choices: null or [],
+                    Source: { CommandResponse: null, SecretAgenda: false } }
+                && effect.Operations.All(op => op.Type is "modifyRoll" or "pierce" or "reducePierce"
+                    or "requireAttackAccuracy" or "forceAttackMiss"))
+                continue; // 这些确定修正已由骰卡预计处理。
+            if (previewOrder && timing == RuleTiming.AttackDamage)
+            {
+                // 伤害替代和付费响应可能改变实伤，即使效果没有读取余电。
+                if (effect.Cost is null && effect.Choices is not { Length: > 0 }
+                    && effect.Operations.All(op => op.Type is "recover" or "applyCondition"))
+                    continue;
+            }
+            else if (timing is RuleTiming.AttackDamage or RuleTiming.AttackAfter)
             {
                 if (!ResultRefs.GetValue(effect, static e => new(ReadsTotal(JsonSerializer.SerializeToElement(
                     new { e.Conditions, e.Operations, e.Choices, e.Target })))).ReadsTotal)
