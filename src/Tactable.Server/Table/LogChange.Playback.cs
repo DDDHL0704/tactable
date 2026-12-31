@@ -45,11 +45,13 @@ public sealed partial record LogChange
     private LogChange ForViewer(string? seat)
     {
         // 公开项可复用。按席重排只替换本席数组中的记录，不修改原记录。
-        if (Audience is null && DestinationAudience is null)
+        if (Audience is null && DestinationAudience is null && SourceAudience is null)
             return this;
         return this with
         {
             Audience = null,
+            SourceLabel = StoryVisibility.Allows(SourceAudience, seat) ? SourceLabel : null,
+            SourceAudience = null,
             Destination = StoryVisibility.Allows(DestinationAudience, seat) ? Destination : null,
             DestinationAudience = null
         };
