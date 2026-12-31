@@ -367,10 +367,13 @@ public sealed class InstanceMarkerTests
         await using var returning = new TableSession(app, red.PlayerId);
         var current = await returning.Connect(room, "红方", token);
         Assert.Equal(paused, Assert.Single(current.Action.Suspended!));
+        var moved = await returning.Apply(new { type = "action.move" }, token);
         var resumed = await returning.Apply(new { type = "activation.end" }, token);
         Assert.Null(resumed.Action.Suspended);
-        Assert.Contains(resumed.Log.SelectMany(l => l.Changes ?? []),
+        var resume = Assert.Single(resumed.Log.SelectMany(l => l.Changes ?? []),
             c => c.Event == "resume" && c.From?.GroupId == companion.Id && c.To?.GroupId == host.Id);
+        Assert.Equal(moved.Activation!.ActionsLeft, resume.From!.ActionsLeft);
+        Assert.Equal(moved.Action.MovementPoints, resume.From.MovementPoints);
         Assert.Equal(host.Id, resumed.Activation!.GroupId);
         Assert.Equal(second, resumed.Activation.FigureId);
         Assert.Equal(host.FigureIds[..1], resumed.Activation.DoneFigureIds);

@@ -47,7 +47,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
     internal string? PublicSource => Source?.For(null) is { } source ? source.Ability ?? source.Label : null;
 
     private bool Unrestricted => ActionKind is "general" or "additional";
-    private bool UsesActionWindow => Unrestricted || ActionKind is "moveAttackSpecial" or "attackSpecial";
+    internal bool UsesActionWindow => Unrestricted || ActionKind is "moveAttackSpecial" or "attackSpecial";
 
     private FigureView? FindFigure(RuleBatchContext rules) =>
         rules.Board.Figures.Find(figure => figure.Id == FigureId && !figure.IsWithdrawn && StatusDeployment.IsOnMap(figure));
@@ -291,8 +291,6 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
                 borrowedWeapons: BorrowedWeapons);
             return;
         }
-        if (!UsesActionWindow)
-            rules.StartInsertedTurn(figure, this);
         var triggerKey = $"inserted-action:{RoomState.NewId()}";
         var trigger = ActionEvent(figure, "attack");
         var inputData = new Dictionary<string, object?> { ["attackerFigureId"] = figure.Id };

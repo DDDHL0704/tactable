@@ -579,7 +579,7 @@ internal sealed partial class RuleBatchContext
         var frame = stack[^1];
         batch.SuspendedAttacks = stack.Length == 1 ? null : stack[..^1];
         batch.Queue = [.. frame.Queue];
-        ReturnTurn(frame.Actor);
+        ReturnTurn(frame.Actor is { } attackTurn ? attackTurn with { ActionsLeft = 0 } : null);
         Seat = frame.OuterSeat;
         Board.Attack = Story?.IsEnded == true && frame.OuterAttack?.Completion is null ? null : frame.OuterAttack;
         if (Story?.IsEnded != true)
@@ -700,8 +700,11 @@ internal sealed partial class RuleBatchContext
         if (EnqueueAfterAction())
             return true;
 
+        // 恢复会覆盖内层余额。旧档缺接手记录时不补交还。
+        var ending = action.PreviousActivation.Acting is { } actor
+            ? TurnView.Of(Board.Activation, Board.ActionState, actor.SourceLabel) : null;
         InsertedAction.RestoreAction(Board, action.PreviousActivation, Story?.IsEnded == true);
-        ReturnTurn(action.PreviousActivation.Acting);
+        ReturnTurn(ending);
         batch.GeneralAction = action.Parent;
         batch.InsertedActions.AddRange(action.FollowingActions);
         batch.AfterInsertedActions = action.FollowingEffects?.ToList();

@@ -19,8 +19,9 @@ internal sealed partial class RuleBatchContext
     {
         if (batch.InsertedActor is not { } actor)
             return;
+        // 单次机会没有独立激活。执行完或宣告失效后，剩余机会和专用移动点都不保留。
         batch.InsertedActor = null;
-        ReturnTurn(actor);
+        ReturnTurn(actor with { ActionsLeft = 0, MovementPoints = 0 });
     }
 
     internal static TurnView? CurrentInsert(RuleBatch? pending) =>

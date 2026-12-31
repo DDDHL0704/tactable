@@ -152,7 +152,11 @@ internal sealed partial class RoomService
                 {
                     (agenda, text) = UseAgenda(room, board, seat, client.PlayerId, input);
                     if (agenda.Action == "reveal")
+                    {
                         kind = "agenda.reveal";
+                        // 手动公开独占一个批次，不经过效果队列。
+                        changes = [LogChange.Reveal(agenda.Card.CardDefId, "stay") with { Order = 1 }];
+                    }
                 }
                 else
                 {

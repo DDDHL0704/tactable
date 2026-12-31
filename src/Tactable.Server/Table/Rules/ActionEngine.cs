@@ -740,12 +740,15 @@ internal static class ActionEngine
         var stay = board.ActionState.EndRemaining;
         if (board.ActionState.InsertedGroup is { } inserted && inserted.GroupId == active.GroupId)
             rules.RecordTurn("end", TurnView.Of(active, board.ActionState, inserted.SourceLabel), null);
+        var suspended = board.ActionState.SuspendedActivation;
+        if (suspended?.Acting is { } actor)
+            suspended = suspended with { Acting = TurnView.Of(active, board.ActionState, actor.SourceLabel) };
         board.Activation = null;
         board.ActionState = new()
         {
             EndingSeat = active.Seat,
             UsedCompanionLimits = board.ActionState.UsedCompanionLimits,
-            SuspendedActivation = board.ActionState.SuspendedActivation
+            SuspendedActivation = suspended
         };
         if (active.FigureId is not null)
             EnqueueActivation(rules, RuleTiming.ActivationEnd, active, hasAttacked);

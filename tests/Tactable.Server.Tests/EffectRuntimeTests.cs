@@ -8530,6 +8530,13 @@ public sealed partial class EffectRuntimeTests
             Assert.Equal(round + 1, view.Figures.Single(item => item.Id == mover).X);
             Assert.Equal(round + 2, view.Figures.Single(item => item.Id == other).X);
         }
+        var endings = view.Log.SelectMany(line => line.Changes ?? []).Where(change => change.Event == "end").ToArray();
+        Assert.Equal(2, endings.Length);
+        Assert.All(endings, change =>
+        {
+            Assert.Equal(0, change.From!.ActionsLeft);
+            Assert.Equal(0, change.From.MovementPoints);
+        });
         Assert.Equal(pointsOnly ? 0 : 2, view.Trackers.Single(t => t.Id == "vp-p1").Value);
         Assert.Null(view.Action.Choice);
         var undone = await red.Apply(new { type = "undo" }, token);
@@ -11538,6 +11545,9 @@ public sealed partial class EffectRuntimeTests
         else
         {
             Assert.Equal(new[] { "additional", "resume" }, turns.Select(c => c.Event));
+            Assert.Equal(1, turns.First().To!.ActionsLeft);
+            Assert.Equal(0, turns.Last().From!.ActionsLeft);
+            Assert.Equal(left, turns.Last().To!.ActionsLeft);
             Assert.All(turns, c => Assert.Equal(figureId, c.To!.FigureId));
         }
         var undone = await red.Apply(new { type = "undo" }, token);
@@ -16842,6 +16852,7 @@ public sealed partial class EffectRuntimeTests
     [Theory]
     [InlineData("direct")]
     [InlineData("inserted")]
+    [InlineData("inserted-cancel")]
     [InlineData("extra")]
     [InlineData("cancel")]
     [InlineData("cancel-first")]
@@ -16852,6 +16863,7 @@ public sealed partial class EffectRuntimeTests
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         const string first = "p1-card-01", second = "p1-card-02";
+        var inserted = mode is "inserted" or "inserted-cancel";
         var effects = new List<EffectDef>();
         foreach (var (card, condition, operation) in new[]
         {
@@ -16870,8 +16882,8 @@ public sealed partial class EffectRuntimeTests
             effects.Add(Effect("sight-" + card, "condition", condition, RuleTiming.AttackTargetCheck, operation)
                 with { Mode = "passive" });
         }
-        if (mode is "inserted" or "extra")
-            effects.Add(Effect("order", "unit", Unit, RuleTiming.ActivationStart, mode == "inserted"
+        if (inserted || mode == "extra")
+            effects.Add(Effect("order", "unit", Unit, RuleTiming.ActivationStart, inserted
                 ? """{"type":"insertAction","actionKind":"attack","target":{"kind":"self"}}"""
                 : """{"type":"extraAttack","attacker":{"kind":"self"},"weapon":"ranged"}""") with
             {
@@ -16898,7 +16910,7 @@ public sealed partial class EffectRuntimeTests
         var actor = await Place(red, "p1", 1, 0, token);
         await Place(red, "p1", 2, 0, token);
         var target = await Place(blue, "p2", 5, 2, token);
-        if (mode is "cancel" or "cancel-first")
+        if (mode is "cancel" or "cancel-first" or "inserted-cancel")
             await blue.Apply(new { type = "card.add", defId = "p2-card-02", zoneId = "p2-hand" }, token);
         await red.Apply(new { type = "card.add", defId = first, zoneId = "p1-hand" }, token);
         var added = await red.Apply(new { type = "card.add", defId = second, zoneId = "p1-hand" }, token);
@@ -16909,15 +16921,40 @@ public sealed partial class EffectRuntimeTests
             plays = ids.Select(cardId => new { cardId, figureId = actor.FigureIds[0] }).ToArray() };
         Assert.False((await red.Do(Play(a, b), token)).Ok);
         var view = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
-        if (mode is "inserted" or "extra")
+        if (inserted || mode == "extra")
         {
-            if (mode == "inserted")
+            if (inserted)
+            {
+                Assert.Null(view.Action.InsertedActor);
                 view = await red.Apply(Choose(view, "attack"), token);
+                var temporary = Assert.IsType<TurnView>(view.Action.InsertedActor);
+                Assert.Equal(actor.FigureIds[0], temporary.FigureId);
+                Assert.Null(temporary.ActivationId);
+                Assert.Equal(view.Activation!.Id, Assert.Single(view.Action.Suspended!).ActivationId);
+                Assert.Equal("insert", Assert.Single(view.Log.SelectMany(l => l.Changes ?? []),
+                    c => c.Kind == "actionTurn").Event);
+            }
             view = await red.Apply(Choose(view, b), token);
             Assert.Equal(a, Assert.Single(view.Action.Choice!.Options!).Id);
             await using var observer = new TableSession(app);
-            Assert.Equal(0, (await observer.Connect(room, "旁观", token)).Action.Choice!.OptionCount);
+            var rejoined = await observer.Connect(room, "旁观", token);
+            Assert.Equal(0, rejoined.Action.Choice!.OptionCount);
+            Assert.Equal(view.Action.InsertedActor, rejoined.Action.InsertedActor);
+            Assert.Equal(view.Action.Suspended, rejoined.Action.Suspended);
             view = await red.Apply(Choose(view, a), token);
+            if (mode == "inserted-cancel")
+            {
+                var ask = await blue.View(v => v.Action.Choice?.Options?.Any(o => o.Id == "@skip") == true, token);
+                view = await blue.Apply(Choose(ask, ask.Action.Choice!.Options!.Single(o => o.Id != "@skip").Id), token);
+                Assert.Empty(view.Rolls);
+                Assert.Null(view.Action.Choice);
+            }
+            Assert.Null(view.Action.InsertedActor);
+            Assert.Null(view.Action.Suspended);
+            var turns = view.Log.SelectMany(l => l.Changes ?? []).Where(c => c.Kind == "actionTurn").OrderBy(c => c.Order);
+            Assert.Equal(new[] { inserted ? "insert" : "additional", "resume" }, turns.Select(c => c.Event));
+            Assert.Equal(0, turns.Last().From!.ActionsLeft);
+            Assert.Equal(2, turns.Last().To!.ActionsLeft);
         }
         else
         {
@@ -16947,10 +16984,10 @@ public sealed partial class EffectRuntimeTests
             }
             Assert.Equal(mode is "cancel" or "cancel-first" ? 2 : 1, view.Action.ActionsLeft);
         }
-        if (mode is not ("cancel" or "cancel-first"))
+        if (mode is not ("cancel" or "cancel-first" or "inserted-cancel"))
             Assert.Equal(target.FigureIds[0], Assert.Single(view.Rolls).TargetFigureId);
         Assert.Empty(view.Figures.Single(f => f.Id == actor.FigureIds[0]).Conditions);
-        Assert.Equal(mode == "cancel-first" ? 1 : 2, view.Zones.Single(z => z.Id == "p1-discard").Cards.Length);
+        Assert.Equal(mode is "cancel-first" or "inserted-cancel" ? 1 : 2, view.Zones.Single(z => z.Id == "p1-discard").Cards.Length);
     }
 
     [Theory]
