@@ -169,7 +169,9 @@ public sealed class StoryActivationControlTests
             {
                 Assert.Null(first.Action.Choice);
                 Assert.Contains(first.Figures, f => f is { UnitDefId: "p2-unit-2", X: 5, Y: 4 });
-                Assert.Single(first.Log, e => e.Text.StartsWith("部署英雄 ") && e.Text.Contains("第 5 行第 6 列"));
+                var report = Assert.Single(first.Log, e => e.Text.StartsWith("部署英雄 ") && e.Text.Contains("第 5 行第 6 列"));
+                var label = first.Groups.Single(g => g.UnitDefId == "p2-unit-2").Label;
+                Assert.Equal($"部署 {label} ×1，从入口进场", report.Summary);
             }
             await officer.Join(room, "守卫", "p1", token);
             sourceId = first.Groups.Single(group => group.Label == "巡线员").Id;

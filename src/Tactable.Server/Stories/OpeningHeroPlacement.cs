@@ -79,7 +79,8 @@ internal static class OpeningHeroPlacement
             rules.Board.Figures[index] = figure with { X = cell.X, Y = cell.Y };
             BoardActions.DeploymentPush(rules, figure);
             rules.Note(new("deploy", figure.Id));
-            rules.Log("deploy", $"部署英雄 {group.Label}，落在{CellLabel.For(cell.X, cell.Y)}。", changes: rules.TakePlacements());
+            rules.Log("deploy", $"部署英雄 {group.Label}，落在{CellLabel.For(cell.X, cell.Y)}。",
+                changes: rules.TakePlacements(), summary: LogLocation.DeploymentSummary(group.Label, 1));
         }
         return [.. remaining];
     }
@@ -157,9 +158,10 @@ internal static class OpeningHeroPlacement
                 && r.Cells.Any(c => deployment.Origins.Contains(new(c[0], c[1])))).ToArray();
         var point = points.FirstOrDefault(r => r.Cells.Any(c => selected.Contains(new(c[0], c[1]))))
             ?? (points.Length == 1 ? points[0] : null);
-        var origin = point is not null ? $"从{LogLocation.PointName(point)}进场，"
-            : EntranceTokens(rules).Length > 0 ? "从入口进场，" : "";
-        rules.Log("deploy", $"部署英雄 {group.Label}，{origin}落在{LogLocation.Cells(selected)}。", changes: rules.TakePlacements());
+        var pointName = point is not null ? LogLocation.PointName(point) : EntranceTokens(rules).Length > 0 ? "入口" : null;
+        var origin = pointName is null ? "" : $"从{pointName}进场，";
+        rules.Log("deploy", $"部署英雄 {group.Label}，{origin}落在{LogLocation.Cells(selected)}。",
+            changes: rules.TakePlacements(), summary: LogLocation.DeploymentSummary(group.Label, selected.Length, pointName));
         OfferNext(rules, placement.RemainingGroupIds);
     }
 

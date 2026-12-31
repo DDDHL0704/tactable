@@ -243,22 +243,30 @@ internal sealed partial class StoryEngine
     }
 
     // 公开实际落格，指挥官方的专属起点只写进本席战报。
-    private static StoryLog DeploymentReport(string names, StoryRegion? point, IEnumerable<Cell> cells, LogChange[] changes)
+    private static StoryLog DeploymentReport(string names, (string Label, int Count)[] groups,
+        StoryRegion? point, IEnumerable<Cell> cells, LogChange[] changes)
     {
+        string Summary(string? origin) => string.Join("。", groups.Select(group =>
+            LogLocation.DeploymentSummary(group.Label, group.Count, origin)));
+        var origin = point is null ? null : LogLocation.PointName(point);
         var location = $"落在{LogLocation.Cells(cells)}";
         var text = $"部署 {names}，{location}";
-        var named = point is null ? text : $"部署 {names}，从{LogLocation.PointName(point)}进场，{location}";
+        var named = origin is null ? text : $"部署 {names}，从{origin}进场，{location}";
         return point?.PrivateLocation == true
-            ? new("deploy", text, Changes: changes) { CommanderText = named }
-            : new("deploy", named, Changes: changes);
+            ? new("deploy", text, Changes: changes, Summary: Summary(null))
+                { CommanderText = named, CommanderSummary = Summary(origin) }
+            : new("deploy", named, Changes: changes, Summary: Summary(origin));
     }
 
     private static StoryLog CombineDeployments(string type, StoryLog[] entries) =>
         new(type, string.Join("。", entries.Select(entry => entry.Text)),
-            Changes: entries.SelectMany(entry => entry.Changes ?? []).ToArray())
+            Changes: entries.SelectMany(entry => entry.Changes ?? []).ToArray(),
+            Summary: string.Join("。", entries.Select(entry => entry.Summary)))
         {
             CommanderText = entries.Any(entry => entry.CommanderText is not null)
-                ? string.Join("。", entries.Select(entry => entry.CommanderText ?? entry.Text)) : null
+                ? string.Join("。", entries.Select(entry => entry.CommanderText ?? entry.Text)) : null,
+            CommanderSummary = entries.Any(entry => entry.CommanderSummary is not null)
+                ? string.Join("。", entries.Select(entry => entry.CommanderSummary ?? entry.Summary)) : null
         };
 
     private StoryLog? Deploy(string reference, string? regionId = null, int[][]? cells = null,
@@ -384,7 +392,7 @@ internal sealed partial class StoryEngine
         group = FinishDeployment(group, !wasDeployed);
         if (!wasDeployed && batch is not null)
             GroupAttachments.Deployed(batch, group);
-        return DeploymentReport($"{group.Label} ×{placements.Count}", point,
+        return DeploymentReport($"{group.Label} ×{placements.Count}", [(group.Label, placements.Count)], point,
             placements.Select(f => new Cell(f.X!.Value, f.Y!.Value)),
             placements.Select(f => new LogChange(wasDeployed ? "reinforce" : "deploy", f.Id)).ToArray());
 

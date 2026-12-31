@@ -139,4 +139,7 @@ internal sealed record StoryLog(string Type, string Text, string? Audience = nul
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CommanderText { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CommanderSummary { get; init; }
 }

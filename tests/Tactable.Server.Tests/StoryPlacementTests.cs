@@ -409,7 +409,21 @@ public sealed class StoryPlacementTests
         Assert.Equal(new[] { "0,1", "1,1" }, third.Action.Choice!.Options!.Select(option => option.Id));
         var placed = await guard.Apply(Resolve(third, "0,1"), token);
         Assert.Null(placed.Action.Choice);
-        Assert.Contains(placed.Log, line => line.Text.Contains("从红色部署点进场，落在第 1 行第 1 列、第 1 行第 2 列、第 2 行第 1 列"));
+        const string cells = "落在第 1 行第 1 列、第 1 行第 2 列、第 2 行第 1 列";
+        var report = Assert.Single(placed.Log, line => line.Text.Contains(cells));
+        var label = Assert.Single(placed.Groups, g => g.Owner == "p1").Label;
+        Assert.Contains("从红色部署点进场，" + cells, report.Text);
+        Assert.Equal($"部署 {label} ×3，从红色部署点进场", report.Summary);
+        Assert.Null(report.CommanderSummary);
+        foreach (var session in new[] { hero, observer })
+        {
+            var view = await session.View(v => v.Seq == placed.Seq && v.Action.Choice is null, token);
+            var visible = Assert.Single(view.Log, line => line.Text.Contains(cells));
+            Assert.Equal($"部署 {label} ×3", visible.Summary);
+            Assert.DoesNotContain("红色部署点", visible.Text);
+            Assert.Null(visible.CommanderSummary);
+            Assert.Null(visible.CommanderText);
+        }
         Assert.Equal(new (int?, int?)[] { (0, 0), (1, 0), (0, 1) },
             placed.Figures.Where(figure => figure.Owner == "p1").Select(figure => (figure.X, figure.Y)));
         Assert.Equal(status.Trackers.Single(item => item.Id == "threat").Value,
@@ -576,6 +590,7 @@ public sealed class StoryPlacementTests
         Assert.Equal(new[] { "9,1", "10,1", "10,1:turn" }, restored.Action.Choice!.Options!.Select(option => option.Id));
         var placed = await rejoined.Apply(Resolve(restored, "10,1:turn"), token);
         var report = Assert.Single(placed.Log, line => line.Text.Contains("从东门进场"));
+        Assert.Equal($"部署 {placed.Groups.Single(g => g.Owner == "p1").Label} ×2，从东门进场", report.Summary);
         Assert.Contains("第 1 行第 11 列、第 2 行第 11 列", report.Text);
         Assert.DoesNotContain("货场", report.Text);
         await using var viewer = new TableSession(restarted, heroId);

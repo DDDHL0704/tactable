@@ -461,6 +461,8 @@ internal sealed partial class StoryEngine
         var reports = figures.Zip(selected)
             .GroupBy(pair => groupOrigins?.GetValueOrDefault(pair.First.GroupId) ?? selectedOrigin)
             .Select(group => DeploymentReport(Names(group.Select(pair => pair.First)),
+                group.GroupBy(pair => pair.First.GroupId)
+                    .Select(unit => (board.Groups.Single(g => g.Id == unit.Key).Label, unit.Count())).ToArray(),
                 DeploymentPoint(action.Placement!, group.Key, group.First().Second), group.Select(pair => pair.Second),
                 group.Select(pair => new LogChange(newlyDeployed.Contains(pair.First.GroupId) ? "deploy" : "reinforce",
                     pair.First.Id)).ToArray())).ToArray();

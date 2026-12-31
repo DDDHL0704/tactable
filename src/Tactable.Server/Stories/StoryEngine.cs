@@ -281,6 +281,7 @@ internal sealed partial class StoryEngine
         {
             Audience = entry.Audience,
             CommanderText = entry.CommanderText,
+            CommanderSummary = entry.CommanderSummary,
             Summary = entry.Summary,
             ResultOrder = entry.ResultOrder,
             Kind = entry.Kind,

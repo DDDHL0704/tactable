@@ -106,11 +106,14 @@ internal static class StoryVisibility
             var roll = entry.RollId is { } id && visibleRolls.Contains(id) ? id : null;
             var movement = entry.Movement is { } move && CanSeeFigure(room.Board, move.FigureId, seat) ? move : null;
             var changes = LogChange.ForSeat(entry.Changes, seat);
+            if (seat == "p1" && entry.CommanderSummary is { } privateSummary)
+                entry = entry with { Summary = privateSummary };
             var summary = BattleReport.ForSeat(entry, changes, movement, reported);
             return entry with
             {
                 Text = seat == "p1" ? entry.CommanderText ?? entry.Text : entry.Text,
                 CommanderText = null,
+                CommanderSummary = null,
                 Audience = null,
                 Changes = changes,
                 Summary = summary,

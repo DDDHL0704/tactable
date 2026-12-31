@@ -1008,6 +1008,10 @@ public sealed class StoryDeploymentTests
             reason = "演练登船" }, token);
         Assert.Contains(deployed.Story!.Events, item => item.Id == "deploy-guard");
         Assert.DoesNotContain(deployed.Story.Events, item => item.Id == "empty-depot");
+        var report = Assert.Single(deployed.Log, line => line.Text.Contains("从仓库进场"));
+        Assert.Equal($"部署 {groups[0].Label} ×1，从仓库进场。部署 {groups[1].Label} ×1，从仓库进场", report.Summary);
+        Assert.Contains("落在第 1 行第 2 列", report.Text);
+        Assert.Contains("落在第 1 行第 3 列", report.Text);
         Assert.Equal(new[] { 1, 2 }, deployed.Figures.Where(figure => figure.Owner == "p1")
             .Select(figure => figure.X!.Value));
     }
@@ -1094,12 +1098,16 @@ public sealed class StoryDeploymentTests
         Assert.Contains("east", placed.Story!.ActiveRegions!);
         Assert.Equal(new[] { 8, 9, perGroup ? 2 : 10 }, placed.Figures.Where(figure =>
             figure.GroupId == scoutGroup.Id || figure.GroupId == techGroup.Id).Select(figure => figure.X!.Value));
-        var report = Assert.Single(placed.Log, e => e.Text.Contains("从东门进场")).Text;
-        Assert.Contains("从东门进场，落在第 1 行第 9 列、第 1 行第 10 列", report);
-        Assert.Equal(perGroup, report.Contains("从西门进场，落在第 1 行第 3 列"));
+        var report = Assert.Single(placed.Log, e => e.Text.Contains("从东门进场"));
+        Assert.Contains("从东门进场，落在第 1 行第 9 列、第 1 行第 10 列", report.Text);
+        Assert.Equal(perGroup, report.Text.Contains("从西门进场，落在第 1 行第 3 列"));
+        var secondPoint = perGroup ? "西门" : "东门";
+        Assert.Equal($"部署 {scoutGroup.Label} ×2，从东门进场。部署 {techGroup.Label} ×1，从{secondPoint}进场", report.Summary);
         Assert.All(placed.Figures.Where(figure => figure.GroupId == backup.Id), figure => Assert.Null(figure.X));
 
         var visible = await hero.View(view => view.Seq == placed.Seq && view.Groups.Any(group => group.Id == scoutGroup.Id), token);
+        var publicReport = Assert.Single(visible.Log, e => e.Text.Contains("落在第 1 行第 9 列"));
+        Assert.Equal($"部署 {scoutGroup.Label} ×2。部署 {techGroup.Label} ×1", publicReport.Summary);
         Assert.DoesNotContain(visible.Groups, group => group.Id == backup.Id);
         var actor = visible.Figures.First(figure => figure.Owner == "p2");
         await hero.Apply(new { type = "figure.move", figureId = actor.Id, x = 7, y = 1, reason = "检查货物" }, token);

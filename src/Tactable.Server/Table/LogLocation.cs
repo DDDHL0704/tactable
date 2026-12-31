@@ -12,6 +12,9 @@ internal static class LogLocation
     public static string Cells(IEnumerable<Cell> cells) =>
         string.Join("、", cells.Select(cell => CellLabel.For(cell.X, cell.Y)));
 
+    public static string DeploymentSummary(string label, int count, string? point = null) =>
+        $"部署 {label} ×{count}" + (point is null ? "" : $"，从{point}进场");
+
     public static string PointName(StoryRegion point)
     {
         if (!string.IsNullOrWhiteSpace(point.NameZh))
