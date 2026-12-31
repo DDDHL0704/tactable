@@ -83,7 +83,7 @@ test("走到一半停下来等人选：先走到停的那一格，选完接着�
   // 半路上那一枪，先看打的结果再接着走。
   const shot = { id: "r9", kind: "attack", automatic: true, seq, seat: "p1", dice: [], applied: false };
   const aimed = { ...second, rolls: [...second.rolls, shot] };
-  const done = go(aimed, 4, undefined, [line(seq, "移动", { order: 1, movement: route(4) }), line(seq, "没打中", { order: 5, rollId: "r9" })], { rolls: [...second.rolls, { ...shot, applied: true }] });
+  const done = go(aimed, 4, undefined, [line(seq, "没打中", { order: 5, rollId: "r9" }), line(seq, "移动", { order: 1, movement: route(4) })], { rolls: [...second.rolls, { ...shot, applied: true }] });
   const [result, ...rest] = partsOf(aimed, done);
   assert.deepEqual([result.figures.find((g) => g.id === f.id).x, result.log.at(-1).text, rest], [f.x + 3, "没打中", [done]]);
   assert.deepEqual([cues(aimed, result), cues(result, done)], [[], ["3-4"]]);
