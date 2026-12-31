@@ -2010,8 +2010,9 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
               ? {
                   beat: foeBeat,
                   figures: drawn.figures,
-                  told: recapOn,
-                  wait: stageOn || storyOn || briefOpen,
+                  told: recapOn || Boolean(follow?.motion && confirming),
+                  // 新的演法里还有几步在演、在排队时也等着，不压在正在走的棋子上。
+                  wait: stageOn || storyOn || briefOpen || Boolean(follow?.motion && (playing || follow.behind)),
                   doing: { prompt: promptText, step: regionStep(interactOption), short: myActor ? fillable(view) : undefined, walk: Boolean(walkCells?.length), peek: Boolean(ahead?.length), hit: inRange.length > 0 },
                   over:
                     settled && live.campaignId ? (
@@ -2861,7 +2862,7 @@ function StatusHud({
   manual: boolean;
   onManual: (open: boolean) => void;
   /** 指挥舱：同一套判断，摆成顶上一句话加底下的底座。over 是打完以后底座上该按的那个键，beat 是对方刚做的一步。 */
-  desk?: { beat: ReactNode; /** 演到这一刻的棋子（useHeld）。 */ figures: Figure[]; /** 换人的牌：回合横幅说过了就不亮，战斗和剧情收了再亮。 */ told: boolean; wait: boolean; doing: Omit<Doing, "figure" | "actionsLeft">; over: ReactNode };
+  desk?: { beat: ReactNode; /** 演到这一刻的棋子（useHeld）。 */ figures: Figure[]; /** 换人的牌：回合横幅、确认面板说过了就不亮，战斗和剧情收了再亮。 */ told: boolean; wait: boolean; doing: Omit<Doing, "figure" | "actionsLeft">; over: ReactNode };
 }) {
   const hudRef = useHudBottom(onHudBottom, onHudBase);
   const firstRound = useRef(view.round);
