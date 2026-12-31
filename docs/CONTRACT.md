@@ -1378,6 +1378,7 @@ type ActionContext = {
   waitingFor: Seat | null;
   deploymentWindowSeat?: Seat | null;
   choice?: ChoiceView | null;
+  pendingMovement?: Movement;
   notices?: { id: string; text: string }[];
 };
 type MovementCost = { cost: number; difficultExtra: number; enemyExtra: number };
@@ -1448,6 +1449,10 @@ type Roll = {
 自动攻击和手动攻击在掷骰时把目标显示名记入 `rolls[].targetLabel`，按原有可见范围返回整条记录。暗面标记只写“暗面标记”。棋子或物件占多个不同格时，`targetMultiCell` 为 true，即使当时只有一格可以瞄准。门占边，省略该字段。目标移除或读档后仍保留这些信息和瞄准格 `targetCell`。旧记录可缺这两个字段，前端沿用原有显示逻辑。
 
 检定记录的 `test.rolled` 是骰面取得的成功数。固定检定的 `dice` 为空，`test.rolled` 为 0，固定成功数放在 `test.automaticSuccesses`，包括 0。互动检定的 `test.priorRetained` 是本次计入的上次累计，`test.successModifier` 是效果修正的净值，可正可负。结算后的 `test.total` 按 `max(0, max(0, rolled + automaticSuccesses - penalty) + priorRetained + successModifier)` 计算。公式中缺省的数值按 0 计算。`test.retained` 是本次失败后留给下次的累计。通过或规则关闭累计时为 0。旧记录可能缺少这两个新增字段，显示旧记录时以保存的 `total` 为准。
+
+移动途中停下等人选择时，`action.pendingMovement` 给出从起点到当前位置的累计路线，形状同战报的 `movement`。每次停下都包含之前走过的格子和已花的点数，不含下一格。尚未迈步、已结束、撤销回移动前，或本席看不到起点或棋子时省略。等待席不需要看到待选内容也能看到公开路线。这份提示不另记战报，不重复扣点。
+
+按 `viewOrder` 收更新。同一 `seq`、同一 `figureId` 和 `mode` 下，若已演的路线是新路线的开头（逐步比较 x、y、w、h），只演新增的步子。走完时同样对照该步新出现的战报 `movement`，它仍是完整路线。撤销或换步清掉旧进度。首次打开或重连从当前棋子位置开始，把收到的已走部分视作已演。
 
 同一 `batchId` 内，把每个 `changes[].order` 和带 `movement` 或 `rollId` 的条目自身的 `order` 放在一起，按升序播放。按发生时刻取号，续答沿用同一批，路线从迈出第一步算起。掷骰、主目标扣血和攻击结论可以指向同一张骰卡，按 `rollId` 识别同一次掷骰。每次投影先过滤，再把本席可见的序号从 1 连续排起。序号只用于这份视图内排序，旧记录缺号时沿用战报顺序。
 

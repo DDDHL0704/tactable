@@ -37,6 +37,21 @@ public sealed record MovementView(string FigureId, string Mode, MovementStep[] P
         return new(figure.Id, push ? "push" : "move", steps, cost, difficult, enemy);
     }
 
+    // 插入移动和推动把完整路线与剩余步数存在续走里。费用也只算走过的部分。
+    internal MovementView? Walked(RoomState room, int remaining)
+    {
+        var length = Path.Length - remaining;
+        if (length <= 1 || room.Board.Figures.Find(f => f.Id == FigureId) is not { } mover)
+            return null;
+        if (Cost == 0)
+            return this with { Path = Path[..length] };
+        var start = Path[0];
+        var from = mover with { X = start.X, Y = start.Y, W = start.W, H = start.H };
+        var steps = Path[1..length].Select(s => new MovementFootprint(new(s.X!.Value, s.Y!.Value), s.W, s.H)).ToArray();
+        return Travel(from, steps.Select(s => s.Cell).ToArray(), steps, Mode == "push",
+            ActionEngine.Movement(room, room.Board, from));
+    }
+
     internal static MovementStep Step(MovementFootprint footprint) =>
         new(footprint.Cell.X, footprint.Cell.Y, footprint.W, footprint.H);
 
