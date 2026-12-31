@@ -14,7 +14,7 @@ const vite = await createServer({
 });
 after(() => vite.close());
 const { doorActor, fillable, regionShort, regionStep, shortText, soleInteraction, tokenUse } = await vite.ssrLoadModule("/src/table/activation.ts");
-const { optionFace, placed } = await vite.ssrLoadModule("/src/table/choiceText.ts");
+const { optionFace, placed, regionLabel, tileCellsOf, tileName } = await vite.ssrLoadModule("/src/table/choiceText.ts");
 const { errorText } = await vite.ssrLoadModule("/src/table/errorText.ts");
 const { roomEntry } = await vite.ssrLoadModule("/src/campaign/activeChoices.ts");
 
@@ -73,7 +73,10 @@ test("“互动”只有一个目标时写会做什么", () => {
 
 test("走到撤离口还差那 1 点移动：服务器列了才说，说清花几点", () => {
   const at = (o) => regionStep(interact({ targetIds: ["r"], targetRegions: [{ id: "r" }], targetLabels: { r: "撤离（1 移动点）" }, ...o }));
-  assert.equal(at(), "再花 1 点移动撤离，按“互动”");
+  assert.equal(at(), "按“互动”撤离，花 1 移动点");
+  // 服务器分开给了就照它，免费的不用说。
+  const now = (movementPointCost) => at({ targetRegions: [{ id: "r", actionLabel: "登船", movementPointCost }], targetLabels: {} });
+  assert.deepEqual([now(2), now(0), now(undefined)], ["按“互动”登船，花 2 移动点", null, null]);
   // 移动点不够时服务器不列；花行动的区域互动不是差这一步。
   assert.equal(at({ enabled: false }), null);
   assert.equal(at({ targetLabels: { r: "搜查货舱" } }), null);
@@ -144,4 +147,25 @@ test("选带哪组盟友时画它的部署卡，编号本来就是牌的照旧",
   assert.equal(optionFace("c-form", cards, units)?.id, "c-form");
   assert.equal(optionFace("unit:plain", cards, units), undefined);
   assert.equal(optionFace("skip", cards, units), undefined);
+});
+
+test("区域互动一项一个价：没写进名字的补上，0 点写不花，没给的照原文", () => {
+  const at = (label, more) => regionLabel({ label, region: { id: "exit", label: "出口", cells: [], ...more } });
+  assert.equal(at("花移动点撤离", { actionLabel: "花移动点撤离", movementPointCost: 2 }), "花移动点撤离（2 移动点）");
+  assert.equal(at("花移动点撬锁（技术检定）", { actionLabel: "花移动点撬锁", movementPointCost: 1 }), "花移动点撬锁（1 移动点）（技术检定）");
+  assert.equal(at("花移动点撤离", { actionLabel: "花移动点撤离", movementPointCost: 0 }), "花移动点撤离（不花移动点）");
+  assert.equal(at("撤离（1 移动点）", { actionLabel: "撤离", movementPointCost: 1 }), "撤离（1 移动点）");
+  assert.equal(at("搜查", { actionLabel: "搜查" }), "搜查");
+  assert.equal(regionLabel({ label: "攻击" }), "攻击");
+});
+
+test("板块按钮只写板块名，带前缀的也认；剧本自己起名的区域照原文", () => {
+  const map = { tileCells: { "01A": [[2, 3]] } };
+  assert.equal(tileName("01A", map, []), "01A");
+  assert.equal(tileName("tile:01A", map, []), "01A");
+  assert.deepEqual(tileCellsOf("tile:01A", map, []), [[2, 3]]);
+  const own = [{ id: "01A", cells: [[5, 5]] }];
+  assert.equal(tileName("tile:01A", map, own), null);
+  assert.deepEqual(tileCellsOf("tile:01A", map, own), [[5, 5]]);
+  assert.equal(tileName("token:1", map, []), null);
 });

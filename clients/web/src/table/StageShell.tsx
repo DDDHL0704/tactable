@@ -151,13 +151,13 @@ export function usePickedDie(ask: Asking): PickedDie {
 }
 
 /** 重掷时除了点骰子还能按的：点中的那颗有几种重掷法，和不重掷。 */
-export const rerollKeys = (options: ChoiceOption[], ways: ChoiceOption[]): { id: string; text: string; way: boolean }[] => [
-  ...wayList(ways).map((o) => ({ ...o, way: true })),
-  ...options.map((o) => ({ id: o.id, text: o.label === "结束重掷" ? "不重掷了" : o.label, way: false })),
+export const rerollKeys = (options: ChoiceOption[], ways: ChoiceOption[], dice: DieDef[]): { id: string; text: string; way: boolean }[] => [
+  ...wayList(ways, dice).map((o) => ({ ...o, way: true })),
+  ...options.map((o) => ({ id: o.id, text: o.id === "finish" ? "不重掷了" : o.label, way: false })),
 ];
 
 /** 重掷那一行：提示和“不重掷”，要重掷就点上面的骰子；点中的骰子有几种重掷法时也摆在这里。 */
-export function RerollRow({ ask, options, ways = [], hints = [], sending, onResolve }: { ask: Asking; options: ChoiceOption[]; ways?: ChoiceOption[]; hints?: string[]; sending: boolean; onResolve: (id: string) => void }) {
+export function RerollRow({ ask, options, ways = [], dice, hints = [], sending, onResolve }: { ask: Asking; options: ChoiceOption[]; ways?: ChoiceOption[]; dice: DieDef[]; hints?: string[]; sending: boolean; onResolve: (id: string) => void }) {
   return (
     <StageRow name="重掷">
       <p>
@@ -170,7 +170,7 @@ export function RerollRow({ ask, options, ways = [], hints = [], sending, onReso
         </p>
       ))}
       <span className="duel-options">
-        {rerollKeys(options, ways).map((o) => (
+        {rerollKeys(options, ways, dice).map((o) => (
           <button key={o.id} type="button" className={o.way ? "way" : undefined} disabled={sending} onClick={() => onResolve(o.id)}>
             {o.text}
           </button>

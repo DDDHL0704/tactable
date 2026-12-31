@@ -1799,7 +1799,7 @@ function FigureMark(p: {
         <g className="figure-no">
           <circle cx={cx + r * 0.78} cy={cy - r * 0.78} r={7.5} />
           <text x={cx + r * 0.78} y={cy - r * 0.78 + 3.2}>
-            {figureNo(f, p.unit)}
+            {figureNo(f)}
           </text>
         </g>
       )}

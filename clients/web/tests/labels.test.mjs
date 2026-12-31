@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { attributeName, sayFigure } = await vite.ssrLoadModule("/src/table/labels.ts");
+const { attributeName, figureNo, sayFigure } = await vite.ssrLoadModule("/src/table/labels.ts");
 
 test("单项、合并检定都翻成中文，认不出的照原样", () => {
   assert.equal(attributeName("strength"), "力量");
@@ -45,4 +45,8 @@ test("一组好几枚只剩一枚，照旧写编号；找不到棋子是问号",
   const last = fig("c", "g3", trio, 2);
   assert.equal(sayFigure(last, units, { groups: [grp("g3", trio)], figures: [fig("d", "g3", trio, 1, { defeated: true }), last] }), "突击兵 2");
   assert.equal(sayFigure(undefined, units, { groups: [], figures: [] }), "?");
+});
+
+test("编号只看标签末尾的数，单位后来改了译名也认得出", () => {
+  assert.deepEqual(["突击兵 2", "旧译名 12", "3", "七号机 7", "重装兵"].map((label) => figureNo({ label })), ["2", "12", "3", "7", "重装兵"]);
 });

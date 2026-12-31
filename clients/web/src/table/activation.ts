@@ -200,12 +200,15 @@ export function soleInteraction(o: ActionOption | undefined): string | null {
 }
 
 /**
- * 走到了地方、还要花移动点才算数的那一步（撤离口），服务器给的互动名是“撤离（1 移动点）”。
+ * 走到了地方、还要花移动点才算数的那一步（撤离口）。旧服务器没分开给，互动名是“撤离（1 移动点）”。
  * 移动点不够时服务器不列这一项，这里就没有，不猜。
  */
 export function regionStep(o: ActionOption | undefined): string | null {
-  const steps = o?.enabled ? (o.targetRegions ?? []).flatMap((r) => [/^(.+)（(\d+) 移动点）$/.exec(o.targetLabels?.[r.id] ?? "") ?? []]).filter((m) => m.length) : [];
-  return steps.length === 1 ? `再花 ${steps[0][2]} 点移动${steps[0][1]}，按“互动”` : null;
+  const steps = (o?.enabled ? (o.targetRegions ?? []) : []).flatMap((r) => {
+    const [, name, cost] = r.actionLabel ? ["", r.actionLabel, r.movementPointCost] : (/^(.+)（(\d+) 移动点）$/.exec(o!.targetLabels?.[r.id] ?? "") ?? []);
+    return name && Number(cost) > 0 ? [`按“互动”${name}，花 ${cost} 移动点`] : [];
+  });
+  return steps.length === 1 ? steps[0] : null;
 }
 
 /** 人已经站在撤离口这类地方，互动还灰着，只差移动点（#1536）。几处都差时说差得最少的那处。 */

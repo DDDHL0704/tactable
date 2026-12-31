@@ -1231,9 +1231,10 @@ public sealed partial class EffectRuntimeTests
         var die = Assert.Single(Assert.Single(room.Board.Rolls).Dice);
         var rolledDamage = package.Dice.Single(item => item.Id == die.DieId).Faces[die.Face].Damage;
         Assert.Equal((sameTracker ? 1 : 2) + rolledDamage, room.Board.Trackers.Single(item => item.Id == "vp-p1").Value);
-        // 没写给谁看的掷骰只有掷的一方看得到，日志也一样。
+        // 公开效果掷出的骰子和战报同样公开。
         var rolled = Assert.Single(context.Logs, entry => entry.Type == "effect.roll");
-        Assert.Equal("p1", rolled.Audience);
+        Assert.True(rolled.Audience is null or "all");
+        Assert.True(Assert.Single(room.Board.Rolls).TargetAudience is null or "all");
         Assert.Contains(rolledDamage > 0 ? $"{rolledDamage}【伤害】" : "掷出", rolled.Text);
         Assert.Equal(sameTracker ? 2 : 1, room.Board.Trackers.Single(item => item.Id == "vp-p2").Value);
     }

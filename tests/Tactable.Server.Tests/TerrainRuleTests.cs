@@ -1048,14 +1048,31 @@ public sealed class TerrainRuleTests
     }
 
     [Fact]
-    public async Task TerrainUsesUnitScopeAndTracksPublicFaceUpMarkers()
+    public void AdjacentGuardOpensTheWholeDoorForEveryoneUntilLeaving()
+    {
+        var map = new MapDef("hall", "走廊", 5, 1, ["....."],
+            [new("v:2,0", "door", false) { PassThrough = [new() { Seat = "p2", Adjacent = true, OpenForAll = true }] }], null);
+        var mover = new FigureView("mover", "team", "p1", "guard", "守卫", 0, 0, 1, 1, 0, 0, [], [], false);
+        var board = new BoardState(map, 1, "p2") { Figures = [mover] };
+        Assert.Null(TableGeometry.TraversalOverride(board, mover, true));
+        board.Figures.Add(mover with { X = 1, Owner = "p2", Id = "other" });
+        Assert.True(TableGeometry.TraversalOverride(board, null, false)!("v:2,0", [new Cell(0, 0)]));
+        Assert.True(TableGeometry.TraversalOverride(board, mover, true)!("v:2,0", [new Cell(0, 0)]));
+        board.Figures[1] = board.Figures[1] with { X = 4 };
+        Assert.Null(TableGeometry.TraversalOverride(board, mover, true));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TerrainUsesUnitScopeAndTracksPublicFaceUpMarkers(bool openForAll)
     {
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<JsonObject>("/api/packages/demo"))!.Deserialize<PackageDef>(Database.Json)!;
         package = package with { Tokens = [new("barrier", "路障", null, null) { Terrain = "#" }] };
         var map = new MapDef("hall", "走廊", 5, 1, ["....."],
-            [new("v:2,0", "door", false) { PassThrough = [new() { Seat = "p2", Adjacent = true }] }], null)
+            [new("v:2,0", "door", false) { PassThrough = [new() { Seat = "p2", Adjacent = true, OpenForAll = openForAll }] }], null)
         {
             TerrainOverrides = [new([[3, 0]], "x") { UnitDefIds = ["heavy"], MovementOnly = true }]
         };
@@ -1063,6 +1080,7 @@ public sealed class TerrainRuleTests
         var board = new BoardState(map, 1, "p2") { Figures = [mover] };
         var room = new RoomState("room", "code", "货运站", "skirmish", package, "supplies", DateTimeOffset.UtcNow, [], board);
         Assert.Contains(ActionEngine.Movement(room, board, mover).Reach(4), cell => cell.Cell == new Cell(2, 0));
+        Assert.Null(ActionEngine.Movement(room, board, mover).ValidatePath([new(1, 0), new(2, 0)], 2).Reason);
         Assert.DoesNotContain(ActionEngine.Movement(room, board, mover).Reach(4), cell => cell.Cell.X >= 3);
         var opponent = mover with { Owner = "p1" };
         Assert.DoesNotContain(ActionEngine.Movement(room, board, opponent).Reach(4), cell => cell.Cell.X >= 2);

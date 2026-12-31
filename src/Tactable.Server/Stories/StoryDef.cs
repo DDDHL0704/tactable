@@ -255,6 +255,8 @@ public sealed record StoryInteraction(string Id, StoryInteractionTarget Target, 
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool PublicWhileHidden { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RequiresHeldCards { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryCondition? When { get; init; }

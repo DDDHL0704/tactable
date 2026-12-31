@@ -1894,13 +1894,13 @@ class Board3D {
         const conds = f.conditions.map((c) => p.conditions.get(c)?.color ?? "#999999");
         const max = maxHealth(f, unit);
         if (ink.skin) {
-          const no = (sizes.get(f.groupId) ?? 1) > 1 ? figureNo(f, unit) : "";
+          const no = (sizes.get(f.groupId) ?? 1) > 1 ? figureNo(f) : "";
           hud.bar.userData.plate = { hp: Math.max(0, max - f.damage), max, no, seat: colors[f.owner], conds, markers: markerTotal(f.markers) } satisfies Plate;
           hud.bar.userData.inv = inv;
           setPlate(hud.bar, Boolean(hud.bar.userData.hot));
           continue;
         }
-        setHud(hud.tag, tagMaterial(figureNo(f, unit), colors[f.owner], conds, markerTotal(f.markers)), inv);
+        setHud(hud.tag, tagMaterial(figureNo(f), colors[f.owner], conds, markerTotal(f.markers)), inv);
         hud.bar.visible = max > 0;
         if (max > 0) setHud(hud.bar, hpBarMaterial(Math.max(0, max - f.damage), max), inv);
       }

@@ -60,9 +60,6 @@ export function goKey(sel: Pick<Goal, "name" | "ready">, at: { solo: boolean; re
   return at.over.length ? { label, note: "先把带多的物品放下", off: true } : { label };
 }
 
-/** 服务器的提示里，“请选择……”“或跳过”顶上那句和底座的键已经说了，只留别的，比如选定后不能更改。 */
-export const promptRest = (prompt: string) => prompt.split(/[，。]/).filter((s) => s && !/^(请选择|或跳过)/.test(s)).join("，");
-
 const phone = "(max-width: 600px)";
 const onPhone = (changed: () => void) => {
   const m = window.matchMedia(phone);
@@ -428,7 +425,7 @@ export function MissionPick(props: Props) {
   /** 最上面那句：轮到谁、做什么。 */
   function said(): { call: string; act?: string | null; wait?: boolean } {
     if (activeRoomId) return { call: solo ? `正在打「${sel!.name}」` : "任务进行中", act: leave.armed && DROPPED };
-    if (reserve.length) return { call: "现在定下一关", act: promptRest(progress.choice?.prompt ?? "") };
+    if (reserve.length) return { call: "现在定下一关", act: options.some((o) => o.id === "skip") ? null : "选定后不能更改" };
     if (typeof hold === "string") return { call: hold, wait: true };
     if (marks) return { call: "登记翻开的支线", act: "只点桌上翻开的那几张" };
     const other = step.chooser && step.chooser !== you ? sideName(book, step.chooser) : null;
