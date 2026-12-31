@@ -3159,6 +3159,10 @@ button.initiative:hover {
   gap: 8px;
   align-content: start;
 }
+/* 还要排部署牌：两样都小一号，地图留得住多半张；要细看就点开放大。 */
+.crate-reveal.wide > .crate-got {
+  width: 132px;
+}
 .crate-got > .crate-card {
   width: 100%;
   max-width: none;
@@ -3203,7 +3207,7 @@ button.initiative:hover {
   gap: 10px;
 }
 .crate-shown li {
-  width: 84px;
+  width: 66px;
   display: grid;
   gap: 4px;
   align-content: start;
@@ -3302,9 +3306,9 @@ button.initiative:hover {
   .board:has(.foe-beat) > .crate-reveal.at-low {
     bottom: calc(var(--dock-h, 0px) + var(--squad-h, 0px) + 72px);
   }
-  .crate-got {
+  .crate-reveal:is(.at-top, .at-low) > .crate-got {
     width: auto;
-    grid-template-columns: 84px minmax(0, 1fr);
+    grid-template-columns: 66px minmax(0, 1fr);
     grid-template-rows: auto 1fr;
     gap: 4px 12px;
   }
@@ -3320,14 +3324,14 @@ button.initiative:hover {
   }
   .crate-shown ul {
     grid-auto-flow: row;
-    grid-template: none / repeat(2, minmax(0, 1fr));
-    gap: 6px 10px;
+    grid-template: none / repeat(3, minmax(0, 1fr));
+    gap: 6px 8px;
   }
   .crate-shown li {
     width: auto;
     grid-template-columns: 44px minmax(0, 1fr);
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     text-align: left;
   }
   .crate-unit,

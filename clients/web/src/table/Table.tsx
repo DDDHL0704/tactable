@@ -908,42 +908,6 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   useEffect(() => {
     if (connection !== "online") pickedDeed.current = null;
   }, [connection]);
-  // 打大型单位：瞄准哪一格在确认面板里选好了，占格直接用它，不再问一遍。挑好的攻击骰同样照着答。
-  useEffect(() => {
-    const cell = aimed.current;
-    if (!myChoice) return;
-    aimed.current = null;
-    // 同一个座位在另一台设备上打了出去：这边还停在点目标，不收起来会把待选挡住。
-    setTargeting(null);
-    setInteracting(null);
-    // 拖进来的那一格正好能放，就放在那里，不用再点一次；只认紧接着的这一步、正在放的就是拖进来的那一组。
-    const placingGroup = view.figures.find((f) => f.id === myChoice.placement?.figureId)?.groupId;
-    const dropAt = cell?.groupId && cell.groupId === placingGroup && myChoice.kind === "story.placeCell" && view.seq === cell.seq + 1 ? choiceAt([cell]) : undefined;
-    // 横竖都放得下时先停在这里，让人看过朝向再放。
-    if (dropAt && poses.length > 1 && cell) return setAimedSpot({ choice: myChoice.id, x: cell.x, y: cell.y });
-    if (dropAt) return void resolveChoice(dropAt);
-    const options = myChoice.options ?? [];
-    // 确认检定时选好了用哪项属性，服务器紧接着问就照着答；问的是别的就作废，不留给以后效果引出的互动。
-    const deed = pickedDeed.current;
-    pickedDeed.current = null;
-    if (myChoice.kind === "interact.choose") {
-      const answer = deed && deedAnswer(deed, myChoice, view.seq);
-      if (answer !== null) void resolveChoice(answer);
-      return;
-    }
-    if (myChoice.kind === "attack.dice") {
-      const at = pickedDice.current.findIndex((die) => options.some((o) => o.id === die));
-      if (at >= 0) void resolveChoice(pickedDice.current.splice(at, 1)[0]);
-      return;
-    }
-    if (!cell || myChoice.kind !== "attack.cell") return;
-    const hit = options.filter((o) => o.cell?.x === cell.x && o.cell?.y === cell.y);
-    if (hit.length === 1) void resolveChoice(hit[0].id);
-  }, [myChoice?.id]);
-  // 骰子掷出来了，没用上的不留给下一次攻击。
-  useEffect(() => {
-    pickedDice.current = [];
-  }, [lastRollSeq]);
   // 效果让自己选一扇门（遭遇战 openDoor #1093、closeDoor）：选项编号就是门的编号。能选的门在地图上标亮，点门就选它。
   const choiceDoorIds = useMemo(
     () => new Set((myChoice?.options ?? []).filter((o) => doors.some((d) => d.id === o.id)).map((o) => o.id)),
@@ -1242,6 +1206,45 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   const early = !clear && !stageOn && awaitingMe(view) !== null;
   /** 这一下是不是锁着的时候按下去的：松手时正好亮了，也不算。 */
   const pressedEarly = useRef(false);
+  // 打大型单位：瞄准哪一格在确认面板里选好了，占格直接用它，不再问一遍。挑好的攻击骰同样照着答。
+  // 上一步的结果还没看清时键锁着，代答也等到那时候；同一问只答一次。
+  const metChoice = useRef<string | null>(null);
+  useEffect(() => {
+    const cell = aimed.current;
+    if (!myChoice || early || metChoice.current === myChoice.id) return;
+    metChoice.current = myChoice.id;
+    aimed.current = null;
+    // 同一个座位在另一台设备上打了出去：这边还停在点目标，不收起来会把待选挡住。
+    setTargeting(null);
+    setInteracting(null);
+    // 拖进来的那一格正好能放，就放在那里，不用再点一次；只认紧接着的这一步、正在放的就是拖进来的那一组。
+    const placingGroup = view.figures.find((f) => f.id === myChoice.placement?.figureId)?.groupId;
+    const dropAt = cell?.groupId && cell.groupId === placingGroup && myChoice.kind === "story.placeCell" && view.seq === cell.seq + 1 ? choiceAt([cell]) : undefined;
+    // 横竖都放得下时先停在这里，让人看过朝向再放。
+    if (dropAt && poses.length > 1 && cell) return setAimedSpot({ choice: myChoice.id, x: cell.x, y: cell.y });
+    if (dropAt) return void resolveChoice(dropAt);
+    const options = myChoice.options ?? [];
+    // 确认检定时选好了用哪项属性，服务器紧接着问就照着答；问的是别的就作废，不留给以后效果引出的互动。
+    const deed = pickedDeed.current;
+    pickedDeed.current = null;
+    if (myChoice.kind === "interact.choose") {
+      const answer = deed && deedAnswer(deed, myChoice, view.seq);
+      if (answer !== null) void resolveChoice(answer);
+      return;
+    }
+    if (myChoice.kind === "attack.dice") {
+      const at = pickedDice.current.findIndex((die) => options.some((o) => o.id === die));
+      if (at >= 0) void resolveChoice(pickedDice.current.splice(at, 1)[0]);
+      return;
+    }
+    if (!cell || myChoice.kind !== "attack.cell") return;
+    const hit = options.filter((o) => o.cell?.x === cell.x && o.cell?.y === cell.y);
+    if (hit.length === 1) void resolveChoice(hit[0].id);
+  }, [myChoice?.id, early]);
+  // 骰子掷出来了，没用上的不留给下一次攻击。
+  useEffect(() => {
+    pickedDice.current = [];
+  }, [lastRollSeq]);
   // 开出的牌停在地图边上，跟着那一步翻过来，不等谁关。
   const { crate, flip, more: moreCrates, close: closeCrate } = useOpened(live, follow);
   const crateOn = crate !== null && !briefOpen && !stageOn;
