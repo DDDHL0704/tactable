@@ -225,6 +225,10 @@ internal sealed partial class StoryEngine
         // 免费增援也占用名额。只有一次都没落位才领取放弃部署的威胁。
         var gain = window is { DeployedGroups: 0, WindowCosts.UnusedThreat: { } amount }
             ? SetTracker(ModePreset.Threat, amount, true) : null;
+        // 直接入账时在关窗前记序。等响应的收入由 ResourceIncrease.Complete 记一次。
+        if (gain?.Changes is { } changes)
+            foreach (var change in changes)
+                batch!.Note(change);
         batch!.Enqueue(RuleTiming.DeployWindowClosed, "deploy-window-closed");
         var text = gain?.Text ?? "完成剧本部署";
         if (state.QueuedDeploymentWindows is not [var next, ..])

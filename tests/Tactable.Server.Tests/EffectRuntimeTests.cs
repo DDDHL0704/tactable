@@ -7927,10 +7927,11 @@ public sealed partial class EffectRuntimeTests
     }
 
     [Theory]
-    [InlineData(2, "pay", true)]
-    [InlineData(2, "@skip", false)]
-    [InlineData(1, null, false)]
-    public async Task DefenderMayPayForBlockOnDeclaration(int balance, string? option, bool paid)
+    [InlineData(2, "pay", true, false)]
+    [InlineData(2, "pay", true, true)]
+    [InlineData(2, "@skip", false, false)]
+    [InlineData(1, null, false, false)]
+    public async Task DefenderMayPayForBlockOnDeclaration(int balance, string? option, bool paid, bool privateSource)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -7939,7 +7940,7 @@ public sealed partial class EffectRuntimeTests
         var room = await Create(http, token, [
             Effect("guard", "unit", Unit, RuleTiming.AttackDeclare,
                 """{"type":"modifyRoll","roll":"current","field":"block","delta":3}""") with
-                { Mode = "replacement", Cost = new("vp-p1", 2) }
+                { Mode = "replacement", Cost = new("vp-p1", 2), NameZh = "防护", Visibility = privateSource ? "owner" : null }
         ]);
         await using var red = new TableSession(app);
         await using var blue = new TableSession(app);
@@ -7964,7 +7965,21 @@ public sealed partial class EffectRuntimeTests
             Assert.Equal(new[] { "pay", "@skip" }, pending.Action.Choice!.Options!.Select(item => item.Id));
             view = await red.Apply(new { type = "choice.resolve", choiceId = pending.Action.Choice.Id, optionId = option,
                 seq = pending.Seq, requestId = "guard-decision" }, token);
+            static LogChange Payment(TableView table) => Assert.Single(
+                table.Log.Where(line => line.Seq == table.Seq).SelectMany(line => line.Changes ?? []),
+                change => change.Kind == "balance" && change.TrackerId == "vp-p1");
+            if (paid)
+                Assert.Equal("防护", Payment(view).SourceLabel);
             view = await blue.View(item => item.Seq == view.Seq, token);
+            if (paid)
+            {
+                var other = Payment(view);
+                Assert.Equal(2d, other.Before);
+                Assert.Equal(0d, other.After);
+                Assert.Equal(-2d, other.Delta);
+                Assert.True(other.Order > 0);
+                Assert.Equal(privateSource ? null : "防护", other.SourceLabel);
+            }
         }
 
         if (view.Action.Choice is { Kind: "surge" } choice)

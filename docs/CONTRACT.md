@@ -1534,7 +1534,7 @@ type Roll = {
 
 折叠战报时，`summary` 是本席能看到的结果短句。非空时保留原来源，正文显示这句。空串表示本席已看到同一次执行的结果，折叠时略过这条重复说明。缺省时沿用原来的 `text` 显示规则，旧档不补算。展开一律显示原文。摘要不参与播放、排序和撤销判断。
 
-`kind: "balance"` 每次入账一项，含 `seat, resource, before, after, delta, order`。个人经验另带 `heroId`，桌面计数器带 `trackerId`，额外计分与可花的胜利分分开。可见来源用 `sourceLabel`。按实际先后播，净零也保留每笔。封顶只显示实收，`delta = after - before`，可为 0。预览、未领的奖励和私下不可见的账目都不播。缺字段时只看原记录和当前值。
+`kind: "balance"` 每次入账一项，含 `seat, resource, before, after, delta, order`。个人经验另带 `heroId`，桌面计数器带 `trackerId`，额外计分与可花的胜利分分开。公开事件的公开收支双方都能看到数字。来源私有时只向可见席发送 `sourceLabel`。私有账户或私有事件仍按原受众过滤整笔。按实际先后播，净零也保留每笔。封顶只显示实收，`delta = after - before`，可为 0。预览、未领的奖励和私下不可见的账目都不播。缺字段时只看原记录和当前值。
 
 手动修正棋子、门和物件时，`damage`、`heal` 可带 `hpBefore, hpAfter`，表示该面修正前后的剩余生命，最低为 0。不能公开生命时省略。输入的 `damage` 仍是伤害增减量。整次修正无变化（如满血再加）返回 `{ok:false, code:"noChange", error}`，不推进步号、不生成战报和撤销点。疲劳按已受量显示。
 

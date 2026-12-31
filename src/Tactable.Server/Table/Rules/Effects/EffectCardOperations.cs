@@ -746,7 +746,7 @@ internal sealed partial class EffectExecution
             return;
         }
         var draw = action == "draw";
-        var updated = ModePreset.SetTracker(rules.Room, Board, scoreIndex, (long)score + (draw ? -cost : cost), rules, BalanceLabel, Audience);
+        var updated = ModePreset.SetTracker(rules.Room, Board, scoreIndex, (long)score + (draw ? -cost : cost), rules, BalanceLabel, BalanceAudience, BalanceSourceAudience);
         if (draw)
             DrawCards(top.Deck, hand!, 1, Seat, null);
         else

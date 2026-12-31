@@ -512,6 +512,9 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     // 不沿用日志里无名称时的内部编号。
     private string? BalanceLabel => Source.AbilityName ?? Definition.NameZh
         ?? (Source.Hidden && !Revealed || Source.Label == Definition.Id ? null : Source.Label);
+    private string? BalanceAudience => EffectRuntime.EventAudience(state.Window);
+    private string? BalanceSourceAudience => Definition.Visibility == "owner" ? StoryVisibility.Only(Seat)
+        : StoryVisibility.Intersect(Audience, Source.FigureId is { } id ? FigureDamage.Audience(Board, id) : null);
     private string PromptEffectLabel => DescribeEffect(forPrompt: true);
 
     private string DescribeEffect(bool forPrompt)

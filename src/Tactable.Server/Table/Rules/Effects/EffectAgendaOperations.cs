@@ -25,7 +25,8 @@ internal sealed partial class EffectExecution
         if (picked == "pay")
         {
             Board.CampaignCreditPayments.Add(amount);
-            rules.Note(LogChange.Balance("p2", "credits", current, current - amount, BalanceLabel, audience: Audience));
+            rules.Note(LogChange.Balance("p2", "credits", current, current - amount, BalanceLabel,
+                audience: BalanceAudience, sourceAudience: BalanceSourceAudience));
             rules.Log("campaign.credits.pay", $"英雄方支付 {amount} 信用点。");
             state.Changed = true;
         }
@@ -50,7 +51,8 @@ internal sealed partial class EffectExecution
             // 与耗尽牌的桌面批次一起入账，随后同批的影响力费用也能使用这笔收入。
             var before = AvailableInfluence(campaign);
             Board.AgendaEffects.Add(new(owned, "grantInfluence", -amount));
-            rules.Note(LogChange.Balance("p1", "influence", before, before + amount, Source.Label, audience: Audience));
+            rules.Note(LogChange.Balance("p1", "influence", before, before + amount, Source.Label,
+                audience: BalanceAudience, sourceAudience: BalanceSourceAudience));
             rules.Log("campaign.influence.grant", $"「{Source.Label}」增加 {amount} 点影响力。", Audience);
             state.Changed = true;
             return;

@@ -76,13 +76,14 @@ internal static class ModePreset
     }
 
     internal static TrackerView SetTracker(RoomState room, BoardState board, int index, long value,
-        RuleBatchContext? rules = null, string? sourceLabel = null, string? audience = null)
+        RuleBatchContext? rules = null, string? sourceLabel = null, string? audience = null,
+        string? sourceAudience = null)
     {
         var before = board.Trackers[index];
         var updated = NextValue(board, before, value);
         board.Trackers[index] = updated;
         if (rules is { IsPreview: false } && before.Value != value
-            && LogChange.TrackerBalance(room, before, updated, sourceLabel, audience) is { } change)
+            && LogChange.TrackerBalance(room, before, updated, sourceLabel, audience, sourceAudience) is { } change)
             rules.Note(change);
         if (updated.Value != before.Value)
             MissionValues.RefreshHealth(room, board, updated.Id);
