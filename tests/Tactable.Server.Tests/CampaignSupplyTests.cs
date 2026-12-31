@@ -504,7 +504,11 @@ public sealed class CampaignSupplyTests
         Assert.True(recovered.Supply);
         Assert.True(recovered.FaceUp);
         Assert.Equal(onDraw, recovered.Exhausted);
-        Assert.Equal(onDraw ? 1 : 0, resolved.Log.Count(line => line.Seq == resolved.Seq && line.Text.Contains("核对补给")));
+        var checks = resolved.Log.Where(line => line.Seq == resolved.Seq && line.Text.Contains("核对补给"));
+        if (onDraw)
+            Assert.Equal("横置「急修包」", Assert.Single(checks).Summary);
+        else
+            Assert.Empty(checks);
         Assert.Equal("hero-2", recovered.HeroId);
         Assert.DoesNotContain(resolved.Zones.Single(zone => zone.Id == "p2-discard").Cards, card => card.Id == supply.Id);
         Assert.True(Assert.Single(recipient.Cards, card => card.DefId == "hero-start").ExhaustedForTask);

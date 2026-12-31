@@ -13,6 +13,15 @@ namespace Tactable.Server.Tests;
 
 public sealed class EffectRuntimeTests
 {
+    [Fact]
+    public void PowerSummaryUsesOnlyTheFinalSelection()
+    {
+        InstanceMarkerView[] before = [new("power.damage", "伤害强化标记", 2)];
+        Assert.Equal("步兵保留原强化标记", BattleReport.Power("步兵", before, before));
+        InstanceMarkerView[] kept = [before[0] with { Count = 1 }, new("power.surge", "电强化标记", 1)];
+        Assert.Equal("步兵的伤害强化标记2→1，电强化标记0→1", BattleReport.Power("步兵", before, kept));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -4582,6 +4591,30 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task PrivateDrawHidesTheCountWhenTheOpponentCannotCountCardBacks()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("private-draw", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"draw","deck":"p1-deck","count":1,"visibility":"owner"}""");
+        var room = await Create(http, token, [effect], mode: "campaign");
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        await red.Apply(new { type = "card.add", zoneId = "p1-deck", defId = "p1-card-01" }, token);
+        var own = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var other = await blue.View(view => view.Seq == own.Seq, token);
+        Assert.Equal(1, own.Zones.Single(zone => zone.Id == "p1-hand").Count);
+        Assert.Equal(0, other.Zones.Single(zone => zone.Id == "p1-hand").Count);
+        Assert.Contains(own.Log, row => row.Summary?.Contains("抽了1张") == true);
+        Assert.DoesNotContain(other.Log, row => row.Text.Contains("抽了") || row.Summary?.Contains("抽了") == true);
+    }
+
+    [Fact]
     public async Task ActivatedDrawRequiresCardsInTheSourcesDeck()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -5840,6 +5873,21 @@ public sealed class EffectRuntimeTests
         Assert.Contains(hand.Cards, c => c.Id == original);
         Assert.Equal(Math.Max(0, count - 2), view.Zones.Single(z => z.Id == "p1-deck").Count);
         Assert.Equal(1 + Math.Min(2, count) - (discard && count > 0 ? 1 : 0), hand.Count);
+        var draws = view.Log.Where(row => row.Summary?.Contains("抽了") == true).ToArray();
+        Assert.Equal(count == 0 ? 0 : 1, draws.Length);
+        if (count > 0)
+        {
+            Assert.EndsWith($"抽了{Math.Min(count, 2)}张指令牌", draws[0].Summary);
+            Assert.Equal(discard, view.Log.Any(row => row.Summary?.EndsWith("弃了1张指令牌") == true));
+            await using var reopened = new TableSession(app, blue.PlayerId);
+            var projected = await reopened.Connect(room, "蓝方", token);
+            var otherHand = projected.Zones.Single(zone => zone.Id == "p1-hand");
+            Assert.Equal(hand.Count, otherHand.Count);
+            Assert.All(otherHand.Cards, card => Assert.Null(card.DefId));
+            Assert.Equal(discard ? 1 : 0, projected.Zones.Single(zone => zone.Id == "p1-discard").Count);
+            Assert.Contains(projected.Log, row => row.Summary == draws[0].Summary);
+            Assert.Equal(discard, projected.Log.Any(row => row.Summary?.EndsWith("弃了1张指令牌") == true));
+        }
         var undo = await red.Apply(new { type = "undo" }, token);
         Assert.Equal(original, Assert.Single(undo.Zones.Single(z => z.Id == "p1-hand").Cards).Id);
         Assert.Equal(count, undo.Zones.Single(z => z.Id == "p1-deck").Count);
@@ -7267,6 +7315,40 @@ public sealed class EffectRuntimeTests
         var roll = Assert.Single(view.Rolls);
         Assert.Equal(matches ? 1 : 2, roll.Dice.Count(die => die.Pool == "attack"));
         Assert.Equal(matches ? 1 : 0, roll.Modifiers.Damage);
+    }
+
+    [Theory]
+    [InlineData("结算【校准】效果。", true)]
+    [InlineData("结算【校准】", true)]
+    [InlineData("结算「校准」", true)]
+    [InlineData("本次攻击后不能移动", false)]
+    public async Task RollEffectLeadsWithTheActualModifierOnlyForGenericText(string log, bool promote)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("aim", "unit", Unit, RuleTiming.AttackDeclare,
+                """{"type":"modifyRoll","field":"accuracy","roll":"current","delta":2}""",
+                """{"type":"modifyRoll","field":"damage","roll":"current","delta":1}""")
+                with { NameZh = "校准", LogZh = log }
+        ]);
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var attacker = await Place(red, "p1", 1, 1, token);
+        var defender = await Place(red, "p2", 2, 1, token);
+        await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+        var view = await red.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = defender.FigureIds[0] }
+        }, token);
+
+        var row = Assert.Single(view.Log, item => item.Text.Contains("本次攻击的距离 + 2"));
+        var details = "本次攻击的距离 + 2。本次攻击的伤害 + 1。";
+        Assert.Equal(log.TrimEnd('。') + "。" + details, row.Text.Split("生效，").Last());
+        Assert.Equal(promote ? "本次攻击距离+2，伤害+1" : null, row.Summary);
     }
 
     [Fact]

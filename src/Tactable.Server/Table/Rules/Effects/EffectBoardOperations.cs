@@ -19,6 +19,24 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private int? StatValue(FigureView figure, string stat) => stat switch
+    {
+        "speed" => ActionEngine.Speed(rules.Room, Board, figure),
+        "strain" => FigureDamage.Endurance(rules.Room, Board, figure),
+        "health" => FigureRules.CurrentHealth(figure, ActionEngine.Unit(rules.Room, figure)),
+        "accuracy" => EffectRuntime.AdjustStat(Board, figure.Id, stat, 0),
+        "powerLimit" => Math.Min(EffectRuntime.AdjustStat(Board, figure.Id, stat, InstanceMarkers.PowerLimit),
+            InstanceMarkers.MaximumPowerLimit),
+        _ => null
+    };
+
+    private void ReportStat(string? summary, string? audience)
+    {
+        if (summary is not null)
+            rules.Log("effect.result", $"{EffectLabel}，{summary}。", StoryVisibility.Intersect(Audience, audience),
+                summary: summary, resultOrder: ResultOrder(summary));
+    }
+
     private void ModifyStat()
     {
         if (Target() is not { Figure: { } figure })
@@ -27,12 +45,16 @@ internal sealed partial class EffectExecution
         var stat = ArgText("stat")!;
         var period = duration == "attachment" ? Source.CardId! : Period(duration);
         var delta = Number("delta", stat == "powerLimit" ? 1 : int.MinValue);
+        var before = StatValue(figure, stat);
         Board.Effects.Stats.Add(new(figure.Id, stat, delta, duration, period)
         {
             Origin = stat == "accuracy" ? ChoiceSource : null
         });
         if (stat == "health")
             EffectRuntime.RefreshHealth(rules.Room, Board, figure.Id);
+        var current = FigureDamage.RequireFigure(Board, figure.Id);
+        ReportStat(BattleReport.Stat(GroupDisplay.InSentence(rules.Room, Board, current), stat, before,
+            StatValue(current, stat), duration), FigureDamage.Audience(Board, figure.Id));
         state.Changed = true;
     }
 
@@ -66,6 +88,11 @@ internal sealed partial class EffectExecution
         if (Board.Effects.Stats.Contains(modifier))
             return;
         Board.Effects.Stats.Add(modifier);
+        if (figure is not null)
+            ReportStat(BattleReport.Stat(GroupDisplay.InSentence(rules.Room, Board, figure), "mobile", null, null, duration),
+                FigureDamage.Audience(Board, figure.Id));
+        else if (group is not null && StoryVisibility.CanSeeGroup(Board, group.Id, null))
+            ReportStat(BattleReport.Stat(group.Label, "mobile", null, null, duration), null);
         state.Changed = true;
     }
 
@@ -317,7 +344,9 @@ internal sealed partial class EffectExecution
             is not { Figure: { } figure })
             return;
         var points = Number("points", 1);
-        if (Board.Activation?.FigureId == figure.Id)
+        var stored = Board.Activation?.FigureId != figure.Id;
+        var before = stored ? Board.StoredMovementPoints.GetValueOrDefault(figure.Id) : Board.ActionState.MovementPoints;
+        if (!stored)
         {
             if (ActionEngine.StoppedByPush(Board, figure))
                 return;
@@ -336,6 +365,12 @@ internal sealed partial class EffectExecution
                 return;
             }
             Board.StoredMovementPoints[figure.Id] = checked(Board.StoredMovementPoints.GetValueOrDefault(figure.Id) + points);
+        }
+        if (points != 0)
+        {
+            var summary = BattleReport.Points(GroupDisplay.InSentence(rules.Room, Board, figure), before, points, stored);
+            rules.Log("effect.result", $"{EffectLabel}，{summary}。", StoryVisibility.Intersect(Audience, FigureDamage.Audience(Board, figure.Id)),
+                summary: summary, resultOrder: ResultOrder(summary));
         }
         state.Changed = true;
     }
@@ -566,11 +601,16 @@ internal sealed partial class EffectExecution
         }
         if (ArgText("storeAs") is { } key)
             state.Values[key] = JsonSerializer.SerializeToElement(placed);
-        // 移动单独记一行。折叠日志时，生效那行只留第一句。
+        var location = LogLocation.To(rules.Room, Board, selected.Select(target => target.Point.Cell));
+        var summary = BattleReport.Token(label, selected.Count, moved, location);
         if (moved)
-            rules.Log("token.move", $"{EffectLabel}，{label} 移动{LogLocation.To(rules.Room, Board, selected.Select(target => target.Point.Cell))}。", Audience);
+            rules.Log("token.move", $"{EffectLabel}，{label} 移动{location}。", Audience,
+                summary: summary, resultOrder: ResultOrder(summary));
         else
+        {
+            completionSummary = summary;
             state.Details.Add($"放置了 {selected.Count} 枚 {label}。");
+        }
         state.Changed = true;
     }
 
@@ -806,6 +846,10 @@ internal sealed partial class EffectExecution
             RestrictedActions = kind is null ? action.RestrictedActions : [.. action.RestrictedActions, kind]
         };
         Board.Activation = active with { ActionsLeft = checked(active.ActionsLeft + 1) };
+        var summary = BattleReport.Action(GroupDisplay.InSentence(rules.Room, Board, figure), active.ActionsLeft, kind);
+        if (summary is not null)
+            rules.Log("effect.result", $"{EffectLabel}，{summary}。", StoryVisibility.Intersect(Audience, FigureDamage.Audience(Board, figure.Id)),
+                summary: summary, resultOrder: ResultOrder(summary));
         state.Changed = true;
     }
 

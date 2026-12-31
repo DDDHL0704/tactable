@@ -403,10 +403,22 @@ internal sealed partial class RuleBatchContext
         OperationOrder = order ?? NextOrder();
     }
 
+    // 部署可以直接返回操作文本，也可以在选完落点后单列明细。只关联本次返回的文本实例。
+    private (string Text, string Summary)? placement;
+
+    internal void ReportPlacement(string text, string summary) => placement = (text, summary);
+
+    internal string? PlacementSummary(string text) =>
+        placement is { } paid && ReferenceEquals(paid.Text, text) ? paid.Summary : null;
+
     public void Log(string type, string text, string? audience = null, MovementView? movement = null,
-        string? kind = null, string? rollId = null, LogChange[]? changes = null, int? order = null)
+        string? kind = null, string? rollId = null, LogChange[]? changes = null, int? order = null,
+        string? summary = null, int? resultOrder = null)
     {
-        var entry = new StoryLog(type, text, audience, movement, kind, rollId, changes, order);
+        if (kind == "attack.result" && summary is not null && batch.SuspendedAttacks is { Length: > 0 } stack
+            && stack[^1].Continuation.Effect.TryGetProperty("resultOrder", out var key) && key.ValueKind == JsonValueKind.Number)
+            resultOrder = key.GetInt32();
+        var entry = new StoryLog(type, text, audience, movement, kind, rollId, changes, order, summary ?? PlacementSummary(text), resultOrder);
         // 房间入口会合并两种日志。剧本房间统一使用一份列表，保留实际执行顺序。
         if (Story is { } story)
             story.RecordLog(entry);
