@@ -89,7 +89,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
 
     internal bool CanAttack(RuleBatchContext rules, FigureView figure) => AttackTargets(rules, figure).Length > 0;
 
-    internal string[] AttackTargets(RuleBatchContext rules, FigureView figure)
+    internal string[] AttackTargets(RuleBatchContext rules, FigureView figure, IReadOnlySet<string>? excluded = null)
     {
         if ((CountsAsAttack || CountsAsAction) && ActionEngine.PaidAttackReason(rules.Room, rules.Board, figure) is not null
             || CountsAsAction && ActionEngine.ActionReason(rules.Room, rules.Board, rules.Board.Activation!, figure, "attack") is not null
@@ -97,7 +97,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             return [];
         return new BoardActions(rules.Room, rules.Board, ChooseSeat ?? figure.Owner, default, attackSourceEffectId: SourceEffectId)
             .AttackOptions(figure, Target, Attack, weaponSelector: Weapon,
-                weaponAttackType: WeaponAttackType, modifiers: Modifiers, excludedTargetIds: ExcludedTargets?.ToHashSet(),
+                weaponAttackType: WeaponAttackType, modifiers: Modifiers, excludedTargetIds: excluded ?? ExcludedTargets?.ToHashSet(),
                 excludedWeaponCardId: ExcludedWeapon, borrowedWeapons: BorrowedWeapons).Targets;
     }
 

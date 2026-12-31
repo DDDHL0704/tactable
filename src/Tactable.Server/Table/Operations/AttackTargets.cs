@@ -137,7 +137,7 @@ internal sealed partial class BoardActions
     {
         if (!IsAttackFigure(attacker))
             return ([], null);
-        var geometry = TableGeometry.For(board, room.Package, attacker);
+        BoardGeometry? shared = null;
         // 费用预检还没有创建攻击。用独立投影让被动射程、视线和选目标规则沿用实际攻击的来源限制。
         var targetActions = modifiers?.SuppressAttackerAbilities == true
             ? new BoardActions(room, board with
@@ -162,8 +162,20 @@ internal sealed partial class BoardActions
         var attack = effectAttack ?? profile?.Attack ?? AttackFace(attacker).Attack;
         return (weaponSelector is null || weaponSelector == attack.Type ? Targets(attack) : [], null);
 
-        string[] Targets(AttackDef attack, AttackWeapon? weapon = null) =>
-            targetActions.AvailableAttackTargets(geometry, attacker, attack, figuresOnly: profile?.Unarmed == true, weapon: weapon,
+        string[] Targets(AttackDef attack, AttackWeapon? weapon = null)
+        {
+            // 普通近战若连底座间距都不够，不必为这个落点重建全图。能延伸、要解释原因
+            // 或有可破坏的门和物件时，仍交给完整判定。
+            if (!ExplainActions && attack.Type == "melee"
+                && !board.Tokens.Any(t => t.Health.HasValue) && !board.DoorObjects.Values.Any(d => d.Health.HasValue)
+                && !board.Figures.Any(f => CanBeAttacked(f) && !BeyondReach(attacker, f, attack.Reach ?? 1)
+                    && IsHostileAttackTarget(attacker, f) && excludedTargetIds?.Contains(f.Id) != true)
+                && !EffectRuntime.HasTargetPreview(room, board, RuleTiming.AttackTargeting)
+                && !EffectRuntime.HasTargetPreview(room, board, RuleTiming.AttackTargetCheck, "extendAttackReach"))
+                return [];
+
+            var geometry = shared ??= TableGeometry.For(board, room.Package, attacker);
+            return targetActions.AvailableAttackTargets(geometry, attacker, attack, figuresOnly: profile?.Unarmed == true, weapon: weapon,
                 previewSight: true, sight: new(IgnoreFigures: modifiers?.IgnoreFigureBlockers == true,
                     FigureSightRegionId: modifiers?.FigureSightRegionId),
                 suppressAbilities: modifiers?.SuppressAbilities == true, required: required)
@@ -184,6 +196,7 @@ internal sealed partial class BoardActions
                     return false;
                 })
                 .Select(candidate => candidate.Target.Id).ToArray();
+        }
 
         AttackDef WeaponAttack(AttackWeapon weapon) => weaponAttackType is null ? weapon.Profile.Attack
             : weapon.Profile.Attack with { Type = weaponAttackType };
@@ -350,6 +363,10 @@ internal sealed partial class BoardActions
             : sight;
     }
 
+    private static bool BeyondReach(FigureView attacker, FigureView target, int reach) =>
+        attacker.X - (target.X + target.W - 1) > reach || target.X - (attacker.X + attacker.W - 1) > reach
+        || attacker.Y - (target.Y + target.H - 1) > reach || target.Y - (attacker.Y + attacker.H - 1) > reach;
+
     private AttackCandidate AssessGeometry(BoardGeometry geometry, FigureView attacker, AttackDef attack,
         AttackTarget target, AttackWeapon? weapon, AttackSight sight, bool ignoreRange = false,
         bool suppressAbilities = false)
@@ -370,10 +387,7 @@ internal sealed partial class BoardActions
 
             // 一格最多沿各轴走一步。底座间隔已经超过延伸距离时，免去逐格寻路和视线计算。
             // 可选的延伸能力仍会在 PreviewAttackReach 中按增加后的距离重查。
-            if (!ranged && !ignoreRange && (attacker.X - (figure.X + figure.W - 1) > reach
-                || figure.X - (attacker.X + attacker.W - 1) > reach
-                || attacker.Y - (figure.Y + figure.H - 1) > reach
-                || figure.Y - (attacker.Y + attacker.H - 1) > reach))
+            if (!ranged && !ignoreRange && BeyondReach(attacker, figure, reach))
                 return new(target, GroupDisplay.InSentence(room, board, figure), [],
                     reach == 1 ? Targeting.NotAdjacent : Targeting.BeyondReach);
 

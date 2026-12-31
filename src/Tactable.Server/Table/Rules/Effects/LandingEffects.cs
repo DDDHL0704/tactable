@@ -109,8 +109,18 @@ internal sealed partial class EffectExecution
             return [];
         if (order.ActionKind == "moveThenAttack")
             spots = spots.Concat(order.Reach(rules, actor).Select(m => here with { Cell = m.Cell }));
-        return spots.Distinct().Where(fit => selected is null || fit.Cell == selected && fit.W == actor.W && fit.H == actor.H)
-            .SelectMany(fit => At(rules, actor, fit, order)).Distinct().ToArray();
+        // 合并各落点时，已经能打到的目标不再重复检查。能力本身排除的目标也始终排除。
+        var excluded = new HashSet<string>(order.ExcludedTargets ?? []);
+        var targets = new List<string>();
+        foreach (var fit in spots.Distinct())
+        {
+            if (selected is not null && (fit.Cell != selected || fit.W != actor.W || fit.H != actor.H))
+                continue;
+            foreach (var id in At(rules, actor, fit, order, excluded))
+                if (excluded.Add(id))
+                    targets.Add(id);
+        }
+        return [.. targets];
     }
 
     private InsertedAction? LandingOrder(FigureView actor)
@@ -127,14 +137,15 @@ internal sealed partial class EffectExecution
             Reference(ArgText("excludeWeaponRef")), AttackModifiersWithSource());
     }
 
-    internal static string[] At(RuleBatchContext rules, FigureView actor, MovementFootprint fit, InsertedAction order)
+    internal static string[] At(RuleBatchContext rules, FigureView actor, MovementFootprint fit, InsertedAction order,
+        IReadOnlySet<string>? excluded = null)
     {
         // 只有本次查询持有这份棋子列表。换掉原底座，避免旧位置遮住视线。
         var figures = rules.Board.Figures;
         var index = figures.IndexOf(actor);
         var placed = actor with { X = fit.Cell.X, Y = fit.Cell.Y, W = fit.W, H = fit.H };
         figures[index] = placed;
-        var targets = order.AttackTargets(rules, placed);
+        var targets = order.AttackTargets(rules, placed, excluded);
         figures[index] = actor;
         return targets;
     }

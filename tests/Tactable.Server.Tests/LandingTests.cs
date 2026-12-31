@@ -55,6 +55,7 @@ public sealed partial class EffectRuntimeTests
         Assert.DoesNotContain(blocked, preview.AttackTargetIds);
         Assert.Equal([near], Assert.Single(preview.Effects, e => e.Label == "近击").TargetIds);
         var jump = Assert.Single(preview.Effects, e => e.Label == "跃击");
+        Assert.Equal(jump.TargetIds.Distinct(), jump.TargetIds);
         Assert.Contains(edge, jump.TargetIds);
         Assert.DoesNotContain(far, jump.TargetIds);
         var moved = await red.Apply(new { type = "figure.move", figureId, x = 2, y = 2 }, token);
