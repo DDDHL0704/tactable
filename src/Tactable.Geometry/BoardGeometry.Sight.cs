@@ -1,11 +1,25 @@
 namespace Tactable.Geometry;
 
+public sealed record SightBlock(Cell? Cell = null, string? FigureId = null, string? EdgeId = null);
+
 public sealed partial class BoardGeometry
 {
+    // 只在点查失败时跟踪一处遮挡。任一对射线成功，其他角度遇到的遮挡就不能作为原因。
+    public SightBlock? SightBlocker(MeasureTarget from, MeasureTarget to, Cell? origin = null,
+        bool ignoreFigures = false, bool ignoreTargetOccupants = false, IReadOnlySet<string>? ignoredFigures = null)
+    {
+        SightBlock? first = null;
+        IReadOnlyList<Cell> sources = origin is { } cell ? [cell] : Resolve(from);
+        var lines = FindSightLines(sources, Resolve(to), from, to, ignoreTargetOccupants, ignoreFigures,
+            origin.HasValue, ignoredFigures, blocked: obstacle => first ??= obstacle);
+        return lines is null ? first : null;
+    }
+
     private int[][]? FindSightLines(
         IReadOnlyList<Cell> sources, IReadOnlyList<Cell> targets, MeasureTarget from, MeasureTarget to,
         bool ignoreTargetCellOccupants, bool ignoreFigures = false, bool ignoreSourceCellOccupants = false,
-        IReadOnlySet<string>? ignoredFigureIds = null, Func<SightTriangle, Cell, Cell, bool>? accept = null)
+        IReadOnlySet<string>? ignoredFigureIds = null, Func<SightTriangle, Cell, Cell, bool>? accept = null,
+        Action<SightBlock>? blocked = null)
     {
         var sourceId = from.FigureId;
         var targetId = to.FigureId;
@@ -53,13 +67,14 @@ public sealed partial class BoardGeometry
                             new(Math.Min(first.X, second.X), Math.Min(first.Y, second.Y)),
                             Horizontal: first.Y == second.Y);
                         // Corners are clockwise in screen coordinates, with the target on the positive side.
-                        if (side < 0 && view._blockingEdges.ContainsKey(baseEdge))
+                        if (side < 0 && view._blockingEdges.TryGetValue(baseEdge, out var id))
                         {
+                            blocked?.Invoke(new(EdgeId: id));
                             continue;
                         }
 
                         if (view.SightIsClear(new(start, first, second), source, target, from, to,
-                                ignoreTargetCellOccupants, ignoreFigures || lookout, ignoreSourceCellOccupants, ignoredFigureIds)
+                                ignoreTargetCellOccupants, ignoreFigures || lookout, ignoreSourceCellOccupants, ignoredFigureIds, blocked)
                             && accept?.Invoke(new(start, first, second), source, target) != false)
                         {
                             return [[start.X, start.Y, first.X, first.Y], [start.X, start.Y, second.X, second.Y]];
@@ -77,7 +92,7 @@ public sealed partial class BoardGeometry
 
     private bool SightIsClear(SightTriangle sight, Cell source, Cell target, MeasureTarget from, MeasureTarget to,
         bool ignoreTargetCellOccupants, bool ignoreFigures, bool ignoreSourceCellOccupants,
-        IReadOnlySet<string>? ignoredFigureIds)
+        IReadOnlySet<string>? ignoredFigureIds, Action<SightBlock>? blocked)
     {
         // 端点例外只作用于本次查询，另一条射线穿过同一格时仍要被挡住。
         bool AllowEndpoint(Cell cell) => cell == source && SightEndpoint(cell, from)
@@ -86,8 +101,8 @@ public sealed partial class BoardGeometry
         bool BlocksSight(Cell cell) => BlocksStep(cell, moving: false, AllowEndpoint)
             || cell != source && cell != target && _sightBlockers?.Contains(cell) == true;
         if (_settings.BlockLosCorners &&
-            (!CornersAreOpen(sight.Start, sight.First, source, target, BlocksSight) ||
-             !CornersAreOpen(sight.Start, sight.Second, source, target, BlocksSight)))
+            (!CornersAreOpen(sight.Start, sight.First, source, target, BlocksSight, blocked) ||
+             !CornersAreOpen(sight.Start, sight.Second, source, target, BlocksSight, blocked)))
         {
             return false;
         }
@@ -96,6 +111,7 @@ public sealed partial class BoardGeometry
         {
             if (ObstructsSight(sight, Bounds.Between(edge.Start, edge.End)))
             {
+                blocked?.Invoke(new(EdgeId: _blockingEdges[edge]));
                 return false;
             }
         }
@@ -121,6 +137,12 @@ public sealed partial class BoardGeometry
                 if ((BlocksSight(cell) || figureBlocks) &&
                     ObstructsSight(sight, new(x, y, x + 1, y + 1)))
                 {
+                    if (blocked is not null)
+                    {
+                        var occupant = figureBlocks ? _occupants[cell].FirstOrDefault(f => !f.Incapacitated && !f.Companion
+                            && f.Id != from.FigureId && f.Id != to.FigureId && ignoredFigureIds?.Contains(f.Id) != true) : null;
+                        blocked(new(cell, occupant?.Id));
+                    }
                     return false;
                 }
             }
@@ -135,12 +157,12 @@ public sealed partial class BoardGeometry
          (TouchesOpenSegment(sight.Start, sight.First, obstacle) ||
           TouchesOpenSegment(sight.Start, sight.Second, obstacle)));
 
-    private bool CornersAreOpen(Cell start, Cell end, Cell source, Cell target, Func<Cell, bool> blocksSight)
+    private bool CornersAreOpen(Cell start, Cell end, Cell source, Cell target, Func<Cell, bool> blocksSight, Action<SightBlock>? blocked)
     {
         var direction = new Cell(Math.Sign(end.X - start.X), Math.Sign(end.Y - start.Y));
         var reverse = new Cell(-direction.X, -direction.Y);
-        if (!CanJoinAtVertex(start, TowardCell(start, source), direction, blocksSight) ||
-            !CanJoinAtVertex(end, reverse, TowardCell(end, target), blocksSight))
+        if (!CanJoinAtVertex(start, TowardCell(start, source), direction, blocksSight, blocked) ||
+            !CanJoinAtVertex(end, reverse, TowardCell(end, target), blocksSight, blocked))
         {
             return false;
         }
@@ -152,7 +174,7 @@ public sealed partial class BoardGeometry
         var stepY = dy / steps;
         for (var step = 1; step < steps; step++)
         {
-            if (!CanJoinAtVertex(new(start.X + stepX * step, start.Y + stepY * step), reverse, direction, blocksSight))
+            if (!CanJoinAtVertex(new(start.X + stepX * step, start.Y + stepY * step), reverse, direction, blocksSight, blocked))
             {
                 return false;
             }
@@ -161,7 +183,7 @@ public sealed partial class BoardGeometry
         return true;
     }
 
-    private bool CanJoinAtVertex(Cell vertex, Cell from, Cell to, Func<Cell, bool> blocksSight)
+    private bool CanJoinAtVertex(Cell vertex, Cell from, Cell to, Func<Cell, bool> blocksSight, Action<SightBlock>? blocked)
     {
         // A ray along a grid edge can use either quadrant touching that side.
         // Figures do not seal the corners of walls or blocked terrain.
@@ -202,6 +224,25 @@ public sealed partial class BoardGeometry
             }
         }
 
+        if (blocked is not null)
+        {
+            for (var i = 0; i < cells.Length; i++)
+            {
+                var j = (i + 1) % cells.Length;
+                if (reached[i] == reached[j])
+                    continue;
+                var edge = new Edge(new(Math.Max(cells[i].X, cells[j].X), Math.Max(cells[i].Y, cells[j].Y)),
+                    Horizontal: cells[i].Y != cells[j].Y);
+                if (_blockingEdges.TryGetValue(edge, out var id))
+                    blocked(new(EdgeId: id));
+                else if (!open[i] || !open[j])
+                {
+                    var obstacle = open[i] ? cells[j] : cells[i];
+                    if (TerrainAt(obstacle) != '_')
+                        blocked(new(obstacle));
+                }
+            }
+        }
         return false;
     }
 

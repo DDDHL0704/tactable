@@ -337,7 +337,7 @@ internal static class FigureConditionHooks
         });
     }
 
-    private static Dictionary<string, JsonElement> StepValues(RuleBatchContext context, FigureView figure,
+    internal static Dictionary<string, JsonElement> StepValues(RuleBatchContext context, FigureView figure,
         MovementFootprint previous, MovementFootprint next, string mode)
     {
         var from = previous.Cells();

@@ -226,7 +226,7 @@ function Bag({ me, nudge, edit, card, goods, on, faceOf, onPick }: { me: Who; nu
     const slots = c?.weapon ? edit.slotsOf(i) : 0;
     const fitted = slots ? mods.filter((m) => mountedOn(m) === i) : [];
     return (
-      <li key={id} className={["gear-cell", id === on && "on", crowd.includes(id) && !i.requiredForMission && "over", fresh.includes(away ? `-${id}` : id) && "fresh", c?.modification && "atop"].filter(Boolean).join(" ")}>
+      <li key={id} className={["gear-cell", id === on && "on", crowd.includes(id) && !i.requiredForMission && "over", fresh.includes(away ? `-${id}` : id) && "fresh", c?.modification && "atop", !away && c?.modification && edit.fits(i).some((w) => !edit.clash(i, w)) && "unfit"].filter(Boolean).join(" ")}>
         <button type="button" aria-pressed={id === on} onClick={() => onPick(id)}>
           <CardArt card={c} />
           {i.requiredForMission && (

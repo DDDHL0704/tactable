@@ -27,7 +27,7 @@ export function togglePick(step: PickStep, picked: string[], id: string): string
   return picked.length < step.need ? [...picked, id] : picked;
 }
 
-export function PickTable({ seat, steps, picks, done, busy, error, tools, onPicks, onDone, onAside }: { seat: Seat; steps: PickStep[]; picks: Picks; done: string; busy: boolean; error?: string | null; tools?: ReactNode; onPicks: (picks: Picks) => void; onDone: () => void; onAside: () => void }) {
+export function PickTable({ seat, steps, picks, done, then, busy, error, tools, onPicks, onDone, onAside }: { seat: Seat; steps: PickStep[]; picks: Picks; done: string; then?: string | null; busy: boolean; error?: string | null; tools?: ReactNode; onPicks: (picks: Picks) => void; onDone: () => void; onAside: () => void }) {
   const of = (s: PickStep) => picks[s.key] ?? [];
   const short = steps.filter((s) => of(s).length < s.need);
   const [at, setAt] = useState(() => (short[0] ?? steps[0]).key);
@@ -61,6 +61,7 @@ export function PickTable({ seat, steps, picks, done, busy, error, tools, onPick
       name="up draft"
       seat={seat}
       call={`轮到你挑${step.title}`}
+      act={then}
       left={
         <button type="button" onClick={onAside}>
           战役

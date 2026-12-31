@@ -30,7 +30,7 @@ type Props = Omit<Parameters<typeof PrepRound>[0], "discounted" | "onFinishClass
   onAside: () => void;
 };
 
-export function Shop({ book, prep, side, owned, heroes, cards, units, you, busy, agenda, effect, sellBlock, pkg, error, tools, onEffect, onBuy, onSell, onAgenda, onUndo, onFinish, onAside }: Props) {
+export function Shop({ book, prep, side, owned, heroes, cards, units, you, busy, agenda, effect, sellBlock, mounts, onMount, pkg, error, tools, onEffect, onBuy, onSell, onAgenda, onUndo, onFinish, onAside }: Props) {
   const { armed, press } = useArm();
   const config = book.preparation!;
   const hero = you === "p2";
@@ -95,6 +95,12 @@ export function Shop({ book, prep, side, owned, heroes, cards, units, you, busy,
   const more = shelves.some((s) => s.list.some((g) => g.open));
   const money = (after: number) => `${unit} ${wallet} → ${after}`;
 
+  // 点着的（或刚买到手的）是一件能装却没装的改装：当场问装在哪把武器上。
+  const held = mine ?? (good ? undefined : own.filter((o) => o.cardDefId === pick?.id).at(-1));
+  const mount = mounts.find((m) => m.mod.id === held?.id);
+  const toMount = mount && !mount.on ? mount.can : [];
+  const loose = mounts.filter((m) => !m.on && m.can.length > 0).map((m) => m.mod.id);
+
   /** 底座中间那个键：买、卖、已经成交，都是它。 */
   const deal: { label: string; note?: string; go?: () => void } = !pick
     ? { label: "没有东西可买" }
@@ -103,7 +109,7 @@ export function Shop({ book, prep, side, owned, heroes, cards, units, you, busy,
         ? { label: hero ? `${label}不能卖` : "已经买了" }
         : { label: `卖掉${label}`, note: sellBlock ?? money(wallet + sellFor(mine)!), go: sellBlock ? undefined : () => onSell(mine.id) }
       : !good
-        ? { label: pick.id === pick.card ? "已经买了" : "已经卖了" }
+        ? { label: pick.id !== pick.card ? "已经卖了" : mount?.on ? `已装在${nameOf(mount.on.cardDefId)}` : "已经买了" }
         : hero && !me?.heroId
           ? { label: `买${label}`, note: "先选给谁" }
           : buying(good);
@@ -126,7 +132,7 @@ export function Shop({ book, prep, side, owned, heroes, cards, units, you, busy,
   const fits = good && def?.modification ? (prep.shopModificationTargets?.[good.id] ?? []) : null;
   const worn = good && hero && me?.heroId && pkg ? <Worn good={def} name={me.name} own={own} cards={cards} pkg={pkg} fits={fits?.find((t) => t.heroId === me.heroId)?.weaponOwnedCardIds} /> : null;
   const goods = hero ? (pkg ?? { dice: [], conditions: [] }) : null;
-  const ownList = me && <OwnCards who={me} own={own} cards={cards} on={mine?.id ?? (good ? null : (own.filter((o) => o.cardDefId === pick?.id).at(-1)?.id ?? null))} onPick={(o) => setPicked({ id: o.id, card: o.cardDefId })} />;
+  const ownList = me && <OwnCards who={me} own={own} cards={cards} loose={loose} on={mine?.id ?? (good ? null : (own.filter((o) => o.cardDefId === pick?.id).at(-1)?.id ?? null))} onPick={(o) => setPicked({ id: o.id, card: o.cardDefId })} />;
 
   return (
     <PageShell
@@ -148,9 +154,25 @@ export function Shop({ book, prep, side, owned, heroes, cards, units, you, busy,
               撤销
             </PageKey>
             {me?.heroId && ownList}
-            <PageKey className="up-learn" go={Boolean(deal.go)} disabled={busy || !deal.go} note={deal.note} onClick={deal.go}>
-              {deal.label}
-            </PageKey>
+            {/* 装在哪和卖掉排在一起，占成交键原来的地方；刚买到手的、现在卖不了的不提卖。名字里的连字符不许折行。 */}
+            {toMount.length > 0 ? (
+              <div className="up-learn up-mounts">
+                {toMount.map((w) => (
+                  <PageKey key={w.id} go onClick={() => onMount(held!.id, w.id)}>
+                    装在{nameOf(w.cardDefId).replaceAll("-", "\u2011")}
+                  </PageKey>
+                ))}
+                {mine && deal.go && (
+                  <PageKey disabled={busy} note={deal.note} onClick={deal.go}>
+                    {deal.label}
+                  </PageKey>
+                )}
+              </div>
+            ) : (
+              <PageKey className="up-learn" go={Boolean(deal.go)} disabled={busy || !deal.go} note={deal.note} onClick={deal.go}>
+                {deal.label}
+              </PageKey>
+            )}
             <PageKey className="up-done" go={!more && !sellable} disabled={busy} note={armed === "finish" ? "这次不能再买卖" : null} onClick={() => press("finish", onFinish)}>
               {armed === "finish" ? "再点一次" : "完成整备"}
             </PageKey>

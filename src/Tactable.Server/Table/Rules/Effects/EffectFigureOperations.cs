@@ -391,13 +391,7 @@ internal sealed partial class EffectExecution
                     return;
             }
 
-            var category = ArgText("category");
-            var options = FigureDamage.Conditions(Board, figure)
-                .Where(condition => !FigureConditionHooks.Retained(Board, rules.Room.Package, figure, condition.Id))
-                .Where(condition => category is null || rules.Room.Package.Conditions.Any(
-                    definition => definition.Id == condition.Id && definition.Category == category))
-                .Select(condition => new ChoiceOptionView(condition.Id,
-                    FigureConditionHooks.ConditionName(rules.Room.Package, condition.Id))).ToArray();
+            var options = RemovableConditions(figure, ArgText("category"));
             id = Pick("removeCondition", options,
                 $"{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}弃掉哪种状态？",
                 optional: Arg("optional").ValueKind == JsonValueKind.True, choosingSeat: chooser);
@@ -405,6 +399,14 @@ internal sealed partial class EffectExecution
         if (id is not null)
             DiscardCondition(figure, id);
     }
+
+    private ChoiceOptionView[] RemovableConditions(FigureView figure, string? category) =>
+        FigureDamage.Conditions(Board, figure)
+        .Where(condition => !FigureConditionHooks.Retained(Board, rules.Room.Package, figure, condition.Id))
+        .Where(condition => category is null || rules.Room.Package.Conditions.Any(
+            definition => definition.Id == condition.Id && definition.Category == category))
+        .Select(condition => new ChoiceOptionView(condition.Id,
+            FigureConditionHooks.ConditionName(rules.Room.Package, condition.Id))).ToArray();
 
     private void DiscardConditionOrPower()
     {

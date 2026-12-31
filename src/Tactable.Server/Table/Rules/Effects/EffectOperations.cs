@@ -494,6 +494,16 @@ internal sealed partial class EffectExecution
     {
         var candidates = Candidates(source, limit: false, targetable: true).Where(item => isAvailable(item.Id)
             && (item.Figure is null || Stories.StoryVisibility.CanSeeFigure(Board, item.Id, choosingSeat)));
+        // 付款前和付款后都只列能一起攻击同一目标的搭档。
+        if (SharedTargetChoice() is { } shared)
+        {
+            var key = "choice." + ArgText("choiceId");
+            candidates = candidates.Where(item => HasRequiredCandidate(state with
+            {
+                Values = new(state.Values) { [key] = JsonSerializer.SerializeToElement(item.Id) },
+                Steps = [new(shared, null)]
+            }));
+        }
         if ((HasOpeningTarget || Definition.Cost?.Type == "surge") && RecoveryOnly())
             candidates = candidates.Where(item => item.Figure is { } figure && CanRepair(figure));
         if (Arg("maxCost").ValueKind != JsonValueKind.Undefined)
@@ -1291,7 +1301,7 @@ internal sealed partial class EffectExecution
         _ => false
     };
 
-    internal bool HasRequiredAttackCandidate()
+    internal bool HasRequiredAttackCandidate(bool requireAttack = false)
     {
         var operation = state.Steps.FirstOrDefault()?.Operation.Type;
         if (operation == "chooseTargets" && ArgText("maxCount") == "printedAttackDice")
@@ -1317,7 +1327,7 @@ internal sealed partial class EffectExecution
             return true;
         var weapon = ResolveAttackWeapon(ArgText("weapon"));
         var borrowed = ArgText("attackFrom") is not null || ArgText("weaponOf") is not null;
-        if (!borrowed && !RequiresAttackCandidate && !Read<bool>("controlAttacker")
+        if (!requireAttack && !borrowed && !RequiresAttackCandidate && !Read<bool>("controlAttacker")
             && !AttackWeapon.IsTraitSelector(weapon) && Definition.Cost?.CountsAsAttack != true)
             return true;
         if (!TryGetExtraAttackDefinition(out var attack, out _))
@@ -1391,8 +1401,18 @@ internal sealed partial class EffectExecution
             || FigureConditionHooks.AttackBlocked(rules.Room.Package, rules.Board, attacker) is not null)
             return false;
         if (Arg("target").ValueKind == JsonValueKind.Undefined)
-            return CommandPlay.CanDeclareAttack(rules, attacker,
-                ExtraOrder(attacker, null, attack, weapon, weaponAttackType, excludedWeaponCardId, modifiers));
+        {
+            var order = ExtraOrder(attacker, null, attack, weapon, weaponAttackType, excludedWeaponCardId, modifiers);
+            // 未公开的敌人和物件不能让按钮亮起。
+            if (Board.Story is { } story)
+                order = order with
+                {
+                    ExcludedTargets = [.. order.ExcludedTargets ?? [],
+                        .. Board.Figures.Where(f => !Stories.StoryVisibility.CanSeeFigure(Board, f.Id, Seat)).Select(f => f.Id),
+                        .. Board.Tokens.Where(t => !Stories.StoryVisibility.CanSeeToken(story, t.Id, Seat)).Select(t => t.Id)]
+                };
+            return CommandPlay.CanDeclareAttack(rules, attacker, order);
+        }
         return TargetCandidates(TargetSpecFor("target")).Any(item =>
             CanTargetExtraAttack(attacker, item, attack, weapon, weaponAttackType, excludedWeaponCardId, modifiers));
     }

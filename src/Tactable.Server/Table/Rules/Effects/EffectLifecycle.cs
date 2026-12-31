@@ -168,6 +168,8 @@ internal static partial class EffectRuntime
                     label = description;
             }
             var (ids, reason) = EffectExecution.OpeningTargets(rules, effect, trigger);
+            if (reason is null && EffectExecution.NothingToRecover(rules, effect, trigger))
+                description = (description is { Length: > 0 } && description != label ? description + " " : "") + "现在没有可恢复的";
             return (effect, new ActionOptionView(effect.Id, "effect.activate", label, reason is null, reason, ids)
             {
                 Description = description is { Length: > 0 } && description != label ? description : null,

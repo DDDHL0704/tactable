@@ -42,6 +42,7 @@ import { IconLayers, IconLock, IconRecenter, IconTurn } from "../ui/icons";
 import { MuteButton, playCue } from "../ui/sound";
 import { cleanSides } from "../campaign/SideEditor";
 import { SettleModal, type Recipients } from "../campaign/SettleModal";
+import { optionOutcomes } from "../campaign/outcomes";
 import { scriptFor } from "../campaign/scriptText";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
 import { useStoryNews } from "../campaign/storyNews";
@@ -61,7 +62,7 @@ import { warmTray } from "./BridgeStage";
 import { useBursts } from "./bursts";
 import { RoundRecap } from "./RoundRecap";
 import { useRecap } from "./recap";
-import { deskPages, useSkin } from "./skin";
+import { useSkin } from "./skin";
 import { ChatEntry, DeskFigure, DeskIcon, DeskKey, DeskPick, DeskPips, GoalPanel, Squad, ToolMenu, TurnCall } from "./Bridge";
 import { headlineOf, type Doing, type Headline } from "./headline";
 import "./bridge.css";
@@ -933,6 +934,7 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
     if (tokenOn && (tokenOn.x !== x || tokenOn.y !== y))
       askReason(`把 ${tokenPick!.name} 挪到第 ${y + 1} 行第 ${x + 1} 列`, { type: "token.move", tokenId: tokenOn.id, x, y });
   };
+  const outcomes = useMemo(() => optionOutcomes(view, pkg, doors, (myChoice?.kind === "story.event" && myChoice.options) || []), [view, pkg, doors, myChoice]);
   const choiceMarks = useMemo(
     () =>
       (myChoice?.options ?? []).flatMap((o): { x: number; y: number; key: string; tokenId?: string; cell?: boolean; door?: string }[] => {
@@ -970,9 +972,11 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
         // 选项编号就是标记物编号的（剧情选一枚地面标记拿取或移动，story.chooseToken #936）：准星画在那一枚上，点它就选；
         // 同格别的标记不算（choiceOnToken）。被带着的标记不在地上，只留待选区的按钮。
         const t = view.tokens.find((x) => x.id === o.id && !x.carrierFigureId);
-        return t ? [{ x: t.x, y: t.y, key: o.id, tokenId: t.id }] : [];
+        if (t) return [{ x: t.x, y: t.y, key: o.id, tokenId: t.id }];
+        // 剧情选项一项动到几处的（四台终端、部署点和一扇门），服务器不给位置，从剧本动作里找。
+        return (outcomes.get(o.id)?.spots ?? []).map((s) => ({ ...s, key: o.id }));
       }),
-    [myChoice, view.figures, view.tokens, view.groups, doors],
+    [myChoice, view.figures, view.tokens, view.groups, doors, outcomes],
   );
   const cellsOf = (m: { x: number; y: number; door?: string }) => {
     const door = m.door && doors.find((d) => d.id === m.door);
@@ -2115,6 +2119,7 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
             setArmedOption(armed ? id : null);
           }}
           choiceAt={(id) => choiceMarks.find((m) => m.key === id) ?? null}
+          choiceSays={(id) => outcomes.get(id)?.says ?? ""}
           landing={big ? { pose, poses, onPose: setTurned, onPlace: ready && (() => resolveChoice(ready.key)) } : undefined}
           onHudBottom={setHudBottom}
           onHudBase={setHudBase}
@@ -2169,12 +2174,7 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
             cards={pkg.cards}
             units={pkg.units}
             perCrate={storyBook?.preparation?.supply?.creditsPerCrate}
-            // 新画面里交成了就接着去战役页，不停在交完的桌面上。
-            onSettle={async (...args) => {
-              const failed = await settle(...args);
-              if (!failed && deskPages()) location.hash = `#/campaign/${encodeURIComponent(live.campaignId!)}`;
-              return failed;
-            }}
+            onSettle={settle}
             onClose={() => setSettling(false)}
           />
         )}
@@ -2825,6 +2825,7 @@ function StatusHud({
   askHints,
   onHoverChoice,
   choiceAt,
+  choiceSays,
   landing,
   onHudBottom,
   onHudBase,
@@ -2890,6 +2891,8 @@ function StatusHud({
   onHoverChoice: (optionId: string | null, armed: boolean) => void;
   /** 待选的这一项在地图上的位置，没有就是 null。 */
   choiceAt: (optionId: string) => { x: number; y: number } | null;
+  /** 剧情选项选了以后变成什么样（生命 4→7），没有就是空串。 */
+  choiceSays: (optionId: string) => string;
   landing?: LandingControl;
   /** 状态条下沿到地图顶的距离（像素），变了就报。 */
   onHudBottom: (px: number) => void;
@@ -3052,7 +3055,7 @@ function StatusHud({
     const nexts = ourTurn && !current && !choosing && perFigure(view.activation) ? nextFigures(view) : null;
     const askMine = mineChoice && !choiceOnStage && !view.action?.choice?.openGroups;
     const panel = !choiceOnStage && !view.action?.choice?.openGroups && (
-      <ChoicePanel key={view.action?.choice?.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} units={units} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} at={choiceAt} landing={landing} bare={lead !== null} hints={askHints} told={asked !== null} />
+      <ChoicePanel key={view.action?.choice?.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} units={units} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} at={choiceAt} says={choiceSays} landing={landing} bare={lead !== null} hints={askHints} told={asked !== null} />
     );
     const idle = view.you === null ? null : choosing ? line.who : !ourTurn ? line.who : null;
     const acts: ActingProps = { view, pkg, units, run, onMove, onMovePeek, onAttack, onInteract, doorPick, onDoor, onRest };
@@ -3378,7 +3381,7 @@ function StatusHud({
       {/* 任务或遭遇战结束后不再问负伤：只到任务结束为止的生命加成到期，英雄会刚好满伤，但这时确认已经没有意义。 */}
       {!ended && <DefeatAsk view={view} units={units} run={run} />}
       {!choosing && <StatusDeploy view={view} units={units} regions={regions} onHoverRegion={onHoverRegion} run={run} />}
-      {!choiceOnStage && !view.action?.choice?.openGroups && <ChoicePanel key={view.action?.choice?.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} units={units} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} at={choiceAt} landing={landing} bare={lead !== null} hints={askHints} />}
+      {!choiceOnStage && !view.action?.choice?.openGroups && <ChoicePanel key={view.action?.choice?.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} units={units} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} at={choiceAt} says={choiceSays} landing={landing} bare={lead !== null} hints={askHints} />}
       {/* 流血、虚弱这些到点结算由服务器自动做（C 包），日志里有记录；旧服务器才需要提醒玩家手动处理。 */}
       {!view.action && <ActivationHints view={view} pkg={pkg} units={units} run={run} />}
     </div>
@@ -3620,6 +3623,7 @@ function ChoicePanel({
   onResolve,
   onHover,
   at,
+  says,
   landing,
   bare = false,
   hints = [],
@@ -3635,6 +3639,8 @@ function ChoicePanel({
   /** armed 是触屏点中了、等再点一下的那一项。 */
   onHover: (optionId: string | null, armed: boolean) => void;
   at: (optionId: string) => { x: number; y: number } | null;
+  /** 剧情选项选了以后变成什么样，写在按钮上。 */
+  says?: (optionId: string) => string;
   landing?: LandingControl;
   /** 外面已经写了在等谁：等对方时只剩来源要说，没有来源就什么都不画。 */
   bare?: boolean;
@@ -3737,6 +3743,7 @@ function ChoicePanel({
           {from && <small className="choice-src">{from}</small>}
           {lead && <span className="choice-lead">{lead}</span>}
           {die ? o.label.replace(/\s*第 \d+ 面(?=[，（]|$)/g, "") : gain}
+          {says?.(o.id) && <small className="choice-says">{says(o.id)}</small>}
           {twice && !o.preview && armed?.id === o.id && <small className="choice-again">再点确认</small>}
         </button>
       );
