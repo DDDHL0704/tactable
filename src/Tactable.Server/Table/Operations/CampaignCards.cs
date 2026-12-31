@@ -212,6 +212,12 @@ internal static class CampaignCards
         }
     }
 
+    internal static void RemoveReward(RuleBatchContext rules, string id)
+    {
+        if (Remove(rules.Board, id, out var zone) is { } card)
+            rules.MoveCard(zone, null, card, null);
+    }
+
     public static CardView? Remove(BoardState board, string ownedCardId) => Remove(board, ownedCardId, out _);
 
     public static CardView? Remove(BoardState board, string ownedCardId, out ZoneState? source)

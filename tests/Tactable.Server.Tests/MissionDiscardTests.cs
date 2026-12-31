@@ -29,6 +29,8 @@ public sealed class MissionDiscardTests
             board.StoredMovementPoints[board.Figures[i].Id] = 1;
         }
 
+        board.Zones.Single(z => z.Id == "p1-play").Cards.Add(
+            new CardView("item", "badge", true, false) { AttachedToGroupId = group.Id });
         var op = JsonSerializer.Deserialize<EffectOp>("""{"type":"discardFigure"}""", Database.Json)!;
         var effect = new EffectDef("leave", 1, new("scenario", scene.Id), "triggered", ["round.end"], [op]);
         var source = new ActiveEffect(effect.Id, RuleHookScope.Mission, 0, effect, "演习结束", "p1", null);
@@ -45,6 +47,7 @@ public sealed class MissionDiscardTests
             Assert.Equal(0, figure.Damage);
             Assert.False(board.StoredMovementPoints.ContainsKey(id));
             var last = id == group.FigureIds[^1];
+            Assert.Equal(last ? 1 : 0, (rules.TakeChanges() ?? []).Count(c => c.Event == "detach" && c.GroupId == group.Id));
             Assert.Equal((last, !last), StatusDeployment.Options(board, package, group, unit, [.. board.Figures]));
             Assert.Empty(batch.Queue);
             Assert.Empty(batch.Scheduled);

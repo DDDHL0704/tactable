@@ -61,6 +61,22 @@ public sealed class CardMoveTests
             Assert.Equal(View("alpha", seat), View("beta", seat));
         Assert.NotEqual(View("alpha", "p1"), View("beta", "p1"));
         room.Log.Clear();
+        var other = play with { Id = "other", Owner = "p1" };
+        var visible = new CardView("item", "badge", true, false);
+        room.Log.Add(new LogEntry(2, DateTimeOffset.UnixEpoch, "p1", "转交", false)
+        {
+            Changes = [
+                RuleBatchContext.CardChange(board, other, play, visible, visible, "only:p1", null)!,
+                RuleBatchContext.CardChange(board, play, other, visible, visible, "only:p2", null)!
+            ]
+        });
+        foreach (var seat in new string?[] { "p1", "p2", null })
+        {
+            var moves = Assert.Single(StoryVisibility.Log(room, seat, [])).Changes!;
+            Assert.Equal(["play", "other"], moves.Select(c => c.ToZoneId));
+            Assert.All(moves, c => Assert.Equal("badge", c.CardId));
+        }
+        room.Log.Clear();
         room.Log.Add(new LogEntry(2, DateTimeOffset.UnixEpoch, "p1", "旧记录", false));
         Assert.Null(Assert.Single(StoryVisibility.Log(room, "p2", [])).Changes);
     }

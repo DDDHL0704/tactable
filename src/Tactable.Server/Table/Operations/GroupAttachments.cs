@@ -78,15 +78,19 @@ internal static class GroupAttachments
         }
         var definition = rules.Room.Package.Cards.FirstOrDefault(card => card.Id == entry.Card.DefId);
         var label = definition is null ? "场上牌" : ContentName.Display(definition.Name, definition.NameZh);
+        var audience = StoryVisibility.CanSeeGroup(rules.Board, group.Id, null) ? null : group.Owner;
         if (agenda is not null)
         {
             CampaignCards.Reveal(rules.Board, agenda, placeIfMissing: false);
             rules.Board.AgendaEffects.Add(new(agenda, "reveal", influenceCost));
             rules.Log("agenda.reveal", $"公开议程「{label}」。", kind: "agenda.reveal",
-                changes: [LogChange.Reveal(agenda.CardDefId, "stay") with { FromZoneId = "owned" }]);
+                changes: [LogChange.Reveal(agenda.CardDefId, "stay") with
+                {
+                    FromZoneId = entry.Zone.Id, SourceAudience = StoryVisibility.Only(agenda.Seat),
+                    Event = audience is null ? "attach" : null, GroupId = audience is null ? group.Id : null
+                }]);
         }
 
-        var audience = StoryVisibility.CanSeeGroup(rules.Board, group.Id, null) ? null : group.Owner;
         if (agenda is null)
             rules.MoveCard(entry.Card.SupplyAttachment ? null : entry.Zone, play, entry.Card, attached, audience, "attach");
         rules.Log("group.attached", $"「{label}」附到 {GroupDisplay.Group(rules.Board, group)}。", audience);

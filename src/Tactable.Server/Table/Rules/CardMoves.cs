@@ -33,6 +33,9 @@ internal sealed partial class RuleBatchContext
         var groupId = after?.AttachedToGroupId ?? before.AttachedToGroupId;
         if (groupId is not null && !StoryVisibility.CanSeeGroup(board, groupId, null))
             return null;
+        // 公开区之间的转交是公开事实，能力提示仍沿用各自的受众。
+        if (from != to && from?.Visibility == "all" && to?.Visibility == "all")
+            audience = null;
         if (before.SecretOwner is { } oldOwner)
             audience = StoryVisibility.Intersect(audience, StoryVisibility.Only(oldOwner));
         if (after?.SecretOwner is { } newOwner)

@@ -73,7 +73,7 @@ internal sealed partial class EffectExecution
             || rules.Room.Package.Cards.FirstOrDefault(card => card.Id == owned.CardDefId)?.Deck != "奖励")
             return;
 
-        CampaignCards.Remove(Board, id);
+        CampaignCards.RemoveReward(rules, id);
         Board.AgendaEffects.Add(new(owned, "consumeReward"));
         rules.Log("campaign.reward.consume", $"消耗奖励牌「{Source.Label}」。");
         state.Changed = true;

@@ -53,8 +53,12 @@ internal static class CampaignSupply
         return ContentName.Display(def.Name, def.NameZh);
     }
 
-    internal static void LogClaim(RuleBatchContext rules, CardView card) =>
-        rules.Log("supply.claim", $"领取补给牌「{Name(rules.Room, card)}」。");
+    internal static void LogClaim(RuleBatchContext rules, ZoneState target, CardView card)
+    {
+        var deck = rules.Board.Zones.Single(z => z.Id == ZoneId);
+        var move = RuleBatchContext.CardChange(rules.Board, deck, target, card with { FaceUp = false }, card, null, null);
+        rules.Log("supply.claim", $"领取补给牌「{Name(rules.Room, card)}」。", changes: move is null ? null : [move]);
+    }
 
     internal static void FinishDirectDraw(RuleBatchContext rules, RuleTrigger trigger)
     {
@@ -66,7 +70,7 @@ internal static class CampaignSupply
                 continue;
             var kept = zone.Cards[index] with { SecretOwner = null };
             zone.Cards[index] = kept;
-            LogClaim(rules, kept);
+            LogClaim(rules, zone, kept);
             return;
         }
     }

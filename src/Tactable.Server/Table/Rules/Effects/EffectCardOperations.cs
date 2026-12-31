@@ -753,7 +753,9 @@ internal sealed partial class EffectExecution
         if (Pick(key, options.ToArray(), $"怎么处理{label}？") is not { } action)
             return;
         state.Changed = true;
-        rules.FinishReveal(state.PendingRevealId, action switch { "return" => "top", "draw" => "hand", _ => "discard" });
+        var revealId = state.PendingRevealId;
+        if (action != "draw")
+            rules.FinishReveal(revealId, action == "return" ? "top" : "discard");
         state.PendingRevealId = null;
         if (action == "return")
         {
@@ -763,7 +765,7 @@ internal sealed partial class EffectExecution
         var draw = action == "draw";
         var updated = ModePreset.SetTracker(rules.Room, Board, scoreIndex, (long)score + (draw ? -cost : cost), rules, BalanceLabel, BalanceAudience, BalanceSourceAudience);
         if (draw)
-            DrawCards(top.Deck, hand!, 1, Seat, null, revealed: true);
+            DrawCards(top.Deck, hand!, 1, Seat, null, revealId: revealId);
         else
             DiscardTop(top.Deck, discard!, 1, revealed: true);
         state.Details.Add($"{(draw ? "抽取" : "弃置")}{label}，{rules.Room.Seats[Seat].Label} 胜利分 {score} → {updated.Value}。");
@@ -990,7 +992,7 @@ internal sealed partial class EffectExecution
                 EffectRuntime.EnqueueDraw(rules, state.Window.DrawEvent ?? $"supply:{state.Trigger.Key}:{Source.Id}:{state.StepsRun}",
                     Seat, kept.Id, deck.Id);
             else
-                CampaignSupply.LogClaim(rules, kept);
+                CampaignSupply.LogClaim(rules, destination, kept);
         }
 
         ShuffleDeck(deck);
@@ -1042,7 +1044,7 @@ internal sealed partial class EffectExecution
         {
             FaceUp = false, HeroId = null, SecretOwner = null
         });
-        CampaignSupply.LogClaim(rules, zone.Cards[index]);
+        CampaignSupply.LogClaim(rules, zone, zone.Cards[index]);
         state.Changed = true;
     }
 
@@ -1097,10 +1099,10 @@ internal sealed partial class EffectExecution
         DrawCards(deck, destination, number, owner, visibility);
     }
 
-    private bool PauseForCommandSearch(ZoneState deck, ZoneState hand, int count, string? prompt)
+    private bool PauseForCommandSearch(ZoneState deck, ZoneState hand, int count, string? prompt, string? revealId = null)
     {
         var start = rules.AppendedHookIndex;
-        if (!QueueCommandSearch(rules, deck, hand, count, prompt))
+        if (!QueueCommandSearch(rules, deck, hand, count, prompt, revealId))
             return false;
         state.Changed = true;
         WaitForAppendedHooks(start, CommandDrawContinuation);
@@ -1108,9 +1110,9 @@ internal sealed partial class EffectExecution
     }
 
     private void DrawCards(ZoneState deck, ZoneState destination, int number, string owner, string? visibility,
-        bool allowSearch = true, bool revealed = false)
+        bool allowSearch = true, string? revealId = null)
     {
-        if (allowSearch && owner == destination.Owner && PauseForCommandSearch(deck, destination, number, null))
+        if (allowSearch && owner == destination.Owner && PauseForCommandSearch(deck, destination, number, null, revealId))
             return;
         if (CommandPlay.DrawBlocked(Board))
         {
@@ -1130,7 +1132,10 @@ internal sealed partial class EffectExecution
             if (card.Supply == true && destination.Id.StartsWith(HeroZonePrefix, StringComparison.Ordinal))
                 card = card with { HeroId = destination.Id[HeroZonePrefix.Length..], FaceUp = true, SecretOwner = null };
             destination.Cards.Add(card);
-            if (!revealed)
+            // 补给还可能被换回牌底，统一到领取时才公布。已亮出的牌只补原项。
+            if (revealId is not null && i == 0)
+                rules.FinishReveal(revealId, "hand");
+            else if (deck.Id != CampaignSupply.ZoneId || card.Supply != true || destination.Kind != "play")
                 rules.MoveCard(deck, destination, cards[i], card, Audience);
             visible &= CountVisible(card);
             EffectRuntime.EnqueueCardMove(rules, deck, destination, card);

@@ -1129,6 +1129,8 @@ public sealed class CampaignAgendaTests
         await hero.Apply(new { type = "round.end" }, game.Token);
         var consumed = await officer.Apply(new { type = "round.statusDone" }, game.Token);
         Assert.DoesNotContain(Cards(consumed, "p1-play"), card => card.OwnedCardId == cardId);
+        Assert.Single(consumed.Log.SelectMany(l => l.Changes ?? []), c => c.Kind == "cardMove"
+            && c.FromZoneId == "p1-play" && c.ToZoneId == "removed" && c.CardId == "supply-token");
         Assert.DoesNotContain((await game.Read(game.HeroHttp))["ownedCards"]!.AsArray(),
             card => (string?)card!["id"] == cardId);
 
@@ -2280,13 +2282,16 @@ public sealed class CampaignAgendaTests
         Assert.Equal(group.Id, Assert.Single(Cards(resolved, "p1-play"), card => card.OwnedCardId == cardId).AttachedToGroupId);
         var reveal = Assert.Single(resolved.Log.SelectMany(l => l.Changes ?? []), c => c.Kind == "reveal");
         Assert.Equal("secret-agenda", reveal.CardId);
+        Assert.Equal(("p1-hand", "attach", group.Id), (reveal.FromZoneId, reveal.Event, reveal.GroupId));
         Assert.Equal("stay", reveal.Destination);
         Assert.NotNull(reveal.RevealId);
         Assert.True(reveal.Order > 0);
         await using var hero = new TableSession(app, game.HeroId);
         await hero.Join(room, "运输队", "p2", game.Token);
         Assert.Equal(cardId, OwnedId(await game.Read(game.HeroHttp), "secret-agenda"));
-        await hero.Apply(new { type = "activation.passTurn", seat = "p1", reason = "核对议程" }, game.Token);
+        var seen = await hero.Apply(new { type = "activation.passTurn", seat = "p1", reason = "核对议程" }, game.Token);
+        var shown = Assert.Single(seen.Log.SelectMany(l => l.Changes ?? []), c => c.RevealId == reveal.RevealId);
+        Assert.Equal(("owned", "attach", group.Id), (shown.FromZoneId, shown.Event, shown.GroupId));
         var active = await officer.Apply(new { type = "activation.start", groupId = group.Id }, game.Token);
         var effect = Assert.Single(active.Action.Available, item => item.Type == "effect.activate");
         var defeated = await officer.Apply(new { type = "effect.activate", effectId = effect.Id }, game.Token);

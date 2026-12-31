@@ -61,6 +61,7 @@ public sealed partial record LogChange
             CardId = (CardAudience == "players" ? seat is "p1" or "p2" : StoryVisibility.Allows(CardAudience, seat)) ? CardId : null,
             CardAudience = null,
             SourceLabel = StoryVisibility.Allows(SourceAudience, seat) ? SourceLabel : null,
+            FromZoneId = Kind == "reveal" && !StoryVisibility.Allows(SourceAudience, seat) ? "owned" : FromZoneId,
             SourceAudience = null,
             Destination = StoryVisibility.Allows(DestinationAudience, seat) ? Destination : null,
             DestinationAudience = null

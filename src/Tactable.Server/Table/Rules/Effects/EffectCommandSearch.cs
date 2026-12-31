@@ -15,7 +15,7 @@ internal sealed partial class EffectExecution
 
     // 不预查牌堆中有无匹配牌。先决定是否横置，再抽取剩余张数，最后才检索。
     internal static bool QueueCommandSearch(RuleBatchContext context, ZoneState deck, ZoneState hand, int count,
-        string? discardPrompt = null)
+        string? discardPrompt = null, string? revealId = null)
     {
         var board = context.Board;
         if (context.Room.Mode != "skirmish" || count <= 0 || hand.Owner is not ("p1" or "p2") ||
@@ -43,6 +43,12 @@ internal sealed partial class EffectExecution
                 effect, label, owner, CardId: card.Id);
             var pending = new EffectContinuation(source, new(CommandDrawContinuation, RoomState.NewId(), null, owner),
                 new(owner, CardId: card.Id, Values: [])) { Steps = [new(operation, null)], CostPaid = true };
+            // 跨待选只按实例认亮出的牌，同名的另一张仍是独立的一次入手。
+            if (revealId is not null)
+            {
+                pending.PendingRevealId = revealId;
+                pending.Selections["shownInstance"] = deck.Cards[0].Id;
+            }
             context.EnqueueContinuation(CommandDrawContinuation, JsonSerializer.SerializeToElement(pending, Database.Json));
             return true;
         }
@@ -74,7 +80,7 @@ internal sealed partial class EffectExecution
                 state.Selections[$"drawn:{i}"] = deck.Cards[i].Id;
             if (count > 0)
             {
-                DrawCards(deck, hand, count, Seat, "owner", allowSearch: false);
+                DrawCards(deck, hand, count, Seat, "owner", allowSearch: false, revealId: state.PendingRevealId);
                 rules.Log(RuleTiming.CardDraw, $"{rules.Room.Seats[Seat].Label} 抽取 {count} 张指令牌");
             }
             state.Selections["dealt"] = use ?? "skip";
@@ -102,6 +108,8 @@ internal sealed partial class EffectExecution
             var selected = Pick("match", options, "展示哪张指令牌并加入手牌？", hideOptionCount: true);
             if (rules.IsPaused)
                 return false;
+            var sameCard = state.PendingRevealId is not null && selected == state.Selections["shownInstance"];
+            rules.FinishReveal(state.PendingRevealId, sameCard ? "hand" : "shuffle");
             if (selected is not null)
             {
                 var index = deck.Cards.FindIndex(c => c.Id == selected);
@@ -111,7 +119,7 @@ internal sealed partial class EffectExecution
                 hand.Cards.Add(card with { FaceUp = false, SecretOwner = null, Exhausted = false });
                 var label = options.Single(o => o.Id == selected).Label;
                 rules.Log("card.reveal", $"{rules.Room.Seats[Seat].Label} 展示指令牌「{label}」并加入手牌",
-                    changes: [LogChange.Reveal(card.DefId, "hand") with { FromZoneId = deck.Id }]);
+                    changes: sameCard ? null : [LogChange.Reveal(card.DefId, "hand") with { FromZoneId = deck.Id }]);
                 state.Selections["revealed"] = revealed = card.DefId!;
             }
             ShuffleDeck(deck);

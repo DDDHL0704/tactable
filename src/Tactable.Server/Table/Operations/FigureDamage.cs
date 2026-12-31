@@ -478,9 +478,9 @@ internal static class FigureDamage
             AwaitingReinforcement = true
         });
         if (GroupAttachments.LastDefeated(board, figure.GroupId))
-            GroupAttachments.Return(board, figure.GroupId);
+            GroupAttachments.Return(board, figure.GroupId, context);
         else if (GroupAttachments.OffMap(board, figure.GroupId))
-            GroupAttachments.ReturnSupply(board, figure.GroupId);
+            GroupAttachments.ReturnSupply(board, figure.GroupId, context);
         if (board.Activation is { } active && active.FigureId == figure.Id)
             ActionEngine.EndActivation(context, active);
     }

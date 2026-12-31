@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Tactable.Server.Campaigns;
+using Tactable.Server.Storage;
 using Tactable.Server.Table;
 
 namespace Tactable.Server.Tests;
@@ -104,25 +105,7 @@ public sealed class CampaignSupplyTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
-        var start = await game.Open(customize: package =>
-        {
-            for (var i = 0; i < 4; i++)
-                package["cards"]!.AsArray().Add(new JsonObject
-                {
-                    ["id"] = $"kit-{i}", ["name"] = $"行军包{i}", ["deck"] = "补给", ["side"] = "p2"
-                });
-            package["storybooks"]![0]!["preparation"]!["supply"]!["cardIds"] =
-                keep < 0 ? new JsonArray("field-kit") : new JsonArray("kit-0", "kit-1", "kit-2", "kit-3");
-            package["effects"] = JsonNode.Parse("""
-                [{"id":"supply-pair","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
-                  "mode":"triggered","timing":["interact.beforeSupplyDraw","card.draw"],
-                  "operations":[{"type":"chooseSupplyPair","prompt":"选择保留的牌"}]},
-                 {"id":"direct-supply","nameZh":"领取物品","schemaVersion":1,"source":{"kind":"card","ref":"hero-start"},
-                  "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":1},
-                  "conditions":{"type":"compare","ref":"activation.figure","operator":"eq","value":{"ref":"source.figure"}},
-                  "operations":[{"type":"draw","deck":"supply-deck","count":1,"visibility":"owner","destination":"source.cardZone"}]}]
-                """);
-        });
+        var start = await game.Open(customize: package => ConfigureSupplyPair(package, keep < 0));
         var hero = Hero(start, "scout");
         string[] Order() => game.SavedBoard().Zones.Single(zone => zone.Id == "supply-deck").Cards.Select(c => c.Id).ToArray();
         var original = Order();
@@ -153,6 +136,9 @@ public sealed class CampaignSupplyTests
         Assert.DoesNotContain(other.Log, line => line.Text.Contains("行军包"));
         var restored = await game.ReconnectHero();
         Assert.DoesNotContain(HeroZone(game.OfficerStart!).Cards, c => c.Supply == true);
+        var pending = Assert.Single(game.Store.LoadActive()).View(Guid.Empty, []);
+        foreach (var view in new[] { waiting, other, restored, game.OfficerStart!, pending })
+            Assert.DoesNotContain(view.Log.SelectMany(l => l.Changes ?? []), c => c.FromZoneId == "supply-deck");
         var result = await game.Hero.Apply(new
         {
             type = "choice.resolve", choiceId = choice.Id, optionId = original[keep],
@@ -161,16 +147,100 @@ public sealed class CampaignSupplyTests
         var card = Assert.Single(HeroZone(result).Cards, c => c.Supply == true);
         Assert.Equal(original[keep], card.Id);
         Assert.Equal("scout", card.HeroId);
-        Assert.Equal([original[2], original[3], original[1 - keep]], Order());
+        Assert.Equal(original.Skip(2).Append(original[1 - keep]), Order());
         Assert.Equal(direct ? 0 : 1, game.SavedBoard().ClaimedSupplyCrates);
         var officer = await game.Officer.View(view => view.Seq == result.Seq && view.Action.Choice is null, token);
         Assert.Contains(card, HeroZone(officer).Cards);
-        AssertHiddenDeck(officer, 3);
+        AssertHiddenDeck(officer, original.Length - 1);
+        var finished = Assert.Single(game.Store.LoadActive()).View(Guid.Empty, []);
+        foreach (var view in new[] { result, officer, finished })
+        {
+            var received = Assert.Single(view.Log.SelectMany(l => l.Changes ?? []),
+                c => c.FromZoneId == "supply-deck" && c.Event != "shuffle");
+            Assert.Equal((direct ? "cardMove" : "supply", card.DefId), (received.Kind, received.CardId));
+        }
         Assert.Contains(officer.Log, entry => entry.Text.Contains(choice.Options![keep].Label));
         Assert.DoesNotContain(officer.Log, entry => entry.Text.Contains(choice.Options![1 - keep].Label));
         var undone = await game.Hero.Apply(new { type = "undo" }, token);
         Assert.DoesNotContain(HeroZone(undone).Cards, c => c.Supply == true);
         Assert.Equal(original, Order());
+    }
+
+    private static void ConfigureSupplyPair(JsonObject package, bool single)
+    {
+        for (var i = 0; i < 4; i++)
+            package["cards"]!.AsArray().Add(new JsonObject
+            {
+                ["id"] = $"kit-{i}", ["name"] = $"行军包{i}", ["deck"] = "补给", ["side"] = "p2"
+            });
+        package["storybooks"]![0]!["preparation"]!["supply"]!["cardIds"] =
+            single ? new JsonArray("field-kit") : new JsonArray("kit-0", "kit-1", "kit-2", "kit-3");
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"supply-pair","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
+              "mode":"triggered","timing":["interact.beforeSupplyDraw","card.draw"],
+              "operations":[{"type":"chooseSupplyPair","prompt":"选择保留的牌"}]},
+             {"id":"direct-supply","nameZh":"领取物品","schemaVersion":1,"source":{"kind":"card","ref":"hero-start"},
+              "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":1},
+              "conditions":{"type":"compare","ref":"activation.figure","operator":"eq","value":{"ref":"source.figure"}},
+              "operations":[{"type":"draw","deck":"supply-deck","count":1,"visibility":"owner","destination":"source.cardZone"}]}]
+            """);
+    }
+
+    [Fact]
+    public async Task ReplacedSupplyIsPrivateDuringChoiceAndAfterClaim()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var copy = new TactableApp();
+        await using var game = new SupplyGame(token);
+        var start = await game.Open(customize: package => ConfigureSupplyPair(package, false));
+        var active = await game.Activate(start);
+        var initial = Assert.Single(game.Store.LoadActive());
+        var deck = initial.Board.Zones.Single(zone => zone.Id == "supply-deck").Cards;
+
+        string[] Views()
+        {
+            var room = Assert.Single(game.Store.LoadActive());
+            string For(Guid id)
+            {
+                // 两次操作的时间和批次号各自生成，其余字段逐字比较。
+                var view = room.View(id, []);
+                var log = view.Log.Select(line => line with { At = default }).ToArray();
+                var json = JsonSerializer.Serialize(view with { Log = log });
+                return json.Replace(log[^1].BatchId!, "batch");
+            }
+            return [For(Guid.Parse(game.Officer.PlayerId)), For(Guid.Empty)];
+        }
+
+        async Task<string[]> Play(TableView ready)
+        {
+            var effect = Assert.Single(ready.Action.Available, option => option.Type == "effect.activate"
+                && option.Label == "领取物品");
+            var waiting = await game.Hero.Apply(new { type = "effect.activate", effectId = effect.Id }, token);
+            var choice = Assert.IsType<ChoiceView>(waiting.Action.Choice);
+            Assert.Equal(deck[0].Id, choice.Options![0].Id);
+            var pending = Views();
+            var result = await game.Hero.Apply(new
+            {
+                type = "choice.resolve", choiceId = choice.Id, optionId = deck[1].Id,
+                seq = waiting.Seq, requestId = Guid.NewGuid().ToString()
+            }, token);
+            Assert.Equal(deck[1].Id, Assert.Single(HeroZone(result).Cards, c => c.Supply == true).Id);
+            return [choice.Options[0].Label, .. pending, .. Views()];
+        }
+
+        // 两条分支从同一步开始，连操作历史一起复制，避免在原库重复写同一步号。
+        using (var source = game.Database.Open())
+        using (var target = copy.Services.GetRequiredService<Database>().Open())
+            source.BackupDatabase(target);
+        var before = await Play(active);
+        // 只换第一张的定义，第二张和全部实例编号都不动。
+        deck[0] = deck[0] with { DefId = "field-kit" };
+        copy.Services.GetRequiredService<RoomStore>().Save(initial);
+        var after = await Play(await game.ReconnectHero(copy.DataPath));
+        Assert.NotEqual(before[0], after[0]);
+        for (var i = 1; i < before.Length; i++)
+            Assert.Equal(before[i], after[i]);
     }
 
     [Theory]
@@ -717,6 +787,8 @@ public sealed class CampaignSupplyTests
             var publicResult = await game.Officer.View(view => view.Seq == result.Seq && view.Action.Choice is null, token);
             Assert.Contains(HeroZone(publicResult).Cards, card => card.Supply == true);
             Assert.Contains(publicResult.Log, item => item.Text.Contains("急修包"));
+            Assert.Equal(card.DefId, Assert.Single(publicResult.Log.SelectMany(l => l.Changes ?? []),
+                c => c.FromZoneId == "supply-deck" && c.Kind == "cardMove" && c.Event != "shuffle").CardId);
         }
         else
         {
@@ -868,6 +940,8 @@ public sealed class CampaignSupplyTests
             Assert.Contains(HeroZone(searched).Cards, card => card.Id == second);
         }
         var drawn = Assert.Single(HeroZone(searched).Cards, card => card.Supply == true);
+        Assert.Equal(drawn.DefId, Assert.Single(searched.Log.SelectMany(l => l.Changes ?? []),
+            c => c.FromZoneId == "supply-deck" && c.Kind == "cardMove").CardId);
         Assert.Equal(scout.Id, searched.Groups.Single(group => group.Id == searched.Activation!.GroupId).CompanionOfFigureId);
         Assert.Equal("scout", drawn.HeroId);
         Assert.DoesNotContain(searched.Zones.Single(zone => zone.Id == "p2-hero-hero-2").Cards, card => card.Supply == true);
@@ -948,6 +1022,9 @@ public sealed class CampaignSupplyTests
         var publicResult = await game.Officer.View(view => view.Seq == result.Seq && view.Action.Choice is null, token);
         Assert.Contains(HeroZone(publicResult).Cards, card => card.Supply == true);
         Assert.Contains(publicResult.Log, entry => entry.Text.Contains("旅行包"));
+        Assert.Single(result.Log.SelectMany(l => l.Changes ?? []),
+            c => c.FromZoneId == "supply-deck" && c.Event == "shuffle");
+        Assert.DoesNotContain(publicResult.Log.SelectMany(l => l.Changes ?? []), c => c.Event == "shuffle");
         Assert.Equal(1, game.SavedBoard().ClaimedSupplyCrates);
 
         var undone = await game.Hero.Apply(new { type = "undo" }, token);
@@ -1239,6 +1316,8 @@ public sealed class CampaignSupplyTests
             }, token);
         }
         Assert.Equal(activated, HeroZone(used).Cards.Any(c => c.Supply == true));
+        Assert.Equal(activated, used.Log.SelectMany(l => l.Changes ?? [])
+            .Any(c => c.FromZoneId == "supply-deck" && c.CardId == "field-kit"));
         Assert.True(Assert.Single(HeroZone(used).Cards, c => c.Id == source.Id).ExhaustedForTask);
         var undone = await game.Hero.Apply(new { type = "undo" }, token);
         Assert.False(Hero(undone, "scout").IsWounded);
@@ -1894,13 +1973,13 @@ public sealed class CampaignSupplyTests
             return await Hero.Connect(roomId, "运输队", token);
         }
 
-        public async Task<TableView> ReconnectHero()
+        public async Task<TableView> ReconnectHero(string? dataPath = null)
         {
             var player = Hero.PlayerId;
             var commander = Officer.PlayerId;
             await Hero.DisposeAsync();
             await Officer.DisposeAsync();
-            restarted = new TactableApp(app.DataPath);
+            restarted = new TactableApp(dataPath ?? app.DataPath);
             Officer = new TableSession(restarted, commander);
             Hero = new TableSession(restarted, player);
             http?.Dispose();
@@ -1926,6 +2005,7 @@ public sealed class CampaignSupplyTests
             response.EnsureSuccessStatusCode();
         }
 
+        public Database Database => app.Services.GetRequiredService<Database>();
         public RoomStore Store => (restarted ?? app).Services.GetRequiredService<RoomStore>();
         public BoardState SavedBoard() => Store.LoadActive().Single(room => room.RoomId == roomId).Board;
 
