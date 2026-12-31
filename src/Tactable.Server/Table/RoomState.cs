@@ -171,14 +171,14 @@ internal sealed record RoomState(
     public string? SeatOf(Guid player) => Seats.FirstOrDefault(entry => entry.Value.PlayerId == player).Key;
 
     public TableView View(Guid player, HashSet<Guid> connected,
-        Func<StatusDeploymentOrder, bool>? canCompleteDeployment = null)
+        Func<StatusDeploymentOrder, DeploymentPreview>? previewDeployment = null)
     {
         var seat = SeatOf(player);
-        return SkirmishOpening.ForViewer(this, seat).Project(seat, connected, canCompleteDeployment);
+        return SkirmishOpening.ForViewer(this, seat).Project(seat, connected, previewDeployment);
     }
 
     private TableView Project(string? seat, HashSet<Guid> connected,
-        Func<StatusDeploymentOrder, bool>? canCompleteDeployment)
+        Func<StatusDeploymentOrder, DeploymentPreview>? previewDeployment)
     {
         var visibleTokens = Board.Story is null ? TokenFaces.View(this, seat) : StoryVisibility.Tokens(this, seat);
         var tokens = visibleTokens.Select(token => token with
@@ -234,7 +234,12 @@ internal sealed record RoomState(
         var rolls = Board.Rolls.Where(roll => StoryVisibility.CanSeeRoll(Board, roll, seat))
             .Select(roll => roll with { Seed = null, TargetInstanceId = null, TargetAudience = null, Steps = roll.Steps?.For(seat) }).ToArray();
         var log = StoryVisibility.Log(this, seat, rolls.Select(roll => roll.Id).ToHashSet());
-        var action = ActionProjection.Create(this, seat, canCompleteDeployment);
+        // 两个窗口共用一次试算，动作的可选组和面板上的价格必须一致。
+        var deployment = seat == "p1" && Mode == "campaign" && previewDeployment is not null
+            && (Board.Phase == BoardState.StatusPhase || Board.Story?.DeploymentWindowOpen == true)
+            && Board.Story?.ResultId is null && CampaignTaskStatus != SettledTask
+            ? StatusDeployment.View(this, previewDeployment) : null;
+        var action = ActionProjection.Create(this, seat, deployment);
         var undo = UndoSteps(seat).ToArray();
         var pending = figures.FirstOrDefault(figure => PendingBatch?.PendingDefeats.Contains(figure.Id) != true
             && FigureDamage.CanConfirmDefeat(this, Board, figure));
@@ -289,9 +294,7 @@ internal sealed record RoomState(
             UndoTarget = undo.FirstOrDefault()?.ViewFor(seat!),
             UndoPoints = undo.Select(step => new UndoPointView(step.TargetId, step.Seq,
                 StoryVisibility.Allows(step.Audience, seat) ? step.Seat : null)).ToArray(),
-            StatusDeployment = seat == "p1" && Mode == "campaign" && Board.Phase == BoardState.StatusPhase
-                && Board.Story?.ResultId is null && canCompleteDeployment is not null
-                ? StatusDeployment.View(this, canCompleteDeployment) : null
+            StatusDeployment = deployment
         };
     }
 

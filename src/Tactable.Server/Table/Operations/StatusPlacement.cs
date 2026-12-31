@@ -70,7 +70,7 @@ internal sealed partial class BoardActions
                     candidates = candidates.Where(cell =>
                         CanFitRemaining(candidates, cell, placing.Length - selected.Length - 1)).ToArray();
                 if (candidates.Length == 0)
-                    throw new OperationError("没有足够的合法部署格");
+                    throw new DeploymentError("noSpace", "没有足够的合法部署格");
                 if (candidates.Length > 1 && rules is { IsPreview: false })
                 {
                     var options = candidates.Select(fit => fit.Option(figure.W)).ToArray();
@@ -106,7 +106,7 @@ internal sealed partial class BoardActions
         var strict = board.Story?.DeploymentWindow?.StrictRegion == true;
         HashSet<Cell> origins = point is { } fixedPoint ? [fixedPoint] : DeploymentOrigins(regionId);
         if (origins.Count == 0)
-            throw new OperationError("没有可用部署区");
+            throw new DeploymentError("noSpace", "没有可用部署区");
         var massive = ActionEngine.IsMassive(room, figure);
         var occupied = board.Figures.Where(StatusDeployment.IsOnMap)
             .Where(other => !massive || !ActionEngine.CanBePushed(room, board, other))

@@ -8884,7 +8884,17 @@ public sealed class EffectRuntimeTests
             target = new { kind = "figure", id = target.FigureIds[0] } }, token);
         var surge = Assert.Single(attack.Action.Choice!.Options!, option => option.Label == "花 1 点：演习增援");
         var choice = await commander.Apply(Choose(attack, surge.Id), token);
-        Assert.Equal(eligible.Id, Assert.Single(choice.Action.Choice!.Options!).Id);
+        var selectedGroup = Assert.Single(choice.Action.Choice!.Options!);
+        Assert.Equal(eligible.Id, selectedGroup.Id);
+        var price = selectedGroup.Deployment;
+        Assert.NotNull(price);
+        Assert.Equal(costKind, price.Kind);
+        Assert.True(price is { Resource: "surge", Cost: 3, BaseCost: 3, ActualCost: 3, Shortfall: 0, Prepaid: 1 });
+        // 连续待选共用一步，重新连接直接检查此时英雄方看到的待选。
+        await using var viewer = new TableSession(app, hero.PlayerId);
+        var waiting = await viewer.Connect(room, "巡查员", token);
+        Assert.True(waiting.Action.Choice is { Options: null, OptionCount: 0 });
+        Assert.Null(waiting.StatusDeployment);
         var finished = await commander.Apply(Choose(choice, eligible.Id), token);
         if (choosePoint)
         {
