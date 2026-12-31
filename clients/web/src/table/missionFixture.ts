@@ -313,7 +313,7 @@ export function bigView(): TableView {
 /** 站到 (x, y) 打得到四格内的英雄，扑得到两格内的。 */
 export function landingOf(v: TableView, x: number, y: number): LandingTargets {
   const near = (n: number) => v.figures.filter((f) => f.owner === "p2" && f.x !== null && !f.defeated && Math.max(x - f.x, f.x - x - 1, y - f.y!, f.y! - y - 1) <= n).map((f) => f.id);
-  return { viewOrder: v.viewOrder ?? 0, attackTargetIds: near(4), effects: [{ id: "pounce", label: "践踏", targetIds: near(2) }] };
+  return { viewOrder: v.viewOrder ?? 0, attackTargetIds: near(3), effects: [{ id: "pounce", label: "扑击", targetIds: near(5) }] };
 }
 
 /** 撤销请求的来回：只改请求和结果，桌面不动。 */
