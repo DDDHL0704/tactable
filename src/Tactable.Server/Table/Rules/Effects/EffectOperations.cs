@@ -706,18 +706,24 @@ internal sealed partial class EffectExecution
         var detail = tracker.Id == ModePreset.Threat && delta > 0
             ? ModePreset.ThreatChange(Board, tracker.Value, updated.Value) + "。"
             : $"{SkirmishTrackers.Label(rules.Room, tracker)} {tracker.Value}{SignedDelta(delta)}，结算后 {updated.Value}。";
+        var summary = tracker.Hidden ? null : BattleReport.Resource(SkirmishTrackers.Label(rules.Room, tracker), tracker.Value, updated.Value);
         // 封顶或被阻止时，固定摘要里的原定增量已经不成立。
         if (tracker.Id == ModePreset.Threat && delta > 0 && updated.Value - tracker.Value != delta && !tracker.Hidden)
         {
+            completionSummary = summary;
             state.UseActualThreat = true;
             state.Details.Add(updated.Value == tracker.Value && tracker.Value < ModePreset.ThreatLimit
                 ? $"威胁保持 {updated.Value} 点。" : detail);
         }
         // 遭遇战的计数器双方都看得到，变动也公开记录。
         else if (!tracker.Hidden && (tracker.Owner is null || tracker.Owner == Audience || rules.Room.Mode == "skirmish"))
+        {
+            completionSummary = summary;
             state.Details.Add(detail);
+        }
         else
-            rules.Log("effect.result", $"{EffectLabel}，{detail}", Stories.StoryVisibility.Intersect(Audience, tracker.Audience));
+            rules.Log("effect.result", $"{EffectLabel}，{detail}", Stories.StoryVisibility.Intersect(Audience, tracker.Audience),
+                summary: summary, resultOrder: ResultOrder(summary));
         state.Changed = true;
     }
 
@@ -788,7 +794,9 @@ internal sealed partial class EffectExecution
         var to = Board.Trackers[toIndex];
         var toUpdated = ModePreset.SetTracker(rules.Room, Board, toIndex, (long)to.Value + transferred);
         rules.Log("effect.result", $"{GroupDisplay.InSentence(rules.Room, Board, figure)}转移 {transferred} 胜利分，{SkirmishTrackers.Label(rules.Room, from)} {from.Value} → {fromUpdated.Value}，{SkirmishTrackers.Label(rules.Room, to)} {to.Value} → {toUpdated.Value}。",
-            Stories.StoryVisibility.Intersect(Audience, figure.Owner));
+            Stories.StoryVisibility.Intersect(Audience, figure.Owner),
+            summary: BattleReport.Resource(SkirmishTrackers.Label(rules.Room, from), from.Value, fromUpdated.Value)
+                + "，" + BattleReport.Resource(SkirmishTrackers.Label(rules.Room, to), to.Value, toUpdated.Value));
         state.Changed = true;
     }
 
@@ -804,6 +812,7 @@ internal sealed partial class EffectExecution
             var groupId = target.Figure?.GroupId ?? (target.Kind == "deploymentGroup" ? target.Id : null);
             if (groupId is not null)
             {
+                completionSummary = BattleReport.Discount(costKind, delta, duration.Type);
                 Board.Effects.CostModifiers.Add(new(groupId, costKind, delta, duration.Type, Period(duration.Type)));
                 state.Changed = true;
             }

@@ -13,6 +13,15 @@ namespace Tactable.Server.Tests;
 
 public sealed class EffectRuntimeTests
 {
+    [Fact]
+    public void PowerSummaryUsesOnlyTheFinalSelection()
+    {
+        InstanceMarkerView[] before = [new("power.damage", "伤害强化标记", 2)];
+        Assert.Equal("步兵保留原强化标记", BattleReport.Power("步兵", before, before));
+        InstanceMarkerView[] kept = [before[0] with { Count = 1 }, new("power.surge", "电强化标记", 1)];
+        Assert.Equal("步兵的伤害强化标记2→1，电强化标记0→1", BattleReport.Power("步兵", before, kept));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

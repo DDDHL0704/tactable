@@ -46,6 +46,7 @@ internal sealed partial class RoomService
         AgendaChange? agenda = null;
         MovementView? movement = null;
         int? order = null;
+        string? summary = null;
         LogChange[]? changes = null;
         IReadOnlyList<StoryLog>? storyActions = null;
         var batchId = RoomState.NewId();
@@ -151,12 +152,13 @@ internal sealed partial class RoomService
                     movement = rules.OperationMovement;
                     order = rules.OperationOrder;
                     changes = rules.TakeChanges();
+                    summary = rules.PlacementSummary(text);
                 }
             }
             if (board.SkirmishReadySeats is not null)
                 audience = StoryVisibility.Only(seat);
             var recorded = RecordOperation(room.WithBoard(board) with { PendingBatch = pending }, seat,
-                text, undoneSeq, storyActions, audience, batchId, movement: movement, kind: kind, changes: changes, order: order);
+                text, undoneSeq, storyActions, audience, batchId, movement: movement, kind: kind, changes: changes, order: order, summary: summary);
             var snapshots = room.UndoSnapshots.ToList();
             if (undoneSeq is not null)
                 snapshots.RemoveAt(snapshots.Count - 1);
@@ -651,7 +653,7 @@ internal sealed partial class RoomService
     internal static RoomState RecordOperation(RoomState room, string seat, string text, long? undoneSeq = null,
         IReadOnlyList<StoryLog>? storyActions = null, string? audience = null, string? batchId = null,
         bool continuing = false, MovementView? movement = null, string? kind = null, LogChange[]? changes = null,
-        int? order = null)
+        int? order = null, string? summary = null)
     {
         var seq = continuing ? room.Seq : room.Seq + 1;
         batchId ??= RoomState.NewId();
@@ -661,6 +663,7 @@ internal sealed partial class RoomService
             Audience = audience,
             Kind = undoneSeq.HasValue ? "undo" : kind,
             UndoneSeq = undoneSeq,
+            Summary = summary,
             Order = order,
             Changes = changes,
             Movement = movement

@@ -574,11 +574,16 @@ internal sealed partial class EffectExecution
         }
         if (ArgText("storeAs") is { } key)
             state.Values[key] = JsonSerializer.SerializeToElement(placed);
-        // 移动单独记一行。折叠日志时，生效那行只留第一句。
+        var location = LogLocation.To(rules.Room, Board, selected.Select(target => target.Point.Cell));
+        var summary = BattleReport.Token(label, selected.Count, moved, location);
         if (moved)
-            rules.Log("token.move", $"{EffectLabel}，{label} 移动{LogLocation.To(rules.Room, Board, selected.Select(target => target.Point.Cell))}。", Audience);
+            rules.Log("token.move", $"{EffectLabel}，{label} 移动{location}。", Audience,
+                summary: summary, resultOrder: ResultOrder(summary));
         else
+        {
+            completionSummary = summary;
             state.Details.Add($"放置了 {selected.Count} 枚 {label}。");
+        }
         state.Changed = true;
     }
 

@@ -136,7 +136,8 @@ internal sealed partial class BoardActions
                 : $"{payer} 花费{GroupDisplay.InSentence(room, board, source)}的 1 枚{marker.Label}";
             var audience = StoryVisibility.Intersect(AttackAudience(CurrentAttack.AttackerId, CurrentAttack.Position!.Target),
                 FigureDamage.Audience(board, source.Id));
-            rules.Log(AttackPowerChoice, $"{detail}，{before} → {before - 1}，本次攻击 +1【{result.ResultLabel}】。", audience);
+            rules.Log(AttackPowerChoice, $"{detail}，{before} → {before - 1}，本次攻击 +1【{result.ResultLabel}】。", audience,
+                summary: BattleReport.SpendPower(GroupDisplay.InSentence(room, board, source), marker.Label, before, result.ResultLabel));
 
             var window = PowerMarkerWindow(figure, defending);
             window.Values!["attack.powerMarker.source"] = JsonSerializer.SerializeToElement(source.Id);

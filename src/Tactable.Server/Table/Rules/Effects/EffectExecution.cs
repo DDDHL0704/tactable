@@ -696,6 +696,9 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             rules.PrioritizeAppendedHooks(exchangeStart);
     }
 
+    // 只用于当前这次执行的完成行。跨待选的独立明细随各自行一起保存。
+    private string? completionSummary;
+
     private bool GenericLog(string? text) => BattleReport.Generic(text, Definition.NameZh)
         || BattleReport.Generic(text, Source.AbilityName) || BattleReport.Generic(text, Source.Label);
 
@@ -732,6 +735,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         }
         var generic = GenericLog(summary);
         var brief = generic ? BattleReport.Modifier(Definition, state.Details) : null;
+        if ((generic || state.UseActualThreat) && Definition.Operations.Length == 1)
+            brief ??= completionSummary;
         if (generic && state.Details.Count == 0 && state.ResultOrder.HasValue)
             brief = "";
         var description = string.IsNullOrEmpty(summary) ? $"{EffectLabel}生效。" : $"{EffectLabel}生效，{summary}。";

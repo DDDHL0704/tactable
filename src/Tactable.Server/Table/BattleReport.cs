@@ -1,9 +1,47 @@
 using Tactable.Server.Content;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Table;
 
 internal static class BattleReport
 {
+    internal static string Resource(string label, int before, int after) =>
+        before == after ? $"{label}保持{after}" : $"{label}{before}→{after}";
+
+    internal static string Deployment(string label, bool reinforce, int count, long basis, long paid,
+        int? before, int after)
+    {
+        var price = before is null ? $"花{paid}电" : $"威胁{before}→{after}";
+        var adjustment = paid == basis ? "" : $"，费用{basis}→{paid}";
+        return $"{(reinforce ? "增援" : "部署")}{label}×{count}{adjustment}，{price}";
+    }
+
+    internal static string? Discount(string cost, int delta, string duration)
+    {
+        var until = duration switch { "round" => "本轮", "activation" => "本次激活", _ => null };
+        var kind = cost switch { "deploy" => "部署", "reinforce" => "增援", _ => null };
+        return until is null || kind is null ? null : $"{until}{kind}费用{delta:+0;-0;0}";
+    }
+
+    internal static string Marker(string holder, string label, int before, int after) =>
+        $"{holder}的{Resource(label, before, after)}";
+
+    internal static string Power(string holder, InstanceMarkerView[]? before, InstanceMarkerView[] after)
+    {
+        var changes = InstanceMarkers.Power.Select(marker => (marker.Label,
+            Old: InstanceMarkers.Count(before, marker.Id), New: InstanceMarkers.Count(after, marker.Id)))
+            .Where(item => item.Old != item.New)
+            .Select(item => Resource(item.Label, item.Old, item.New)).ToArray();
+        return holder + (changes.Length == 0 ? "保留原强化标记" : "的" + string.Join("，", changes));
+    }
+
+    internal static string SpendPower(string holder, string label, int before, string result) =>
+        $"{Marker(holder, label, before, before - 1)}，本次攻击{result}+1";
+
+    internal static string Token(string label, int count, bool moved, string location) =>
+        $"{(moved ? "移动" : "放置")}{count}枚{label}{location}";
+
+
     // 同批可多次触发同名能力。只认先前可见的同一次结果，滚出窗口后恢复尾句。
     internal static string? ForSeat(LogEntry entry, LogChange[]? changes, MovementView? movement,
         HashSet<(string?, int)> reported)
