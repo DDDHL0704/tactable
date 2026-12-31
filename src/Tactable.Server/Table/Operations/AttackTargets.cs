@@ -238,16 +238,19 @@ internal sealed partial class BoardActions
             ? "本轮不能对该棋子宣告攻击" : null;
 
     // 只限制宣告。顺劈、范围伤害和攻击中途换目标不重新宣告。
-    private bool GuardedRole(FigureView attacker, string target, bool visibleOnly)
+    private bool GuardedRole(FigureView attacker, string target, bool visibleOnly) =>
+        Protector(attacker, target, visibleOnly) is not null;
+
+    private FigureView? Protector(FigureView attacker, string target, bool visibleOnly)
     {
         if (board.Story is not { } story
             || !story.HeroRoles.Values.Any(role => role.BlockDeclarationWhenGuarded && role.FigureId == target)
             || board.Figures.Find(f => f.Id == target) is not { X: not null, Y: not null } hero
             || MissionAffiliation.Seat(room.Package, attacker) is not "p1"
             || MissionAffiliation.Seat(room.Package, hero) is not "p2")
-            return false;
+            return null;
         var geometry = TableGeometry.For(board, room.Package, hero);
-        return board.Figures.Any(other => other.Id != target && CanBeAttacked(other) && !other.IsWounded
+        return board.Figures.Find(other => other.Id != target && CanBeAttacked(other) && !other.IsWounded
             && (!visibleOnly || StoryVisibility.CanSeeFigure(board, other.Id, seat))
             && MissionAffiliation.Seat(room.Package, other) == "p2"
             && geometry.IsAdjacent(MeasureTarget.ForFigure(target), MeasureTarget.ForFigure(other.Id)));

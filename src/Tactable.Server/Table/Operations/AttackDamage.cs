@@ -335,7 +335,8 @@ internal sealed partial class BoardActions
         var targetAudience = StoryVisibility.Intersect(audience, FigureDamage.Audience(board, figure.Id));
         var name = GroupDisplay.InSentence(room, board, figure);
         rules!.Log("attack.damage", $"{name}受到 {suffered} 点{DamageLabel(kind)}伤害", targetAudience,
-            summary: name + BattleReport.Damage(BattleReport.Remaining(figure, FigureDamage.Unit(room.Package, figure)), suffered),
+            summary: name + BattleReport.Damage(BattleReport.Remaining(figure, FigureDamage.Unit(room.Package, figure)), suffered,
+                kind == "attack" ? null : DamageLabel(kind)),
             changes: [new("damage", figure.Id, Amount: suffered, SourceFigureId: sourceFigureId)]);
         FigureDamage.ApplyDamage(rules, figure.Id, suffered, targetAudience, sourceFigureId: sourceFigureId,
             attackReason: SecondaryReason(kind), attackId: attackId, reported: true);
@@ -451,7 +452,8 @@ internal sealed partial class BoardActions
 
         var name = GroupDisplay.InSentence(room, board, figure, audience);
         rules.Log("attack.damage", $"{name}受到 {suffered} 点{DamageLabel(source)}伤害", audience,
-            summary: name + BattleReport.Damage(BattleReport.Remaining(figure, FigureDamage.Unit(room.Package, figure)), suffered),
+            summary: name + BattleReport.Damage(BattleReport.Remaining(figure, FigureDamage.Unit(room.Package, figure)), suffered,
+                source == "attack" ? null : DamageLabel(source)),
             kind: primaryAttackId is null ? null : "attack.primary", rollId: primaryAttackId,
             changes: [new("damage", figure.Id, Amount: suffered, SourceFigureId: CurrentAttack.AttackerId)]);
         damagedFigures.Add(figure.Id);

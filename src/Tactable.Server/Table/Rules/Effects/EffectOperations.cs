@@ -302,6 +302,8 @@ internal sealed partial class EffectExecution
     {
         if (ResolveChoiceSeat() is not { } choosingSeat)
             return;
+        if (TryChooseRerollDie(choosingSeat))
+            return;
         var key = "choice." + ArgText("choiceId");
         // 新页面把已选目标随发动一起提交，入队前已按当前棋盘校验。旧页面仍在付费后提问。
         if (HasOpeningTarget && state.Window.Values?.GetValueOrDefault("activation.target")
@@ -492,7 +494,7 @@ internal sealed partial class EffectExecution
     {
         var candidates = Candidates(source, limit: false, targetable: true).Where(item => isAvailable(item.Id)
             && (item.Figure is null || Stories.StoryVisibility.CanSeeFigure(Board, item.Id, choosingSeat)));
-        if (HasOpeningTarget && RecoveryOnly())
+        if ((HasOpeningTarget || Definition.Cost?.Type == "surge") && RecoveryOnly())
             candidates = candidates.Where(item => item.Figure is { } figure && CanRepair(figure));
         if (Arg("maxCost").ValueKind != JsonValueKind.Undefined)
         {
@@ -1008,6 +1010,11 @@ internal sealed partial class EffectExecution
         var rerollFlag = operation.Type == "rerollDie" && ArgText("recordFlag") is { } flag
             ? Source.Flag(flag) : null;
         RecordOutput(operation.Type, arguments, rerollFlag);
+        // 此处只授予重掷机会。有没有换骰、换成哪一面，由后面的骰子记录说明。
+        if (operation.Type == "rerollDie" && ArgText("choose") == "optional"
+            && ArgText("pool") == "attack" && Arg("count") is { ValueKind: JsonValueKind.Number } countArg
+            && countArg.TryGetInt32(out var limit) && limit == 1 && !arguments.ContainsKey("countAttribute"))
+            completionSummary = "获得重掷1颗攻击骰的机会";
         ApplyBeforeSurgeModifiers();
         if (operation.Type == "modifyRoll")
         {
@@ -1549,11 +1556,15 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    // 只累计本次已经执行的增量，不把条件分支里未生效的加成算进去。
+    private int addedBlast;
+
     private void AddBlast()
     {
         if (Board.Attack is not { } attack || attack.Id != state.Window.AttackId)
             throw new OperationError("增加爆炸需要当前攻击");
         Board.Attack = attack with { AddedBlast = checked(attack.AddedBlast + Number("amount", 1)) };
+        addedBlast += Board.Attack.AddedBlast - attack.AddedBlast;
         state.Changed = true;
     }
 

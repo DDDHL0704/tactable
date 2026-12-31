@@ -12,6 +12,8 @@ internal sealed record PendingChoice(string Id, string Seat, string Kind, string
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool DeploymentCell { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CombinedChoiceView? Combined { get; init; }
     public PlacementChoiceView? Placement { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public OpenGroupSelection? OpenGroups { get; init; }
@@ -56,12 +58,13 @@ internal sealed record PendingChoice(string Id, string Seat, string Kind, string
 
     public ChoiceView View(string? seat) => (seat == Seat
         ? new ChoiceView(Options.Length, Id, Kind, Prompt, Options) {
-            OpenGroups = OpenGroups, Purpose = Purpose, Placement = Placement, MovingTokenId = MovingTokenId, FigureId = FigureId,
+            Combined = Combined, OpenGroups = OpenGroups, Purpose = Purpose, Placement = Placement, MovingTokenId = MovingTokenId, FigureId = FigureId,
             GrantId = Kind == CampaignRewards.RewardChoice && Data is { ValueKind: JsonValueKind.String } grant
                 ? grant.GetString() : null
         }
         // 数量也可能暴露手牌或私有目标。
-        : new(HideOptionCount || Options.Any(option => option.CardId is not null || option.Deployment is not null)
+        : new(HideOptionCount || Kind == BoardActions.SurgeChoice
+                || Options.Any(option => option.CardId is not null || option.Deployment is not null)
                 ? 0 : Options.Length)
             { WaitText = OpenGroups is null ? null : "选开放组" })
         with { Source = Source?.For(seat) };

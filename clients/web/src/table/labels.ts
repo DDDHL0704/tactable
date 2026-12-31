@@ -134,6 +134,17 @@ export const attributeName = (key: string | null | undefined) =>
  * 内容包没写效果时，说明这个按钮做什么。
  */
 export function conditionTip(c: ConditionDef, on: boolean): string {
-  const text = c.textZh?.split("「")[0].replace(/\s+/g, " ").trim();
+  const text = c.textZh?.split(/[「“]/)[0].replace(/[【】]/g, "").replace(/\s+/g, " ").trim();
   return text || (on ? "点一下去掉这个状态" : "点一下给这个棋子加上这个状态");
 }
+
+/** 第一次见会问是什么的词，点开就看这一句（Words.tsx）。专注、眩晕这些状态照内容包的牌面，不写在这里。 */
+export const TERMS = {
+  疲劳: "英雄用能力、多走路时付的，付的不能超过耐力。被迫承受时，超出的部分改受伤害。休息能消掉。",
+  横置: "这张牌用过了。横置的牌不能再横置，不用横置的能力还能用。英雄的牌到他下次激活时恢复，指挥官方的到本轮结束时恢复。",
+  耗尽: "用掉以后，这一局都不能再用。",
+  传奇: "这名英雄生命 +10，每轮能激活两次。",
+  大防御: "防御方掷出它，这次攻击就完全落空。",
+  电: "攻击方掷出来以后，花掉它换武器和能力上写的效果。",
+  距离: "掷出的距离加起来，不少于和目标隔的格数才打得中。近战不用比。",
+} as const;

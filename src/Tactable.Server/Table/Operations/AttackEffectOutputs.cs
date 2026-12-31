@@ -306,6 +306,18 @@ internal sealed partial class BoardActions
                     : item.Die.Pool == pool) && !item.Die.Rerolled
                 && (selector is null || item.Die.DieId == selector)).ToArray();
 
+    internal ChoiceOptionView[] CombinedRerollOptions(string chooser)
+    {
+        var roll = board.Rolls.Find(item => item.Id == CurrentAttack.Id);
+        if (roll is null || !StoryVisibility.CanSeeRoll(board, roll, chooser))
+            return [];
+        var dice = RerollCandidates(roll, "attackOrDefense", null);
+        if (!dice.Any(d => d.Die.Pool == "attack") || !dice.Any(d => d.Die.Pool == "defense"))
+            return [];
+        return [.. dice.SelectMany(d => RerollOptions(d.Index, d.Die, chooser, false)
+            .Select(o => o with { Label = (d.Die.Pool == "attack" ? "攻 · " : "防 · ") + o.Label }))];
+    }
+
     private bool PauseForAttackRerolls(RuleBatchContext rules, string timing, bool withinWindow = false)
     {
         var pending = rules.EffectOutputs;
@@ -334,6 +346,9 @@ internal sealed partial class BoardActions
             candidates = candidates.Where(item => HasAttackIcons(item.Die, attackIcons.GetInt32())).ToArray();
         if (candidates.Length == 0)
             return FinishEffectReroll(rules, choice);
+        // 合并选池时已按原选项验过。换骰、指定面、重掷响应仍在同一个入口处理。
+        if (args.TryGetValue("selectedOption", out var selected))
+            return SelectEffectReroll(rules, selected.GetString()!, choice);
         if (args.TryGetValue("choose", out var mode))
         {
             var choosingSeat = args.TryGetValue("chooseSeat", out var chooser)

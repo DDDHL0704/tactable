@@ -312,13 +312,9 @@ export function BridgeEnd(props: {
     props.onTold?.();
     props.onClose();
   };
-  // 自己这一下交成了就接着去战役页；对方先交的、回看旧局的留在这里，自己点“回到战役”。
-  const onConfirm = props.onConfirm && (async () => {
-    const failed = await props.onConfirm!();
-    if (!failed && campaignHref) location.hash = campaignHref;
-    return failed;
-  });
-  const { waiting, armed, busy, failure, confirmNow } = useConfirm({ ...props, onConfirm });
+  // 结算完两席都留在这一屏，奖励看够了自己点“回到战役”。
+  const { onConfirm } = props;
+  const { waiting, armed, busy, failure, confirmNow } = useConfirm(props);
   const [open, setOpen] = useState<"math" | "tale" | null>(null);
   const box = useRef<HTMLElement>(null);
   // 键自己要了焦点就留给键，读屏和回车都从那里开始。
@@ -356,6 +352,8 @@ export function BridgeEnd(props: {
       </Key>
     );
   } else if (settled) {
+    // 一席确认，两席就都结算了：没点的那一席也要看得出已经办完，不用再等谁。
+    say = <p>两边都结算好了</p>;
     keys = campaignHref && (
       <a className="bt-key go" href={campaignHref}>
         <span>回到战役</span>
@@ -389,7 +387,7 @@ export function BridgeEnd(props: {
   } else if (!seat) {
     keys = <Key onClick={onClose}>看看桌面</Key>;
   } else if (onConfirm) {
-    say = failure ? <p className="bad">{failure}</p> : armed && <p>结算后，这一关的桌面就不能再动了</p>;
+    say = failure ? <p className="bad">{failure}</p> : armed && <p>两边一起结算，结算后桌面就不能再动了</p>;
     keys = (
       <Key tone="go" autoFocus disabled={busy || waiting} onClick={() => void confirmNow()}>
         {armed ? "再点一次，结算" : "确认结算"}

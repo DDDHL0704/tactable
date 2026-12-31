@@ -3,9 +3,10 @@ import { assetUrl } from "../api/rest";
 import type { DieDef } from "../api/types";
 import { IconHeart } from "../ui/icons";
 import { useReveal } from "../ui/reveal";
-import { dieShort, type Combatant, type Extra } from "./attackPlan";
+import { dieShort, type BlockPart, type Combatant, type Extra } from "./attackPlan";
 import type { Term } from "./battle";
 import { FaceView, faceText, isLight } from "./DicePanel";
+import { Glyph } from "./glyphs";
 import { zhName } from "./labels";
 import { SurgeIcon } from "./UnitStats";
 import "./stage.css";
@@ -100,6 +101,71 @@ export function StageRow({ name, value, tone, shown, children }: { name: string;
       <div className="duel-m">{children}</div>
       <div className={["duel-v", tone].filter(Boolean).join(" ")}>{value}</div>
     </div>
+  );
+}
+
+/** 固定加的格挡从哪来，写在挨打那张牌上。是哪枚守卫给的，指着（手机上点）它，地图上那一枚就亮起来。 */
+export function BlockFrom({ parts, onPoint }: { parts: BlockPart[]; onPoint: (figureIds: string[] | null) => void }) {
+  // 收起画面时鼠标不会再“移开”，正亮着的一起放下。
+  const lit = useRef(false);
+  const point = (ids: string[] | null) => {
+    lit.current = ids !== null;
+    onPoint(ids);
+  };
+  useEffect(() => () => void (lit.current && onPoint(null)), []);
+  if (!parts.length) return null;
+  return (
+    <span className="bt-from">
+      {parts.map((b, i) => {
+        const body = (
+          <>
+            <Glyph kind="block" />
+            <b>
+              {b.amount > 0 ? "+" : "−"}
+              {Math.abs(b.amount)}
+            </b>
+            {b.text}
+          </>
+        );
+        if (!b.figures.length) return <span key={i}>{body}</span>;
+        const show = () => point(b.figures);
+        return (
+          <button
+            key={i}
+            type="button"
+            onMouseEnter={show}
+            onFocus={show}
+            onMouseLeave={() => point(null)}
+            onBlur={() => point(null)}
+            onClick={(e) => {
+              // 过程面板里点哪儿都算“看下一步”，这一下不是。
+              e.stopPropagation();
+              show();
+            }}
+          >
+            {body}
+          </button>
+        );
+      })}
+    </span>
+  );
+}
+
+/** 折起来的几句：点一下就地展开，再点收起。 */
+export function MoreKey({ more, open, onToggle }: { more: number; open: boolean; onToggle: (open: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      className="more-key"
+      aria-expanded={open}
+      onClick={(e) => {
+        // 过程面板里点哪儿都算“看下一步”，这一下不是。
+        e.stopPropagation();
+        onToggle(!open);
+      }}
+    >
+      {open ? "收起" : `还有 ${more} 条`}
+    </button>
   );
 }
 

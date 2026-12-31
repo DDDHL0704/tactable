@@ -13,7 +13,7 @@ using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Tests;
 
-public sealed class AttackPipelineTests
+public sealed partial class AttackPipelineTests
 {
     [Fact]
     public async Task OnlyPublicTurnActivityReachesSpectatorsWithoutAdvancingTheRoom()
@@ -264,6 +264,7 @@ public sealed class AttackPipelineTests
         Assert.Null(offered.Action.Choice!.WaitText);
         var waiting = await opponent.View(view => view.Seq == offered.Seq, token);
         Assert.Equal("用电", waiting.Action.Choice?.WaitText);
+        Assert.Equal(0, waiting.Action.Choice?.OptionCount);
         Assert.Null(waiting.Action.Choice?.Options);
         Assert.Equal(adjacent, offered.Action.Choice!.Options!.Any(option => option.Label.Contains("近身追击")));
     }
@@ -2356,7 +2357,7 @@ public sealed class AttackPipelineTests
         if (surgesLeft > 0)
         {
             Assert.Equal("surge", current.Action.Choice!.Kind);
-            Assert.Contains($"还剩{surgesLeft}点电", current.Action.Choice.Prompt);
+            Assert.Contains($"剩 {surgesLeft} 电", current.Action.Choice.Prompt);
             for (var i = 0; i < surgesLeft; i++)
                 current = await attacker.Apply(Choose(current, "0"), token);
         }
@@ -2521,7 +2522,14 @@ public sealed class AttackPipelineTests
         await attacker.Apply(new { type = "activation.start", groupId = source.GroupId }, token);
 
         var resolved = await attacker.Apply(Attack(source.Id, target.Id), token);
-        Assert.Equal("surge", resolved.Action.Choice?.Kind);
+        if (useEffect)
+            Assert.Equal("surge", resolved.Action.Choice?.Kind);
+        else
+        {
+            // 普通近战不需要距离，唯一的距离加成无需询问。
+            Assert.Null(resolved.Action.Choice);
+            Assert.Contains("剩 1 电，花了也不改变结果", Assert.Single(resolved.Rolls).AttackDetails!);
+        }
         if (buySurge)
             resolved = await attacker.Apply(Choose(resolved, "0"), token);
         if (resolved.Action.Choice?.Kind == "surge")
@@ -4190,6 +4198,11 @@ public sealed class AttackPipelineTests
         Assert.Null(dropped.Action.Choice);
         Assert.Equal(resumed.Seq, dropped.Seq);
         Assert.True(dropped.Figures.Single(figure => figure.Id == transport.Id).Defeated);
+        var attack = dropped.Log.Where(row => row.Seq == dropped.Seq).ToList();
+        var hit = attack.FindIndex(row => row.Kind == "attack.result");
+        Assert.True(hit > 0);
+        Assert.Equal("attack.primary", attack[hit - 1].Kind);
+        Assert.Equal(attack[hit].RollId, attack[hit - 1].RollId);
         var droppedMarker = Assert.Single(dropped.Tokens, item => item.Id == marker.Id);
         Assert.Equal((4, 1), (droppedMarker.X, droppedMarker.Y));
 
@@ -4319,7 +4332,12 @@ public sealed class AttackPipelineTests
         var conclusion = Assert.Single(current.Log, line => line.Kind == "attack.result");
         Assert.Equal(completed.Id, conclusion.RollId);
         Assert.NotNull(conclusion.Summary);
+        Assert.StartsWith(completed.Label, conclusion.Summary);
+        Assert.Contains("攻击", completed.Label);
+        Assert.Contains(completed.TargetLabel!, completed.Label);
         Assert.Contains("命中", conclusion.Summary);
+        Assert.Contains("生命3→0", conclusion.Summary);
+        Assert.Contains("电2→0", conclusion.Summary);
         var firstRoll = rolled.Log.First(line => line.RollId == completed.Id);
         Assert.NotNull(firstRoll.Order);
         Assert.True(firstRoll.Order < Assert.Single(current.Log, line => line.Kind == "attack.result").Order);
@@ -5276,6 +5294,12 @@ public sealed class AttackPipelineTests
             Assert.All(changes, c => Assert.Null(c.Audience));
             var others = Assert.Single(view.Rolls).Steps!.Others;
             Assert.Equal(covered && view.You == "p2" ? 3 : 4, others.Length);
+            var attack = view.Log.Where(row => row.Seq == settled.Seq).ToList();
+            var hit = attack.FindIndex(row => row.Kind == "attack.result");
+            Assert.True(hit > 0);
+            Assert.Equal("attack.primary", attack[hit - 1].Kind);
+            Assert.Equal(attack[hit].RollId, attack[hit - 1].RollId);
+            Assert.True(attack.FindIndex(row => row.Summary?.Contains("受2爆炸伤害") == true) > hit);
             Assert.Contains(others, o => o.FigureId == attacker.Id);
             Assert.Equal(attackToken, others.Any(o => o.FigureId == defender.Id));
             Assert.Contains(others, o => o.FigureId is null && o.Label == barrier.Label);

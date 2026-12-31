@@ -94,6 +94,9 @@ internal static class ActionProjection
         var privateRoll = !seesRoll && (choiceRoll is not null || choice?.Kind == "interact.checkThreat");
         choice = choice?.ForViewer(room, seat, privateRoll);
         var choiceView = choice?.View(seat);
+        // 只有余单失效、轮到原席改选时才把它投影出来。响应和等待窗口都不能带出余单。
+        if (choiceView?.Kind == BoardActions.SurgeChoice && board.Attack?.NextSurgeIds is { Length: > 0 } rest)
+            choiceView = choiceView with { NextSurgeIds = rest };
         if (choiceView is not null && board.Attack is { } attack &&
             choice!.Kind is "attack.confirm" or "attack.weapon" or "attack.target" or "attack.cell"
                 or "attack.dice" or "attack.powerMarker" or "attack.redirect")

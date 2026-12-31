@@ -107,6 +107,31 @@ public sealed partial class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    public async Task PaidRepairCanBeOfferedOnlyForADamagedSource(int damage, bool offer)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var repair = Effect("repair", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"recover","target":{"kind":"self"},"resource":"damage","amount":5}""") with
+        {
+            Conditions = new("compare") { Ref = "source.damage", Operator = "gt", Value = JsonSerializer.SerializeToElement(0) },
+            Cost = new("threat", 2) { Optional = true }
+        };
+        var room = TestRoom(package with { Effects = [repair] });
+        var actor = NoticeFigure("actor", "group", "p1", Unit, 1, 1) with { Damage = damage };
+        room.Board.Figures.Add(actor);
+        room.Board.Trackers.Add(new("threat", "威胁", "p1", 2));
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("repair"));
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, "repair", new("p1", actor.Id));
+        rules.Drain();
+        Assert.Equal(offer, rules.IsPaused);
+        Assert.Equal(2, room.Board.Trackers.Single(t => t.Id == "threat").Value);
+    }
+
+    [Theory]
     [InlineData(2, 2, 0, 2)]
     [InlineData(8, 4, 3, 5)]
     [InlineData(8, 4, 4, 4)]
@@ -3113,6 +3138,8 @@ public sealed partial class EffectRuntimeTests
         Assert.Equal(redGroup.FigureIds[0], complete.Activation!.FigureId);
         Assert.Equal(0, complete.Action.MovementPoints);
         Assert.Equal(move ? 3 : 2, complete.Figures.Single(figure => figure.Id == blueId).X);
+        Assert.Equal(move, complete.Log.Any(line => line.Movement is not null
+            && line.Summary?.Contains("花1移动点") == true));
         Assert.Equal(1, complete.Trackers.Single(tracker => tracker.Id == "vp-p2").Value);
 
         var undone = await red.Apply(new { type = "undo" }, token);
@@ -3697,6 +3724,10 @@ public sealed partial class EffectRuntimeTests
         var finished = Assert.Single(view.Log, entry => entry.Seq == view.Seq && entry.Movement?.FigureId == figureId);
         Assert.Equal(4, finished.Movement!.Path.Length);
         Assert.Equal(new MovementStep(4, 1, 1, 1), finished.Movement.Path[^1]);
+        Assert.Equal("", Assert.Single(view.Log, entry => entry.Seq == view.Seq && entry.Text.Contains("开始移动")).Summary);
+        Assert.Equal(4, finished.Movement.Cost);
+        Assert.Contains("从第2行第2列移到第2行第5列，花4移动点（困难地形 +1）", finished.Summary);
+        Assert.Contains($"剩{view.Action.MovementPoints}移动点", finished.Summary);
         Assert.Equal(mode == "play", view.Figures.Single(f => f.Id == figureId).Markers?.Any(m => m.Id == "seen") == true);
         Assert.Equal(mode == "play", view.Figures.Single(f => f.Id == near.FigureIds[0]).Markers?.Any(m => m.Id == "watch") == true);
     }
@@ -4154,6 +4185,9 @@ public sealed partial class EffectRuntimeTests
         var choice = await restored.Connect(room, "蓝方", token);
         Assert.Equal(pending.Action.PendingMovement!.Path, choice.Action.PendingMovement!.Path);
         Assert.Equal(2, choice.Action.PendingMovement.Cost);
+        var start = Assert.Single(choice.Log, row => row.Seq == choice.Seq && row.Text.Contains("开始移动"));
+        Assert.NotEqual("", start.Summary);
+        Assert.Null(start.Prompt);
         Assert.Equal(pending.Action.Choice!.Id, choice.Action.Choice!.Id);
         var complete = await restored.Apply(Choose(choice, destination), token);
         Assert.Null(complete.Action.Choice);
@@ -4161,6 +4195,16 @@ public sealed partial class EffectRuntimeTests
         Assert.Equal(ready.Action.MovementPoints - spent, complete.Action.MovementPoints);
         var moved = complete.Figures.Single(figure => figure.Id == figureId);
         Assert.Equal(x == 3, moved.Markers?.Any(marker => marker.Id == "crossed") == true);
+        Assert.Equal("", Assert.Single(complete.Log, row => row.Text == start.Text).Summary);
+        var walk = Assert.Single(complete.Log, row => row.Seq == complete.Seq
+            && row.Movement is { Mode: "move" } move && move.FigureId == figureId);
+        var moverName = complete.Groups.Single(group => group.Id == moved.GroupId).Label;
+        Assert.StartsWith(moverName, walk.Summary);
+        Assert.Contains($"剩{ready.Action.MovementPoints - spent}移动点", walk.Summary);
+        if (x == 3)
+            Assert.Contains("从第2行第2列移到第2行第4列，花3移动点", walk.Summary);
+        else
+            Assert.Contains("花费 2 点", walk.Summary);
 
         var undone = await restored.Apply(new { type = "undo" }, token);
         Assert.Equal((1, 1), Position(undone));
@@ -9300,6 +9344,7 @@ public sealed partial class EffectRuntimeTests
         Assert.DoesNotContain(restored.Log.SelectMany(l => l.Changes ?? []), c => c.Kind == "actionTurn");
         var moved = await player.Apply(Choose(restored, "cell:2:1"), token);
         Assert.Equal((2, 1), (Position(moved).X, Position(moved).Y));
+        Assert.Contains(moved.Log, line => line.Movement?.FigureId == attacker && line.Summary?.EndsWith("花1移动点") == true);
         var finished = await player.Apply(Choose(moved, "attack"), token);
         for (var step = 0; finished.Action.Choice is { } choice && step < 8; step++)
             finished = await player.Apply(Choose(finished, choice.Options!.Last().Id), token);
@@ -12403,7 +12448,8 @@ public sealed partial class EffectRuntimeTests
             Units = package.Units.Select(unit => unit.Id switch
             {
                 Unit => unit with { Attack = new("melee", ["strike"]) },
-                Enemy => unit with { Attack = new("ranged", hasPool ? ["aim", "aim"] : []) },
+                // 这里验证借用骰池和电能力，不让随机防御抵消全部收益而免问。
+                Enemy => unit with { Attack = new("ranged", hasPool ? ["aim", "aim"] : []), Defense = [] },
                 _ => unit
             }).ToArray(),
             Dice = package.Dice.Select(die => die.Id == "aim"

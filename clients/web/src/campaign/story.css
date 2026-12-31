@@ -342,6 +342,27 @@
   padding-top: 6px;
 }
 
+/* 规则排在故事前面：地图占左边两行，右边上面规则、下面故事。 */
+.brief-body.ruled {
+  grid-template-rows: auto 1fr;
+  row-gap: 20px;
+}
+.ruled .brief-holo {
+  grid-row: 1 / span 2;
+}
+.brief-rules {
+  grid-column: 2;
+  padding: 6px 0 18px;
+  border-bottom: 1px solid var(--sk-line);
+}
+.ruled .brief-copy {
+  color: var(--sk-text-2);
+  padding-top: 0;
+}
+.ruled .brief-copy .brief-text {
+  color: inherit;
+}
+
 .brief-text {
   display: grid;
   gap: 0.6em;
@@ -2990,14 +3011,63 @@
   aspect-ratio: 2 / 3;
 }
 
+.sd-take {
+  display: none;
+}
+
 @media (max-width: 900px) {
   .sd-choose-body {
     grid-template-columns: 1fr;
   }
+  .sd-choose > header input {
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+  }
   .sd-look {
-    position: static;
-    order: -1;
+    display: none;
+  }
+  .sd-look.zoomed {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: grid;
+    grid-template-rows: auto auto minmax(0, auto) auto;
+    align-content: center;
+    justify-items: center;
     max-height: none;
+    padding: 24px;
+    background: rgba(5, 9, 11, 0.9);
+  }
+  .sd-look h4 {
+    font-size: 18px;
+  }
+  .sd-look p {
+    font-size: 15px;
+    color: var(--text);
+  }
+  .sd-take {
+    display: block;
+    width: min(100%, 340px);
+    min-height: 48px;
+    margin-top: 6px;
+    font-size: 16px;
+  }
+  /* 挑中的几张排成一行小图，和“放进牌堆”同在一条里，不占候选的地方。 */
+  .sd-picked {
+    flex-wrap: nowrap;
+  }
+  .sd-picked li {
+    width: 44px;
+    height: 60px;
+    border-radius: 5px;
+  }
+  .sd-picked button {
+    justify-content: center;
+    padding: 2px;
+  }
+  .sd-picked button > span:last-child {
+    display: none;
   }
 }
 
@@ -3029,6 +3099,10 @@
 
 .sd-option small {
   color: var(--accent);
+}
+
+.sd-option[aria-disabled="true"] {
+  opacity: 0.5;
 }
 
 .sd-option[aria-pressed="true"] {

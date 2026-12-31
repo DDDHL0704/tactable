@@ -6,6 +6,7 @@ import { assetUrl } from "../api/rest";
 import type { CardDef, ContentPackage } from "../api/types";
 import { origName, zhName } from "../table/labels";
 import { DiceRow, SurgeIcon } from "../table/UnitStats";
+import { Words } from "../table/Words";
 import { useDismiss } from "../ui/dismiss";
 
 const nameOf = (card: CardDef | undefined, id: string) => (card ? zhName(card) : id);
@@ -26,7 +27,8 @@ const without = (text: string, drop: RegExp) =>
     .join("\n");
 
 /** 牌面文字：先中文后原文，一段一行；【伤害】这类词加粗去掉括号，行首花几个电画成闪电，引号里的闲话压淡，架上不写。 */
-export function CardText({ card, drop }: { card: CardDef | undefined; drop?: RegExp }) {
+/** words：里面的词能点开看解释。整张牌是个按钮时不行。 */
+export function CardText({ card, drop, words }: { card: CardDef | undefined; drop?: RegExp; words?: boolean }) {
   const full = card?.textZh?.trim() || card?.text?.trim();
   const text = full && (drop ? without(full, drop) : full);
   if (!text) return null;
@@ -34,8 +36,10 @@ export function CardText({ card, drop }: { card: CardDef | undefined; drop?: Reg
     <span className="rack-text">
       {text.split(/\n+/).map((line, i) => {
         const cost = /^((?:【电】)+)[：:]?/.exec(line);
+        const aside = /^[“"'‘]/.test(line);
+        const said = (part: string) => (words && !aside ? <Words>{part}</Words> : part);
         return (
-          <span key={i} className={/^[“"'‘]/.test(line) ? "aside" : undefined}>
+          <span key={i} className={aside ? "aside" : undefined}>
             {cost && (
               <i className="rack-surge" role="img" aria-label={`${cost[1].length / 3} 点电`}>
                 {Array.from({ length: cost[1].length / 3 }, (_, k) => (
@@ -46,7 +50,7 @@ export function CardText({ card, drop }: { card: CardDef | undefined; drop?: Reg
             {line
               .slice(cost?.[0].length ?? 0)
               .split(/【(.+?)】/)
-              .map((part, k) => (k % 2 ? <b key={k}>{part}</b> : part))}
+              .map((part, k) => (k % 2 ? <b key={k}>{said(part)}</b> : <Fragment key={k}>{said(part)}</Fragment>))}
           </span>
         );
       })}
@@ -146,7 +150,7 @@ export function BigCard({ id, card, off, goods, slots, children }: { id: string;
       <Original card={card} className="rack-face" />
       <h3>{nameOf(card, id)}</h3>
       {goods && <Specs card={card} pkg={goods} children={slots} />}
-      <CardText card={card} drop={goods ? DRAWN : undefined} />
+      <CardText words card={card} drop={goods ? DRAWN : undefined} />
       {children}
     </article>
   );

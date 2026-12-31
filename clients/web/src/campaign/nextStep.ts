@@ -1,10 +1,21 @@
 // 任务之间走到哪一步：能去哪几关、轮到谁选、这一席能按什么。星图和选关屏同一份判断，只差怎么摆。
 
 import type { Seat } from "../api/types";
-import type { CampaignStory, StoryMissionKind, Storybook } from "./story";
+import type { CampaignStory, PreparationState, StoryMissionKind, Storybook } from "./story";
 
 /** 放弃任务的后果，旧页面的确认框和选关屏写同一句。 */
 export const DROPPED = "房间会归档，战役资源和牌退回任务开始时，带理由的手动修正保留";
+
+export type OrderStep = { seat: Seat | null; text: string; state: "finished" | "inProgress" | "waiting" };
+
+/** 开第一关之前双方各做一次的事，按先后排。没有这几步、或都做完了就没有。 */
+export function openingOrder(prep: PreparationState | null | undefined): OrderStep[] | null {
+  const picking = Boolean(prep?.sideDeck?.needsChoice && !prep.sideDeck.built);
+  if (!prep || (prep.setupComplete && !picking)) return null;
+  const steps: [Seat | null, string][] = [["p1", "选职业和议程"], ...(picking ? [["p2", "挑支线"] as [Seat, string]] : []), [null, "开始任务"]];
+  const at = prep.setupComplete ? 1 : 0;
+  return steps.map(([seat, text], i) => ({ seat, text, state: i < at ? "finished" : i === at ? "inProgress" : "waiting" }));
+}
 
 export type NextStep = {
   kind: (missionId: string) => StoryMissionKind;

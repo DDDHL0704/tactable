@@ -401,6 +401,9 @@ public sealed class InteractActionsTests
         var resumed = await restored.Connect(roomId, "守卫", token);
         Assert.Equal(seq, resumed.Seq);
         Assert.Equal(choiceId, resumed.Action.Choice?.Id);
+        var request = Assert.Single(resumed.Log, row => row.Seq == seq && row.Text.Contains("请求选择互动"));
+        Assert.NotEqual("", request.Summary);
+        Assert.Null(request.Prompt);
         Assert.Equal(1, resumed.Action.ActionsLeft);
         var option = Assert.Single(resumed.Action.Choice!.Options!, option => option.Label.StartsWith("打开"));
         var finished = await restored.Apply(new
@@ -411,6 +414,8 @@ public sealed class InteractActionsTests
         Assert.Null(finished.Action.Choice);
         Assert.Equal(1, finished.Action.ActionsLeft);
         Assert.Equal(new[] { RuleTiming.InteractAfter, RuleTiming.AfterAction }, timings);
+        Assert.Equal("", Assert.Single(finished.Log, row => row.Text == request.Text).Summary);
+        Assert.Contains(finished.Log, row => row.Seq == seq && row.Text.Contains("打开") && row.Summary != "");
         Assert.True(Assert.Single(finished.Map.Edges, edge => edge.Id == doorId).Open);
 
         var undone = await restored.Apply(new { type = "undo" }, token);
@@ -679,6 +684,99 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void TargetReasonChecksThePriceOfAnAdjacentOnlyInteractionBeforeItsDistance()
+    {
+        var room = WithMissionRules(NewRoom(1), new("clear", new("token", "controls"), null, null, null)
+            { RequireAdjacent = true, MovementPointCost = 2, Label = "清理通道" });
+        var b = room.Board;
+        b.Map = b.Map with { Edges = [] };
+        b.Tokens[0] = b.Tokens[0] with { X = 2 };
+        var actor = b.Figures[0];
+        b.Activation = new(actor.GroupId, "p2", actor.Id, 2, []);
+        TargetReason Ask() => RoomService.ExplainTarget(room, "p2", 1,
+            new(actor.Id, "interact", new("token", b.Tokens[0].Id))).Reason!;
+        var cost = Ask();
+        Assert.Equal(("movement", 0, 2, 2), (cost.Code, cost.Current, cost.Limit, cost.Missing));
+        Assert.Equal("清理通道", cost.SourceLabel);
+        Assert.Null(cost.Nearest);
+        b.ActionState = b.ActionState with { MovementPoints = 2 };
+        Assert.Equal("distance", Ask().Code);
+    }
+
+    [Theory]
+    [InlineData("attack")]
+    [InlineData("interact")]
+    [InlineData("effect.activate")]
+    public void TargetReasonPrivateRegionAndUnknownIdAreByteIdentical(string action)
+    {
+        var room = WithMissionRules(NewRoom(1), new("search", new("region", "store"), null, null, null));
+        var scene = room.Package.Scenarios[0];
+        var area = new StoryRegion("store", "仓库", null, [[0, 0]], null) { PrivateName = true, Hidden = true };
+        var script = scene.Script! with { Regions = [area] };
+        room = room with { Package = room.Package with { Scenarios = [scene with { Script = script }] } };
+        var b = room.Board;
+        b.Story!.RevealedRegions.Add(area.Id);
+        var actor = b.Figures[0];
+        b.Activation = new(actor.GroupId, "p2", actor.Id, 2, []);
+        TargetReasonView Ask(string id) => RoomService.ExplainTarget(room, "p2", 1, new(actor.Id, action, new("region", id)));
+        var answer = Ask(area.Id);
+        Assert.Equal("unavailable", answer.Reason!.Code);
+        Assert.Equal(JsonSerializer.SerializeToUtf8Bytes(Ask("missing"), Database.Json),
+            JsonSerializer.SerializeToUtf8Bytes(answer, Database.Json));
+    }
+
+    [Fact]
+    public void TargetReasonReservesTheInteractionCostAfterWalking()
+    {
+        var room = WithMissionRules(NewRoom(1), new("inspect", new("token", "controls"), null, null, null)
+            { MovementPointCost = 2, Label = "检查终端" });
+        var b = room.Board;
+        var actor = b.Figures[0];
+        b.Map = b.Map with { Edges = [] };
+        b.Tokens[0] = b.Tokens[0] with { X = 3 };
+        b.Activation = new(actor.GroupId, "p2", actor.Id, 1, []);
+        var request = new TargetReasonRequest(actor.Id, "interact", new("token", b.Tokens[0].Id));
+        TargetReason Ask() => RoomService.ExplainTarget(room, "p2", 1, request).Reason!;
+        Assert.Equal("movement", Ask().Code);
+        b.ActionState = b.ActionState with { MovementPoints = 2 };
+        var reason = Ask();
+        Assert.Equal("distance", reason.Code);
+        Assert.Equal("检查终端", reason.SourceLabel);
+        Assert.True(reason.Nearest!.UsesMoveAction);
+        Assert.Equal(2, reason.Nearest.Cost);
+        b.Activation = b.Activation with { ActionsLeft = 0 };
+        Assert.Null(Ask().Nearest);
+        b.Tokens[0] = b.Tokens[0] with { FaceUp = false };
+        Assert.Null(Ask().SourceLabel);
+    }
+
+    [Fact]
+    public void TargetReasonDistinguishesCheckUsesAndPublicCosts()
+    {
+        var room = WithMissionRules(NewRoom(1), new("inspect", new("token", "controls"), null, null,
+            new(["strength"], 1)) { Label = "检查终端" });
+        var b = room.Board;
+        var actor = b.Figures[0];
+        b.Activation = new(actor.GroupId, "p2", actor.Id, 2, []) { Id = "turn" };
+        var request = new TargetReasonRequest(actor.Id, "interact", new("token", b.Tokens[0].Id));
+        TargetReason? Ask() => RoomService.ExplainTarget(room, "p2", 1, request).Reason;
+        Assert.Equal("check", Ask()!.Code);
+        Assert.Equal("strength", Ask()!.Attribute);
+        room = WithMissionRules(room, new("inspect", new("token", "controls"), null, null, null)
+            { MovementPointCost = 2, Label = "检查终端", OncePerActivation = true });
+        b = room.Board;
+        b.ActionState = b.ActionState with { MovementPoints = 1 };
+        var cost = Ask()!;
+        Assert.Equal("movement", cost.Code);
+        Assert.Equal("检查终端", cost.SourceLabel);
+        Assert.Equal(1, cost.Missing);
+        b.ActionState = b.ActionState with { MovementPoints = 2 };
+        Assert.Null(Ask());
+        b.Interaction.ActivationUses[$"{actor.Id.Length}:{actor.Id}{MissionInteractions.ProgressId("inspect")}"] = "turn";
+        Assert.Equal("used", Ask()!.Code);
+    }
+
+    [Fact]
     public void OnlyTheActorInsideAVisibleRegionSeesItsMissingPoints()
     {
         var room = WithMissionRules(NewRoom(surge: 1),
@@ -695,6 +793,8 @@ public sealed class InteractActionsTests
 
         var hidden = Assert.Single(ActionProjection.Create(room, "p2").Available, item => item.Type == "interact");
         Assert.Null(hidden.RegionShortfalls);
+        var request = new TargetReasonRequest(actor.Id, "interact", new("region", area.Id));
+        Assert.Equal("unavailable", RoomService.ExplainTarget(room, "p2", 1, request).Reason!.Code);
         board.Story!.RevealedRegions.Add(area.Id);
         var blocked = Assert.Single(ActionProjection.Create(room, "p2").Available, item => item.Type == "interact");
         Assert.False(blocked.Enabled);
@@ -3242,6 +3342,36 @@ public sealed class InteractActionsTests
         var story = new StoryState("工坊册", "工坊任务", 1);
         story.Tokens.Add(room.Board.Tokens[0].Id, new("controls", null));
         return room with { Package = room.Package with { Scenarios = [scene] }, Board = room.Board with { Story = story } };
+    }
+
+    [Fact]
+    public void PublicInteractionEventBlocksAnotherUseOfThatTokenOnlyUntilNextRound()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1), new("use", new("token", "controls"), new("p2", null, null, null, null), null, null)
+        {
+            When = new("not") { Condition = new("event") { EventId = "used", Timing = "thisRound" } }
+        });
+        var scene = Assert.Single(room.Package.Scenarios);
+        var item = new StoryEventDef("used", "使用装置", null,
+            new("token") { State = "interacted", Refs = ["controls"], Seat = "p2" }, "perRound", null, "all", new("装置启动", null), null, []);
+        room = room with { Package = room.Package with { Scenarios = [scene with { Script = scene.Script! with { Events = [item] } }] } };
+        var board = room.Board;
+        var actor = board.Figures[0] = board.Figures[0] with { X = 3 };
+        board.Tokens[0] = board.Tokens[0] with { X = 3 };
+        board.Activation = new(actor.GroupId, "p2", actor.Id, 2, []);
+        var request = new { figureId = actor.Id, target = new { kind = "token", id = board.Tokens[0].Id } };
+        InteractInStory(room, request);
+        var before = board.Activation;
+        var blocked = ActionProjection.Create(room, "p2").Available.Single(a => a.Type == "interact");
+        Assert.False(blocked.Enabled);
+        Assert.Equal("这一轮已经用过", blocked.Reason);
+        Assert.Equal(blocked.Reason, Assert.Throws<OperationError>(() => Preview(room, request)).Message);
+        Assert.Equal(blocked.Reason, Assert.Throws<OperationError>(() => InteractInStory(room, request, 2)).Message);
+        Assert.Equal(before, board.Activation);
+
+        board.Round++;
+        Assert.True(ActionProjection.Create(room, "p2").Available.Single(a => a.Type == "interact").Enabled);
+        InteractInStory(room, request, 2);
     }
 
     [Fact]
