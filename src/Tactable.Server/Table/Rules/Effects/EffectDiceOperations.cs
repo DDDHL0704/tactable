@@ -36,7 +36,7 @@ internal sealed partial class EffectExecution
         if (FindTarget(Reference(roller))?.Figure is not { } figure)
             throw new OperationError("找不到效果掷骰的棋子");
         if (rules.IsPreview)
-            throw new OperationError("费用窗口需要掷骰");
+            throw new PreviewRequiresRoll("费用窗口需要掷骰");
 
         var seed = ReplayRandom.RollSeed();
         var actions = new BoardActions(rules.Room, Board, Seat, default, rules);
@@ -97,7 +97,7 @@ internal sealed partial class EffectExecution
         if (attribute is null)
         {
             if (rules.IsPreview)
-                throw new OperationError("费用窗口不能选择检定属性");
+                throw new PreviewRequiresRoll("费用窗口不能选择检定属性");
             var options = Read<string[]>("attributes")!
                 .Select(id => new ChoiceOptionView(id, AttributeNames.Display(id))).ToArray();
             var prompt = role is null ? "请选择检定属性"
@@ -125,9 +125,9 @@ internal sealed partial class EffectExecution
         if (rules.IsPreview)
         {
             if (automatic is not { } automaticSuccesses)
-                throw new OperationError("费用窗口需要掷骰");
+                throw new PreviewRequiresRoll("费用窗口需要掷骰");
             if (fixedCost is not null || maxCost is not null)
-                throw new OperationError("费用窗口不能选择支付检定疲劳");
+                throw new PreviewRequiresRoll("费用窗口不能选择支付检定疲劳");
             var total = Math.Max(0, checked(automaticSuccesses + modifier));
             ApplyTestResult(figure.Id, total, total >= difficulty);
             return;
@@ -407,7 +407,7 @@ internal sealed partial class EffectExecution
     {
         var board = rules.Board;
         if (rules.IsPreview && dice.Length > 0)
-            throw new OperationError("费用窗口需要掷骰");
+            throw new PreviewRequiresRoll("费用窗口需要掷骰");
         var rolls = dice.Select(id =>
         {
             var die = rules.Room.Package.Dice.Single(item => item.Id == id);
