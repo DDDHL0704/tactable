@@ -86,8 +86,10 @@ export function CrateReveal({ crate, view, pkg, units, seatName, hold, onDone }:
 }
 
 /** 点物资箱的数字：每一箱是谁开的、开出了什么，最下面是结算时换多少钱。 */
-export function CrateList({ opened, each, view, pkg, units, onClose }: {
+export function CrateList({ opened, count, each, view, pkg, units, onClose }: {
   opened: { heroId: string; cardId: string; used?: boolean }[];
+  /** 一共领了几箱。服务器开始记之前开的只有数，不知道是什么。 */
+  count: number;
   each: number | null;
   view: TableView;
   pkg: ContentPackage;
@@ -102,6 +104,7 @@ export function CrateList({ opened, each, view, pkg, units, onClose }: {
   return (
     <div className="modal-backdrop crate-back" onClick={() => performance.now() - first > 200 && onClose()} onKeyDown={(e) => e.key === "Escape" && onClose()}>
       <section className="crate-list" role="dialog" aria-label="开过的物资箱" onClick={(e) => e.stopPropagation()}>
+        {count > opened.length && <p className="crate-lost">前 {count - opened.length} 箱开得早，没有记录</p>}
         <ol>
           {opened.map((o, i) => {
             const card = pkg.cards.find((c) => c.id === o.cardId);

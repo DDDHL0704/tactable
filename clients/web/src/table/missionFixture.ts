@@ -1,7 +1,7 @@
 // 有剧本的战役任务样例（#/fixture/mission，加 /p2 坐英雄方）：四名英雄各带武器和几张牌，看常驻状态、平铺的牌和指挥官方的剧本。
 // 内容全部是原创占位，不对应任何现成游戏。
 
-import type { ActionOption, CardDef, CardInstance, ContentPackage, Figure, Group, LandingTargets, MovementCost, Op, ReachCell, Roll, Seat, TableView, Token, UnitDef, Zone } from "../api/types";
+import type { ActionOption, CardDef, CardInstance, ContentPackage, Figure, Group, LandingTargets, MovementCost, ObjectiveInteraction, Op, ReachCell, Roll, Seat, Shortfall, TableView, Token, UnitDef, Zone } from "../api/types";
 import { otherSeat } from "../api/types";
 import { storybooks, storyPackage, storyView } from "../campaign/storyFixture";
 import type { MissionScript } from "../campaign/story";
@@ -314,6 +314,63 @@ export function bigView(): TableView {
 export function landingOf(v: TableView, x: number, y: number): LandingTargets {
   const near = (n: number) => v.figures.filter((f) => f.owner === "p2" && f.x !== null && !f.defeated && Math.max(x - f.x, f.x - x - 1, y - f.y!, f.y! - y - 1) <= n).map((f) => f.id);
   return { viewOrder: v.viewOrder ?? 0, attackTargetIds: near(3), effects: [{ id: "pounce", label: "扑击", targetIds: near(5) }] };
+}
+
+/**
+ * 飞船停在斥候旁边，占四格，登上去就赢。far 是还没走到、仓里人也太多；near 是现在就能做、但不是一步就赢；win 是再做一步就赢，只剩一个行动。
+ * 护卫站在能走的格子前面：立体地图上他身后那格也要点得到。
+ */
+export type GoalStage = "far" | "near" | "win";
+export function goalView(you: Seat, stage: GoalStage): TableView {
+  const v = missionView(you);
+  const target = { kind: "token" as const, id: "ship" };
+  const lacks: Shortfall[] = [
+    { kind: "count", current: 3, limit: 2, missing: 1, regionId: "bay", regionLabel: "机库", seat: "p1" },
+    { kind: "distance", current: 5, limit: 1, missing: 4 },
+  ];
+  const row: ObjectiveInteraction = {
+    objective: true, objectiveId: "leave", seat: "p2", figureId: "mf0", label: "登上运输艇", target,
+    enabled: stage !== "far", distance: stage === "far" ? 5 : 1, shortfalls: stage === "far" ? lacks : [], ...(stage === "win" ? { wins: true as const } : {}),
+  };
+  const interact: ActionOption = stage === "far"
+    ? { id: "interact", type: "interact", label: "互动", enabled: false, reason: "附近没有能互动的目标", reasonKind: "range" }
+    : {
+        id: "interact", type: "interact", label: "互动", enabled: true, objective: true, objectiveTargetIds: ["ship"],
+        targetIds: stage === "near" ? ["ship", "box"] : ["ship"], targetLabels: { ship: "登上运输艇", box: "领取物资箱" },
+        ...(stage === "win" ? { wins: true as const, winningTargetIds: ["ship"] } : {}),
+      };
+  const [x, y] = stage === "far" ? [8, 2] : [4, 2];
+  const hull = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([a, b], i): Token => ({
+    id: i ? `ship-${i}` : "ship", ...(i ? { attackTargetId: "ship" } : {}), defId: null, label: "运输艇", color: "#d8a13a", x: x + a, y: y + b, faceUp: true, owner: null,
+  }));
+  const box: Token = { id: "box", defId: "t-crate", label: "物资箱", color: "#e8b14a", x: 2, y: 4, faceUp: true, owner: null, kind: "crate" };
+  const walk = walkView(4).action!.available.find((o) => o.type === "figure.move")!;
+  const rest: ActionOption = { id: "rest", type: "rest", label: "休息", enabled: true };
+  return {
+    ...v,
+    rolls: [],
+    tokens: [...hull, ...(stage === "near" ? [box] : [])],
+    figures: v.figures.map((f) => (f.id === "mf1" ? { ...f, x: 4, y: 6 } : f)),
+    activation: { ...v.activation!, actionsLeft: stage === "win" ? 1 : 2 },
+    action: {
+      ...v.action!, actionIndex: stage === "win" ? 1 : 0, actionsLeft: stage === "win" ? 1 : 2, movementPoints: stage === "near" ? 0 : 4,
+      objectiveInteractions: [row], targetDistances: { ship: row.distance! },
+      available: you === "p2" ? [{ id: "move", type: "move", label: "移动", enabled: true }, interact, rest, ...(stage === "near" ? [] : [walk]), { id: "end", type: "endActivation", label: "结束激活", enabled: true }] : [],
+    },
+    story: { ...v.story!, progress: undefined, objectives: [{ id: "leave", seat: "p2", text: "机库里的敌人不超过 2 名时，登上运输艇撤离。" }, v.story!.objectives.find((o) => o.seat === "p1")!] },
+  };
+}
+
+/** 登上去就结束；换移动点就少一个行动，那件事也做不成了。 */
+export function goalOp(v: TableView, op: Op): TableView | null {
+  const text = op.type === "interact" ? "斥候·阿诺 登上运输艇" : op.type === "action.move" ? "斥候·阿诺 获得 4 点移动" : null;
+  if (!text) return null;
+  const left = v.action!.actionsLeft - 1;
+  const log = [...v.log, { seq: v.seq + 1, batchId: `b${v.seq + 1}`, at: "2026-12-31T19:00:00+08:00", seat: v.you, text, undone: false }];
+  return {
+    ...v, seq: v.seq + 1, log, activation: { ...v.activation!, actionsLeft: left },
+    action: { ...v.action!, actionsLeft: left, objectiveInteractions: [], movementPoints: v.action!.movementPoints + (op.type === "action.move" ? 4 : 0), available: v.action!.available.filter((o) => ["figure.move", "endActivation"].includes(o.type)) },
+  };
 }
 
 /** 撤销请求的来回：只改请求和结果，桌面不动。 */

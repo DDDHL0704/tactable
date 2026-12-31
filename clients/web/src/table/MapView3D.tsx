@@ -15,7 +15,7 @@ import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type 
 import { extraTags } from "./moveCost";
 import type { DoorObject } from "./objects";
 import { moving } from "./skin";
-import { DOOR_GRIP, onLitCell } from "./tap";
+import { DOOR_GRIP, givesWay, HOLD_MS, onLitCell } from "./tap";
 import { TOKEN_ICONS, iconInk, tokenIconKind } from "./tokenIcons";
 
 /*
@@ -955,6 +955,8 @@ class Board3D {
     y: number;
     pick: Pick | null;
     moved: boolean;
+    /** 按住看过资料了，松手不再算点。 */
+    held?: boolean;
     cell: [number, number] | null;
     /** 记路线时（和 2D 一样只给正在花移动点的单格棋子）：原来的格子、走过的每一步、鼠标真正走到过格子中间的格。 */
     from?: [number, number];
@@ -1010,6 +1012,7 @@ class Board3D {
     this.controls.minDistance = 3;
     this.controls.maxDistance = 90;
     this.controls.addEventListener("start", () => {
+      this.calm = { touched: this.viewTouched, gliding: this.gliding };
       this.viewTouched = true;
       this.gliding = null;
     });
@@ -1035,6 +1038,7 @@ class Board3D {
   }
 
   dispose() {
+    clearTimeout(this.holding);
     this.renderer.setAnimationLoop(null);
     this.ro.disconnect();
     this.controls.dispose();
@@ -1052,6 +1056,15 @@ class Board3D {
   }
 
   private onContext = (e: Event) => e.preventDefault();
+
+  /** 按下之前镜头的样子。没拖动就松手不算转过镜头：看完资料、点完格子，棋盘照旧自己摆正。 */
+  private calm: { touched: boolean; gliding: Board3D["gliding"] } | null = null;
+  private stayPut() {
+    if (!this.calm) return;
+    this.viewTouched = this.calm.touched;
+    this.gliding = this.calm.gliding;
+    this.calm = null;
+  }
 
   /** 镜头正在滑过去：两头的位置和对准点。 */
   private gliding: { start: number; from: [THREE.Vector3, THREE.Vector3]; to: [THREE.Vector3, THREE.Vector3] } | null = null;
@@ -2737,7 +2750,26 @@ class Board3D {
     return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   }
 
+  /** 点到的是什么。亮着的格子先接点击，挡在前面、又不用选的棋子和标记让开。 */
   private pick(e: { clientX: number; clientY: number }): Pick | null {
+    const pick = this.pieceAt(e);
+    if (pick?.kind !== "figure" && pick?.kind !== "token") return pick;
+    const { aim, figures, tokens } = this.latest.current;
+    return givesWay(aim, this.cellAt(e), pick.id, figures.find((f) => f.id === pick.id) ?? tokens.find((t) => t.id === pick.id)) ? null : pick;
+  }
+
+  /** 右键和长按：不管现在在挑什么，指着谁就看谁的资料。 */
+  private inspect(e: { clientX: number; clientY: number }) {
+    const pick = this.pieceAt(e);
+    if (pick?.kind !== "figure" && pick?.kind !== "token") return;
+    if (this.down) this.down.held = true;
+    this.latest.current.onInspect?.({ kind: pick.kind, id: pick.id });
+  }
+  private holding = 0;
+  /** 右键按下的位置：没挪开就松手才是看资料，按着拖是转镜头。 */
+  private right: { x: number; y: number } | null = null;
+
+  private pieceAt(e: { clientX: number; clientY: number }): Pick | null {
     this.ray.setFromCamera(this.ndc(e), this.camera);
     // 转向钮画在最上层，先认它。
     const knob = this.ray.intersectObjects(this.rotateLayer.children.filter((o) => o.userData.pick), false)[0];
@@ -2828,6 +2860,7 @@ class Board3D {
 
   /** 这次按下不算数：拖起来的放回去，不交落点，也不当点击。 */
   private cancelDrag() {
+    clearTimeout(this.holding);
     const id = this.down?.pick?.id;
     this.down = null;
     this.showGhost(null);
@@ -2846,12 +2879,16 @@ class Board3D {
   private fixedToken = (pick: Pick) => pick.kind === "token" && !this.latest.current.onTokenDrop;
 
   private onDown = (e: PointerEvent) => {
+    this.calm = null;
+    this.right = e.button === 2 ? { x: e.clientX, y: e.clientY } : null;
     if (e.button !== 0) return;
     this.point(null);
     // 第二根手指落下就不拖了，和 2D 一样（ZS-033）。先按住的是空地时镜头没停，接着就能双指缩放。
     if (this.down || !e.isPrimary) return this.cancelDrag();
     const pick = this.pick(e);
     this.down = { x: e.clientX, y: e.clientY, pick, moved: false, cell: null };
+    const at = { clientX: e.clientX, clientY: e.clientY };
+    if (e.pointerType !== "mouse") this.holding = window.setTimeout(() => this.down && !this.down.moved && this.inspect(at), HOLD_MS);
     // 只给单格棋子记路线：大棋子按哪一格算步子说不清，照旧只交落点（和 2D 一样）。
     const p = this.latest.current;
     const f = pick?.kind === "figure" && pick.id === p.routeFigureId ? p.figures.find((g) => g.id === pick.id) : undefined;
@@ -2990,14 +3027,24 @@ class Board3D {
   }
 
   private onUp = (e: PointerEvent) => {
+    clearTimeout(this.holding);
+    if (e.button === 2) {
+      if (this.right && Math.hypot(e.clientX - this.right.x, e.clientY - this.right.y) < 4) {
+        this.stayPut();
+        this.inspect(e);
+      }
+      this.right = null;
+      return;
+    }
     const d = this.down;
     this.down = null;
     this.controls.enabled = true;
+    if (d && !d.moved) this.stayPut();
     this.showLanding();
     this.showTrail(null);
     this.routeKey = "";
     this.updateZones();
-    if (!d) return;
+    if (!d || (d.held && !d.moved)) return;
     const p = this.latest.current;
     const mods = { altKey: e.altKey, shiftKey: e.shiftKey };
     if (!d.pick) {

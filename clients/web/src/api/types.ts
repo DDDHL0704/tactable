@@ -905,6 +905,29 @@ export const otherSeat = (s: Seat): Seat => (s === "p1" ? "p2" : "p1");
 // ---- 现在该谁做什么（契约 TableView.action，自动结算地基） ----
 
 export type ActionPhase = "setup" | "activation" | "status" | "resolution" | "ended";
+/** 目标互动还差的一样。current、limit、missing 是现值、要求和缺口。 */
+export type Shortfall = {
+  kind: "distance" | "unreachable" | "count" | "nearby" | "adjacentEnemy" | "adjacent" | "action" | "movement" | "activate" | "activationSpent" | "waiting" | "blocked";
+  current?: number | null;
+  limit?: number | null;
+  missing?: number | null;
+  regionId?: string | null;
+  regionLabel?: string | null;
+  seat?: Seat | null;
+};
+/** 一枚棋子对一个物件的目标互动，两席都发。distance 按整个物件占的格算。 */
+export type ObjectiveInteraction = {
+  objective: true;
+  wins?: true;
+  enabled: boolean;
+  objectiveId: string;
+  seat: Seat;
+  figureId: string;
+  label: string;
+  target: { kind: "token" | "figure" | "region" | "door"; id: string };
+  distance?: number | null;
+  shortfalls: Shortfall[];
+};
 /** 这个座位现在能做的一件事；禁用的也发，reason 写为什么不能做。targetIds 只含本座位看得见的实例。 */
 export type ActionOption = {
   id: string;
@@ -920,6 +943,11 @@ export type ActionOption = {
   cellOptions?: [number, number][] | null;
   /** 刚选了人、还什么都没做：点一下直接换，不作废什么。换到别的组是 activation.start，组内是 activation.figure，两项都带。 */
   reselect?: true;
+  /** 互动项：能完成任务目标的那几处；wins 是做了马上就赢。都没有就是没有提示，不自己推。 */
+  objective?: true;
+  wins?: true;
+  objectiveTargetIds?: string[] | null;
+  winningTargetIds?: string[] | null;
   /** 走到上面每个格子的花费，下标一一对应。旧服务器没有。 */
   moveCosts?: MovementCost[] | null;
   /** 走到每一格的上一步 [x, y, 上一步x, 上一步y]，含只能路过的格子；大型棋子按底座左上格。旧服务器没有。 */
@@ -1015,6 +1043,10 @@ export type ActionContext = {
   /** 现在还能用疲劳补几点移动（次数、耐力、禁止移动都算过）；不能补是 0。 */
   strainMoveRemaining?: number;
   available: ActionOption[];
+  /** 公开的目标互动，做得了做不了的都有。旧服务器没有。 */
+  objectiveInteractions?: ObjectiveInteraction[] | null;
+  /** 正在行动的棋子到每枚公开标记的格距，按整个物件占的格算。旧服务器没有。 */
+  targetDistances?: Record<string, number> | null;
   waitingFor: Seat | null;
   /** 剧本部署窗口开着时由哪一方部署（#373，目前总是 p1），关窗时为 null；激活途中开的窗口也有。旧服务器没有。 */
   deploymentWindowSeat?: Seat | null;

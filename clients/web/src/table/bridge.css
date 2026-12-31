@@ -171,7 +171,15 @@
     line-height: 1.4;
     color: var(--amber);
   }
-  .desk-line.wait .desk-act {
+  .desk-act.win {
+    justify-self: center;
+    padding: 2px 14px;
+    border-radius: 999px;
+    background: var(--amber);
+    color: var(--accent-ink);
+    font-weight: 700;
+  }
+  .desk-line.wait .desk-act:not(.win) {
     color: #b9c4c2;
   }
 
@@ -484,6 +492,33 @@
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 14px;
+  }
+  /* 能完成目标的那件事排在最前、占得最宽；能赢的再重一档，一闪一闪。 */
+  .desk-keys:has(> .desk-deed) {
+    grid-template-columns: minmax(0, 2fr) repeat(var(--n), minmax(0, 1fr));
+  }
+  .desk-deed {
+    display: grid;
+    min-width: 0;
+  }
+  .desk-key.goal {
+    --key-face: linear-gradient(#ffd48b, #f3a63b 60%, #d98a1d);
+  }
+  .desk-key.goal b {
+    font-size: 20px;
+    text-wrap: balance;
+  }
+  .desk-key.goal small {
+    color: #4a2f08;
+  }
+  .desk-key.goal.win {
+    --key-face: linear-gradient(#fff2cf, #ffc45c 55%, #f09a22);
+    outline: 3px solid var(--lit);
+    outline-offset: 3px;
+    animation: desk-beat 1.4s infinite;
+  }
+  .desk-key.goal.win b {
+    font-weight: 700;
   }
   .desk-fin {
     grid-area: 1 / 2 / 3 / 3;
@@ -931,6 +966,10 @@
   .desk-goal .goals b {
     font-size: 20px;
     color: var(--lit);
+  }
+  /* 对方的平时不占地方，做得了才露出来。 */
+  .desk-goal:not(.open) .goal-side + .goal-side .goal-deed:not(.ready) {
+    display: none;
   }
   .desk-goal .goal-bar {
     height: 7px;
@@ -1922,6 +1961,44 @@
     .desk-keys {
       gap: 9px;
     }
+    /* 手机上单占一行，底座跟着高一行。 */
+    .desk-keys:has(> .desk-deed) {
+      grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+      grid-template-rows: 48px minmax(0, 1fr);
+    }
+    .desk-deed {
+      grid-column: 1 / -1;
+    }
+    .desk-deed > .desk-key {
+      grid-template-columns: auto auto;
+      place-content: center;
+      align-items: center;
+      gap: 0 8px;
+    }
+    .desk-deed > .desk-key b {
+      font-size: 17px;
+    }
+    .desk-deed > .desk-key small {
+      display: block;
+    }
+    .desk-body.act:has(.desk-deed) {
+      --key-h: 115px;
+    }
+    .desk-body.act:has(.desk-deed) .desk-fin {
+      align-items: stretch;
+    }
+    .table.desk:has(.desk-deed) {
+      --dock-h: 235px;
+    }
+    .table.desk:has(.desk-deed):has(.desk-free .hud-effects > :nth-child(3)) {
+      --dock-h: 285px;
+    }
+    .table.desk:has(.desk-deed):has(.desk-free .hud-effects > :nth-child(4)) {
+      --dock-h: 335px;
+    }
+    .table.desk:has(.desk-deed):has(.desk-free .hud-effects > :nth-child(6)) {
+      --dock-h: 385px;
+    }
     .desk-key {
       padding: 2px 2px 4px;
     }
@@ -2057,6 +2134,7 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
+    .desk-key.goal.win,
     .desk-key.ready:not(:disabled, [aria-disabled]),
     .desk-detail,
     .detail-sheet .desk-detail {

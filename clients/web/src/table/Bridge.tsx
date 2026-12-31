@@ -23,6 +23,7 @@ const ICONS = {
   attack: "M12 2.5v5M12 16.5v5M2.5 12h5M16.5 12h5M12 5.5a6.5 6.5 0 0 1 0 13a6.5 6.5 0 0 1 0-13Z",
   interact: "M8 12V5.2a1.7 1.7 0 0 1 3.4 0V11m0-1V3.7a1.7 1.7 0 0 1 3.4 0V11m0-4.6a1.7 1.7 0 0 1 3.4 0v8.4c0 4-2.6 6.7-6.4 6.7-3.2 0-4.6-1.5-6-4L3.6 13.4c-.8-1.6 1.3-2.8 2.4-1.5L8 14.4",
   rest: "M12 20.5S3 15.2 3 8.9A4.9 4.9 0 0 1 12 6.2a4.9 4.9 0 0 1 9 2.7C21 15.2 12 20.5 12 20.5Z",
+  goal: "M6 21V3.5h12.5l-3.2 4.7 3.2 4.7H6",
   end: "M5 12.5 10 17.5 19.5 6.5",
   next: "M4 8.5h14l-3.5-3.5M20 15.5H6l3.5 3.5",
   stay: "M8.5 5v14M15.5 5v14",
@@ -30,7 +31,7 @@ const ICONS = {
   chat: "M4 5h16v11H10l-4.5 4V16H4Z",
   tools: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5",
 };
-export type KeyKind = "move" | "attack" | "interact" | "rest" | "end" | "next" | "stay" | "cancel";
+export type KeyKind = "goal" | "move" | "attack" | "interact" | "rest" | "end" | "next" | "stay" | "cancel";
 
 export const DeskIcon = ({ name }: { name: keyof typeof ICONS }) => (
   <svg className="desk-glyph" viewBox="0 0 24 24" aria-hidden>

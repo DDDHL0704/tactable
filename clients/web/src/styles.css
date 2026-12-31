@@ -3267,6 +3267,12 @@ button.initiative:hover {
   background: var(--panel);
   box-shadow: var(--modal-shadow);
 }
+.crate-lost {
+  margin: 0;
+  padding: 14px 16px 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
 .crate-list ol {
   list-style: none;
   margin: 0;
@@ -6934,6 +6940,19 @@ a.button.primary {
 }
 .goal-seek.goal-count {
   display: grid;
+}
+/* 能动手完成的目标：还差什么写在后面，做得了就亮起来，能赢的最亮。 */
+.goal-seek.goal-deed {
+  padding-block: 4px;
+  color: var(--text-2);
+}
+.goal-seek.goal-deed.ready {
+  color: var(--accent);
+  font-weight: 600;
+}
+.goal-seek.goal-deed.win {
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 .goal-hp {
   display: inline-flex;

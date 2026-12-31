@@ -18,13 +18,13 @@ export const farCells = (all: ReachCell[], mp: number, near: { x: number; y: num
   all.filter((c) => c.canEnd && c.cost > mp && !near.some((n) => n.x === c.x && n.y === c.y)).map((c) => ({ ...c, pick: true, strain: c.cost - mp }));
 
 /** 点到的敌人既打得到、脚下又停得进去（巨型棋子会把它推开），或者踩得上去的物件也打得到：先问要哪一样，不能一点就走过去。 */
-export type HitOrStep = { target: AttackTarget; cell?: { x: number; y: number }; step: { x: number; y: number }; seq: number };
+export type HitOrStep = { target: AttackTarget; /** 不是打它，是对它做这件目标里的事。 */ deed?: string; cell?: { x: number; y: number }; step: { x: number; y: number }; seq: number };
 
-export function HitOrStepAsk({ on, onHit, onStep }: { on: AttackTarget["kind"]; onHit: () => void; onStep: () => void }) {
+export function HitOrStepAsk({ on, deed, onHit, onStep }: { on: AttackTarget["kind"]; deed?: string; onHit: () => void; onStep: () => void }) {
   return (
     <span className="hud-spare" role="alert">
       <button className="primary" onClick={onHit}>
-        看攻击
+        {deed ?? "看攻击"}
       </button>
       <button className="hud-end" onClick={onStep}>
         {on === "figure" ? "走过去，推开它" : "走过去"}

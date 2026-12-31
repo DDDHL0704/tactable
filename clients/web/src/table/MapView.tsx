@@ -12,7 +12,7 @@ import type { Strike } from "./strikes";
 import type { Pointed } from "./MapTip";
 import { extraTags } from "./moveCost";
 import type { DoorObject } from "./objects";
-import { onLitCell, pressedOn, type Aim } from "./tap";
+import { givesWay, HOLD_MS, onLitCell, pressedOn, type Aim } from "./tap";
 import { TOKEN_ICONS, iconInk, tokenIconKind } from "./tokenIcons";
 
 /** 一格在 SVG 里的边长。所有坐标都按格换算，缩放交给外层 transform。 */
@@ -135,6 +135,8 @@ export type MapViewProps = {
   onTokenDrop?: (tokenId: string, x: number, y: number) => void;
   /** 点一下标记物（没拖动）：看详情、翻面、移除、互动。 */
   onSelectToken?: (tokenId: string, e: { altKey: boolean; shiftKey: boolean }) => void;
+  /** 右键点一下，或手指按住：只看这枚棋子、标记的资料，正在挑格子、挑目标时也不算选中它。 */
+  onInspect?: (at: { kind: "figure" | "token"; id: string }) => void;
   /** 鼠标指着的棋子、标记或门换了（没指着是 null）：旁边写出它的名字，见 MapTip。 */
   onPoint?: (at: Pointed | null) => void;
   /** 点门（传点中的门边和落点那一格）：开关门、看可攻击门的详情或选作攻击目标，由桌面决定；没入座（或桌面只读）时不传，门就点不动。 */
@@ -157,13 +159,15 @@ export type MapHint = { key: string; text: string; cells?: [number, number][]; e
 export type MapCell = ReachCell & { pick?: boolean; strain?: number; faint?: boolean };
 
 type Drag =
-  | { kind: "pan"; startX: number; startY: number; tx: number; ty: number; moved: boolean; token?: string; door?: string; rotate?: string; slot?: string }
+  | { kind: "pan"; held?: boolean; startX: number; startY: number; tx: number; ty: number; moved: boolean; token?: string; door?: string; rotate?: string; slot?: string }
   | {
       kind: "figure" | "token";
       id: string;
       startX: number;
       startY: number;
       moved: boolean;
+      /** 按住看过资料了，松手不再算点。 */
+      held?: boolean;
       cell: [number, number] | null;
       /** 记路线时：棋子原来的格子、走过的每一步，以及鼠标真正走到过格子中间的那些格（"x,y"）。 */
       from?: [number, number];
@@ -852,8 +856,18 @@ export function MapView(props: MapViewProps) {
     dropped.current = null;
   }, [props.moments]);
 
+  const holding = useRef<number>(undefined);
+  /** 右键和长按：不管现在在挑什么，指着谁就看谁的资料。 */
+  const inspect = (el: Element | null | undefined) => {
+    const [figure, token] = [el?.getAttribute("data-figure"), el?.getAttribute("data-token")];
+    if (!figure && !token) return;
+    if (drag.current) drag.current.held = true;
+    props.onInspect?.(figure ? { kind: "figure", id: figure } : { kind: "token", id: token! });
+  };
+
   /** 这次按下不算数：不交落点，也不当点击。 */
   const cancelDrag = () => {
+    clearTimeout(holding.current);
     drag.current = null;
     setGhost(null);
     setTrail(null);
@@ -871,6 +885,9 @@ export function MapView(props: MapViewProps) {
       const under = document.elementFromPoint(e.clientX, e.clientY);
       if (under && e.currentTarget.contains(under)) target = pressedOn(target, under.closest(TAPPABLE), props.aim);
     }
+    const pressed = target;
+    const piece = target?.getAttribute("data-figure") ?? target?.getAttribute("data-token");
+    if (piece && givesWay(props.aim, cellAt(e.clientX, e.clientY), piece, props.figures.find((f) => f.id === piece) ?? props.tokens.find((t) => t.id === piece))) target = null;
     const figureId = target?.getAttribute("data-figure");
     const tokenId = target?.getAttribute("data-token");
     // 按在门上也先当平移：拖开了照常平移，没拖动松手才算点门。
@@ -885,6 +902,7 @@ export function MapView(props: MapViewProps) {
     }
     else if (tokenId && props.onTokenDrop) drag.current = { kind: "token", id: tokenId, startX: e.clientX, startY: e.clientY, moved: false, cell: null };
     else drag.current = { kind: "pan", startX: e.clientX, startY: e.clientY, tx: view.tx, ty: view.ty, moved: false, token: tokenId ?? undefined, door, rotate, slot };
+    if (e.pointerType !== "mouse" && pressed) holding.current = window.setTimeout(() => drag.current && !drag.current.moved && inspect(pressed), HOLD_MS);
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
   };
 
@@ -942,6 +960,7 @@ export function MapView(props: MapViewProps) {
     const d = drag.current;
     cancelDrag();
     if (!d) return;
+    if (d.held && !d.moved) return;
     const mods = { altKey: e.altKey, shiftKey: e.shiftKey };
     if (d.kind === "pan") {
       if (d.moved) return;
@@ -1009,7 +1028,10 @@ export function MapView(props: MapViewProps) {
       // 系统手势、来电打断时没有 pointerup。
       onLostPointerCapture={cancelDrag}
       // 地图上右键不弹浏览器菜单。平移只靠左键拖空白处，不用右键：按住右键拖常被浏览器或扩展的鼠标手势当成后退、关标签。
-      onContextMenu={(e) => e.preventDefault()}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        inspect((e.target as Element).closest(TAPPABLE));
+      }}
       // 在别处选了字、选区盖到棋盘上时，按下也会被当成拖文字，指针跟着被取消。棋盘里没有要这样拖的东西，一律不让开始。
       onDragStart={(e) => e.preventDefault()}
       // 从侧栏备战区把棋子拖进地图（HTML 拖放，和地图内的指针拖动分开）。
