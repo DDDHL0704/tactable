@@ -57,9 +57,37 @@ test("走到一半触发的先演，再接着走完；同一种变化落在几�
   const walk = line(2, "移动", { order: 1, movement: move([[1, 1], [2, 1], [3, 1], [4, 1]]) });
   const hit = line(2, "埋伏", { batchId: "b2", changes: [{ kind: "damage", figureId: "f1", amount: 1, pathIndex: 2, order: 2 }, { kind: "damage", figureId: "f2", amount: 1, order: 3 }, { kind: "damage", figureId: "f3", amount: 1, order: 4 }] });
   assert.deepEqual(brief(cuesOf([hit, walk], [], at(1, 1))), ["0-2", "damage f1", "2-3", "damage f2+damage f3"]);
-  // 中途停下来选过东西，前两格已经走过了。
-  assert.deepEqual(brief(cuesOf([walk], [], at(3, 1))), ["2-3"]);
   assert.deepEqual(brief(cuesOf([line(2, "放到", { order: 1, movement: move([[1, 1], [5, 5]], { mode: "place" }) })], [], at(1, 1))), ["put"]);
+});
+
+test("走到一半停下来等人选：先走到停的那一格，选完接着走，走过的不再走", (t) => {
+  const f = base.figures.find((x) => x.x !== null && !x.defeated);
+  const route = (n) => ({ figureId: f.id, mode: "move", path: Array.from({ length: n + 1 }, (_, i) => ({ x: f.x + i, y: f.y, w: f.w, h: f.h })), cost: n, difficultExtra: 0, enemyExtra: 0 });
+  const seq = base.seq + 1;
+  const go = (prev, x, movement, lines, extra) => ({ ...prev, seq, log: [...prev.log, ...lines], action: { ...base.action, choice: null, pendingMovement: movement }, figures: prev.figures.map((g) => (g.id === f.id ? { ...g, x: f.x + x } : g)), ...extra });
+  const cues = (prev, next) => brief(playOf(prev, next, next.log.slice(prev.log.length)).cues);
+  const hit = (n, order) => ({ changes: [{ kind: "damage", figureId: f.id, amount: 1, pathIndex: n, order }] });
+
+  const first = go(base, 1, route(1), [line(seq, "开始移动"), line(seq, "埋伏", hit(1, 2))]);
+  assert.deepEqual(cues(base, first), ["0-1", `damage ${f.id}`]);
+  // 选完又走了两格，战报没添也照样演。
+  const second = go(first, 3, route(3), []);
+  assert.deepEqual(cues(first, second), ["1-3"]);
+  const { f: q } = quick(t, first);
+  q.push(second);
+  assert.deepEqual(brief(q.play.cues), ["1-3"]);
+  // 走完时战报给的是整条路；停在原地又问了一次的不走。
+  const last = go(second, 4, undefined, [line(seq, "移动", { order: 1, movement: route(4) })]);
+  assert.deepEqual(cues(second, last), ["3-4"]);
+  assert.deepEqual(cues(second, go(second, 3, route(3), [line(seq, "跳过")])), []);
+  // 半路上那一枪，先看打的结果再接着走。
+  const shot = { id: "r9", kind: "attack", seq, seat: "p1", dice: [], applied: false };
+  const aimed = { ...second, rolls: [...second.rolls, shot] };
+  const done = go(aimed, 4, undefined, [line(seq, "移动", { order: 1, movement: route(4) }), line(seq, "没打中", { order: 5, rollId: "r9" })], { rolls: [...second.rolls, { ...shot, applied: true }] });
+  const [rest] = playOf(aimed, done, done.log.slice(aimed.log.length)).cues;
+  assert.ok(rest.kind === "walk" && rest.from === 3 && rest.at >= 700);
+  // 一开始就没见过前半段（刚打开、断线回来）：从现在站的地方接着走。
+  assert.deepEqual(playOf(second, last, last.log.slice(second.log.length)).moments.moved[0].trail[0], [-1, 0]);
 });
 
 test("先受伤再治疗分两下；缺编号的旧记录照战报的顺序", () => {

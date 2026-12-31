@@ -73,6 +73,9 @@ const LEAD_MAX = 200;
 /** 等着放的一份桌面。play 是它比前一份多出来的要怎么演；ended 是里面有刚打完的攻击或检定，结果不能跳过去。 */
 type Step = { view: TableView; beat: Beat | null; play: Play | null; ended: boolean };
 
+/** 停在半路的那次移动走了几格。 */
+const stepsIn = (v: TableView) => v.action?.pendingMovement?.path.length ?? 0;
+
 const still = (view: TableView): Step => ({ view, beat: null, play: null, ended: false });
 
 /**
@@ -126,7 +129,9 @@ export class Follower {
     const lines = this.motion ? newLines(prev.log, next.log) : [];
     const cut = this.motion && (!lines || this.lost.has("offline") || prev.you !== next.you);
     // 回答待选（重掷、花电）步数不变，但战报添了，不能当成聊天并进去。
-    if (next.seq === prev.seq && !cut && !lines!.length && !(this.motion && thrownIn(prev.rolls, next.rolls).length)) {
+    // 半路上接着走了几格，也是一步。
+    const walked = this.motion && stepsIn(next) > stepsIn(prev);
+    if (next.seq === prev.seq && !cut && !lines!.length && !walked && !(this.motion && thrownIn(prev.rolls, next.rolls).length)) {
       // 同一步里的小变化（聊天、入座、换了待选）：跟着那一步走。
       if (last) last.view = next;
       else this.shown = next;
