@@ -161,7 +161,14 @@ export function Key({ tone, note, idle, children, ref, ...rest }: { tone?: "fire
   return (
     <button {...rest} type="button" ref={ref} className={["bt-key", tone, idle && "idle", rest.className].filter(Boolean).join(" ")}>
       <span>{children}</span>
-      {(idle || note) && <small>{idle || note}</small>}
+      {idle && note ? (
+        <small className="held">
+          <i>{idle}</i>
+          <i aria-hidden>{note}</i>
+        </small>
+      ) : (
+        (idle || note) && <small>{idle || note}</small>
+      )}
     </button>
   );
 }

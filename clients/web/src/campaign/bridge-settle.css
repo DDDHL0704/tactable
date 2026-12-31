@@ -161,6 +161,9 @@
     font-size: 13px;
     color: var(--text-2);
   }
+  .fin-from span {
+    display: block;
+  }
   .fin-pay .fin-hand {
     padding: 1px 9px;
     border-radius: 3px;

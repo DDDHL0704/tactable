@@ -140,7 +140,7 @@ export function FixtureTable() {
       if (scene && raw.type === "attack.declare") return show(beginBattle(latest.current, raw as unknown as Parameters<typeof beginBattle>[1]));
       if (scene && raw.type === "choice.resolve") {
         const choice = latest.current.action?.choice;
-        if (choice?.kind !== "attack.confirm") return show(answerBattle(latest.current, raw.optionId as string));
+        if (choice?.kind !== "attack.confirm") return show(answerBattle(latest.current, raw.optionId as string, raw.nextSurgeIds as string[] | undefined));
         const a = choice.attack!;
         return raw.optionId === "attack"
           ? show(beginBattle({ ...latest.current, action: { ...latest.current.action!, choice: undefined } }, { attackerFigureId: a.attackerFigureId, target: a.target!, weaponCardId: a.weaponCardId ?? undefined }))

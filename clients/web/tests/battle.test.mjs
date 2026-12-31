@@ -38,17 +38,23 @@ test("等人重掷时合计还没算出来：只写要掷出多少，不写掷�
   assert.deepEqual(b.hitLine({ ...r, measure: { distance: 1, los: true, ranged: false } }), { text: "近战，不用比距离", hit: null });
 });
 
-test("还能重掷时按现在的骰面写打不打得中、有几点，不写服务器还没算的 0", () => {
-  const r = roll({ applied: false, tally: null, steps: steps({ damage: { dice: 4, modifiers: 0, surge: 0, block: 2, pierce: 0, net: 0 } }) });
-  assert.equal(b.hitLine(r).why, undefined);
-  assert.equal(b.damageTerms(r).net, 2);
-  // 挡得比掷出的多，写 0，不写负数。
-  assert.equal(b.damageTerms({ ...r, steps: steps({ damage: { dice: 1, modifiers: 0, surge: 0, block: 3, pierce: 0, net: 0 } }) }).net, 0);
-  // 够不到、对方大防御：说明现在打不中，伤害不列算式。
-  const short = { ...r, steps: steps({ accuracy: { dice: 2, modifiers: 0, surge: 0, total: 2, need: 4 } }) };
-  assert.deepEqual([b.hitLine(short).hit, b.hitLine(short).why], [null, "距离还差 2，现在打不中"]);
-  assert.equal(b.hitLine(r, true).why, "对方掷出大防御，现在打不中");
-  assert.deepEqual(b.damageTerms(r, true), { terms: [], net: 0 });
+test("重掷、花电前照服务器的预计写打不打得中、有几点；没给预计就不写，不自己算", () => {
+  const r = roll({ applied: false, tally: null, steps: steps(), estimate: { ...TALLY, netDamage: 1 } });
+  assert.deepEqual([b.hitLine(r).hit, b.hitLine(r).why, b.damageTerms(r).net], [true, undefined, 1]);
+  assert.equal(b.outlook(r), "现在打得中，伤害 1 点");
+  // 花电那一步 tally 已经有了，后面还会减的照预计写。
+  assert.equal(b.damageTerms({ ...r, tally: TALLY }).net, 1);
+  const miss = (more) => ({ ...r, estimate: { ...TALLY, hit: false, netDamage: 0, ...more } });
+  assert.equal(b.outlook(miss({ accuracy: 2 })), "距离还差 2，现在打不中");
+  assert.equal(b.outlook(miss({ dodge: 1 })), "对方掷出大防御，现在打不中");
+  assert.equal(b.outlook(miss({})), "现在打不中");
+  assert.deepEqual(b.damageTerms(miss({})), { terms: [], net: 0 });
+  // 旧待选没有预计：距离明明不够也不断言打不中，伤害只列算式、不写得数。
+  const old = { ...r, estimate: undefined, steps: steps({ accuracy: { dice: 2, modifiers: 0, surge: 0, total: 2, need: 4 } }) };
+  assert.deepEqual([b.hitLine(old).hit, b.hitLine(old).why, b.outlook(old), b.damageTerms(old).net], [null, undefined, null, null]);
+  // 打完了只看结果。
+  assert.equal(b.outlook({ ...r, applied: true, tally: TALLY }), null);
+  assert.equal(b.damageTerms({ ...r, applied: true, tally: TALLY }).net, 2);
 });
 
 test("电：掷出、抵掉、花掉、剩下", () => {
