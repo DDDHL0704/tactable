@@ -54,7 +54,7 @@ const dieKey = (d: Roll["dice"][number]) => `${d.dieId}:${d.face}:${d.rerolled}:
 /** 刚掷出来的骰子：新的骰卡、多加的几颗、重掷的几颗。重掷出同一面也算。 */
 export function thrownIn(prev: Roll[], next: Roll[]): Thrown[] {
   const was = new Map(prev.map((r) => [r.id, r]));
-  return next.flatMap((r) => {
+  return next.flatMap((r): Thrown[] => {
     const old = was.get(r.id);
     const from = old?.dice.length ?? 0;
     const added = r.dice.flatMap((_, i) => (i >= from ? [i] : []));
