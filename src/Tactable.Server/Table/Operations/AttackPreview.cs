@@ -11,6 +11,8 @@ namespace Tactable.Server.Table;
 internal sealed record PreviewWeapon(string? CardId, string? Name, string Type, int? Reach);
 public sealed record PreviewDie(string DieId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Source = null);
+internal sealed record PreviewAssumption(string Source, string Seat,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Option);
 internal sealed record PreviewSurge(int Cost, string Label);
 internal sealed record DiceSelection(int Count, string[] Options, Dictionary<string, int> Limits,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? MaxPerColor);
@@ -21,6 +23,8 @@ internal sealed record AttackPreview(long ViewOrder, bool CanSubmit, string? Rea
     int? Distance, int? RequiredAccuracy, PreviewDie[] AttackDice, PreviewDie[] DefenseDice, AttackBonus[] Modifiers,
     PreviewSurge[] Surges, AttackHealth? TargetHealth, AttackOdds? Odds, string[] Notes)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PreviewAssumption[]? Assumed { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DiceSelection? NeedsDiceChoice { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -102,8 +106,17 @@ internal sealed partial class BoardActions
                 or AttackPowerChoice or AttackRedirectChoice or "attack.confirm"))
             throw new OperationError("请先完成当前选择");
 
+        var assumed = new List<PreviewAssumption>();
+        AttackPreview Finish(AttackPreview preview) =>
+            assumed.Count == 0 ? preview : preview with { Assumed = assumed.ToArray() };
+
+        AttackPreview? declared = null;
         for (var step = 0; step < 128; step++)
         {
+            // 声明后的响应可能让攻击者或目标离场，先保留合法声明时的资料。
+            if (declared is null && board.Attack is { NeedsConfirmation: false, Position: { } selected }
+                && selected.Target == target && (cell is null || selected.Cell == cell))
+                declared = PreviewBase(run);
             if (run.Result is null)
                 context.Drain();
             if (board.Attack is { } attack && (attack.Position is { } position &&
@@ -127,7 +140,7 @@ internal sealed partial class BoardActions
                     if (index != chosen.Length)
                         throw new OperationError($"本次需要选 {chosen.Length} 颗攻击骰");
                 }
-                return result;
+                return Finish(result);
             }
             if (batch.Choice is not { } choice || board.Attack is not { } state || state.AttackerId != id)
                 break;
@@ -148,7 +161,7 @@ internal sealed partial class BoardActions
                     if (dice.ValueKind != JsonValueKind.Array || index >= dice.GetArrayLength())
                     {
                         var selection = CurrentAttackDefinition(RequireAttacker(id, true)).DiceChoice!;
-                        return PreviewBase(run) with
+                        return Finish(PreviewBase(run)) with
                         {
                             NeedsDiceChoice = new(selection.Count, choice.Options.Select(o => o.Id).ToArray(),
                                 selection.Limits, selection.MaxPerColor)
@@ -164,6 +177,14 @@ internal sealed partial class BoardActions
                     break;
                 default:
                     option = choice.Options.FirstOrDefault(o => o.Id is Pass or EffectRuntime.Skip)?.Id;
+                    if (option is null)
+                    {
+                        option = choice.Options[0].Id;
+                        // 等待席能看见公开来源，但不一定能看见另一席的选项。
+                        var view = choice.View(run.Seat);
+                        if (view.Source is { } source)
+                            assumed.Add(new(source.Ability ?? source.Label, choice.Seat, view.Options?[0].Label));
+                    }
                     break;
             }
             if (option is null || !choice.Options.Any(o => o.Id == option))
@@ -171,6 +192,8 @@ internal sealed partial class BoardActions
                     ? InvalidAttackDie(option) : "请先完成武器、目标、占格或骰子的选择");
             context.Resolve(option);
         }
+        if (declared is not null)
+            return Finish(declared);
         throw new OperationError("当前不能预览这次攻击");
     }
 
