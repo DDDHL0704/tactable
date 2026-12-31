@@ -1339,7 +1339,7 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
   // 右栏目标里指着（或点了）“终端还剩 4 个”：地图上把这几个框出来。点的没有“离开”，过几秒自己收。
   // still：标记刚翻开时自己框的。不挪地图，免得抢走正在选的落点；地图露出来以后多留一会儿。
   const [seek, setSeek] = useState<Seek | null>(null);
-  const seekLeft = seekTime(seek, { stage: stageOn, story: storyOn, recap: recapOn });
+  const seekLeft = seekTime(seek, { stage: stageOn || crateOn, story: storyOn, recap: recapOn });
   useEffect(() => {
     if (seekLeft === null) return;
     const t = setTimeout(() => setSeek(null), seekLeft);
@@ -2138,7 +2138,7 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
                   figures: drawn.figures,
                   told: recapOn || Boolean(follow?.motion && confirming),
                   // 新的演法里还有几步在演、在排队时也等着，不压在正在走的棋子上。
-                  wait: stageOn || storyOn || briefOpen || Boolean(follow?.motion && (playing || follow.behind)),
+                  wait: stageOn || crateOn || storyOn || briefOpen || Boolean(follow?.motion && (playing || follow.behind)),
                   doing: { watching: foeWatching && watchingText(foeWatching), prompt: promptText, step: regionStep(interactOption), short: myActor ? fillable(view) : undefined, walk: Boolean(walkCells?.length), peek: Boolean(ahead?.length), hit: objectsInRange.length ? "圈里的目标" : foesInRange.length ? "敌人" : null },
                   over:
                     settled && live.campaignId ? (
@@ -2226,7 +2226,7 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
           ask={storyAsk}
           hold={armiesShown}
           news={news}
-          busy={stageOn || playing}
+          busy={stageOn || playing || crateOn}
           onStart={openRound}
           onBrief={setBriefOpen}
           onSettle={() => setSettling(true)}
