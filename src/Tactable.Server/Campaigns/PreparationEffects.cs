@@ -183,16 +183,11 @@ internal static class PreparationEffects
 
     public static Campaign BeginCommander(Campaign campaign)
     {
-        // 开始升级时先结算英雄方的付款，整理议程仍在花完经验后、抽牌前。
+        // 付款和整理牌顶都在职业升级前。这里只看牌顶，实际抽牌仍由结束升级后的 BeginAgenda 处理。
         var round = campaign.Preparation!.Round!;
-        var payments = round.CommanderSources.Where(id =>
-            Find(campaign, id) is { } source && source.Effect.Op == "payToDiscardAtCommanderStart").ToArray();
-        if (payments.Length == 0)
-            return PreparationRules.BeginClass(campaign, "p1");
         return AdvanceCommander(campaign, round with
         {
-            ClassSeat = "p1", CommanderSources = round.CommanderSources.Except(payments).ToArray(),
-            Start = new("p1", payments)
+            ClassSeat = "p1", CommanderSources = [], Start = new("p1", round.CommanderSources)
         });
     }
 

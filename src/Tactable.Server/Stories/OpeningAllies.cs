@@ -147,21 +147,33 @@ internal static class OpeningAllies
         return StoryPlacement.NearestDeploymentCells(rules.Room, rules.Board, figure, origins, [], unit.Figures - 1).Length > 0;
     }
 
-    private static void ChooseCells(RuleBatchContext rules, Placement placement)
+    internal static void RestorePlacement(RoomState room, BoardState board, RuleBatch? batch)
+    {
+        if (batch?.Choice is not { HandlerId: PlaceAlly, Data: { } data })
+            return;
+        var rules = new RuleBatchContext(room, board, Seat, null, new RuleHooks(), batch);
+        ChooseCells(rules, data.Deserialize<Placement>(Database.Json)!, batch);
+    }
+
+    private static void ChooseCells(RuleBatchContext rules, Placement placement, RuleBatch? restoring = null)
     {
         var board = rules.Board;
         var figures = Figures(board, placement.GroupId);
         var deployment = OpeningDeployment.For(rules, true, OpeningHeroPlacement.Origins);
         var selected = placement.Cells;
         var turned = placement.Turned ?? [];
-        var cells = deployment.Next(rules, figures, ref selected, ref turned);
+        var cells = deployment.Next(rules, figures, ref selected, ref turned, restoring: restoring is not null);
         if (cells.Length > 0)
         {
             var figure = figures[selected.Length];
             var options = cells.Select(fit => fit.Option(figure.W)).ToArray();
-            rules.Ask(Seat, StoryEngine.PlacementChoiceKind, "盟友部署在哪格？", options, PlaceAlly,
-                JsonSerializer.SerializeToElement(placement with { Cells = selected, Turned = turned }, Database.Json),
-                new(figure.Id, GroupDisplay.InSentence(rules.Room, board, figure, "p2"), selected.Length + 1, figures.Length, selected));
+            var data = JsonSerializer.SerializeToElement(placement with { Cells = selected, Turned = turned }, Database.Json);
+            var view = new PlacementChoiceView(figure.Id, GroupDisplay.InSentence(rules.Room, board, figure, Seat),
+                selected.Length + 1, figures.Length, selected);
+            if (restoring is not null)
+                restoring.Choice = restoring.Choice! with { Options = options, Data = data, Placement = view };
+            else
+                rules.Ask(Seat, StoryEngine.PlacementChoiceKind, "盟友部署在哪格？", options, PlaceAlly, data, view);
             return;
         }
 

@@ -82,6 +82,9 @@ public sealed class CampaignPreparationEffectTests
         Assert.Equal(influence, Balance(officer, "p1", "influence"));
         Assert.True((bool)officer["preparation"]!["choiceRequired"]!);
         Assert.Null((await game.Read(game.HeroHttp))["story"]!["choice"]);
+        Assert.True((bool)officer["preparation"]!["classUpgradePending"]!);
+        using var earlyFinish = await game.Post(game.OfficerHttp, "finish-class");
+        Assert.Equal(HttpStatusCode.Conflict, earlyFinish.StatusCode);
         var order = Choice(officer);
         Assert.Empty(order["agendaReturnOrder"]!.AsArray());
         var keeps = OptionIds(order).Where(id => id.StartsWith("keep:", StringComparison.Ordinal)).ToArray();

@@ -2517,6 +2517,20 @@ public sealed class InteractActionsTests
         Assert.False(restored[0].Disabled);
         Assert.True(restored[0].Exhausted);
         Assert.Equal(18, room.Board.Figures[0].Health);
+        var stats = room.Board.Effects.Stats;
+        var index = stats.FindIndex(item => item.SourceCardId == restored[0].Id);
+        stats[index] = stats[index] with { SourceCardId = null };
+        EffectRuntime.RestoreEquipmentSources(room, room.Board);
+        EffectRuntime.RestoreEquipmentSources(room, room.Board);
+        Assert.Equal(restored[0].Id, stats[index].SourceCardId);
+        Assert.Equal(18, room.Board.Figures[0].Health);
+        for (var i = 0; i < 3; i++)
+        {
+            EffectRuntime.SyncEquipment(room, room.Board, room.Board.Zones[^2], restored[0] with { FaceUp = false });
+            Assert.Equal(15, room.Board.Figures[0].Health);
+            EffectRuntime.SyncEquipment(room, room.Board, room.Board.Zones[^2], restored[0]);
+            Assert.Equal(18, room.Board.Figures[0].Health);
+        }
         Assert.False(StoryEngine.HasHeldCards(room.Board, carrier.GroupId));
         room.Board.Activation = new(carrier.GroupId, "p2", carrier.Id, 2, []);
         var payload = new { type = "interact", figureId = carrier.Id, target = new { kind = "token", id = room.Board.Tokens[0].Id } };

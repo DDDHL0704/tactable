@@ -68,11 +68,13 @@ internal static partial class TableGeometry
                         candidate.AdjacentGroup is { } group && rules.Any(rule => rule.AdjacentGroup == group)) == true)
                         .SelectMany(other => EdgeCells(other.Id)).Distinct().ToArray()
                     : EdgeCells(edge.Id);
+            // 寻路时移动者在棋盘上仍停在起点。只固定旁人的判定，移动者用每步出发时的底座。
             if (rules.Any(rule => !rule.Adjacent || rule.OpenForAll && board.Figures.Any(figure =>
-                    figure is { Defeated: false, X: not null, Y: not null } && Matches(board, figure, rule)
+                    (!moving || actor?.Id != figure.Id) && figure is { Defeated: false, X: not null, Y: not null }
+                    && Matches(board, figure, rule)
                     && Cells(figure, board.Map.Width, board.Map.Height).Any(adjacent.Contains))))
                 passages[edge.Id] = null;
-            else if (rules.Any(rule => !rule.OpenForAll))
+            else if (rules.Any(rule => !rule.OpenForAll || moving && actor is not null && Matches(board, actor, rule)))
                 passages[edge.Id] = adjacent;
         }
 
