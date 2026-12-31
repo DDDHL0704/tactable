@@ -951,9 +951,12 @@ public sealed class InstanceMarkerTests
         {
             Surges = [new(1, 3, 0, "校准打击")]
         };
-        var dice = demo.Dice.Select(die => die.Id == "strike"
-            ? die with { Faces = [.. die.Faces.Select(face => face with { Surge = 2 })] }
-            : die).ToArray();
+        // 固定能命中的骰面，否则随机未命中或大防御会让借来的加伤也免问。
+        var dice = demo.Dice.Select(die => die with
+        {
+            Faces = [.. die.Faces.Select(_ => die.Id == "strike"
+                ? new DieFace(1, 2, 3, 0, 0, 0, null) : new DieFace(0, 0, 0, 0, 0, 0, null))]
+        }).ToArray();
         var effects = new[]
         {
             Effect("grant-marker", "unit", "p1-unit-1", RuleTiming.ActivationStart,

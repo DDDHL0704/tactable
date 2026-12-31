@@ -26,6 +26,16 @@ internal sealed class RuleHooks
 
     private readonly Dictionary<string, Action<RuleBatchContext, RuleTrigger>> continuations = [];
 
+    // 攻击主管线各有一个续跑钩子。额外处理器能观察花费或改变攻防结果，不能替玩家跳过。
+    internal bool HasExtraAttackHooks =>
+        subscriptions.GetValueOrDefault(RuleTiming.AttackSurgeSpend)?.Count > 1
+        || subscriptions.GetValueOrDefault(RuleTiming.AttackSurgeResolve)?.Count > 1
+        || subscriptions.GetValueOrDefault(RuleTiming.DefenseResolve)?.Count > 1
+        || subscriptions.GetValueOrDefault(RuleTiming.AttackResolve)?.Count > 1
+        || subscriptions.GetValueOrDefault(RuleTiming.AttackDamage)?.Count > 1
+        || subscriptions.ContainsKey(RuleTiming.AttackSurgeAfter)
+        || subscriptions.ContainsKey(RuleTiming.AttackAfter);
+
     public RuleHooks()
     {
         RegisterChoice(EffectRuntime.ChoiceHandlerId, EffectRuntime.Resume);

@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json;
 using Tactable.Server.Content;
 
 namespace Tactable.Server.Table.Rules.Effects;
@@ -16,6 +18,65 @@ internal static partial class EffectRuntime
     private static readonly string[] Before = [RuleTiming.AttackRoll, RuleTiming.AttackBeforeModifiers, RuleTiming.AttackBeforeSurges];
     private static readonly string[] Later = [RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve,
         RuleTiming.AttackSurgeAfter, RuleTiming.AttackResolve, RuleTiming.DefenseResolve, RuleTiming.AttackDamage];
+
+    // 命中和净伤害相同，后置效果仍可能读到不同的原始图标数或余额。
+    // 按定义检查嵌套分支，不能通过手牌中恰好有没有这项来决定问不问。
+    private static readonly ConditionalWeakTable<EffectDef, ResultDependency> ResultRefs = new();
+
+    private sealed record ResultDependency(bool ReadsTotal);
+
+    internal static bool MayChangeSurgeResult(RuleBatchContext rules, bool dodged, bool hasPierce)
+    {
+        var board = rules.Board;
+        var room = rules.Room;
+        var attacker = board.Figures.Find(f => f.Id == board.Attack!.AttackerId);
+        var provider = attacker is null ? null : BoardActions.CompanionSurgeProvider(board, attacker);
+        foreach (var timing in Later.Append(RuleTiming.AttackAfter))
+        foreach (var (effect, _) in EffectsAt(room.Package, timing))
+        {
+            if (timing is RuleTiming.AttackDamage or RuleTiming.AttackAfter)
+            {
+                if (!ResultRefs.GetValue(effect, static e => new(ReadsTotal(JsonSerializer.SerializeToElement(
+                    new { e.Conditions, e.Operations, e.Choices, e.Target })))).ReadsTotal)
+                    continue;
+            }
+            else if (timing is RuleTiming.AttackResolve or RuleTiming.DefenseResolve)
+            {
+                // 主目标实伤不变时，单纯追加顺劈不改变判断。大防御下增减穿透也不能变成命中。
+                if (effect.Operations.All(op => op.Type is "addCleave" or "addBlast"
+                    || dodged && op.Type is "pierce" or "requireAttackAccuracy"
+                    || (dodged || !hasPierce) && op.Type is "reducePierce" or "finishAgenda" or "suppressAttackKeyword"))
+                    continue;
+            }
+
+            // 只用公开来源排除本局不可能出现的能力。暗牌、手牌响应和未知来源一律按可能生效处理。
+            var source = effect.Source;
+            if (source.Kind switch
+            {
+                "scenario" => source.Ref == room.ScenarioId,
+                "mission" => source.Ref == (board.Story?.MissionId ?? room.MissionId),
+                // 待命区不参与攻击。花电的单位来源限攻击者和提供能力的同伴。
+                "unit" when effect.Cost?.Type == "surge" => attacker?.UnitDefId == source.Ref || provider?.UnitDefId == source.Ref,
+                "unit" => board.Figures.Any(f => InPlay(f) && f.UnitDefId == source.Ref),
+                "condition" => board.Figures.Any(f => InPlay(f) && f.Conditions.Contains(source.Ref)),
+                "card" => source.SecretAgenda || source.CommandResponse is not null || source.GroupAttachment == "available"
+                    || board.Zones.Any(z => z.Kind == "play" && (z.Visibility != "all"
+                        || z.Cards.Any(c => c.SecretOwner is null && (!c.FaceUp || c.DefId == source.Ref)))),
+                _ => true
+            })
+                return true;
+        }
+        return false;
+
+        static bool ReadsTotal(JsonElement value) => value.ValueKind switch
+        {
+            JsonValueKind.Object => value.EnumerateObject().Any(p => ReadsTotal(p.Value)),
+            JsonValueKind.Array => value.EnumerateArray().Any(ReadsTotal),
+            JsonValueKind.String => value.GetString() is "attack.damage" or "attack.accuracy"
+                or "attack.netSurge" or "attack.surgeCost",
+            _ => false
+        };
+    }
 
     // 每个窗口只查一次实例。只估计已确定的数值，不调用宣告前预览对可选响应的筛选。
     internal static void EstimateEffects(RuleBatchContext rules, RuleBatch pending, string viewer, RuleTrigger trigger)

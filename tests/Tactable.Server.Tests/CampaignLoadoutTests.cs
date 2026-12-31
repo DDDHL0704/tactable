@@ -585,12 +585,10 @@ public sealed class CampaignLoadoutTests
         var table = await hero.View(view => view.Seq == declared.Seq, game.Token);
         Assert.Contains(table.Action.Choice!.Options!, item => item.Id == ally.Id);
         table = await hero.Apply(ResolveChoice(table, protect ? ally.Id : "@skip"), game.Token);
-        if (table.Action.WaitingFor == "p1")
-        {
-            table = await officer.View(view => view.Seq == table.Seq, game.Token);
-            table = await officer.Apply(ResolveChoice(table, "finish"), game.Token);
-        }
+        // 攻方仍在行动，但 0 伤害、1 电打不穿任一组格挡。保护者的后置效果仍须结算。
+        Assert.Null(table.Action.Choice);
         var roll = Assert.Single(table.Rolls);
+        Assert.Contains("剩 1 电，花了也不改变结果", roll.AttackDetails!);
         Assert.True(roll.Applied);
         Assert.Equal(protect ? 2 : 1, roll.Tally.Block);
         Assert.Equal(protect ? 2 : 0, table.Figures.Single(item => item.Id == ally.Id).Damage);
