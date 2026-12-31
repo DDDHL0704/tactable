@@ -179,7 +179,7 @@ internal static partial class CommandPlay
             return;
         var single = offers.Count == 1 ? offers[0] : null;
         var data = single is null ? window : window with { CardId = single.Card.Id, DefId = single.Card.DefId };
-        rules.Ask(window.Seat, "effect", single is null ? CommandOffer.Prompt : $"是否打出指令牌「{single.Label}」？",
+        rules.Ask(window.Seat, "effect", single is null ? CommandOffer.Prompt : $"要不要打出指令牌「{single.Label}」？",
             single is null ? CommandOffer.List(offers) : [.. single.Choices, new("@skip", "跳过")],
             PhaseChoice, JsonSerializer.SerializeToElement(data, Database.Json), resumeSeat: rules.Seat,
             source: single?.PrivateSource(window.Seat));

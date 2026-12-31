@@ -22,7 +22,7 @@ internal static partial class CommandPlay
             .DistinctBy(c => c.CommandOriginalDefId).ToArray();
         if (candidates.Length > 1)
         {
-            rules.Ask(seat, "effect", "选择实际打出的手牌",
+            rules.Ask(seat, "effect", "实际打出手里哪张牌？",
                 candidates.Select(c => new ChoiceOptionView(c.Id, PlayLabel(rules, c, def)) { CardId = c.Id }).ToArray(), PhysicalChoice,
                 JsonSerializer.SerializeToElement(new PhysicalRequest(seat, figureId, def.Id, response), Database.Json),
                 resumeSeat: rules.Seat,
@@ -125,7 +125,7 @@ internal static partial class CommandPlay
             var (i, options) = next;
             if (options.Length == 0)
                 throw new OperationError(NoCopy);
-            rules.Ask(batch.Seat, "effect", "选择要复制的指令牌", options, CopyChoice,
+            rules.Ask(batch.Seat, "effect", "复制哪张指令牌？", options, CopyChoice,
                 JsonSerializer.SerializeToElement(new CopyRequest(batch, i), Database.Json), resumeSeat: rules.Seat);
             return;
         }

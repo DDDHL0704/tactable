@@ -144,13 +144,14 @@ internal sealed partial class StoryEngine
         if (options.Count == 0)
             return;
         if (choice.Optional || extra)
-            options.Add(new(SkipChoiceOption, "跳过"));
+            options.Add(new(SkipChoiceOption, choice.RepeatResourceId is not null || choice.ExtraThreatCost is not null
+                ? "不再选其他项" : "跳过"));
 
         // 同一时点的其余剧情还会用到开门、互动和进区域等本批次信号。
         var continuation = SaveChoiceSignals(timing, parent.Id, extra);
         var prompt = ContentName.Display(parent.Name, parent.NameZh);
         if (extra)
-            prompt = $"{prompt}（再选一项）";
+            prompt = $"{prompt}，再选一项";
         batch!.Ask(choice.Seat, ChoiceKind, prompt, options.ToArray(), ChoiceKind,
             JsonSerializer.SerializeToElement(continuation, Database.Json), source: ChoiceSource.Mission(room));
     }
@@ -226,7 +227,7 @@ internal sealed partial class StoryEngine
     {
         var label = ChoiceLabel(item, ChoiceCost(item, surcharge));
         return item.ResourceCost is { } cost
-            ? $"{label}（花费 {cost} 点{choice.RepeatResourceId}）"
+            ? $"花{cost}点{choice.RepeatResourceId}，{label}"
             : label;
     }
 

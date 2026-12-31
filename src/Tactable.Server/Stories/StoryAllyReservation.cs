@@ -21,7 +21,7 @@ internal sealed partial class StoryEngine
         if (options.Length == 0)
             throw new OperationError("没有可暂置的盟友");
         var pending = new ActionContinuation([.. placementFrames], SaveChoiceSignals(timing));
-        batch!.Ask("p2", AllyReservationChoice, "选择暂置的盟友", options, AllyReservationChoice,
+        batch!.Ask("p2", AllyReservationChoice, "哪名盟友先留在场外？", options, AllyReservationChoice,
             JsonSerializer.SerializeToElement(pending, Database.Json), source: ChoiceSource.Mission(room));
         return null;
     }

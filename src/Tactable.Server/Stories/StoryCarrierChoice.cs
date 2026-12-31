@@ -90,7 +90,7 @@ internal sealed partial class StoryEngine
             return ConsumeToken(action, options[0].Id, seat);
 
         var data = new CarrierChoice([.. placementFrames], SaveChoiceSignals(timing));
-        batch!.Ask(seat, CarrierChoiceKind, "选择一名携带者", options, CarrierChoiceKind,
+        batch!.Ask(seat, CarrierChoiceKind, "消耗哪名携带者的标记？", options, CarrierChoiceKind,
             JsonSerializer.SerializeToElement(data, Database.Json), source: ChoiceSource.Mission(room));
         return null;
     }

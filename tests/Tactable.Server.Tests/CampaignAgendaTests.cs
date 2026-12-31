@@ -1416,7 +1416,7 @@ public sealed class CampaignAgendaTests
         if (decision is not null)
         {
             Assert.Equal(["pay", "@skip"], view.Action.Choice!.Options!.Select(option => option.Id));
-            Assert.Equal("支付 1 点影响力并使用", view.Action.Choice.Options![0].Label);
+            Assert.Equal("花1影响力并使用", view.Action.Choice.Options![0].Label);
             view = await Pick(officer, view, decision, game.Token);
         }
 

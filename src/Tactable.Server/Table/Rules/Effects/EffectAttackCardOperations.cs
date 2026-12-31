@@ -64,7 +64,7 @@ internal sealed partial class EffectExecution
     {
         var groups = RevealableGroups().ToArray();
         var options = groups.Select(group => new ChoiceOptionView(group.Id, group.Label)).ToArray();
-        if (Pick("revealDeploymentGroup", options, "选择一组展示部署牌", always: true) is not { } selected)
+        if (Pick("revealDeploymentGroup", options, "展示哪组的部署牌？", always: true) is not { } selected)
             return;
 
         var unitId = groups.Single(group => group.Id == selected).UnitDefId;
@@ -97,7 +97,7 @@ internal sealed partial class EffectExecution
     {
         var candidates = AttackDiceSourceGroups().ToArray();
         var options = candidates.Select(item => new ChoiceOptionView(item.Target.Id, item.Target.Label)).ToArray();
-        if (Pick("replaceAttackDiceFromOpenGroup", options, "选择一张备战区部署牌", always: true) is not { } selected)
+        if (Pick("replaceAttackDiceFromOpenGroup", options, "选备战区哪张部署牌？", always: true) is not { } selected)
             return;
 
         var profile = candidates.Single(item => item.Target.Id == selected).Attack;

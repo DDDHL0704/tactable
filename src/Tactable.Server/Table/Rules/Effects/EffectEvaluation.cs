@@ -276,7 +276,7 @@ internal sealed partial class EffectExecution
         };
 
     private EffectTarget? Target(string key = "target", Func<EffectTarget, bool>? legal = null, string? prompt = null,
-        bool optional = false)
+        bool optional = false, string skipLabel = "跳过")
     {
         var spec = TargetSpecFor(key);
         var candidates = TargetCandidates(spec, legal);
@@ -307,7 +307,8 @@ internal sealed partial class EffectExecution
                 { Cell = item.Point.Cell }
             : TargetOption(item)).ToArray(),
             prompt ?? (spec.ObjectKind == "space" ? "请选择效果目标位置" : "请选择效果目标"),
-            always: spec.Kind == "playerChoice" && automaticLabel is null, optional: optional, hideOptionCount: privateRange);
+            always: spec.Kind == "playerChoice" && automaticLabel is null, optional: optional,
+            hideOptionCount: privateRange, skipLabel: skipLabel);
         return candidates.FirstOrDefault(item => item.Id == selected);
     }
 

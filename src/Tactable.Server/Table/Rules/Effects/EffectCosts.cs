@@ -50,9 +50,9 @@ internal sealed partial class EffectExecution
         var damage = cost.Damage ?? (strainAsDamage ? cost.Strain : null);
         if (cost.Optional == true || onDeclaration)
         {
-            var label = damage is { } damageAmount ? $"承受 {damageAmount} 点伤害并使用"
-                : cost.Strain is { } amount ? $"支付 {amount} 点疲劳并使用"
-                : agenda is not null ? $"支付 {cost.Amount} 点影响力并使用" : "支付并使用";
+            var label = damage is { } damageAmount ? $"受{damageAmount}伤害并使用"
+                : cost.Strain is { } amount ? $"花{amount}疲劳并使用"
+                : agenda is not null ? $"花{cost.Amount}影响力并使用" : "支付并使用";
             if (exhaust is not null)
             {
                 var cardAction = cost.ExhaustForTask ? "耗尽此牌" : "横置此牌";
@@ -73,24 +73,24 @@ internal sealed partial class EffectExecution
                 var name = InstanceMarkers.Label(markerHolder.Markers, payment.Id);
                 if (!name.EndsWith("标记", StringComparison.Ordinal))
                     name += "标记";
-                var paymentLabel = $"花费 {cost.Amount} 枚{name}";
+                var paymentLabel = $"花 {cost.Amount} 枚{name}";
                 label = label == "支付并使用" ? $"{paymentLabel}并使用" : $"{paymentLabel}，{label}";
             }
             if (cost.ClaimedCrate)
-                label = $"弃掉自己的 1 个物资箱，{label}";
+                label = $"弃自己一个物资箱，{label}";
             if (!ConfirmUse(label, "pay"))
                 return false;
         }
         else if (Definition.Mode == "replacement" && (actions > 0 || cost.Amount > 0 || payer is not null)
-            && Pick("pay", [new("pay", "支付并替代")], "是否支付效果费用？", optional: true) is null)
+            && Pick("pay", [new("pay", "支付并替代")], "要不要付费发动？", optional: true) is null)
             return false;
 
         if (cost.ActionOptions is { } labels)
         {
             // 只在取消窗口结束后选择，限类行动不能拿来支付特殊行动。
             var options = labels.Take(ActionEngine.UnrestrictedActions(Board, active!))
-                .Select((label, i) => new ChoiceOptionView((i + 1).ToString(), $"花费 {i + 1} 个行动，{label}")).ToArray();
-            if (Pick("actionCost", options, "选择行动费用") is not { } selected)
+                .Select((label, i) => new ChoiceOptionView((i + 1).ToString(), $"花{i + 1}行动，{label}")).ToArray();
+            if (Pick("actionCost", options, "花几个行动发动？") is not { } selected)
                 return false;
             actions = int.Parse(selected);
             state.Values["cost.actions"] = JsonSerializer.SerializeToElement(actions);
@@ -101,8 +101,8 @@ internal sealed partial class EffectExecution
         {
             // 待选恢复前不扣任何费用。后续步骤沿用实际支付值，不能再读剩余点数。
             var options = Enumerable.Range(1, Board.ActionState.MovementPoints)
-                .Select(n => new ChoiceOptionView(n.ToString(), $"花费 {n} 个移动点")).ToArray();
-            if (Pick("movementCost", options, "选择支付多少移动点") is not { } selected)
+                .Select(n => new ChoiceOptionView(n.ToString(), $"花 {n} 个移动点")).ToArray();
+            if (Pick("movementCost", options, "花多少移动点？") is not { } selected)
                 return false;
             movementCost = int.Parse(selected);
             state.Values["cost.movementPoints"] = JsonSerializer.SerializeToElement(movementCost.Value);
@@ -182,7 +182,7 @@ internal sealed partial class EffectExecution
 
     private bool ConfirmUse(string label, string optionId = "use")
     {
-        var prompt = Definition.Hint?.TextZh ?? Definition.Hint?.Text ?? $"是否使用{PromptEffectLabel}？";
+        var prompt = Definition.Hint?.TextZh ?? Definition.Hint?.Text ?? $"要不要使用{PromptEffectLabel}？";
         if (state.Trigger.Timing == RuleTiming.FigureEnterSpace
             && EffectRuntime.Text(state.Window.Values!.GetValueOrDefault("movement.figure")) is { } id
             && Board.Figures.Find(f => f.Id == id) is { } mover
@@ -191,13 +191,13 @@ internal sealed partial class EffectExecution
             && StoryVisibility.CanSeeFigure(Board, owner.Id, Seat)
             && Geometry(owner).Distance(MeasureTarget.ForFigure(owner.Id), MeasureTarget.ForFigure(id)) is { } distance)
         {
-            prompt = $"{GroupDisplay.InSentence(rules.Room, Board, mover, Seat)}刚走了一格，距{GroupDisplay.InSentence(rules.Room, Board, owner, Seat)} {distance} 格。{prompt}";
+            prompt = $"{GroupDisplay.InSentence(rules.Room, Board, mover, Seat)}刚走了1格，距{GroupDisplay.InSentence(rules.Room, Board, owner, Seat)}有{distance}格。{prompt}";
             // 费用在确认项上。只承诺直接给本人的固定移动点。
             if (!prompt.Contains("移动点", StringComparison.Ordinal)
                 && Definition.Operations is [{ Type: "extraMovement", Arguments: { } args }]
                 && EffectRuntime.Text(EffectRuntime.Field(args.GetValueOrDefault("target"), "kind")) == "self"
                 && args.GetValueOrDefault("points") is { ValueKind: JsonValueKind.Number } points)
-                prompt += $"使用后获得 {points.GetInt32()} 点移动点。";
+                prompt += $"使用后得{points.GetInt32()}移动点";
         }
         return Pick(optionId, [new(optionId, label)], prompt, optional: true) is not null;
     }

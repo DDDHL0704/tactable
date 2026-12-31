@@ -111,7 +111,7 @@ internal sealed partial class EffectExecution
         if (tiles.Length == 0)
             options.Add(new("@manual", "板块未标注，手动结算"));
 
-        var selected = Pick("controlTarget", [.. options], "选择所在或相邻的板块或标记", always: true);
+        var selected = Pick("controlTarget", [.. options], "选所在或相邻的哪块板块或标记？", always: true);
         if (selected is null)
             return;
         if (selected == "@manual")

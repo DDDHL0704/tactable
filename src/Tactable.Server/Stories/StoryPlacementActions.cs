@@ -167,7 +167,7 @@ internal sealed partial class StoryEngine
             return new(action.Type, "当前没有可达的启用部署点", "p1");
         if (nearest.Length > 1 && selected is null)
         {
-            AskPlacement("p1", "选择最近的部署点", [], [], nearest, timing);
+            AskPlacement("p1", "用最近的哪个部署点？", [], [], nearest, timing);
             return null;
         }
         return OpenDeploymentWindow(action with { RegionId = points[selected ?? nearest[0]].First().Id });
@@ -266,7 +266,7 @@ internal sealed partial class StoryEngine
                     ? "当前没有可用的启用部署点" : "当前没有可用的指定部署点", placement.Seat);
             if (points.Length > 1)
             {
-                AskPlacement(placement.Seat, $"选择{GroupDisplay.InSentence(room, board, first, placement.Seat)}的部署点",
+                AskPlacement(placement.Seat, $"{GroupDisplay.InSentence(room, board, first, placement.Seat)}从哪个部署点进场？",
                     figures, selected, points, timing);
                 return null;
             }
@@ -299,7 +299,7 @@ internal sealed partial class StoryEngine
             if (candidates.Length > 1)
             {
                 var prompt = movingToken is null ? PlacementPrompt(action)
-                    : $"选择{(StoryVisibility.CanSeeTokenFace(state, movingToken, placement.Seat) ? movingToken.Label : "暗面标记")}的落点";
+                    : $"把{(StoryVisibility.CanSeeTokenFace(state, movingToken, placement.Seat) ? movingToken.Label : "暗面标记")}放到哪格？";
                 if (movingToken is not null && placement.PushSpaces is { } spaces)
                     prompt += $"，{(candidates.Contains(new(movingToken.X, movingToken.Y)) ? "最多还能" : "还要")}推 "
                         + $"{spaces + FollowingPushes(action).Sum(next => next.Placement!.PushSpaces!.Value)} 格";
@@ -354,12 +354,12 @@ internal sealed partial class StoryEngine
     private string PlacementPrompt(StoryAction action)
     {
         if (action.Type != "token.place")
-            return "选择放置格";
+            return "放在哪格？";
         var definition = room.Package.Tokens.Single(token => token.Id == action.DefId);
         var label = action.FaceUp == false ? "暗面标记" : ScenarioToken.Label(definition, action.Name, action.NameZh);
         var region = Regions.FirstOrDefault(item => item.Id == action.Placement!.RegionId);
         return region is null || region.PrivateLocation && action.Placement!.Seat != "p1"
-            ? $"选择{label}的放置格" : $"选择{label}的放置格，放在{region.NameZh ?? region.Name}";
+            ? $"把{label}放到哪格？" : $"把{label}放到{region.NameZh ?? region.Name}的哪格？";
     }
 
     private void AskPlacement(string seat, string prompt, FigureView[] figures, Cell[] selected, Cell[] candidates,

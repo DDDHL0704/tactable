@@ -671,7 +671,7 @@ public sealed class StatusDeploymentTests
         ActionOptionView Action(TableView view, string type) => Assert.Single(view.Action.Available, item => item.Type == type);
         Assert.True(Action(opened, "status.reinforce").Enabled);
         Assert.Equal(initialThreat >= 3, Action(opened, "status.deploy").Enabled);
-        Assert.Contains("增加 2 点威胁", Action(opened, "status.deployDone").Label);
+        Assert.Contains("得2威胁", Action(opened, "status.deployDone").Label);
         var deploy = new { type = "status.deploy", groupId = reserve.Id };
         if (initialThreat < 3)
             Assert.False((await commander.Do(deploy, token)).Ok);

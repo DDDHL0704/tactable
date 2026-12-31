@@ -71,7 +71,7 @@ internal sealed partial class BoardActions
         }
 
         var maximum = CurrentMaxDamage(rules, seat, roll);
-        rules.Ask(seat, RerollChoice, $"还可重掷 {CurrentAttack.Rerolls} 次，请选择一颗攻击骰",
+        rules.Ask(seat, RerollChoice, $"还可重掷{CurrentAttack.Rerolls}次，重掷哪颗攻击骰？",
             [.. available.SelectMany(item => RerollOptions(item.index, item.die, seat, false))
                 .Select(option => option with { MaxDamage = maximum }),
                 new(Pass, "结束重掷")], RerollChoice);
@@ -281,7 +281,7 @@ internal sealed partial class BoardActions
             return;
         }
 
-        rules.Ask(seat, SurgeChoice, $"剩余 {resolution.Surges.Remaining} 点电，请选择花法",
+        rules.Ask(seat, SurgeChoice, $"还剩{resolution.Surges.Remaining}点电，要怎么花？",
             [.. options.Select(option =>
             {
                 var ability = option.Ability;
@@ -297,7 +297,7 @@ internal sealed partial class BoardActions
                     Preview = next?.SummaryZh,
                     Source = source is null ? null : ChoiceSource.Of(rules, source, seat)
                 };
-            }), new(Pass, "结束花费")], SurgeChoice);
+            }), new(Pass, "结束花电")], SurgeChoice);
     }
 
     private string SurgeLabel(AttackState state, int index, bool publicOnly)
@@ -701,9 +701,9 @@ internal sealed partial class BoardActions
         }
 
         board.Attack = state with { Candidates = candidates };
-        var prompt = count == 1 ? "请选择顺劈目标" : $"请选择第 {index + 1}/{count} 次顺劈目标（{amounts[index]} 点伤害）";
+        var prompt = count == 1 ? "顺劈伤害给谁？" : $"第{index + 1}/{count}次顺劈，谁受{amounts[index]}伤害？";
         rules.Ask(seat, CleaveChoice, prompt,
-            [.. candidates.Select(TargetOption), new(Pass, "跳过顺劈")],
+            [.. candidates.Select(TargetOption), new(Pass, "跳过")],
             CleaveChoice);
     }
 

@@ -103,7 +103,7 @@ public sealed class RuleChoiceTests
         var choice = Assert.IsType<ChoiceView>(paused.Action.Choice);
         Assert.NotNull(choice.Id);
         Assert.Equal("status.confirmFinish", choice.Kind);
-        Assert.Equal("完成本轮的部署和增援吗？", choice.Prompt);
+        Assert.Equal("要不要结束本轮部署和增援？", choice.Prompt);
         Assert.Equal(new[] { "finish", "continue" }, choice.Options!.Select(option => option.Id));
         Assert.Equal(status.Round, paused.Round);
         Assert.Empty(paused.Action.Available);

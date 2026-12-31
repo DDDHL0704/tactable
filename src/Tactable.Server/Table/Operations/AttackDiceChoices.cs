@@ -14,7 +14,7 @@ internal sealed partial class BoardActions
         if (chosen.Length >= choice.Count)
             return $"本次只能选 {choice.Count} 颗攻击骰";
         if (id is null || !choice.Limits.TryGetValue(id, out var limit))
-            return "请选择本次可用的攻击骰";
+            return "这次用哪些攻击骰？";
         if (choice.MaxPerColor is { } max)
         {
             var color = Definition(id).Color;
@@ -50,7 +50,7 @@ internal sealed partial class BoardActions
             return;
         }
 
-        rules.Ask(seat, AttackDiceChoiceKind, $"请选择第 {CurrentAttack.ChosenDice.Length + 1} / {choice.Count} 颗攻击骰",
+        rules.Ask(seat, AttackDiceChoiceKind, $"第{CurrentAttack.ChosenDice.Length + 1}/{choice.Count}颗攻击骰选哪种？",
             choices, AttackDiceChoiceKind);
     }
 
@@ -68,7 +68,7 @@ internal sealed partial class BoardActions
             return new ChoiceOptionView(index.ToString(CultureInfo.InvariantCulture),
                 $"第 {index + 1} 颗，{ContentName.Display(die.Name, die.NameZh)}") { DieId = id };
         }).ToArray();
-        rules.Ask(seat, "effect", "请选择要移除的攻击骰", options, RemoveAttackDieChoice);
+        rules.Ask(seat, "effect", "移除哪颗攻击骰？", options, RemoveAttackDieChoice);
     }
 
     private void ChooseAttackDieRemoval(RuleBatchContext rules, string option)

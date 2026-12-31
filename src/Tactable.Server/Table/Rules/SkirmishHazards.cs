@@ -96,8 +96,8 @@ internal static class SkirmishHazards
             return;
         ChoiceOptionView move = canMove
             ? new("move", $"每枚{label}移动至多 {rule.Movement} 格") : new("skip", "不增援");
-        rules.Ask(rules.Board.Initiative, Reposition, $"选择轮末如何处理{label}",
-            canDeploy ? [move, new("deploy", $"按场景指定增援格，放置一枚{label}")] : [move, new("skip", "不移动")],
+        rules.Ask(rules.Board.Initiative, Reposition, $"轮末怎么处理{label}？",
+            canDeploy ? [move, new("deploy", $"按指定增援格放1枚{label}")] : [move, new("skip", "跳过")],
             Reposition);
     }
 
@@ -141,8 +141,8 @@ internal static class SkirmishHazards
         var board = rules.Board;
         var token = remaining.Length == 0 ? null : board.Tokens.Single(t => t.Id == remaining[0]);
         var prompt = token is null
-            ? Rule(rules)!.DeployRegionId is null ? "请按场景说明手动指定增援格" : "选择增援格"
-            : $"移动{token.Label}（{CellLabel.For(token.X, token.Y)}），可留在原格";
+            ? Rule(rules)!.DeployRegionId is null ? "请按场景说明手动指定增援格" : "增援放在哪格？"
+            : $"{token.Label}在{CellLabel.For(token.X, token.Y)}，要移到哪格？也可留在原格";
         var options = Destinations(rules, remaining).Select(c => new ChoiceOptionView(CellId(c), CellLabel.For(c.X, c.Y))
             { Cell = c }).ToArray();
         rules.Ask(board.Initiative, Destination, prompt, options, Destination, JsonSerializer.SerializeToElement(remaining),

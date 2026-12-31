@@ -44,7 +44,7 @@ internal sealed partial class EffectExecution
                 if (canFinish)
                     options = [.. options, new(done, "完成本批选择")];
                 var choice = Pick($"reserve-batch:{index}:{units.Count}", options,
-                    $"{ArgText("prompt")}（第 {index + 1} 批，已选费用 {spent}）",
+                    $"{ArgText("prompt")}（第{index + 1}批，已选费用{spent}）",
                     always: true, choosingSeat: "p1", hideOptionCount: true);
                 if (rules.IsPaused)
                     return;

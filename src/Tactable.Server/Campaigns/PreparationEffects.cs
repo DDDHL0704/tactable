@@ -39,10 +39,10 @@ internal static class PreparationEffects
             return null;
 
         if (round.ChoosingAgendaDraw)
-            return View(campaign, $"是否额外抽取 {campaign.Preparation!.PendingOptionalAgendaDraws[0]} 张议程牌？",
+            return View(campaign, $"要不要多抽{campaign.Preparation!.PendingOptionalAgendaDraws[0]}张议程牌？",
                 [new("draw", "额外抽取"), new("skip", "跳过")]);
         if (round.DiscardingAgendas)
-            return View(campaign, $"议程牌最多留 {campaign.Story!.Book.Preparation!.Agenda!.Limit} 张，还要弃 {ExcessAgendas(campaign)} 张",
+            return View(campaign, $"最多留{campaign.Story!.Book.Preparation!.Agenda!.Limit}张议程，还要弃哪{ExcessAgendas(campaign)}张？",
                 HeldAgendas(campaign).Select(card => new ChoiceOptionView(card.Id, Name(campaign, card.CardDefId))));
         if (round.Start is { } start)
             return StartChoice(campaign, start);
@@ -52,7 +52,7 @@ internal static class PreparationEffects
         {
             var options = SearchCandidates(campaign, round, search)
                 .Select(id => new ChoiceOptionView($"card:{id}", Name(campaign, id)));
-            return View(campaign, $"从 {search.Tier} 档选一张物品加入商店，该物品减价 {search.Discount} 信用点",
+            return View(campaign, $"从第{search.Tier}档选1件上架，减价{search.Discount}信用点",
                 options.Append(new("skip", "跳过")));
         }
         if (round.Selection is { } selection)
@@ -64,7 +64,7 @@ internal static class PreparationEffects
             .Where(item => item.Card.Seat == seat && (item.Effect.Op is "replaceSide" or "addShopOffer")
                 && Targets(campaign, round, item.Effect, null).Any())
             .Select(item => new ChoiceOptionView(item.Card.Id, Name(campaign, item.Card.CardDefId))).ToArray();
-        return available.Length == 0 ? null : View(campaign, "选择要使用的整备牌", available.Append(new("skip", "本轮跳过")));
+        return available.Length == 0 ? null : View(campaign, "整备时用哪张牌？", available.Append(new("skip", "本轮跳过")));
     }
 
     public static void RequireNoChoice(Campaign campaign, string seat)
@@ -198,10 +198,10 @@ internal static class PreparationEffects
         if (source.Effect.Op is "payToDiscard" or "payToDiscardAtCommanderStart")
         {
             ChoiceOptionView[] options = Balance(campaign, "p2", "credits") >= source.Effect.Cost!.Value
-                ? [new ChoiceOptionView("pay", $"支付 {source.Effect.Cost} 信用点并弃置"),
+                ? [new ChoiceOptionView("pay", $"付{source.Effect.Cost}信用点并弃牌"),
                    new ChoiceOptionView("skip", "跳过")]
                 : [new ChoiceOptionView("skip", "跳过")];
-            return View(campaign, $"是否支付信用点处理「{Name(campaign, source.Card.CardDefId)}」？", options);
+            return View(campaign, $"要不要支付信用点处理「{Name(campaign, source.Card.CardDefId)}」？", options);
         }
 
         var candidates = start.Candidates!;
@@ -209,7 +209,7 @@ internal static class PreparationEffects
         var optionsForOrder = candidates.Except(kept)
             .Select(id => new ChoiceOptionView($"keep:{id}", Name(campaign, id)))
             .Append(new("done", "完成并弃置其余牌"));
-        return View(campaign, $"为「{Name(campaign, source.Card.CardDefId)}」依次选择放回牌堆顶的牌", optionsForOrder) with
+        return View(campaign, $"从牌堆顶往下，第{kept.Length + 1}张放哪张？", optionsForOrder) with
         {
             AgendaReturnOrder = kept.Select(id => new AgendaReturnCardView(id, Name(campaign, id))).ToArray()
         };
@@ -221,8 +221,8 @@ internal static class PreparationEffects
             return null;
 
         var prompt = source.Effect.Op == "addShopOffer" && selection.DeckId is null
-            ? "选择一个物品牌堆"
-            : $"选择「{Name(campaign, source.Card.CardDefId)}」要处理的牌";
+            ? "从哪个物品牌堆选？"
+            : $"用「{Name(campaign, source.Card.CardDefId)}」处理哪张牌？";
         return View(campaign, prompt,
             Targets(campaign, round, source.Effect, selection.DeckId).Append(new("cancel", "取消")));
     }

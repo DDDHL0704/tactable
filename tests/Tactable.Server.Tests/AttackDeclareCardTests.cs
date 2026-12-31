@@ -79,7 +79,7 @@ public sealed class AttackDeclareCardTests
             var choice = Assert.IsType<ChoiceView>(view.Action.Choice);
             Assert.Equal("effect", choice.Kind);
             Assert.EndsWith("的「临阵格挡」？", choice.Prompt);
-            Assert.StartsWith("是否使用", choice.Prompt);
+            Assert.StartsWith("要不要使用", choice.Prompt);
             Assert.Equal(new[] { "use", "@skip" }, choice.Options!.Select(option => option.Id));
             var opponent = await blue.View(item => item.Seq == view.Seq, token);
             Assert.Equal("p1", opponent.Action.WaitingFor);

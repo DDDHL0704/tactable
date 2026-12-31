@@ -717,7 +717,7 @@ public sealed class CampaignLoadoutTests
         var choseDie = false;
         for (var step = 0; table.Action.Choice is { } choice && step < 12; step++)
         {
-            if (choice.Prompt == "请选择要移除的攻击骰")
+            if (choice.Prompt == "移除哪颗攻击骰？")
             {
                 Assert.False(choseDie);
                 Assert.Single(table.Rolls);
@@ -980,7 +980,7 @@ public sealed class CampaignLoadoutTests
 
         table = await hero.Apply(attack, game.Token);
         Assert.Equal("effect", table.Action.Choice?.Kind);
-        Assert.Equal("花费 1 枚信号标记并使用", table.Action.Choice!.Options!.Single(option => option.Id == "pay").Label);
+        Assert.Equal("花 1 枚信号标记并使用", table.Action.Choice!.Options!.Single(option => option.Id == "pay").Label);
         table = await hero.Apply(ResolveChoice(table, useSetup ? "pay" : "@skip"), game.Token);
         if (useSetup)
         {

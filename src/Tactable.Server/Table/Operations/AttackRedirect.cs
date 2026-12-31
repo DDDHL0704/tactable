@@ -73,7 +73,7 @@ internal sealed partial class BoardActions
             return false;
 
         board.Attack = CurrentAttack with { Candidates = candidates };
-        rules.Ask(defender.Owner, AttackRedirectChoice, $"可让相邻英雄承受 {redirect.Strain} 点疲劳，替代攻击目标",
+        rules.Ask(defender.Owner, AttackRedirectChoice, $"哪名相邻英雄愿受{redirect.Strain}疲劳，改由自己挨打？",
             [new(Pass, "保留原目标"), .. options], AttackRedirectChoice, source: ChoiceSource.Mission(room));
         return true;
     }

@@ -338,7 +338,7 @@ internal sealed partial class EffectExecution
             // 只向发动者复述本次能力，交由另一席选择时不能带出私有来源。
             var action = Definition.Hint?.TextZh ?? Definition.TextZh;
             if (!string.IsNullOrWhiteSpace(action) && action != prompt)
-                prompt = $"{action.Trim()} 请选择目标。";
+                prompt = $"{action.Trim()}选哪个目标？";
         }
         string? promptFigureId = null;
         if (DefaultTarget is { } targetId
@@ -415,7 +415,7 @@ internal sealed partial class EffectExecution
 
         var available = Read<RepeatChoiceOption[]>("options")!.Where(option => Matches(option.Condition)).ToArray();
         var options = available.Select(option => new ChoiceOptionView(option.Id, option.Label)).ToArray();
-        var selected = Pick("repeatChoice", options, ArgText("prompt")!, optional: true, choosingSeat: choosingSeat);
+        var selected = Pick("repeatChoice", options, ArgText("prompt")!, optional: true, choosingSeat: choosingSeat, skipLabel: "跳过并结束选择");
         if (selected is null)
             return;
 
@@ -462,7 +462,7 @@ internal sealed partial class EffectExecution
                     : TargetOption(item)).ToArray();
             // 现有待选一次提交一项。已选编号随续跑状态保存并从下次候选排除。
             var choice = Pick($"chooseTargets:{index}", options, ArgText("prompt")!, optional: true,
-                choosingSeat: chooser, hideOptionCount: MayIncludePrivateTargets(target));
+                choosingSeat: chooser, hideOptionCount: MayIncludePrivateTargets(target), skipLabel: "不再选目标");
             if (rules.IsPaused)
                 return;
             if (choice is null)
@@ -584,7 +584,7 @@ internal sealed partial class EffectExecution
         var events = story.RevealableEvents();
         var options = events.Select(item => new ChoiceOptionView(item.Id, ContentName.Display(item.Name, item.NameZh)))
             .ToArray();
-        var selected = Pick("revealStoryEvent", options, ArgText("prompt") ?? "选择一项任务事件公开",
+        var selected = Pick("revealStoryEvent", options, ArgText("prompt") ?? "公开哪项任务事件？",
             always: true, choosingSeat: "p1");
         if (selected is null)
             return;
@@ -744,7 +744,7 @@ internal sealed partial class EffectExecution
         {
             var mid = low + (high - low) / 2;
             var half = Pick($"range:{mid}", [new("low", $"{low} 至 {mid}"), new("high", $"{mid + 1} 至 {high}")],
-                "选择支付范围");
+                "支付多少？先选范围");
             if (half is null)
                 return;
             if (half == "low")
@@ -754,7 +754,7 @@ internal sealed partial class EffectExecution
         }
         var options = Enumerable.Range(low, high - low + 1)
             .Select(n => new ChoiceOptionView(n.ToString(), $"支付 {n} 胜利分")).ToArray();
-        if (Pick("payment", options, "选择支付给对方的胜利分", always: true) is not { } selected)
+        if (Pick("payment", options, "付给对方多少胜利分？", always: true) is not { } selected)
             return;
 
         var amount = int.Parse(selected, CultureInfo.InvariantCulture);
@@ -846,7 +846,7 @@ internal sealed partial class EffectExecution
         var options = variants.Select((sight, index) => new ChoiceOptionView(index.ToString(),
             sight.Origin is { } origin ? CellLabel.For(origin.X, origin.Y) : "忽略棋子遮挡")
             { Cell = sight.Origin }).ToArray();
-        var selected = Pick("attackSight", options, "请选择本次攻击的视线起点");
+        var selected = Pick("attackSight", options, "这次从哪格看视线？");
         if (selected is null)
             return;
 
@@ -869,7 +869,7 @@ internal sealed partial class EffectExecution
             .Select(option => option.Id).ToHashSet(StringComparer.Ordinal);
         var legal = choices.Where(option => legalIds.Contains(option.Id))
             .Select(option => new ChoiceOptionView(option.Id, option.Label)).ToArray();
-        var selected = Pick("attackModifier", legal, "请选择本次攻击修正", always: !PublicEffectStarted);
+        var selected = Pick("attackModifier", legal, "这次攻击用哪项修正？", always: !PublicEffectStarted);
         if (selected is null)
             return;
 
@@ -1015,7 +1015,7 @@ internal sealed partial class EffectExecution
                 && SkirmishAttachments.UnitSurges(rules.Room, Board, candidate.Figure).Length > 0)
             .ToArray();
         var figureOptions = figures.Select(TargetOption).ToArray();
-        var figureId = Pick("borrowSurgeFigure", figureOptions, "请选择提供电能力的友方棋子", always: true);
+        var figureId = Pick("borrowSurgeFigure", figureOptions, "借用哪名友军的电能力？", always: true);
         if (rules.IsPaused || figureId is null)
             return;
 
@@ -1024,7 +1024,7 @@ internal sealed partial class EffectExecution
         var surges = SkirmishAttachments.UnitSurges(rules.Room, Board, figure);
         var options = surges.Select((surge, index) => new ChoiceOptionView(index.ToString(CultureInfo.InvariantCulture),
             $"花 {surge.Cost} 点电：{surge.Text ?? "电能力"}")).ToArray();
-        var selected = Pick("borrowSurgeAbility", options, "请选择一项电能力", always: true);
+        var selected = Pick("borrowSurgeAbility", options, "花电用哪项能力？", always: true);
         if (rules.IsPaused || selected is null)
             return;
 
@@ -1140,7 +1140,7 @@ internal sealed partial class EffectExecution
                 return new ChoiceOptionView(item.Index.ToString(CultureInfo.InvariantCulture),
                     $"第 {item.Index + 1} 颗，{ContentName.Display(die.Name, die.NameZh)}") { DieId = die.Id };
             }).ToArray();
-            var choice = Pick($"removeDie.{selected.Count}", options, $"请选择要移除的{poolName}骰",
+            var choice = Pick($"removeDie.{selected.Count}", options, $"移除哪颗{poolName}骰？",
                 always: true, optional: mode == "optional");
             if (rules.IsPaused)
                 return;
@@ -1165,7 +1165,7 @@ internal sealed partial class EffectExecution
         {
             var candidates = PreviewAttackDicePool(pool).Where(die => from is null || die == from).Distinct()
                 .Select(id => DieOption(rules.Room.Package.Dice.Single(die => die.Id == id))).ToArray();
-            from = Pick("replaceDie.from", candidates, "请选择要替换的骰子",
+            from = Pick("replaceDie.from", candidates, "换掉哪颗骰？",
                 always: true, optional: mode == "optional");
             if (rules.IsPaused || from is null)
                 return;
@@ -1177,7 +1177,7 @@ internal sealed partial class EffectExecution
             var differentFrom = Arg("differentFrom").ValueKind == JsonValueKind.True;
             var options = rules.Room.Package.Dice.Where(die => die.Pool == pool && (!differentFrom || die.Id != from))
                 .Select(DieOption).ToArray();
-            var selected = Pick("replaceDie.to", options, "请选择替换骰", always: true);
+            var selected = Pick("replaceDie.to", options, "换成哪种骰？", always: true);
             if (rules.IsPaused || selected is null)
                 return;
             to = JsonSerializer.SerializeToElement(selected, Database.Json);
@@ -1428,7 +1428,7 @@ internal sealed partial class EffectExecution
         }
 
         if (Arg("optional").ValueKind == JsonValueKind.True
-            && Pick("confirmAttack", [new("attack", "攻击")], "是否执行追加攻击？", optional: true,
+            && Pick("confirmAttack", [new("attack", "攻击")], "要不要进行这次攻击？", optional: true,
                 choosingSeat: controllerSeat) is null)
         {
             if (!rules.IsPaused)

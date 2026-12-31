@@ -112,7 +112,7 @@ public sealed class SkirmishTokenMarkerTests
         await game.Restart();
         var second = await game.Red.View(v => v.Action.Choice?.Options is not null, game.Token);
         Assert.Equal(0, Points(second, "p1"));
-        var skip = Assert.Single(second.Action.Choice!.Options!, option => option.Label == "跳过");
+        var skip = Assert.Single(second.Action.Choice!.Options!, option => option.Label == "停止转交");
         var done = await game.Choose(game.Red, second, stop ? skip.Id : receiver);
         Assert.Null(done.Action.Choice);
         Assert.Equal(stop ? 1 : 2, Count(done.Figures.Single(f => f.Id == receiver).Markers, "power.damage"));

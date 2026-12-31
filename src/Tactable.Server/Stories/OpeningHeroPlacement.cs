@@ -117,7 +117,7 @@ internal static class OpeningHeroPlacement
             SelectGroup(rules, groupIds, only.Id);
             return;
         }
-        rules.Ask(Seat, ChooseHero, "先摆哪名英雄（放进部署区）", options, ChooseHero,
+        rules.Ask(Seat, ChooseHero, "先把哪名英雄放进部署区？", options, ChooseHero,
             JsonSerializer.SerializeToElement(new Order(groupIds), Database.Json));
     }
 
@@ -136,7 +136,7 @@ internal static class OpeningHeroPlacement
         {
             var figure = figures[selected.Length];
             var options = candidates.Select(fit => fit.Option(figure.W)).ToArray();
-            rules.Ask(Seat, StoryEngine.PlacementChoiceKind, "选择英雄部署格", options, PlaceHero,
+            rules.Ask(Seat, StoryEngine.PlacementChoiceKind, "把英雄放到部署区哪格？", options, PlaceHero,
                 JsonSerializer.SerializeToElement(placement with { Cells = selected, Turned = turned }, Database.Json),
                 new(figure.Id, GroupDisplay.InSentence(rules.Room, rules.Board, figure, "p2"), selected.Length + 1, figures.Length, selected));
             return;

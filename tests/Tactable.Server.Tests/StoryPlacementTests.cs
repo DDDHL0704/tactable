@@ -159,7 +159,7 @@ public sealed class StoryPlacementTests
         var opened = await hero.Apply(new { type = "door.toggle", doorId = "north" }, token);
         Assert.Equal("陷阱", Label(opened, 2));
         var asked = await guard.View(item => item.Seq == opened.Seq, token);
-        Assert.StartsWith("选择中继器的放置格", asked.Action.Choice!.Prompt);
+        Assert.StartsWith("把中继器放到", asked.Action.Choice!.Prompt);
         var placed = await guard.Apply(Resolve(asked, "8,4"), token);
         Assert.Equal("中继器", Label(placed, 8));
         Assert.Contains(placed.Log, entry => entry.Text.Contains("放置中继器到"));
@@ -196,7 +196,7 @@ public sealed class StoryPlacementTests
             Assert.Equal(new ChoiceView(2), waiting.Action.Choice! with { Source = null });
             paused = await guard.View(item => item.Seq == waiting.Seq, token);
             Assert.Equal("story.placeCell", paused.Action.Choice!.Kind);
-            Assert.Matches("^选择.+的放置格，放在.+$", paused.Action.Choice.Prompt);
+            Assert.Matches("^把.+放到.+的哪格？$", paused.Action.Choice.Prompt);
             Assert.Equal(new[] { "5,4", "6,4" }, paused.Action.Choice.Options!.Select(option => option.Id));
             Assert.Equal("choiceSeat", (await hero.Do(Resolve(paused, "6,4"), token)).Code);
             Assert.Equal("choiceOption", (await guard.Do(Resolve(paused, "0,0"), token)).Code);

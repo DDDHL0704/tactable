@@ -17,7 +17,7 @@ internal sealed partial class EffectExecution
         var target = ArgText("target") is { } reference
             ? FindTarget(Reference(reference))
             : Target(legal: target => CanReplaceAttackTargetWith(target,
-                Arg("ignoreRange").ValueKind == System.Text.Json.JsonValueKind.True), prompt: "请选择替代攻击目标");
+                Arg("ignoreRange").ValueKind == System.Text.Json.JsonValueKind.True), prompt: "改为攻击谁？");
         if (target is null)
             return;
 
@@ -27,7 +27,7 @@ internal sealed partial class EffectExecution
             var cell = position.Cell!.Value;
             return new ChoiceOptionView(index.ToString(), CellLabel.For(cell.X, cell.Y) + position.PositionLabel) { Cell = cell };
         }).ToArray();
-        var selected = Pick("replacementCell", options, "请选择替代目标的一个占格");
+        var selected = Pick("replacementCell", options, "改瞄准新目标占的哪格？");
         if (selected is null)
             return;
 

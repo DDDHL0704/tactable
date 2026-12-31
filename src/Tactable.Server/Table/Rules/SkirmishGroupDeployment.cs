@@ -69,7 +69,7 @@ internal static class SkirmishGroupDeployment
             return;
         }
         var options = own.Select(g => new ChoiceOptionView(g.Id, GroupDisplay.Group(rules.Board, g)));
-        rules.Ask(seat, "effect", "选择要部署的部署组",
+        rules.Ask(seat, "effect", "部署哪个组？",
             canPass ? [.. options, new(Pass, "让过")] : options.ToArray(), Pick, JsonSerializer.SerializeToElement(seat));
     }
 

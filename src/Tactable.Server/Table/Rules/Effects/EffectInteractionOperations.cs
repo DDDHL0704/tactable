@@ -56,7 +56,7 @@ internal sealed partial class EffectExecution
                 StoryVisibility.CanSeeTokenFace(Board.Story!, crate, Seat)
                     ? TokenFaces.ChoiceLabel(Board, Seat, crate.Id, crate.Label) : "物资箱"))
             .ToArray();
-        if (Pick("supplyCrate", crates, "选择要搜寻的物资箱") is not { } selected)
+        if (Pick("supplyCrate", crates, "搜寻哪个物资箱？") is not { } selected)
             return;
 
         var drawn = CampaignSupply.Draw(rules.Room, Board, recipient.HeroId);
@@ -78,7 +78,7 @@ internal sealed partial class EffectExecution
         var actions = new BoardActions(rules.Room, Board, Seat, default, rules);
         var damage = DoorDamage();
         var candidates = actions.EffectDoorActions(figureId, AllowsDoorInteraction(), damage).ToArray();
-        var choice = Pick("door.action", candidates.Select(candidate => candidate.Option).ToArray(), "选择相邻门的操作");
+        var choice = Pick("door.action", candidates.Select(candidate => candidate.Option).ToArray(), "对相邻的门做什么？");
         if (choice is null)
             return;
 
@@ -115,7 +115,7 @@ internal sealed partial class EffectExecution
                 && DoorObjects.OpeningBlockReason(rules.Room, Board, door, Seat, figure) is null)
             .ToArray();
         var choice = Pick("door.open", doors.Select(door => new ChoiceOptionView(door.Id, DoorLabel.ForLog(rules.Room, Board, door)))
-            .ToArray(), "选择要打开的相邻门");
+            .ToArray(), "打开哪扇相邻的门？");
         if (choice is null)
             return;
 

@@ -1006,9 +1006,9 @@ public sealed class InstanceMarkerTests
         var attackerLabel = grant.Figures.Single(figure => figure.Id == attacker).Label;
         var defenderLabel = grant.Figures.Single(figure => figure.Id == defender).Label;
         Assert.Equal("步兵 1", attackerLabel);
-        Assert.Equal($"{attackerLabel}选择第 1/1 枚强化标记", grant.Action.Choice?.Prompt);
+        Assert.Equal($"{attackerLabel}第1/1枚强化选哪种？", grant.Action.Choice?.Prompt);
         var keep = await Resolve(red, grant, "power.surge", token);
-        Assert.Equal($"{attackerLabel}最多持有 2 枚强化标记，请选择保留的标记", keep.Action.Choice?.Prompt);
+        Assert.Equal($"{attackerLabel}最多留2枚强化标记，留哪2枚？", keep.Action.Choice?.Prompt);
         var selected = Assert.Single(keep.Action.Choice!.Options!, option => option.Label == "保留伤害强化标记和电强化标记");
         var ready = await Resolve(red, keep, selected.Id, token);
         Assert.Contains(ready.Log, entry => entry.Text.Contains($"{attackerLabel}获得 1 枚自选强化标记，选了电强化标记。{attackerLabel}持有"));
@@ -1019,7 +1019,7 @@ public sealed class InstanceMarkerTests
             type = "attack.declare", attackerFigureId = attacker, target = new { kind = "figure", id = defender }
         }, token);
         Assert.Equal("attack.powerMarker", pending.Action.Choice?.Kind);
-        Assert.Equal($"{attackerLabel}攻击，可花费 1 枚强化标记", pending.Action.Choice?.Prompt);
+        Assert.Equal($"{attackerLabel}正在攻击，要不要花1枚强化标记？", pending.Action.Choice?.Prompt);
         Assert.Empty(pending.Rolls);
         var defend = await Resolve(red, pending, "power.damage", token);
         Assert.Equal("p2", defend.Action.WaitingFor);
@@ -1030,7 +1030,7 @@ public sealed class InstanceMarkerTests
         var resumed = await restoredBlue.Connect(room, "蓝方", token);
         Assert.Equal(defend.Seq, resumed.Seq);
         Assert.Equal("attack.powerMarker", resumed.Action.Choice?.Kind);
-        Assert.Equal($"{defenderLabel}防守，可花费 1 枚强化标记", resumed.Action.Choice?.Prompt);
+        Assert.Equal($"{defenderLabel}正在防守，要不要花1枚强化标记？", resumed.Action.Choice?.Prompt);
         await Resolve(restoredBlue, resumed, spendDefense ? "power.block" : "finish", token);
         await using var restoredRed = new TableSession(restarted, red.PlayerId);
         var resolved = await restoredRed.Connect(room, "红方", token);
@@ -1073,7 +1073,7 @@ public sealed class InstanceMarkerTests
             Assert.Equal(0, MarkerCount(view, figure));
             var options = view.Action.Choice!.Options!;
             Assert.Equal(2, options.Length);
-            var stop = Assert.Single(options, option => option.Label == "跳过");
+            var stop = Assert.Single(options, option => option.Label == "停止分配");
             view = await Resolve(player, view, i == count ? stop.Id : figure, token);
             if (i == count)
                 break;
@@ -1617,7 +1617,7 @@ public sealed class InstanceMarkerTests
         var offers = pending.Action.Choice!.Options!;
         Assert.Equal(3, offers.Length);
         Assert.All(offers.Where(option => option.Id != "finish"),
-            option => Assert.Contains("借用巡线员", option.Label));
+            option => Assert.Contains("花掉巡线员", option.Label));
         var converted = Assert.Single(offers, option => option.Label.EndsWith("+1【伤害】"));
         await using var restarted = new TactableApp(app.DataPath);
         await using var restoredRed = new TableSession(restarted, red.PlayerId);
@@ -1634,7 +1634,7 @@ public sealed class InstanceMarkerTests
             var defense = await Resolve(restoredBlue, response, "activate", token);
             Assert.Equal("attack.powerMarker", defense.Action.Choice?.Kind);
             var block = Assert.Single(defense.Action.Choice!.Options!, option => option.Id != "finish");
-            Assert.Contains("借用测绘员", block.Label);
+            Assert.Contains("花掉测绘员", block.Label);
             Assert.EndsWith("+1【格挡】", block.Label);
             var paid = await Resolve(restoredBlue, defense, block.Id, token);
             settled = await restoredRed.View(view => view.Seq == paid.Seq && view.Rolls.Count == 1, token);

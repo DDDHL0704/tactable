@@ -69,7 +69,7 @@ internal sealed partial class EffectExecution
         points.UnionWith(StoryDeploymentCells.FromTokens(Board, rules.Room.Package, Seat));
         var cells = StoryPlacement.Candidates(rules.Room, Board, new(Seat) { AllowOccupied = true }, points, [], null);
         var label = ContentName.Display(unit.Name, unit.NameZh);
-        if (PickCell("sharedCompanionPoint", cells, $"选择 {label} 的部署点", deploymentCell: true) is not { } cell)
+        if (PickCell("sharedCompanionPoint", cells, $"{label}用哪个部署点？", deploymentCell: true) is not { } cell)
             return;
 
         RemoveCompanion(previous);
@@ -89,10 +89,10 @@ internal sealed partial class EffectExecution
     {
         var (unit, previous, points) = SeatCompanionDeployment();
         if (unit is null || PickCell("companionDeploymentPoint", points.Select(item => item.Point).ToArray(),
-            "选择同伴的部署点") is not { } point)
+            "同伴用哪个部署点？") is not { } point)
             return;
         var label = ContentName.Display(unit.Name, unit.NameZh);
-        if (PickFit("companionDeploymentCell", unit.Size.W, points.Single(item => item.Point == point).Cells, $"选择 {label} 的落点")
+        if (PickFit("companionDeploymentCell", unit.Size.W, points.Single(item => item.Point == point).Cells, $"把{label}放到哪格？")
             is not { } fit)
             return;
 
@@ -129,7 +129,7 @@ internal sealed partial class EffectExecution
             .Where(point => StoryPlacement.Fits(rules.Room, planned, placement, null, [point], figures[0],
                 measureFootprint: true).Length >= minimumCells)
             .ToArray();
-        if (PickCell("deploymentPoint", points, "选择整组共用的部署点") is not { } origin)
+        if (PickCell("deploymentPoint", points, "整组用哪个部署点？") is not { } origin)
             return;
 
         var nearest = placement with { Nearest = true };
@@ -139,7 +139,7 @@ internal sealed partial class EffectExecution
             var candidates = StoryPlacement.Fits(rules.Room, planned, nearest, null, [origin], figure,
                 measureFootprint: true);
             var selectedCells = placed.Select(item => new Cell(item.X!.Value, item.Y!.Value)).ToArray();
-            if (PickFit($"place:{figure.Id}", figure.W, candidates, $"选择 {GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}的落点",
+            if (PickFit($"place:{figure.Id}", figure.W, candidates, $"把{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}放到哪格？",
                 new(figure.Id, GroupDisplay.InSentence(rules.Room, Board, figure, Seat), index + 1, figures.Length, selectedCells))
                 is not { } fit)
                 return;
@@ -190,11 +190,11 @@ internal sealed partial class EffectExecution
         var candidates = AdjacentReinforcements().ToArray();
         var options = candidates.Select(item => new ChoiceOptionView(item.Figure.Id,
             GroupDisplay.InSentence(rules.Room, Board, item.Figure, Seat))).ToArray();
-        if (Pick("reinforceFigure", options, "选择要增援的已击败棋子") is not { } id)
+        if (Pick("reinforceFigure", options, "增援哪枚已被击败的棋子？") is not { } id)
             return;
         var (figure, cells) = candidates.Single(item => item.Figure.Id == id);
         var label = GroupDisplay.InSentence(rules.Room, Board, figure, Seat);
-        if (PickFit("reinforceCell", figure.W, cells, $"选择 {label} 的同组相邻格", new(id, label, 1, 1, [])) is not { } fit)
+        if (PickFit("reinforceCell", figure.W, cells, $"{label}放在同组棋子旁哪格？", new(id, label, 1, 1, [])) is not { } fit)
             return;
         var cell = fit.Cell;
         BoardActions.RestoreDefeatedFigure(rules, fit.Orient(figure), cell);
@@ -239,10 +239,10 @@ internal sealed partial class EffectExecution
         if (DefeatedFigureForDeployment() is not { } figure)
             return;
         var points = DefeatedDeploymentPoints(figure).ToArray();
-        if (PickCell("redeployPoint", points.Select(item => item.Point).ToArray(), "选择部署点") is not { } point)
+        if (PickCell("redeployPoint", points.Select(item => item.Point).ToArray(), "用哪个部署点？") is not { } point)
             return;
         var label = GroupDisplay.InSentence(rules.Room, Board, figure, Seat);
-        if (PickFit("redeployCell", figure.W, points.Single(item => item.Point == point).Cells, $"选择 {label} 的落点",
+        if (PickFit("redeployCell", figure.W, points.Single(item => item.Point == point).Cells, $"把{label}放到哪格？",
                 new(figure.Id, label, 1, 1, [])) is not { } fit)
             return;
 
@@ -291,12 +291,12 @@ internal sealed partial class EffectExecution
         Cell? origin = null;
         if (plan.Origins is { } origins)
         {
-            origin = PickCell("temporaryPoint", origins, "选择部署点");
+            origin = PickCell("temporaryPoint", origins, "用哪个部署点？");
             if (origin is null)
                 return;
         }
         var cells = BoardActions.FreeDeploymentCells(rules.Room, Board, plan.Figure, 0, origin);
-        if (PickFit("temporaryCell", plan.Figure.W, cells, $"选择部署格（{plan.Figure.Label}）") is not { } fit)
+        if (PickFit("temporaryCell", plan.Figure.W, cells, $"把{plan.Figure.Label}部署在哪格？") is not { } fit)
             return;
         string? linkedId = null;
         if (plan.Links.Length > 0)
@@ -341,7 +341,7 @@ internal sealed partial class EffectExecution
         {
             var usable = origins.Where(point => BoardActions.FreeDeploymentCells(rules.Room, Board,
                 figures[0], figures.Length - 1, point).Length > 0).ToArray();
-            origin = PickCell("freeDeploymentPoint", usable, "选择部署点", choosingSeat: "p1");
+            origin = PickCell("freeDeploymentPoint", usable, "用哪个部署点？", choosingSeat: "p1");
             if (origin is null)
                 return;
         }
@@ -352,7 +352,7 @@ internal sealed partial class EffectExecution
         foreach (var (figure, index) in figures.Select((figure, index) => (figure, index)))
         {
             var cells = BoardActions.FreeDeploymentCells(rules.Room, planned, figure, figures.Length - index - 1, origin);
-            if (PickFit($"freeDeploy:{figure.Id}", figure.W, cells, "选择部署格",
+            if (PickFit($"freeDeploy:{figure.Id}", figure.W, cells, "部署在哪格？",
                 new(figure.Id, GroupDisplay.InSentence(rules.Room, Board, figure, Seat), index + 1, figures.Length, [.. selected]),
                 choosingSeat: "p1") is not { } fit)
                 return;

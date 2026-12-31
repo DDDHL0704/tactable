@@ -59,7 +59,7 @@ internal sealed partial class EffectExecution
         {
             var count = Number("count", 1);
             var use = Pick("search", [new("activate", "横置并少抽一张")],
-                $"是否横置{PromptEffectLabel}，少抽一张并按特性检索指令牌？", optional: true);
+                $"要不要横置{PromptEffectLabel}，少抽一张并按特性找指令牌？", optional: true);
             if (rules.IsPaused)
                 return;
             if (use is not null)
@@ -99,7 +99,7 @@ internal sealed partial class EffectExecution
                            let def = UsableCommandDefinition(card, Seat)
                            where def?.CommandUser?.Tags?.Contains(tag) == true || def?.CommandUser?.TagsAny?.Contains(tag) == true
                            select new ChoiceOptionView(card.Id, ContentName.Display(def.Name, def.NameZh))).ToArray();
-            var selected = Pick("match", options, "选择一张指令牌展示并加入手牌");
+            var selected = Pick("match", options, "展示哪张指令牌并加入手牌？");
             if (rules.IsPaused)
                 return false;
             if (selected is not null)
@@ -124,7 +124,7 @@ internal sealed partial class EffectExecution
         var payers = SearchPayers(rules, Seat, tag).ToArray();
         var choices = payers.Select(f => new ChoiceOptionView(f.Id, GroupDisplay.InSentence(rules.Room, Board, f, Seat))
             { Cell = new(f.X!.Value, f.Y!.Value) }).ToArray();
-        if (Pick("payer", choices, $"选择承受 {cost} 点疲劳的友方棋子") is not { } id)
+        if (Pick("payer", choices, $"哪名友军承受{cost}疲劳？") is not { } id)
             return !rules.IsPaused;
         SufferStrain(payers.Single(f => f.Id == id), cost);
         return !rules.IsPaused;

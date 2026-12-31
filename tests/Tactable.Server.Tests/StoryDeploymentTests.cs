@@ -1204,7 +1204,7 @@ public sealed class StoryDeploymentTests
             seq = waiting.Seq, requestId = "round-end-add-open"
         }, token);
         var group = Assert.Single(added.Groups, item => item.Owner == "p1" && item.UnitDefId == "p1-unit-2");
-        Assert.Equal("选择部署格（巡线员 1，第 1/1 枚）", added.Action.Choice!.Prompt);
+        Assert.Equal("部署在哪格？（巡线员 1，第 1/1 枚）", added.Action.Choice!.Prompt);
         var deploying = await officer.Apply(new
         {
             type = "choice.resolve", choiceId = added.Action.Choice.Id, optionId = added.Action.Choice.Options![0].Id,
@@ -1259,7 +1259,7 @@ public sealed class StoryDeploymentTests
 
         var placing = await officer.Apply(new { type = "round.end" }, token);
         var choice = Assert.IsType<ChoiceView>(placing.Action.Choice);
-        Assert.StartsWith(anywhere ? "选择部署格" : "选择部署点", choice.Prompt);
+        Assert.StartsWith(anywhere ? "部署在哪格？" : "用哪个部署点？", choice.Prompt);
         if (!anywhere)
             Assert.Equal(["cell:2:0", "cell:3:0"], choice.Options!.Select(option => option.Id));
         var hidden = await hero.View(view => view.Seq == placing.Seq, token);

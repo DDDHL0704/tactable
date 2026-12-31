@@ -73,7 +73,7 @@ internal sealed partial class EffectExecution
 
         var chooser = CardReadinessChooser(zone);
         var options = CardReadinessOptions(zone, chooser, exhausted);
-        var prompt = ArgText("prompt") ?? (exhausted ? "选择一张要横置的牌" : "选择一张要重置的牌");
+        var prompt = ArgText("prompt") ?? (exhausted ? "横置哪张牌？" : "重置哪张牌？");
         if (Pick("card", options, prompt, always: true,
                 optional: Arg("optional").ValueKind == JsonValueKind.True, choosingSeat: chooser) is not { } selected)
             return;
@@ -252,7 +252,7 @@ internal sealed partial class EffectExecution
             var def = rules.Room.Package.Cards.Single(d => d.Id == card.DefId);
             return new ChoiceOptionView(card.Id, ContentName.Display(def.Name, def.NameZh));
         }).ToArray();
-        if (Pick("borrowCommand", options, "选择本轮可借用一次的指令牌") is not { } id)
+        if (Pick("borrowCommand", options, "本轮借用哪张指令牌一次？") is not { } id)
             return;
         Board.Effects.CommandLoans.Add(new(Seat, id));
         state.Changed = true;
@@ -448,7 +448,7 @@ internal sealed partial class EffectExecution
             tops.Add((deck, discard, new(card.Id, $"{label} · {ContentName.Display(definition.Name, definition.NameZh)}")));
         }
         if (Pick("inspectBothCommandTops", tops.Select(t => t.Option).ToArray(),
-                "查看双方指令牌堆顶，可弃置其中一张", optional: true) is { } selected)
+                "看双方指令牌堆顶，要不要弃掉其中一张？", optional: true) is { } selected)
         {
             var top = tops.Single(t => t.Option.Id == selected);
             DiscardTop(top.Deck, top.Discard, 1);
@@ -469,7 +469,8 @@ internal sealed partial class EffectExecution
                 var definition = rules.Room.Package.Cards.Single(def => def.Id == card.DefId);
                 return new ChoiceOptionView(card.Id, ContentName.Display(definition.Name, definition.NameZh));
             }).ToArray();
-        if (Pick("inspectCommandTop", options, "选择一张对方牌堆顶的指令牌弃置") is { } selected)
+        var prompt = ArgText("prompt") ?? $"从对方牌堆顶{options.Length}张指令牌中弃掉哪张？";
+        if (Pick("inspectCommandTop", options, prompt) is { } selected)
             MoveSelectedCard(deck, discard, selected, shuffle: false);
     }
 
@@ -593,7 +594,7 @@ internal sealed partial class EffectExecution
         // 先选棋子，再查私有牌堆。即使没有匹配牌也要洗牌。
         var allies = SkirmishCommandCards.AdjacentAllies(rules, Seat, Source.FigureId)
             .Select(f => new ChoiceOptionView(f.Id, GroupDisplay.InSentence(rules.Room, Board, f, Seat))).ToArray();
-        if (Pick("searchAlly", allies, "选择相邻友方棋子") is not { } id)
+        if (Pick("searchAlly", allies, "选哪名相邻友军？") is not { } id)
             return;
         var unit = ActionEngine.Unit(rules.Room, Board.Figures.Single(f => f.Id == id));
         var name = unit.PrintedName ?? unit.Name;
@@ -606,7 +607,7 @@ internal sealed partial class EffectExecution
                            select new ChoiceOptionView(card.Id, ContentName.Display(def.Name, def.NameZh))).ToArray();
             if (matches.Length > 0)
             {
-                if (Pick("searchCard", matches, "选择要抽取并展示的指令牌") is not { } selected)
+                if (Pick("searchCard", matches, "抽取并展示哪张指令牌？") is not { } selected)
                     return;
                 var index = deck.Cards.FindIndex(c => c.Id == selected);
                 var card = deck.Cards[index];
@@ -665,15 +666,15 @@ internal sealed partial class EffectExecution
         var hand = CommandDrawZones()?.Hand;
         List<ChoiceOptionView> options = [];
         if (hand is not null && score >= cost)
-            options.Add(new("draw", $"花费 {cost} 胜利分抽取"));
+            options.Add(new("draw", $"花{cost}胜利分抽取"));
         if (discard is not null && (long)score + cost <= int.MaxValue)
-            options.Add(new("discard", $"弃置并获得 {cost} 胜利分"));
+            options.Add(new("discard", $"弃牌得{cost}胜利分"));
         options.Add(new("return", "放回牌堆顶"));
 
         const string key = "commandTop";
         if (!state.Selections.ContainsKey(key))
             rules.Log("effect.result", $"{rules.Room.Seats[Seat].Label}展示{label}。");
-        if (Pick(key, options.ToArray(), $"选择如何处理{label}") is not { } action)
+        if (Pick(key, options.ToArray(), $"怎么处理{label}？") is not { } action)
             return;
         state.Changed = true;
         if (action == "return")
@@ -740,7 +741,7 @@ internal sealed partial class EffectExecution
             return;
 
         if (Definition.Source.CommandRedrawOnDefeat is not null
-            && Pick("redraw", [new("draw", "抽回")], $"是否抽回指令牌「{Source.Label}」？", optional: true) is null)
+            && Pick("redraw", [new("draw", "抽回")], $"要不要抽回指令牌「{Source.Label}」？", optional: true) is null)
             return;
 
         // 抽回原实例，保留其余弃牌顺序。和从牌堆抽取一样触发抽牌窗口。
@@ -791,12 +792,12 @@ internal sealed partial class EffectExecution
         {
             if (Board.Zones.Find(zone => zone.Id == $"{opponent}-discard" && zone.Owner == opponent
                     && zone.Kind == "discard" && zone.Visibility == "all" && !zone.Disabled) is { } discard
-                && Pick("inspectCommandHand", cards, "可选择一张对方指令牌弃置", optional: true) is { } selected)
+                && Pick("inspectCommandHand", cards, "要不要弃掉对方一张指令牌？", optional: true) is { } selected)
                 MoveSelectedCard(hand, discard, selected, shuffle: false);
             return;
         }
         var label = cards.Length == 0 ? "没有指令牌" : string.Join("、", cards.Select(card => card.Label));
-        Pick("inspectCommandHand", [new("confirm", label)], "查看对方指令牌后确认", always: true);
+        Pick("inspectCommandHand", [new("confirm", label)], "看完对方指令牌后确认", always: true);
     }
 
     private void ReturnExchangePayment()
@@ -1085,7 +1086,7 @@ internal sealed partial class EffectExecution
             var label = definition is null ? "演习牌" : ContentName.Display(definition.Name, definition.NameZh);
             return new ChoiceOptionView(card.Id, label);
         }).ToArray();
-        var selected = Pick("searchDeck", options, ArgText("prompt") ?? "选择一张牌", always: true,
+        var selected = Pick("searchDeck", options, ArgText("prompt") ?? "选哪张牌？", always: true,
             choosingSeat: chooser);
         if (rules.IsPaused || selected is null)
             return;
@@ -1140,7 +1141,7 @@ internal sealed partial class EffectExecution
                 choosingSeat: chooser) is null || rules.IsPaused)
             return;
         var position = Pick("peekDeck.position", [new("top", "放回牌堆顶"), new("bottom", "放回牌堆底")],
-            "选择牌放回位置", always: true, choosingSeat: chooser);
+            "把牌放回哪里？", always: true, choosingSeat: chooser);
         if (position is null || rules.IsPaused)
             return;
         if (position == "bottom")
@@ -1177,8 +1178,8 @@ internal sealed partial class EffectExecution
         if (!orderOnly && !state.Selections.ContainsKey("arrange.discard.done"))
         {
             var options = viewed.Where(card => !discarded.Any(item => item.Id == card.Id))
-                .Select(CardOption).Append(new("@arrange.done", "完成弃牌选择")).ToArray();
-            var selected = Pick($"arrange.discard.{discarded.Length}", options, "选择要弃置的牌，或完成选择",
+                .Select(CardOption).Append(new("@arrange.done", "结束弃牌")).ToArray();
+            var selected = Pick($"arrange.discard.{discarded.Length}", options, "还要弃哪张牌？也可以结束弃牌",
                 always: true, choosingSeat: ArgText("chooser") is "p1" or "p2" ? ArgText("chooser") : Seat);
             if (selected is null || rules.IsPaused)
                 return;
@@ -1197,7 +1198,7 @@ internal sealed partial class EffectExecution
         {
             var options = remaining.Where(card => !ordered.Any(item => item.Id == card.Id))
                 .Select(CardOption).ToArray();
-            var selected = Pick($"arrange.order.{ordered.Count}", options, "选择下一张放在牌堆顶的牌",
+            var selected = Pick($"arrange.order.{ordered.Count}", options, $"从牌堆顶往下，第{ordered.Count + 1}张放哪张？",
                 always: !orderOnly, choosingSeat: ArgText("chooser") is "p1" or "p2" ? ArgText("chooser") : Seat);
             if (selected is null || rules.IsPaused)
                 return;

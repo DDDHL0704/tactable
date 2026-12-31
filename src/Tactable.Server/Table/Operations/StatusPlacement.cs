@@ -74,7 +74,7 @@ internal sealed partial class BoardActions
                 if (candidates.Length > 1 && rules is { IsPreview: false })
                 {
                     var options = candidates.Select(fit => fit.Option(figure.W)).ToArray();
-                    rules.Ask("p1", StoryEngine.PlacementChoiceKind, "选择部署格", options, StatusPlacementHandler,
+                    rules.Ask("p1", StoryEngine.PlacementChoiceKind, "部署在哪格？", options, StatusPlacementHandler,
                         JsonSerializer.SerializeToElement(pending with { Selected = selected }, Database.Json),
                         new(figure.Id, GroupDisplay.InSentence(room, board, figure, seat), selected.Length + 1, placing.Length, selected),
                         deploymentCell: true);

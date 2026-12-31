@@ -119,7 +119,7 @@ internal sealed partial class EffectExecution
 
         var resource = paysThreat ? "威胁" : "影响力";
         var use = amount == 0 ? "打出" : $"支付 {amount} 点{resource}并打出";
-        var prompt = $"是否打出议程「{Source.Label}」？";
+        var prompt = $"要不要打出议程「{Source.Label}」？";
         if (Definition.Mode != "activated"
             && Pick("playAgenda", [new("play", use)], prompt, optional: true) is null)
             return false;

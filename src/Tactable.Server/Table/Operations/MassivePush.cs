@@ -171,7 +171,7 @@ internal sealed partial class BoardActions
             if (candidates.Length > 1)
             {
                 var owner = displaced.Owner is "p1" or "p2" ? displaced.Owner : mover.Owner;
-                context.Ask(owner, MassivePushChoice, $"为 {GroupDisplay.InSentence(context.Room, context.Board, displaced, owner)}选择最近的空位",
+                context.Ask(owner, MassivePushChoice, $"{GroupDisplay.InSentence(context.Room, context.Board, displaced, owner)}移到最近的哪个空格？",
                     candidates.Select(candidate => candidate.Option()).ToArray(), MassivePushChoice, JsonSerializer.SerializeToElement(move, JsonSerializerOptions.Web),
                     figureId: displaced.Id);
                 return;

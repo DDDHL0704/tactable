@@ -56,7 +56,7 @@ internal sealed partial class EffectExecution
         var rule = SkirmishCarry.Rule(rules.Room, Board, token.DefId);
         var target = Target(legal: item => item.Figure is { } candidate
             && (rule is null || SkirmishCarry.Unavailable(Board, rule, candidate, token) is null),
-            prompt: $"选择由谁拾取{token.Label}", optional: Read<bool>("optional"));
+            prompt: $"谁拾取{token.Label}？", optional: Read<bool>("optional"));
         if (target?.Figure is not { X: { } x, Y: { } y } figure)
             return;
         BoardActions.ChangeTokenCarrier(Board, token, new(token.Id, new(x, y), figure.Id));

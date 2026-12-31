@@ -210,7 +210,7 @@ internal sealed partial class BoardActions
             return;
         }
 
-        InteractionBatch.Ask(seat, InteractionChoice, "请选择要进行的互动",
+        InteractionBatch.Ask(seat, InteractionChoice, "要做哪项互动？",
             candidates.Select(InteractionOptionView).ToArray(),
             InteractionChoice, JsonSerializer.SerializeToElement(choices, Database.Json));
     }
@@ -239,7 +239,7 @@ internal sealed partial class BoardActions
             return result?.Text ?? "完成互动";
         }
 
-        InteractionBatch.Ask(seat, InteractionChoice, "请选择要进行的互动",
+        InteractionBatch.Ask(seat, InteractionChoice, "要做哪项互动？",
             candidates.Select(InteractionOptionView).ToArray(),
             InteractionChoice, JsonSerializer.SerializeToElement(choices, Database.Json));
         return "请求选择互动";
@@ -810,8 +810,8 @@ internal sealed partial class BoardActions
         if (selected.PayStrainBonus is null && strainBonus is { } bonus
             && FigureDamage.Endurance(room, board, figure) is { } endurance && bonus.Cost <= endurance - figure.Strain)
         {
-            context.Ask(seat, CheckStrainBonusChoice, "是否在检定前承受疲劳以增加成功数？",
-                [new("skip", "跳过"), new("pay", $"承受 {bonus.Cost} 点疲劳，增加 {bonus.Successes} 个成功")],
+            context.Ask(seat, CheckStrainBonusChoice, "检定前要不要受疲劳增加成功数？",
+                [new("skip", "跳过"), new("pay", $"受{bonus.Cost}疲劳加{bonus.Successes}成功")],
                 CheckStrainBonusChoice, JsonSerializer.SerializeToElement(selected, Database.Json));
             return;
         }
@@ -821,8 +821,8 @@ internal sealed partial class BoardActions
             if (payThreat is null && index >= 0)
             {
                 selected = selected with { RollId = RoomState.NewId() };
-                context.Ask("p1", CheckThreatChoice, "是否在掷骰前花费威胁以减少成功数？",
-                    [new("skip", "跳过"), new("pay", $"花费 {response.Cost} 威胁，减少 {response.Penalty} 成功")],
+                context.Ask("p1", CheckThreatChoice, "掷骰前要不要花威胁减少成功数？",
+                    [new("skip", "跳过"), new("pay", $"花{response.Cost}威胁减{response.Penalty}成功")],
                     CheckThreatChoice, JsonSerializer.SerializeToElement(selected, Database.Json), resumeSeat: seat,
                     rollId: selected.RollId, figureId: figure.Id);
                 return;
@@ -1181,7 +1181,7 @@ internal sealed partial class BoardActions
             index.ToString(System.Globalization.CultureInfo.InvariantCulture), CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
         var choosingSeat = context.Board.Story is { } story && ids.All(id => !StoryVisibility.CanSeeToken(story, id, owner))
             ? "p1" : owner;
-        context.Ask(choosingSeat, DropChoice, "请选择任务标记的掉落格", options, DropChoice,
+        context.Ask(choosingSeat, DropChoice, "任务标记掉在哪格？", options, DropChoice,
             JsonSerializer.SerializeToElement(new DropSelection(figureId, ids, cells), Database.Json));
     }
 
@@ -1252,7 +1252,7 @@ internal sealed partial class BoardActions
     private string? SupplyUnavailable(FigureView actor)
     {
         if (seat != "p2" || board.Groups.Find(group => group.Id == actor.GroupId)?.HeroId is null)
-            return "请选择在场的英雄";
+            return "选场上哪名英雄？";
         return board.Zones.Find(zone => zone.Id == CampaignSupply.ZoneId) switch
         {
             null => "此任务未配置补给牌堆",
@@ -1404,8 +1404,8 @@ internal sealed partial class BoardActions
             var diceCount = state.Candidate.Rule.Check!.StrainRerollLimit is { } limit
                 ? $"最多 {limit} 颗骰" : "任意数量的骰";
             context.Ask(state.Seat ?? context.Seat, CheckStrainRerollChoice,
-                $"是否承受 {state.RerollCost} 点疲劳并重掷{diceCount}？",
-                [new("skip", "不重掷"), new("pay", $"承受 {state.RerollCost} 点疲劳并重掷")],
+                $"要不要受{state.RerollCost}疲劳重掷{diceCount}？",
+                [new("skip", "不重掷"), new("pay", $"受{state.RerollCost}疲劳重掷")],
                 CheckStrainRerollChoice, JsonSerializer.SerializeToElement(reroll, Database.Json), resumeSeat: state.Seat,
                 rollId: state.AttackId);
             return;
@@ -1657,7 +1657,7 @@ internal sealed partial class BoardActions
                 $"重掷第 {item.index + 1} 颗骰") { DieIndex = item.index })
             .Append(new("finish", "结束重掷"))
             .ToArray();
-        InteractionBatch.Ask(seat, CheckRerollDieChoice, "请选择一颗尚未重掷的检定骰，或结束重掷",
+        InteractionBatch.Ask(seat, CheckRerollDieChoice, "哪颗检定骰还要重掷？只能选没重掷过的",
             options, CheckRerollDieChoice, JsonSerializer.SerializeToElement(state, Database.Json),
             resumeSeat: seat, rollId: state.RollId);
     }

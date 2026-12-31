@@ -28,7 +28,7 @@ internal sealed partial class EffectExecution
     // 效果直接开门，不看上锁和开门座位。
     private void OpenDoor()
     {
-        if (Target(legal: CanOpenDoor, prompt: "选择要打开的门", optional: Read<bool>("optional")) is not { } target
+        if (Target(legal: CanOpenDoor, prompt: "打开哪扇门？", optional: Read<bool>("optional")) is not { } target
             || ClosedEffectDoor(target) is not { } door)
             return;
         DoorObjects.Open(Board, door);
@@ -39,7 +39,7 @@ internal sealed partial class EffectExecution
 
     private void CloseDoor()
     {
-        if (Target(legal: CanCloseDoor, prompt: "选择要关闭的门") is not { } target
+        if (Target(legal: CanCloseDoor, prompt: "关上哪扇门？") is not { } target
             || OpenEffectDoor(target) is not { } door)
             return;
 
@@ -48,7 +48,7 @@ internal sealed partial class EffectExecution
             Edges = Board.Map.Edges.Select(edge => door.EdgeIds.Contains(edge.Id) ? edge with { Open = false } : edge).ToArray()
         };
         var placements = DoorClosure.Plan(rules.Room, Board, closedMap, door.EdgeIds, (figure, options) =>
-            Pick($"door.push:{figure.Id}", options, $"为 {GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}选择最近空位",
+            Pick($"door.push:{figure.Id}", options, $"{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}移到最近的哪个空格？",
                 choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat, figureId: figure.Id));
         if (placements is null)
             return;

@@ -773,7 +773,7 @@ internal static class ActionEngine
             {
                 state.PendingRoundEndGroups = groups.Select(group => group.Id).ToHashSet();
                 board.Phase = BoardState.ActivationPhase;
-                return "部署和增援完成，请选择轮末激活组";
+                return "部署和增援已结束，轮末激活哪组？";
             }
             return story.FinishStatus();
         }

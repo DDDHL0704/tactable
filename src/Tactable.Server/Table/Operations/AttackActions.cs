@@ -343,7 +343,7 @@ internal sealed partial class BoardActions
     {
         board.Attack = CurrentAttack with { WeaponChoices = choices, Weapon = null,
             PreviousWeapons = CurrentAttack.NeedsConfirmation ? choices : null };
-        rules.Ask(seat, WeaponChoice, "请选择本次攻击使用的武器",
+        rules.Ask(seat, WeaponChoice, "这次用哪件武器攻击？",
             choices.Select(choice => new ChoiceOptionView(choice.Weapon.CardId, choice.Weapon.Label)).ToArray(), WeaponChoice);
     }
 
@@ -362,7 +362,7 @@ internal sealed partial class BoardActions
             PreviousTargets = CurrentAttack.NeedsConfirmation ? candidates : null };
         if (!StoryVisibility.CanSeeFigure(board, CurrentAttack.AttackerId, null))
             CardAudience = "p1";
-        rules.Ask(seat, AttackTargetChoice, "请选择攻击目标",
+        rules.Ask(seat, AttackTargetChoice, "要攻击谁或哪个物件？",
             candidates.Select(TargetOption).ToArray(), AttackTargetChoice);
     }
 
@@ -393,10 +393,10 @@ internal sealed partial class BoardActions
     {
         board.Attack = CurrentAttack with { Candidates = [candidate] };
         var borrowed = candidate.Positions.Any(position => position.Borrowed is not null);
-        rules.Ask(seat, AttackCellChoice, resume is not null ? "请重新选择原目标的占格" : borrowed ? "请选择攻击位置" : "请选择目标的一个占格",
+        rules.Ask(seat, AttackCellChoice, resume is not null ? "重新瞄准原目标占的哪格？" : borrowed ? "选哪个目标格和测距方式？" : "瞄准目标占的哪格？",
             candidate.Positions.Select((position, index) =>
                 Option(index, (position.Cell is { } cell ? CellLabel.For(cell.X, cell.Y) : "门")
-                    + $"，相距 {position.Distance} 格{position.PositionLabel}") with { Cell = position.Cell })
+                    + $"，相距{position.Distance}格{position.PositionLabel}") with { Cell = position.Cell })
             .ToArray(), resume is null ? AttackCellChoice : ReselectCellChoice,
             resume is null ? null : JsonSerializer.SerializeToElement(resume));
     }
@@ -411,7 +411,7 @@ internal sealed partial class BoardActions
             if (state.PreviousWeapons is not null || state.PreviousTargets is not null
                 || state.Candidates is [{ Positions.Length: > 1 }])
                 options.Add(new("back", "重新选择"));
-            rules.Ask(seat, "attack.confirm", "确认这次攻击", options.ToArray(), "attack.confirm");
+            rules.Ask(seat, "attack.confirm", "确认攻击", options.ToArray(), "attack.confirm");
             return;
         }
         board.Attack = CurrentAttack with { Position = position, Candidates = [], RequestedCell = null };

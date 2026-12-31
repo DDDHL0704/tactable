@@ -96,8 +96,8 @@ internal sealed partial class RuleBatchContext
         }
         options.AddRange(CommandOffer.List(cards).Where(o => o.Id != EffectRuntime.Skip));
         if (optional)
-            options.Add(new(EffectRuntime.Skip, "都不用"));
-        Ask(window.Seat, "effect", "选择先结算的效果", [.. options], RoundOrder,
+            options.Add(new(EffectRuntime.Skip, cards.Count == 0 ? "都不用" : "都不用，也不打指令牌"));
+        Ask(window.Seat, "effect", "先结算哪项效果？", [.. options], RoundOrder,
             JsonSerializer.SerializeToElement(new RoundOptions([.. abilities]), Database.Json), resumeSeat: Seat);
         return true;
     }

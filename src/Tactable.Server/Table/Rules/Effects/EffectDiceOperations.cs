@@ -100,8 +100,8 @@ internal sealed partial class EffectExecution
                 throw new PreviewRequiresRoll("费用窗口不能选择检定属性");
             var options = Read<string[]>("attributes")!
                 .Select(id => new ChoiceOptionView(id, AttributeNames.Display(id))).ToArray();
-            var prompt = role is null ? "请选择检定属性"
-                : $"请为{Board.Story!.HeroRoles[role].Label}「{GroupDisplay.InSentence(rules.Room, Board, figure, figure.Owner)}」选择检定属性";
+            var prompt = role is null ? "用哪项属性检定？"
+                : $"{Board.Story!.HeroRoles[role].Label}「{GroupDisplay.InSentence(rules.Room, Board, figure, figure.Owner)}」用哪项属性检定？";
             attribute = Pick("testAttribute", options, prompt, choosingSeat: figure.Owner);
             if (attribute is null)
                 return;
@@ -141,18 +141,18 @@ internal sealed partial class EffectExecution
             ChoiceOptionView[] available;
             if (fixedCost is { } requiredCost)
                 available = requiredCost <= affordable
-                    ? [new("pay", $"承受 {requiredCost} 点疲劳，增加 {fixedSuccesses} 个成功")]
+                    ? [new("pay", $"受{requiredCost}疲劳加{fixedSuccesses}成功")]
                     : [];
             else
                 available = Enumerable.Range(1, Math.Max(0, Math.Min(maxCost!.Value, affordable)))
                     .Select(cost => new ChoiceOptionView(cost.ToString(CultureInfo.InvariantCulture),
-                        $"承受 {cost} 点疲劳，增加 {cost * successesPerCost!.Value} 个成功"))
+                        $"受{cost}疲劳加{cost * successesPerCost!.Value}成功"))
                     .ToArray();
             if (available.Length > 0)
             {
                 // 先由检定者决定支付数量，再建骰记录，待选期间不会显示本次骰面。
                 var selected = Pick("testStrainBonus", available,
-                    "是否在检定前承受疲劳以增加成功数？", optional: true, choosingSeat: figure.Owner);
+                    "检定前要不要受疲劳增加成功数？", optional: true, choosingSeat: figure.Owner);
                 if (rules.IsPaused)
                     return;
                 if (selected is not null)
@@ -294,11 +294,11 @@ internal sealed partial class EffectExecution
     {
         var data = state.Trigger.Data!.Value.Deserialize<RerollWindow>(Database.Json)!;
         var actions = new BoardActions(rules.Room, Board, Seat, default, rules);
-        var die = Pick("replacementDie", actions.ReplacementDice(data, Source.FigureId!), "请选择换入的骰子", purpose: "setFace");
+        var die = Pick("replacementDie", actions.ReplacementDice(data, Source.FigureId!), "换入哪颗骰？", purpose: "setFace");
         if (die is null)
             return;
         var index = int.Parse(die, CultureInfo.InvariantCulture);
-        var face = Pick("replacementFace", actions.ReplacementFaces(index), "请选择新的骰面", optional: true, purpose: "setFace");
+        var face = Pick("replacementFace", actions.ReplacementFaces(index), "改成哪个骰面？", optional: true, purpose: "setFace");
         if (face is null)
             return;
         actions.SetAttackDieFace(rules, index, int.Parse(face, CultureInfo.InvariantCulture),
@@ -313,7 +313,7 @@ internal sealed partial class EffectExecution
         var options = actions.RerolledResultOptions(data);
         if (options.Length == 0)
             return;
-        var selected = Pick("rerolledResult", options, "选择要移除结果的重掷骰");
+        var selected = Pick("rerolledResult", options, "移除哪颗重掷骰的结果？");
         if (selected is null)
             return;
         actions.RemoveRerolledResult(rules, data.AttackId, int.Parse(selected, CultureInfo.InvariantCulture));
@@ -326,7 +326,7 @@ internal sealed partial class EffectExecution
         var options = actions.DefenseResultOptions();
         if (options.Length == 0)
             return;
-        var die = Pick("defenseResult", options, "选择要移除结果的防御骰", always: true, purpose: "defense");
+        var die = Pick("defenseResult", options, "移除哪颗防御骰的结果？", always: true, purpose: "defense");
         if (die is null)
             return;
         actions.RemoveDefenseResult(rules, int.Parse(die, CultureInfo.InvariantCulture), ChoiceSource.AttackLabel(Board.Attack!));
@@ -338,13 +338,13 @@ internal sealed partial class EffectExecution
         var actions = new BoardActions(rules.Room, Board, Seat, default, rules);
         var attackIcons = Arg("attackIcons").ValueKind == JsonValueKind.Number ? Number("attackIcons") : (int?)null;
         var setsRerollResult = state.Trigger.Timing == RuleTiming.AttackRoll;
-        var die = Pick("turnDie", actions.AttackDiceToChooseFace(attackIcons, requireRerollable: setsRerollResult), "请选择要设置骰面的攻击骰",
+        var die = Pick("turnDie", actions.AttackDiceToChooseFace(attackIcons, requireRerollable: setsRerollResult), "改哪颗攻击骰的骰面？",
             optional: ArgText("choose") == "optional", purpose: "setFace");
         if (die is null)
             return;
 
         var index = int.Parse(die, CultureInfo.InvariantCulture);
-        var face = Pick("turnDieFace", actions.AttackDieFaces(index, includeCurrent: setsRerollResult), "请选择这颗骰的新结果", purpose: "setFace");
+        var face = Pick("turnDieFace", actions.AttackDieFaces(index, includeCurrent: setsRerollResult), "把这颗骰改成什么结果？", purpose: "setFace");
         if (face is null)
             return;
         actions.SetAttackDieFace(rules, index, int.Parse(face, CultureInfo.InvariantCulture), setsRerollResult,
@@ -388,7 +388,7 @@ internal sealed partial class EffectExecution
             {
                 var key = pool == "test" ? "rerollTestDie" : "rerollFreeDie";
                 var choice = Pick($"{key}.{selected.Count}", [.. options],
-                    pool == "test" ? "请选择要重掷的检定骰" : "请选择要重掷的骰子",
+                    pool == "test" ? "重掷哪颗检定骰？" : "重掷哪颗骰？",
                     always: true, optional: mode == "optional", choosingSeat: choosingSeat, purpose: "reroll");
                 if (rules.IsPaused)
                     return;
