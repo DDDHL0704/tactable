@@ -64,8 +64,13 @@ internal sealed record CampaignIndex(string Id, string Name, string PackageId, s
             }
             if (chooseBy is null)
                 return new("missionSelection", "startMission");
-            // 议程支线单独允许英雄方开房。
-            return new("missionSelection", "chooseMission", next.Any(story.IsAgendaSide) ? null : chooseBy);
+            // 和开房权限一致。普通任务按流程选，议程支线只归英雄方，跳过也算一个选项。
+            var seats = next.Select(id => story.IsAgendaSide(id) ? "p2" : chooseBy).ToHashSet();
+            if (story.SkippableStep is not null && story.SkipSeat is { } skipSeat)
+                seats.Add(skipSeat);
+            return seats.Count == 0
+                ? new("missionSelection", "wait")
+                : new("missionSelection", "chooseMission", seats.Count == 1 ? seats.Single() : null);
         }
     }
 
