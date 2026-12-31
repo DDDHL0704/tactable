@@ -170,7 +170,8 @@ public sealed class StoryTokenFacesTests
     [InlineData(true, true, 4)]
     [InlineData(true, true, 3)]
     [InlineData(true, false, 4)]
-    public async Task RandomTargetsHideFromBothSeatsUntilAttackedOrHurt(bool automatic, bool? guardPasses, int rolled)
+    [InlineData(true, null, 2, true)]
+    public async Task RandomTargetsHideFromBothSeatsUntilAttackedOrHurt(bool automatic, bool? guardPasses, int rolled, bool buyBlast = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -209,12 +210,17 @@ public sealed class StoryTokenFacesTests
                 """);
             var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-1")!;
             unit["attack"] = JsonNode.Parse("""{"type":"ranged","dice":["strike"],"rerolls":0}""");
+            if (buyBlast)
+            {
+                package["effects"] = new JsonArray();
+                unit["surges"] = JsonNode.Parse("""[{"cost":1,"blast":1}]""");
+            }
             var die = package["dice"]!.AsArray().Single(item => (string?)item!["id"] == "strike")!;
             foreach (var face in die["faces"]!.AsArray())
             {
                 face!["damage"] = rolled;
                 face["accuracy"] = 8;
-                face["surge"] = 0;
+                face["surge"] = buyBlast ? 1 : 0;
             }
             using var imported = await StoryDataTests.Import(http, package);
             Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
@@ -264,7 +270,17 @@ public sealed class StoryTokenFacesTests
             ? await player.Apply(new { type = "attack.declare", attackerFigureId = attackerId, target }, token)
             : await player.Apply(new { type = "attack.roll", attackerFigureId = attackerId, target,
                 attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>() }, token);
-        var seen = await defender.View(v => v.Seq == view.Seq, token);
+        if (buyBlast)
+        {
+            var choice = view.Action.Choice!;
+            Assert.False(choice.Options!.Single(option => option.Id == "0").NoEffect);
+            Assert.False(view.Tokens.Single(t => t.Id != targetId).FaceUp);
+            view = await player.Apply(new
+            {
+                type = "choice.resolve", choiceId = choice.Id, optionId = "0", view.Seq, requestId = Guid.NewGuid()
+            }, token);
+        }
+        var seen = await defender.View(v => v.Seq == view.Seq && (!buyBlast || v.Rolls.Any(r => r.Applied)), token);
         foreach (var seat in new[] { view, seen })
         {
             var direct = Assert.Single(seat.Tokens, item => item.Id == targetId);

@@ -124,6 +124,8 @@ internal sealed partial class BoardActions
             var next = this;
             foreach (var op in effect.Operations)
             {
+                if (EffectExecution.IsCardReadinessChoice(op))
+                    return uncertain;
                 var args = op.Arguments;
                 switch (op.Type)
                 {

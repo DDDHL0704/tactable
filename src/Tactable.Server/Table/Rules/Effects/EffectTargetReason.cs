@@ -13,12 +13,15 @@ internal static partial class EffectRuntime
     {
         if (choice.Data?.Deserialize<EffectContinuation>(Database.Json) is not { } state
             || state.Trigger.Timing != RuleTiming.EffectActivate || state.Source.Id != request.EffectId
-            || state.Source.Seat != seat || state.Awaiting is not ("choose" or "target")
-            || state.Steps.FirstOrDefault()?.Operation.Arguments is not { } args
+            || state.Source.Seat != seat || state.Steps.FirstOrDefault()?.Operation is not { Arguments: { } args } op
+            || state.Awaiting is not ("choose" or "target") && !(op.Type == "chooseTargets"
+                && state.Awaiting?.StartsWith("chooseTargets:", StringComparison.Ordinal) == true)
             || args.GetValueOrDefault(state.Awaiting == "choose" ? "source" : "target") is not { ValueKind: JsonValueKind.Object } data
             || data.Deserialize<TargetSpec>(Database.Json) is not { } spec)
             return new(order, false, TargetReason.Unavailable);
-        if (choice.Options.Any(o => o.Id == target.Id && (request.OptionId is null || request.OptionId == o.Id)))
+        // 逐个选人时，上一轮已选的编号已从本轮选项移除。
+        if (target.Id != state.SkipOption && choice.Options.Any(o => o.Id == target.Id
+            && (request.OptionId is null || request.OptionId == o.Id)))
             return new(order, true, null);
         return new(order, false, PositionFailure(room, seat, actor, target, spec) ?? TargetReason.Ineligible);
     }

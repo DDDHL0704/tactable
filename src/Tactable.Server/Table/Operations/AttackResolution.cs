@@ -320,7 +320,7 @@ internal sealed partial class BoardActions
             return new ChoiceOptionView(ability.Id, $"花 {ability.Cost} 点：{label}")
             {
                 SurgeCost = ability.Cost,
-                NoEffectReason = SurgeWarning(ability.Effects, source),
+                NoEffectReason = SurgeWarning(rules, ability, source, next),
                 SurgeUsesLeft = ability.MaxUses - CurrentAttack.Purchases.Count(id => id == ability.Id),
                 SurgeLabel = label,
                 SurgeOnly = effectId is null ? SoleSurgeBenefit(ability.Effects) : null,

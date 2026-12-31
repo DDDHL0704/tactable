@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Tactable.Geometry;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Stories;
+using Tactable.Server.Storage;
 using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table.Rules;
@@ -56,10 +57,10 @@ internal sealed record PendingChoice(string Id, string Seat, string Kind, string
         return this;
     }
 
-    public ChoiceView View(string? seat) => (seat == Seat
+    public ChoiceView View(string? seat, RoomState? room = null) => (seat == Seat
         ? new ChoiceView(Options.Length, Id, Kind, Prompt, Options) {
             AttackAfterMove = HandlerId == InsertedAction.HandlerId && Data is { ValueKind: JsonValueKind.Object } data
-                ? data.TryGetProperty("actionKind", out var kind) && kind.GetString() == "moveThenAttack" : null,
+                ? data.Deserialize<InsertedAction>(Database.Json)?.AttackAfterMove(room, Seat) is not null : null,
             Combined = Combined, OpenGroups = OpenGroups, Purpose = Purpose, Placement = Placement, MovingTokenId = MovingTokenId, FigureId = FigureId,
             GrantId = Kind == CampaignRewards.RewardChoice && Data is { ValueKind: JsonValueKind.String } grant
                 ? grant.GetString() : null
