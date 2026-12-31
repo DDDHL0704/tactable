@@ -929,6 +929,10 @@
   .bt .surge .bt-key {
     min-height: 56px;
   }
+  /* 结束键换了字也一样宽，同一排的键不跟着挪。 */
+  .bt .surge .bt-key:not(.power) {
+    min-width: 150px;
+  }
   .bt .bt-key.power {
     background: linear-gradient(#ffe6a6, #f6c04d);
   }
