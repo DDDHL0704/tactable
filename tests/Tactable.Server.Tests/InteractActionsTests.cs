@@ -2520,7 +2520,8 @@ public sealed class InteractActionsTests
         Assert.False(StoryEngine.HasHeldCards(room.Board, carrier.GroupId));
         room.Board.Activation = new(carrier.GroupId, "p2", carrier.Id, 2, []);
         var payload = new { type = "interact", figureId = carrier.Id, target = new { kind = "token", id = room.Board.Tokens[0].Id } };
-        Assert.Equal("没有可取回的物品", Preview(room, payload).Reason);
+        Assert.Equal("没有可取回的物品", Assert.Throws<OperationError>(() => Preview(room, payload)).Message);
+        Assert.Equal("没有可取回的物品", Assert.Throws<OperationError>(() => InteractInStory(room, payload)).Message);
         Assert.True(restored[1].Disabled);
         var stillHeld = Assert.Single(room.Board.Zones[^1].Cards);
         Assert.False(stillHeld.FaceUp);

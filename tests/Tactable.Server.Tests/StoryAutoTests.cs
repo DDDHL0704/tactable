@@ -432,9 +432,9 @@ public sealed class StoryAutoTests
         hooks.Register(RuleTiming.FigureDefeated, RuleHookScope.P1, 0, "test.defeat", (rules, _) =>
         {
             order.Add("defeat");
-            rules.Enqueue("test.after-defeat", "follow-up", parentTiming: RuleTiming.FigureDefeated);
+            rules.Enqueue(RuleTiming.MissionOpenDeployment, "follow-up", parentTiming: RuleTiming.FigureDefeated);
         });
-        hooks.Register("test.after-defeat", RuleHookScope.Mission, 0, "test.deploy", (_, _) => order.Add("deploy"));
+        hooks.Register(RuleTiming.MissionOpenDeployment, RuleHookScope.Mission, 0, "test.deploy", (_, _) => order.Add("deploy"));
 
         await using var hero = new TableSession(app);
         await using var guard = new TableSession(app);

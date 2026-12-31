@@ -235,7 +235,15 @@ public sealed class OpeningHeroPlacementTests
             Assert.True(option.Cell is { } cell && Math.Max(Math.Abs(cell.X - 5), Math.Abs(cell.Y - 4)) == 1);
         });
         var next = await Pick(hero, view, cells[0].Id, game.Token);
-        Assert.DoesNotContain(next.Action.Choice!.Options!, option => option.Id == cells[0].Id);
+        if (next.Action.Choice is { } placement)
+        {
+            Assert.DoesNotContain(placement.Options!, option => option.Cell == cells[0].Cell);
+            next = await Pick(hero, next, placement.Options![0].Id, game.Token);
+        }
+        var allies = next.Figures.Where(f => f.UnitDefId == "p2-unit-2").ToArray();
+        Assert.Equal(2, allies.Length);
+        Assert.All(allies, f => Assert.NotNull(f.X));
+        Assert.NotEqual((allies[0].X, allies[0].Y), (allies[1].X, allies[1].Y));
     }
 
     [Fact]
