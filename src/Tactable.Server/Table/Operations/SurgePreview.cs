@@ -1,0 +1,160 @@
+using System.Text.Json;
+using Tactable.Server.Content;
+using Tactable.Server.Stories;
+using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
+
+namespace Tactable.Server.Table;
+
+internal sealed record SurgePreview(long ViewOrder, bool Ok, string? Preview = null, AttackTally? Estimate = null,
+    bool Possible = false, SurgePreviewOption[]? Options = null);
+
+internal sealed record SurgePreviewOption(string Id, bool CanSelect, string? Reason = null,
+    string? Preview = null, AttackTally? Estimate = null, bool Possible = false);
+
+internal sealed partial class RoomService
+{
+    public async Task<SurgePreview> QuerySurgePreview(string connectionId, JsonElement request)
+    {
+        var (room, seat, order) = await Locked(() => TryGetClient(connectionId, out var current, out var client)
+            ? (current, current.SeatOf(client.PlayerId), client.Push.ViewOrder)
+            : (null, null, 0L));
+        var denied = new SurgePreview(order, false);
+        if (seat is null || room?.PendingBatch is not { Choice: { HandlerId: BoardActions.SurgeChoice } choice } pending
+            || choice.Seat != seat || room.UndoRequest is not null)
+            return denied;
+        try
+        {
+            var input = new OperationInput(request);
+            if (input.Text("choiceId") != choice.Id || input.TextArray("surgeIds") is not { } ids)
+                return denied;
+            return BoardActions.PreviewSurges(room, pending, choice, ids, order, ruleHooks.HasExtraAttackHooks) ?? denied;
+        }
+        catch (OperationError)
+        {
+            // 不回显猜测的编号、隐藏来源或旧待选中的对象。
+            return denied;
+        }
+    }
+}
+
+internal sealed partial class BoardActions
+{
+    internal static SurgePreview? PreviewSurges(RoomState room, RuleBatch pending, PendingChoice choice,
+        string[] ids, long order, bool extraHooks)
+    {
+        var board = room.Board;
+        if (board.Attack is not { Position: not null } attack || attack.Seat != choice.Seat
+            || board.Rolls.Find(r => r.Id == attack.Id) is not { Target: not null, Measure.Distance: not null } roll
+            || !StoryVisibility.CanSeeRoll(board, roll, choice.Seat)
+            || EstimateContext(room, board, pending, roll, choice.Seat) is not { } rules)
+            return null;
+
+        var actions = ResumeAttack(rules);
+        var (total, sources) = actions.ValidateSurgeOrder(rules, choice, ids, includeOptions: true);
+        var available = total.Options.ToDictionary(o => o.Ability.Id);
+        // 只查公开定义，不能依照对方实际持有的手牌给提示。
+        var dodged = total.Outcome!.MissReason == AttackMissReason.Dodge;
+        var mayRespond = extraHooks || attack.DamageReplacement is not null
+            || EffectRuntime.MayChangeSurgeResult(rules, dodged, hasPierce: false, previewOrder: true);
+        var mayRespondToPierce = mayRespond || EffectRuntime.MayChangeSurgeResult(rules, dodged,
+            hasPierce: true, previewOrder: true);
+
+        var prefix = new PlannedSurges(roll, attack);
+        foreach (var id in ids)
+            prefix = Append(prefix, id);
+        var group = Forecast(prefix, [.. attack.Purchases, .. ids]);
+        var options = choice.Options.Where(o => o.Id != Pass).Select(option =>
+        {
+            var id = option.Id;
+            if (available.TryGetValue(id, out var candidate) && candidate.Reason is { } reason)
+                return new SurgePreviewOption(id, false, reason);
+            if (candidate is null || attack.ContentSurges?.GetValueOrDefault(id) is { } source
+                && !sources.ContainsKey(source))
+                return new SurgePreviewOption(id, false, "这项电能力已没有合法目标或不能使用");
+            var result = Forecast(Append(prefix, id), [.. attack.Purchases, .. ids, id]);
+            return new SurgePreviewOption(id, true, null, result.Preview, result.Estimate, result.Possible);
+        }).ToArray();
+        return new(order, true, group.Preview, group.Estimate, group.Possible, options);
+
+        PlannedSurges Append(PlannedSurges current, string id)
+        {
+            if (attack.ContentSurges?.GetValueOrDefault(id) is { } source)
+                return current.AddScript(sources[source].Definition);
+            return available[id].Ability.Effects.Cleave > 0 ? current with { Possible = true } : current;
+        }
+
+        (string Preview, AttackTally Estimate, bool Possible) Forecast(PlannedSurges plan, string[] purchases)
+        {
+            // 每个分支只替换骰卡和攻击，不复制整桌。先锁定电预算，再让防守方的减穿透等修正读到本组购买。
+            var copy = rules.Board with
+            {
+                Rolls = [plan.Roll],
+                Attack = plan.Attack with { Purchases = purchases, ClosedSurges = total.Surges with { Spent = 0 } },
+                Effects = rules.Board.Effects with { Marks = [.. rules.Board.Effects.Marks] }
+            };
+            var context = new RuleBatchContext(rules.Room with { Board = copy }, copy, choice.Seat, null,
+                EstimateHooks, rules.PendingRules.Copy(), preview: true);
+            var branch = ResumeAttack(context);
+            var projected = branch.EstimateAttack(context, pending, choice.Seat);
+            var abilities = branch.SurgeAbilities(roll.Target.Kind == "figure");
+            var result = branch.ResolveAttack(projected, abilities, purchases);
+            branch.UpdateAttackTally(projected, result, abilities);
+            var pierce = plan.Roll.Modifiers.Pierce > 0 || purchases.Any(id => available[id].Ability.Effects.Pierce > 0);
+            var outcome = result.Outcome!;
+            var conditions = plan.Conditions.Where(c => !c.RequiresDamage || outcome.Damage > 0)
+                .Select(c => c.Condition);
+            var summary = plan.Conditions.Length == 0 ? result.SummaryZh : AttackResolver.Describe(
+                outcome with { Conditions = outcome.Conditions.Union(conditions).ToArray() }, result.Surges);
+            return (summary, branch.CurrentAttackRoll.Tally!, plan.Possible || (pierce ? mayRespondToPierce : mayRespond));
+        }
+    }
+
+    private sealed record PlannedSurges(RollView Roll, AttackState Attack, bool Possible = false)
+    {
+        internal (AttackCondition Condition, bool RequiresDamage)[] Conditions { get; init; } = [];
+
+        // 整项必须能确定。碰到选人、掷骰或其他未决步骤，连前面的修正都不猜，只计标价。
+        internal PlannedSurges AddScript(EffectDef effect)
+        {
+            var uncertain = this with { Possible = true };
+            var next = this;
+            foreach (var op in effect.Operations)
+            {
+                var args = op.Arguments;
+                switch (op.Type)
+                {
+                    case "modifyRoll" or "pierce":
+                        break;
+                    case "forceAttackMiss":
+                        next = next with { Attack = next.Attack with { ForcedMiss = true } };
+                        break;
+                    case "addBlast" when args?.GetValueOrDefault("amount") is { ValueKind: JsonValueKind.Number } amount:
+                        next = next with { Attack = next.Attack with { AddedBlast = checked(next.Attack.AddedBlast + amount.GetInt32()) } };
+                        break;
+                    case "applyCondition" when args is not null && args.TryGetValue("target", out var target):
+                        // 带范围等附加限制的目标仍交给实际选择窗口。
+                        if (target.EnumerateObject().Any(p => p.Name is not ("kind" or "selector" or "objectKind")))
+                            return uncertain;
+                        var kind = target.GetProperty("kind").GetString();
+                        if (kind == "context")
+                            kind = target.TryGetProperty("selector", out var selector) ? selector.GetString() : null;
+                        var defender = kind is "target" or "attack.target";
+                        if (!defender && kind is not ("self" or "attacker" or "attack.attacker"))
+                            return uncertain;
+                        var id = args["conditionId"].GetString()!;
+                        var deferred = args.TryGetValue("requiresAttackDamage", out var needs) ? needs.GetBoolean() : defender;
+                        if (defender && Roll.Target!.Kind != "figure" || deferred && Attack.SuppressedKeywords.Contains($"condition.{id}"))
+                            break;
+                        var condition = new AttackCondition(id, defender ? AttackConditionTarget.Defender : AttackConditionTarget.Attacker);
+                        next = next with { Conditions = [.. next.Conditions, (condition, deferred)] };
+                        break;
+                    default:
+                        return uncertain;
+                }
+            }
+            var numeric = effect with { Operations = effect.Operations.Where(o => o.Type is "modifyRoll" or "pierce").ToArray() };
+            return PreviewContentSurge(Roll, numeric) is { } roll ? next with { Roll = roll } : uncertain;
+        }
+    }
+}

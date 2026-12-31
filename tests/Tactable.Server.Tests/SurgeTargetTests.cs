@@ -80,6 +80,13 @@ public sealed partial class EffectRuntimeTests
         }
 
         var treatment = Assert.Single(options, o => o.SurgeLabel == "救护");
+        var preview = await red.Invoke<SurgePreview>("QuerySurgePreview",
+            [new { choiceId = offered.Action.Choice.Id, surgeIds = new[] { treatment.Id } }], token);
+        Assert.True(preview.Possible);
+        Assert.Equal(1, preview.Estimate!.NetSurge);
+        var add = Assert.Single(preview.Options!, o => o.Id == "0");
+        Assert.True(add.Possible);
+        Assert.Equal(preview.Estimate.NetDamage + 1, add.Estimate!.NetDamage);
         var original = CurrentRoom().PendingBatch!.Choice!;
         var pending = await red.Apply(SurgeList(offered, care.Id, treatment.Id), token);
         Assert.Equal(0, pending.Figures.Single(f => f.Id == ally).Damage);

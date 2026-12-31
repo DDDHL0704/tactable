@@ -107,6 +107,7 @@
 | `QueryInteractionPreview(request)` | `InteractionPreview` | 本席互动前只读查询，无推送 |
 | `QueryLanding({figureId, x, y})` | `{viewOrder, attackTargetIds: string[], effects: {id, label, targetIds: string[]}[]}` | 悬停落点时查询普攻和攻击能力，不推送 |
 | `QueryTargetReason(request)` | `{viewOrder, ok, reason?}` | 点查一个对象的首要阻碍，仅回给操作席 |
+| `QuerySurgePreview({choiceId, surgeIds})` | `SurgePreview` | 当前花电席试排整组和再加一项后的结果，不推送 |
 | `QueryAttackPreview(request)` | `AttackPreview` | 仅向攻击方返回攻击预览，无推送 |
 | `QueryCommandPlays(plays)` | `{viewOrder, canSubmit, reason, cards}` | 遭遇战主动出牌预览，只返回给调用的本席，不改状态、不推送 |
 | `Activity(kind)` | 无 | 可选。仅接受当前行动席在公开行动阶段且没有待选、撤销请求或剧情部署时发送的 `move`、`attack`、`none`，其余静默丢弃。 |
@@ -159,6 +160,24 @@ type InteractionPreview = {
 顺序和名称同 `interact.choose`，单项也返回。暗面标记默认只提示互动。剧本标明公开时显示互动名和检定，仍然不发结果。按正面确定检定时列出所有不同的属性和难度组合，按属性、难度排序，不指出实际分支。当同一互动有多种可能检定时返回 `undecided: true`，各项只作说明，不让玩家选择。普通多选不发。`result` 只说明已公开的用途。免检时省略 `check`。成功数按骰面合并，扣除检定难度后再加上次保留值和额外修正。`pass`、`p` 是 0 到 1 的概率，`successMean` 是累计成功数的期望，`keeps` 表示未通过时是否保留成功。可选付费和重掷只在 `notes` 提示，无法确定分布时 `odds=null`。
 
 `QueryLanding` 的坐标是当前朝向的底座左上格。普通移动由页面从可达格中选，查询只检查能否停留，不扣移动点，不检查剩余行动数。只按操作席可见的棋子和标记计算，已不能攻击、不能停留或无权操作时两列都为空。`attackTargetIds` 对应站在该处的普通攻击。`effects` 沿用 `effect.activate` 按钮的编号和名称，合并各合法落点能接着攻击的目标。不列没有目标或要先掷骰、由他人决定的能力。正在选择攻击前的放置或移动格时，只在 `attackTargetIds` 返回接下来那次攻击的目标。页面以 `viewOrder` 和当前悬停位置丢弃过期结果。
+
+**花电预计**　`QuerySurgePreview({choiceId: string, surgeIds: string[]})` 只接受当前花电待选的编号和本次准备购买的选项编号。按购买顺序传，能重复的项可重复传。已扣过的项不再传，空数组表示从当前骰卡开始试排。不要传 `finish`。
+
+```ts
+type SurgePreview = {
+  viewOrder: number; ok: boolean;
+  preview: string | null; estimate: Roll["estimate"] | null; possible: boolean;
+  options: {
+    id: string; canSelect: boolean; reason: string | null;
+    preview: string | null; estimate: Roll["estimate"] | null; possible: boolean;
+  }[] | null;
+};
+```
+
+- `ok=true` 时，顶层是花完整组的结果。`preview` 沿用选项上的短句，`estimate` 沿用骰卡小计。`hit` 表示是否命中，`netDamage` 是扣除格挡后的预计伤害，`netSurge` 是余电。
+- `options` 按当前待选的顺序返回每个能力，不含结束。用 `id` 对应按钮。每项独立算在这组最后再加一次的总结果。不能再买时 `canSelect=false`，读 `reason`，预计和短句为 null。
+- `possible=true` 时显示“可能”。只计确定的变化和列出的费用。需要再选、掷骰、额外付费或响应的结果留待实际结算。整组和追加项各自判断。只读查询不花电、不答题、不记战报、不存档、不增加步号或撤销点。
+- 其他席、过期待选、非法组合都回 `ok=false`，短句、小计和选项均为 null。按 `viewOrder`、待选编号和本地排单顺序丢弃旧回包。同一桌面编辑多次时只采用最后一次查询。实际购买仍交 `choice.resolve`，提交时重新校验。
 
 `QueryTargetReason({figureId, action, target:{kind,id}, weaponId?, effectId?, choiceId?, optionId?})` 只按本席已知局面预查，不扣费或推送。用 `attack`、`interact` 或 `effect.activate`，目标种类为 `figure/token/door/region`。武器用当前武器选项的牌编号，未指定时任一可用即成功。能力用按钮编号，待选只查本席本次的选项。页面按 `viewOrder`、棋子、操作和目标丢弃过期回复。
 

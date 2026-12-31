@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
 using Tactable.Server.Table;
 
 namespace Tactable.Server.Tests;
@@ -18,10 +19,12 @@ public sealed partial class AttackPipelineTests
     private static async Task<(string Room, object Attack, TableView Offer)> OfferSurges(
         TactableApp app, TableSession player, TableSession other, CancellationToken token,
         string abilities = NumericSurges, int accuracy = 3, int dodge = 0, string effects = "[]",
-        bool readyCard = false, bool? response = null)
+        bool readyCard = false, bool? response = null, int surges = 2)
     {
         var room = await CreateRoom(app, token, accuracy, dodge, rerolls: 0, customize: package =>
         {
+            SetFaces(package["dice"]!.AsArray().Single(d => (string?)d!["id"] == "strike")!,
+                damage: 3, surge: surges, accuracy);
             var units = package["units"]!.AsArray();
             units.Single(u => (string?)u!["id"] == "p1-unit-1")!["surges"] = JsonNode.Parse(abilities);
             var defender = units.Single(u => (string?)u!["id"] == "p2-unit-1")!;
@@ -102,10 +105,31 @@ public sealed partial class AttackPipelineTests
             Assert.Equal("surge", pending.Action.Choice!.Kind);
             Assert.Null(pending.Action.Choice.NextSurgeIds);
         }
+        // 旧版逐项答的本地测试存档没有每项剩余次数。恢复时从攻击记录计算，不能靠按钮上的字段。
+        await using (var db = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(storage.DataPath, "tactable.db")
+        }.ToString()))
+        {
+            await db.OpenAsync(token);
+            await using var command = db.CreateCommand();
+            command.CommandText = """
+                UPDATE rooms SET snapshot = json_remove(snapshot,
+                    '$.pendingBatch.choice.options[0].surgeUsesLeft',
+                    '$.pendingBatch.choice.options[1].surgeUsesLeft')
+                WHERE id = $id
+                """;
+            command.Parameters.AddWithValue("$id", room);
+            Assert.Equal(1, await command.ExecuteNonQueryAsync(token));
+        }
         await using var restarted = new TactableApp(storage.DataPath);
         await using var restored = new TableSession(restarted, id);
         var resumed = await restored.Connect(room, "红方", token);
         Assert.Equal(pending.Action.Choice.Id, resumed.Action.Choice!.Id);
+        Assert.All(resumed.Action.Choice.Options!, o => Assert.Null(o.SurgeUsesLeft));
+        var planned = await QuerySurges(restored, resumed, token, "1");
+        Assert.Equal(3, planned.Estimate!.NetDamage);
+        Assert.Equal(0, planned.Estimate.NetSurge);
         var done = await restored.Apply(Choose(resumed, "finish"), token);
         Assert.Single(Assert.Single(done.Rolls).Steps!.SurgesSpent);
         await restored.Apply(new { type = "undo" }, token);
@@ -249,6 +273,10 @@ public sealed partial class AttackPipelineTests
               "operations":[{"type":"modifyRoll","roll":"current","field":"dodge","delta":-1}]}]
             """);
         Assert.Equal("surge", view.Action.Choice!.Kind);
+        var planned = await QuerySurges(player, view, token, "0");
+        Assert.True(planned.Possible);
+        Assert.False(planned.Estimate!.Hit);
+        Assert.Equal(0, planned.Estimate.NetDamage);
         Assert.Equal(new[] { "0", "1", "2", "finish" }, view.Action.Choice.Options!.Select(o => o.Id));
     }
 

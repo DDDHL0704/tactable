@@ -442,28 +442,28 @@ internal sealed partial class BoardActions
         if (first == Pass && rest is { Length: > 0 })
             throw new OperationError("结束花电后不能再选能力");
         if (first != Pass)
-        {
-            if (rest is { Length: > 0 })
-            {
-                var offered = choice.Options.Select(option => option.Id).ToHashSet(StringComparer.Ordinal);
-                if (rest.Any(id => id == Pass || !offered.Contains(id)))
-                    throw new OperationError("请只选本次可用的电能力");
-            }
-            var roll = CurrentAttackRoll;
-            var abilities = SurgeAbilities(roll.Target!.Kind == "figure");
-            string[] order = [first, .. rest ?? []];
-            ResolveAttack(roll, abilities, [.. CurrentAttack.Purchases, .. order]);
-
-            // 旧存档的选项可能在没有目标时就已列出。连首项一起复核，整单通过前不付款。
-            if (CurrentAttack.ContentSurges is { Count: > 0 } ids && order.Any(ids.ContainsKey))
-            {
-                var balance = ResolveAttack(roll, abilities, CurrentAttack.Purchases).Surges.Remaining;
-                var available = FindContentSurges(rules, balance);
-                if (order.Any(id => ids.TryGetValue(id, out var source) && !available.ContainsKey(source)))
-                    throw new OperationError("这项电能力已没有合法目标或不能使用，请重新选择");
-            }
-        }
+            ValidateSurgeOrder(rules, choice, [first, .. rest ?? []]);
         board.Attack = CurrentAttack with { NextSurgeIds = rest };
+    }
+
+    // 交单和只读预计共用同一份选项、次数、费用和目标校验。旧待选也要按当前桌面复核。
+    private (AttackResolution Total, Dictionary<string, ActiveEffect> Sources) ValidateSurgeOrder(
+        RuleBatchContext rules, PendingChoice choice, string[] order, bool includeOptions = false)
+    {
+        var offered = choice.Options.Select(option => option.Id).ToHashSet(StringComparer.Ordinal);
+        if (order.Any(id => id == Pass || !offered.Contains(id)))
+            throw new OperationError("请只选本次可用的电能力");
+        var roll = CurrentAttackRoll;
+        var abilities = SurgeAbilities(roll.Target!.Kind == "figure");
+        var total = ResolveAttack(roll, abilities, [.. CurrentAttack.Purchases, .. order]);
+        if (CurrentAttack.ContentSurges is not { Count: > 0 } ids || !includeOptions && !order.Any(ids.ContainsKey))
+            return (total, []);
+
+        var balance = order.Length == 0 ? total.Surges : ResolveAttack(roll, abilities, CurrentAttack.Purchases).Surges;
+        var available = FindContentSurges(rules, balance.Remaining);
+        if (order.Any(id => ids.TryGetValue(id, out var source) && !available.ContainsKey(source)))
+            throw new OperationError("这项电能力已没有合法目标或不能使用，请重新选择");
+        return (total, available);
     }
 
     private void ResolveSurge(RuleBatchContext rules, string option)
