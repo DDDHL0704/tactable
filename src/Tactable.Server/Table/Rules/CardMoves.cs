@@ -21,7 +21,12 @@ internal sealed partial class RuleBatchContext
                 return;
             action = before.FaceUp ? "flipDown" : "flipUp";
         }
-        if (CardChange(Board, from, to, before, after, audience, action) is { } change)
+        if (CardChange(Board, from, to, before, after, audience, action) is not { } change)
+            return;
+        // 自动转交没有公开的续答行，不能把公开的去向挂到仅两席可见的发动摘要上。
+        if (from != to && before.HeroId != after?.HeroId && from?.Visibility == "all" && to?.Visibility == "all" && change.Audience is null)
+            Log("card.move", "转交了1张牌。", changes: [change]);
+        else
             Note(change);
     }
 

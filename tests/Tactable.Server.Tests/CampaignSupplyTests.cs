@@ -109,6 +109,7 @@ public sealed class CampaignSupplyTests
         var hero = Hero(start, "scout");
         string[] Order() => game.SavedBoard().Zones.Single(zone => zone.Id == "supply-deck").Cards.Select(c => c.Id).ToArray();
         var original = Order();
+        Assert.Equal(keep < 0 ? 1 : 4, original.Length);
         TableView waiting;
         var active = await game.Activate(start);
         if (direct)
@@ -151,7 +152,7 @@ public sealed class CampaignSupplyTests
         Assert.Equal(direct ? 0 : 1, game.SavedBoard().ClaimedSupplyCrates);
         var officer = await game.Officer.View(view => view.Seq == result.Seq && view.Action.Choice is null, token);
         Assert.Contains(card, HeroZone(officer).Cards);
-        AssertHiddenDeck(officer, original.Length - 1);
+        AssertHiddenDeck(officer, 3);
         var finished = Assert.Single(game.Store.LoadActive()).View(Guid.Empty, []);
         foreach (var view in new[] { result, officer, finished })
         {
@@ -241,6 +242,38 @@ public sealed class CampaignSupplyTests
         Assert.NotEqual(before[0], after[0]);
         for (var i = 1; i < before.Length; i++)
             Assert.Equal(before[i], after[i]);
+    }
+
+    [Fact]
+    public async Task AutomaticSupplyTransferHasAPublicDetailWithoutTheActivationText()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open(customize: package => package["effects"] = JsonNode.Parse("""
+            [{"id":"transfer","nameZh":"递交工具","schemaVersion":1,"source":{"kind":"card","ref":"field-kit"},
+              "mode":"activated","visibility":"owner","timing":["effect.activate"],
+              "operations":[{"type":"card.move","card":"source.card",
+                "destinationHero":{"kind":"adjacent","objectKind":"hero","relation":"ally"}}]}]
+            """));
+        await game.Activate(start);
+        var held = await game.Hero.Apply(new
+        {
+            type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = Hero(start, "scout").Id
+        }, token);
+        var offer = Assert.Single(held.Action.Available, a => a.Type == "effect.activate" && a.Label == "递交工具");
+        var result = await game.Hero.Apply(new { type = "effect.activate", effectId = offer.Id }, token);
+        Assert.Null(result.Action.Choice);
+        var room = Assert.Single(game.Store.LoadActive());
+        var spectator = room.View(Guid.Empty, []);
+        Assert.DoesNotContain(spectator.Log, line => line.Text.Contains("递交工具"));
+        foreach (var view in new[] { result, room.View(Guid.Parse(game.Officer.PlayerId), []), spectator })
+        {
+            var move = Assert.Single(view.Log.SelectMany(l => l.Changes ?? []),
+                c => c.Kind == "cardMove" && c.FromZoneId == "p2-hero-scout");
+            Assert.Equal("p2-hero-hero-2", move.ToZoneId);
+            Assert.Equal("field-kit", move.CardId);
+        }
     }
 
     [Theory]
