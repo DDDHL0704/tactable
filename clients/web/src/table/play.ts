@@ -1,4 +1,4 @@
-// 新的演法（?motion=on）：相邻两份桌面之间战报新添了哪些，按发生的先后排成一条时间线，一份推送最多演 1.2 秒。
+// 新的演法（?motion=on）：相邻两份桌面之间战报新添了哪些，按发生的先后排成一条时间线，一份推送最多演 1.2 秒，打完一次攻击的 1.7 秒。
 // 只看服务器推来的战报和骰卡，不推算规则。
 
 import type { LogChange, LogEntry, Movement, Roll, TableView } from "../api/types";
@@ -7,6 +7,8 @@ import { onMap } from "./playMap";
 
 /** 一份推送最多演这么久（毫秒）；停下来等人决定的时间另算。 */
 export const PLAY_MAX = 1200;
+/** 里面有打完的攻击或检定时放宽：抗电、格挡、结论一拍一拍来，看得清谁抵了谁。 */
+const BATTLE_MAX = 1700;
 /** 沿路走：每格这么久，再远也在 WALK_MAX 里走完。直接放置只在终点淡入。 */
 const WALK_STEP = 130;
 export const WALK_MAX = 650;
@@ -15,7 +17,7 @@ const PUT_MS = 160;
 export const THROW_MS = 420;
 export const AGAIN_MS = 280;
 /** 骰子落定后，距离、抵掉的电、挡掉的伤害、减血依次隔这么久。 */
-export const BEAT_MS = 120;
+export const BEAT_MS = 260;
 /** 换轮那一道亮出来要这么久，之后它自己淡掉，不挡后面的。 */
 const ROUND_MS = 500;
 /** 一项变化演多久。 */
@@ -150,7 +152,7 @@ export function cuesOf(lines: LogEntry[], thrown: Thrown[], prev: TableView, end
     }
     walk(end);
   }
-  const k = Math.min(1, PLAY_MAX / Math.max(1, at));
+  const k = Math.min(1, (ended.size ? BATTLE_MAX : PLAY_MAX) / Math.max(1, at));
   return k < 1 ? cues.map((c) => ({ ...c, at: Math.round(c.at * k), ms: Math.round(c.ms * k) })) : cues;
 }
 

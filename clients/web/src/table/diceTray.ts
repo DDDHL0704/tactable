@@ -76,6 +76,10 @@ function faceUp(k: number, twist: number) {
   return new THREE.Quaternion().setFromAxisAngle(UP, Math.atan2(top.x, -top.z) + twist).multiply(q);
 }
 
+/** faded 是结果被拿掉的骰子，半透明。 */
+const paint = (map: THREE.Texture, faded: boolean) =>
+  new THREE.MeshPhysicalMaterial({ map, roughness: 0.32, clearcoat: 0.6, clearcoatRoughness: 0.25, transparent: faded, opacity: faded ? 0.28 : 1 });
+
 type Thrown = { mesh: THREE.Mesh; end: THREE.Vector3; rest: THREE.Quaternion; from: THREE.Vector3; axis: THREE.Vector3; spin: number; land: number };
 
 class DiceTray {
@@ -86,6 +90,19 @@ class DiceTray {
   private shape = new RoundedBoxGeometry(EDGE, EDGE, EDGE, 5, 0.17);
   private dice: Thrown[] = [];
   private frame = 0;
+  /** 编译好的着色器跟着材质走，材质全扔了就要重编；这两份一直留着。 */
+  private kept: THREE.Mesh[] = [];
+
+  /** 开桌后先把骰面画好、着色器编译好，一种骰子歇一下。等到第一次掷骰才做的话，面板打开那一下会卡三分之一秒。 */
+  async warm(defs: DieDef[]) {
+    if (this.kept.length || !defs.length) return;
+    this.kept = [false, true].map((faded) => new THREE.Mesh(this.shape, paint(faceTexture(defs[0].color, defs[0].faces[0]), faded)));
+    for (const m of this.kept) await this.renderer.compileAsync(m, this.camera, this.scene);
+    for (const d of defs) {
+      for (const f of d.faces) this.renderer.initTexture(faceTexture(d.color, f));
+      await new Promise((k) => setTimeout(k, 40));
+    }
+  }
 
   constructor() {
     const { renderer, scene, camera } = this;
@@ -135,10 +152,7 @@ class DiceTray {
       const faces = d.def?.faces ?? [];
       // 朝上的放在第一面，其余五面照骰子的别的面依次贴。
       const others = faces.filter((_, n) => n !== d.face);
-      const material = Array.from({ length: 6 }, (_, k) => new THREE.MeshPhysicalMaterial({
-        map: faceTexture(d.def?.color ?? "#777777", k === 0 ? faces[d.face] : (others[(k - 1) % Math.max(1, others.length)] ?? faces[d.face])),
-        roughness: 0.32, clearcoat: 0.6, clearcoatRoughness: 0.25, transparent: d.faded, opacity: d.faded ? 0.28 : 1,
-      }));
+      const material = Array.from({ length: 6 }, (_, k) => paint(faceTexture(d.def?.color ?? "#777777", k === 0 ? faces[d.face] : (others[(k - 1) % Math.max(1, others.length)] ?? faces[d.face])), d.faded));
       const mesh = new THREE.Mesh(this.shape, material);
       mesh.castShadow = !d.faded;
       mesh.scale.setScalar(size);

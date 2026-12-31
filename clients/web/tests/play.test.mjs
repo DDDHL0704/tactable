@@ -128,7 +128,7 @@ test("开枪从开火的指向目标闪一道；面板里演过的那一下伤�
   const m = played(lines, { ...hurt, rolls: [...base.rolls, roll] });
   assert.deepEqual(m.marks.map((x) => x.text), [""]);
   // 面板里落骰、抗电、格挡、结论一拍一拍出，地图上的血条等到结论那一刻才变。
-  assert.deepEqual(m.held.map((h) => [h.until, h.figure.id, h.figure.damage]), [[780, b.id, b.damage]]);
+  assert.deepEqual(m.held.map((h) => [h.until, h.figure.id, h.figure.damage]), [[1200, b.id, b.damage]]);
   assert.deepEqual(m.lights.find((l) => l.line).line, [[a.x + a.w / 2, a.y + a.h / 2], [b.x + b.w / 2, b.y + b.h / 2]]);
   const before = { ...base, rolls: [...base.rolls, { ...roll, applied: false }] };
   const again = played([line(base.seq + 1, "重掷", { rollId: "shot", order: 1 })], { rolls: [...base.rolls, { ...roll, applied: false, dice: [{ ...die, rerolled: true, rerollCount: 1 }] }] }, before);
