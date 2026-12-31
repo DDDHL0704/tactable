@@ -170,6 +170,43 @@ public sealed class RuleFoundationTests(TactableApp app) : IClassFixture<Tactabl
     }
 
     [Fact]
+    public async Task RestartKeepsOldArrayAndAllFiftyCompressedUndoPoints()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var playerId = Guid.NewGuid().ToString();
+        string roomId, trackerId;
+        await using (var original = new TactableApp(storage.DataPath))
+        {
+            using var http = original.CreateClient();
+            roomId = await TableSession.Create(http, token);
+            await using var player = new TableSession(original, playerId);
+            await player.Join(roomId, "守卫", "p1", token);
+            var view = await player.Apply(new { type = "tracker.create", name = "货物", value = 0 }, token);
+            trackerId = Assert.Single(view.Trackers, tracker => tracker.Name == "货物").Id;
+        }
+
+        await using (var resumed = new TactableApp(storage.DataPath))
+        {
+            Assert.Single(Assert.Single(resumed.Services.GetRequiredService<RoomStore>().LoadActive()).UndoSnapshots);
+            await using var player = new TableSession(resumed, playerId);
+            await player.Connect(roomId, "守卫", token);
+            for (var i = 0; i < 50; i++)
+                await player.Apply(new { type = "tracker.adjust", trackerId, delta = 1 }, token);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        var saved = Assert.Single(restarted.Services.GetRequiredService<RoomStore>().LoadActive());
+        Assert.Equal(Enumerable.Range(0, 50),
+            saved.UndoSnapshots.Select(step => step.Board.Trackers.Single(t => t.Id == trackerId).Value));
+        await using var rejoined = new TableSession(restarted, playerId);
+        await rejoined.Connect(roomId, "守卫", token);
+        var undone = await rejoined.Apply(new { type = "undo" }, token);
+        Assert.Equal(49, undone.Trackers.Single(t => t.Id == trackerId).Value);
+    }
+
+    [Fact]
     public async Task LegacyRoomSnapshotLoadsWithFoundationDefaults()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));

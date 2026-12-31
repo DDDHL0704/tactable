@@ -1,6 +1,8 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Tactable.Server.Storage;
 using Tactable.Server.Campaigns;
@@ -13,8 +15,38 @@ namespace Tactable.Server.Table;
 
 internal sealed class RoomStore(Database database, PackageStore packages, RuleHooks hooks)
 {
+    // 相邻撤销点的棋盘大部分相同。只在存库时一起压缩，当前局面仍可用 SQLite 直接查。
+    private sealed class UndoHistoryConverter : JsonConverter<List<UndoSnapshot>>
+    {
+        public override List<UndoSnapshot> Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+        {
+            if (reader.TokenType == JsonTokenType.StartArray)
+                return [.. JsonSerializer.Deserialize<UndoSnapshot[]>(ref reader, options)!];
+
+            using var buffer = new MemoryStream(reader.GetBytesFromBase64());
+            using var history = new BrotliStream(buffer, CompressionMode.Decompress);
+            return [.. JsonSerializer.Deserialize<UndoSnapshot[]>(history, options)!];
+        }
+
+        public override void Write(Utf8JsonWriter writer, List<UndoSnapshot> value, JsonSerializerOptions options)
+        {
+            // 没有重复棋盘时沿用旧数组。按数组序列化，避免递归进入此转换器。
+            if (value.Count < 2)
+            {
+                JsonSerializer.Serialize(writer, value.ToArray(), options);
+                return;
+            }
+
+            using var buffer = new MemoryStream();
+            using (var history = new BrotliStream(buffer, new BrotliCompressionOptions { Quality = 2 }, leaveOpen: true))
+                JsonSerializer.Serialize(history, value.ToArray(), options);
+            writer.WriteBase64StringValue(buffer.GetBuffer().AsSpan(0, (int)buffer.Length));
+        }
+    }
+
     private static readonly JsonSerializerOptions SnapshotJson = new(Database.Json)
     {
+        Converters = { new UndoHistoryConverter() },
         // 只写入库内 JSON，不嵌入网页。撤销历史里的中文直接存 UTF-8。
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         TypeInfoResolver = new DefaultJsonTypeInfoResolver
@@ -45,7 +77,26 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
         return package;
     }
 
-    public List<RoomState> LoadActive() => LoadRooms(null);
+    public List<RoomState> LoadActive()
+    {
+        var rooms = LoadRooms(null);
+        var ids = rooms.Where(r => r.MissionId is not null && r.CampaignTaskStatus == RoomState.ActiveTask)
+            .Select(r => r.CampaignId!).ToArray();
+        if (ids.Length == 0)
+            return rooms;
+
+        // 一次查本批活动房的轻量索引。只修内存，随正常存房落盘，不推进步骤或存档版本。
+        using var connection = database.Open();
+        var stories = CampaignStore.ReadIndex(connection, activeIds: ids).ToDictionary(item => item.Id);
+        for (var i = 0; i < rooms.Count; i++)
+        {
+            var room = rooms[i];
+            if (room.CampaignId is { } id && stories.GetValueOrDefault(id) is { Players: { } players } story
+                && story.ActiveRoomId == room.RoomId)
+                rooms[i] = room.WithOwners(players);
+        }
+        return rooms;
+    }
 
     public RoomState? LoadSettled(string id) => LoadRooms(id).SingleOrDefault();
 
@@ -71,6 +122,8 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
         {
             var snapshot = JsonSerializer.Deserialize<RoomState>(reader.GetString(0), SnapshotJson)!;
             var package = ReadPackage(reader.GetFieldValue<byte[]>(1));
+            if (snapshot.UndoRequest is { Seq: 0 } request && snapshot.UndoSnapshots.LastOrDefault() is { } last)
+                snapshot = snapshot with { UndoRequest = request with { Steps = 1, Seq = last.Seq } };
             BoardActions.RepairLegacyWithdrawals(snapshot.Board);
             if (snapshot.Mode == "campaign")
             {
@@ -181,7 +234,7 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
         return room with { Board = board, CampaignVersion = campaign.Version, PendingBatch = batch.Choice is null ? null : batch };
     }
 
-    public RoomState Save(RoomState state, string? operation = null, long? undoneSeq = null,
+    public RoomState Save(RoomState state, string? operation = null, IReadOnlyList<OwnedCard>? restoredAgendas = null,
         CampaignSettlement? settlement = null, (string Seat, Guid Player)? binding = null,
         IReadOnlyList<StoryLog>? storyActions = null, AgendaChange? agenda = null,
         BoardState? previousBoard = null, bool refreshRewards = false)
@@ -192,7 +245,7 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
         if (binding is { } bind)
             state = state with { CampaignVersion = CampaignStore.BindSeat(transaction, state, bind.Seat, bind.Player) };
         if (previousBoard is not null)
-            state = CampaignStore.SyncCardEffects(transaction, state, previousBoard.AgendaEffects, previousBoard.CampaignCreditPayments);
+            state = CampaignStore.SyncCardEffects(transaction, state, previousBoard.AgendaEffects, previousBoard.CampaignCreditPayments, restoredAgendas);
         if (settlement is not null)
         {
             (state, var settlementLogs) = CampaignStore.Complete(transaction, state, settlement, hooks);
@@ -215,8 +268,8 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
             var entry = state.Log.First(item => item.Seq == state.Seq);
             command.Parameters.Clear();
             command.CommandText = """
-                INSERT INTO room_operations (room_id, seq, at, seat, type, text, undone_seq)
-                VALUES ($id, $seq, $at, $seat, $type, $text, $undone)
+                INSERT INTO room_operations (room_id, seq, at, seat, type, text, undone_seq, undone_to_seq)
+                VALUES ($id, $seq, $at, $seat, $type, $text, $undone, $to)
                 """;
             command.Parameters.AddWithValue("$id", state.RoomId);
             command.Parameters.AddWithValue("$seq", entry.Seq);
@@ -224,7 +277,8 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
             command.Parameters.AddWithValue("$seat", entry.Seat!);
             command.Parameters.AddWithValue("$type", operation);
             command.Parameters.AddWithValue("$text", entry.Text);
-            command.Parameters.AddWithValue("$undone", (object?)undoneSeq ?? DBNull.Value);
+            command.Parameters.AddWithValue("$undone", (object?)entry.UndoneSeq ?? DBNull.Value);
+            command.Parameters.AddWithValue("$to", (object?)entry.UndoneToSeq ?? DBNull.Value);
             command.ExecuteNonQuery();
         }
 

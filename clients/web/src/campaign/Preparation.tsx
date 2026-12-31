@@ -526,6 +526,9 @@ export function PrepRound(props: {
   }
 }
 
+/** 直接列手里的牌只有两种问法：用哪张，总能跳过；议程超过上限要弃哪张，没有跳过，点下去牌就没了。 */
+export const ownedVerb = (options: { id: string }[]) => (options.some((o) => o.id === "skip") ? "使用" : "弃掉");
+
 /**
  * 整备牌待选（#333）：服务器给什么选项就摆什么。指着一张牌的选项（用哪张整备牌、放回哪张议程、换哪张支线、加哪张物品）
  * 摆成牌，别的（支付、选牌堆、完成、跳过、取消）摆成一排按钮，跳过和取消用淡一档的样子。选项 ID 的写法见契约第 12 节：
@@ -547,7 +550,8 @@ export function EffectChoice(props: {
   const { look, layer } = useCardLook(you);
   const cardOf = (id: string) =>
     id.startsWith("keep:") ? id.slice(5) : id.startsWith("card:") ? id.slice(5) : owned.find((o) => o.id === id)?.cardDefId;
-  const verb = (id: string) => (id.startsWith("keep:") ? "放回" : id.startsWith("card:") ? "选这张" : "使用");
+  const own = ownedVerb(effect.options);
+  const verb = (id: string) => (id.startsWith("keep:") ? "放回" : id.startsWith("card:") ? "选这张" : own);
   const tiles = effect.options.flatMap((o) => {
     const cardDefId = cardOf(o.id);
     if (cardDefId) {

@@ -394,18 +394,18 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         {
             "reveal" => campaign.OwnedCards.Select(card => card.Id == change.Card.Id ? card with { Visibility = "all" } : card).ToArray(),
             "discard" => campaign.OwnedCards.Where(card => card.Id != change.Card.Id).ToArray(),
-            _ => campaign.OwnedCards.Any(card => card.Id == change.Card.Id)
-                ? campaign.OwnedCards : [.. campaign.OwnedCards, change.Card]
+            _ => throw PreparationRules.Conflict("不支持的议程操作")
         };
         return Save(transaction, campaign with { OwnedCards = owned, UpdatedAt = room.UpdatedAt }).Version;
     }
 
     public static RoomState SyncCardEffects(SqliteTransaction transaction, RoomState room,
-        IReadOnlyList<AgendaEffectChange> before, IReadOnlyList<int> previousCreditPayments)
+        IReadOnlyList<AgendaEffectChange> before, IReadOnlyList<int> previousCreditPayments,
+        IReadOnlyList<OwnedCard>? restoredAgendas = null)
     {
         var after = room.Board.AgendaEffects;
         var creditPayments = room.Board.CampaignCreditPayments;
-        if (before.Count == after.Count && previousCreditPayments.Count == creditPayments.Count)
+        if (before.Count == after.Count && previousCreditPayments.Count == creditPayments.Count && restoredAgendas is not { Count: > 0 })
             return room;
 
         var campaign = Read(transaction.Connection!, room.CampaignId!, transaction);
@@ -413,6 +413,10 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             throw PreparationRules.Conflict("战役存档的活跃房间已变更");
 
         var owned = campaign.OwnedCards.ToList();
+        // 一段里可能先抽到议程再手动移除。先归还所有手动移除的牌，再逆推抽牌和费用。
+        foreach (var card in restoredAgendas ?? [])
+            if (owned.All(item => item.Id != card.Id))
+                owned.Add(card);
         var story = campaign.Story!;
         var sides = campaign.Sides;
         var undoPayments = creditPayments.Count < previousCreditPayments.Count;
@@ -710,7 +714,8 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         return campaign;
     }
 
-    private static List<CampaignIndex> ReadIndex(SqliteConnection connection, string? id = null)
+    internal static List<CampaignIndex> ReadIndex(SqliteConnection connection, string? id = null,
+        string[]? activeIds = null)
     {
         var rows = new List<(string Id, CampaignIndex? Index)>();
         using (var command = connection.CreateCommand())
@@ -720,10 +725,13 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
                 SELECT campaigns.id, campaign_index.document
                 FROM campaigns LEFT JOIN campaign_index
                     ON campaign_index.id = campaigns.id AND campaign_index.updated_at = campaigns.updated_at
-                {(id is null ? "" : "WHERE campaigns.id = $id")}
+                {(activeIds is not null ? "WHERE campaigns.id IN (SELECT value FROM json_each($ids))"
+                    : id is null ? "" : "WHERE campaigns.id = $id")}
                 ORDER BY campaigns.updated_at DESC, campaigns.id
                 """;
-            if (id is not null)
+            if (activeIds is not null)
+                command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(activeIds));
+            else if (id is not null)
                 command.Parameters.AddWithValue("$id", id);
             using var reader = command.ExecuteReader();
             while (reader.Read())

@@ -208,6 +208,20 @@ public sealed class CampaignTests
     }
 
     [Fact]
+    public void LegacyStoryIndexOmitsUnknownProgress()
+    {
+        var player = Guid.NewGuid();
+        var legacy = new Campaigns.CampaignIndex("save", "行动", "demo", null, DateTimeOffset.UtcNow, 1)
+        {
+            Players = new() { ["p2"] = player }, StorybookId = "depot", MissionId = "first", PreparationSeat = "p1"
+        };
+        var summary = System.Text.Json.JsonSerializer.SerializeToNode(legacy.Summary(player), Database.Json)!.AsObject();
+        Assert.Equal("opponent", (string?)summary["preparationTurn"]);
+        foreach (var key in new[] { "settledCount", "lastWinner", "lastSettledMissionId", "phase", "nextAction" })
+            Assert.False(summary.ContainsKey(key));
+    }
+
+    [Fact]
     public async Task ListReadsTheIndexAndRefillsItForOlderSaves()
     {
         await using var app = new TactableApp();
