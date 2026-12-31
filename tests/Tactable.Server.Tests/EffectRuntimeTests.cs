@@ -7267,6 +7267,39 @@ public sealed class EffectRuntimeTests
         Assert.Equal(matches ? 1 : 0, roll.Modifiers.Damage);
     }
 
+    [Theory]
+    [InlineData("结算【校准】效果。", true)]
+    [InlineData("结算【校准】", true)]
+    [InlineData("结算「校准」", true)]
+    [InlineData("本次攻击后不能移动", false)]
+    public async Task RollEffectLeadsWithTheActualModifierOnlyForGenericText(string log, bool promote)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("aim", "unit", Unit, RuleTiming.AttackDeclare,
+                """{"type":"modifyRoll","field":"accuracy","roll":"current","delta":2}""",
+                """{"type":"modifyRoll","field":"damage","roll":"current","delta":1}""")
+                with { NameZh = "校准", LogZh = log }
+        ]);
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var attacker = await Place(red, "p1", 1, 1, token);
+        var defender = await Place(red, "p2", 2, 1, token);
+        await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+        var view = await red.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = defender.FigureIds[0] }
+        }, token);
+
+        var row = Assert.Single(view.Log, item => item.Text.Contains("本次攻击的距离 + 2"));
+        var details = "本次攻击的距离 + 2。本次攻击的伤害 + 1。";
+        Assert.Equal((promote ? "" : log + "。") + details, row.Text.Split("生效，").Last());
+    }
+
     [Fact]
     public async Task AttackEffectsRunMissionThenAttackerThenDefenderBeforeRolling()
     {
