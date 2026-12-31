@@ -95,6 +95,8 @@ internal sealed partial class RoomService(
             return false;
         store.Archive(room with { UpdatedAt = DateTimeOffset.UtcNow }, player);
         rooms.Remove(id);
+        foreach (var seat in room.Seats.Keys)
+            watching.Remove((id, seat));
         // 连接仍可能加入别的房间，保留它的推送队列到下次进房或断开。
         var notice = new { room.RoomId };
         foreach (var client in clients.Values)
@@ -140,6 +142,9 @@ internal sealed partial class RoomService(
         var connectionId = caller.ConnectionId;
         clients.TryGetValue(connectionId, out var previous);
         var push = previous?.Push ?? new RoomPush(caller, hub.Clients.Client(connectionId), logger);
+        if (previous is not null && rooms.TryGetValue(previous.RoomId, out var prior))
+            ClearWatching(prior, prior.SeatOf(previous.PlayerId), connectionId);
+        ClearWatching(room, seat);
         clients[connectionId] = new(roomId, player, nickname, push);
         if (previous is not null && previous.RoomId != roomId && rooms.TryGetValue(previous.RoomId, out var oldRoom))
         {
@@ -148,6 +153,7 @@ internal sealed partial class RoomService(
 
         Log(room, seat, "room.join");
         room = Broadcast(room, connectionId);
+        SendCurrentWatching(room, seat, push);
         return (push.Stamp(View(room, player, Connected(roomId))), push.Pending);
     }
 
@@ -202,8 +208,12 @@ internal sealed partial class RoomService(
             return new TableResult(false, exception.Message);
         }
 
+        ClearWatching(room, current);
         Log(room, requestedSeat ?? current, requestedSeat is null ? "seat.leave" : "seat.take");
         Broadcast(room);
+        if (requestedSeat is not null)
+            foreach (var receiver in clients.Values.Where(c => c.RoomId == room.RoomId && c.PlayerId == client.PlayerId))
+                SendCurrentWatching(room, requestedSeat, receiver.Push);
         return new TableResult(true);
     });
 
@@ -211,6 +221,7 @@ internal sealed partial class RoomService(
     {
         if (clients.Remove(connectionId, out var client) && rooms.TryGetValue(client.RoomId, out var room))
         {
+            ClearWatching(room, room.SeatOf(client.PlayerId), connectionId);
             Log(room, room.SeatOf(client.PlayerId), "room.disconnect");
             Broadcast(room);
         }
