@@ -729,7 +729,13 @@ internal static class ActionEngine
                 };
                 EnqueueActivation(rules, RuleTiming.ActivationEnd, active, hasAttacked);
                 if (!board.ActionState.EndRemaining)
-                    rules.Log("activation.figure.end", "当前棋子的激活结束");
+                {
+                    var name = StoryVisibility.CanSeeFigure(board, figureId, null)
+                        && board.Figures.Find(f => f.Id == figureId) is { } ended
+                        ? GroupDisplay.InSentence(rules.Room, board, ended) : null;
+                    rules.Log("activation.figure.end", "当前棋子的激活结束",
+                        summary: name is null ? null : $"{name}结束激活");
+                }
                 return;
             }
 
@@ -932,12 +938,15 @@ internal static class ActionEngine
             && zone.Cards.Any(card => card.DefId == definitionId && !card.Disabled && card.FaceUp
                 && card.SecretOwner is null && !board.Interaction.ExhaustedCardIds.Contains(card.Id)));
 
-    public static string GrantMovement(RoomState room, BoardState board, string seat)
+    public static string GrantMovement(RoomState room, BoardState board, string seat, RuleBatchContext? rules = null)
     {
         var figure = RequireFigure(board, seat);
         var speed = Speed(room, board, figure);
+        var name = GroupDisplay.InSentence(room, board, figure);
+        if (rules is not null)
+            rules.MovementSummary = BattleReport.Points(name, board.ActionState.MovementPoints, speed, false);
         board.ActionState = board.ActionState with { MovementPoints = board.ActionState.MovementPoints + speed };
-        return $"{GroupDisplay.InSentence(room, board, figure)}获得 {speed} 点移动";
+        return $"{name}获得 {speed} 点移动";
     }
 
     public static string BuyMovement(RuleBatchContext rules, string seat, int count = 1)
@@ -953,7 +962,9 @@ internal static class ActionEngine
             figure = FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Pay, 1);
             board.ActionState = state with { MovementPoints = state.MovementPoints + 1, StrainMoveUses = state.StrainMoveUses + 1 };
         }
-        return $"{GroupDisplay.InSentence(rules.Room, board, figure)}支付 {count} 点疲劳，获得 {count} 点移动";
+        var name = GroupDisplay.InSentence(rules.Room, board, figure);
+        rules.MovementSummary = BattleReport.BuyPoints(name, count, board.ActionState.MovementPoints);
+        return $"{name}支付 {count} 点疲劳，获得 {count} 点移动";
     }
 
     internal static bool StoppedByPush(BoardState board, FigureView figure) =>

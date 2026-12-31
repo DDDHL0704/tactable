@@ -716,11 +716,16 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     private bool OnlyModifiers => Definition.Operations.All(step => step.Type is "modifyRoll" or "pierce");
 
     private bool GenericLog(string? text) => BattleReport.Generic(text, Definition.NameZh)
-        || BattleReport.Generic(text, Source.AbilityName) || BattleReport.Generic(text, Source.Label);
+        || BattleReport.Generic(text, Source.AbilityName) || BattleReport.Generic(text, Source.Label)
+        || Definition.Operations is [{ Type: "grantMobile" }] && text is "此组单位拥有机动" or "此单位拥有机动";
+
+    // 选一个目标再移动仍只有一个结果。没有走或该席看不到路线时保留原文。
+    private bool SingleResult => Definition.Operations.Length == 1
+        || Definition.Operations is [{ Type: "choose" }, { Type: "extraMovement" }];
 
     private int? ResultOrder(string? summary)
     {
-        if (summary is null || Definition.Operations.Length != 1 || !GenericLog(Definition.LogZh?.Trim().TrimEnd('。', '.')))
+        if (summary is null || !SingleResult || !GenericLog(Definition.LogZh?.Trim().TrimEnd('。', '.')))
             return null;
         return state.ResultOrder ??= rules.NextOrder();
     }
@@ -753,7 +758,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         // 只有每项都实际记下修正，才用合并短句替代占位。忽略减值等例外仍展示原说明。
         var complete = OnlyModifiers
             ? state.Details.Count == Definition.Operations.Length && state.Details.All(detail => detail.StartsWith("本次", StringComparison.Ordinal))
-            : Definition.Operations.Length == 1;
+            : SingleResult || Definition.Operations is [{ Type: "modifyStat" }, { Type: "extraActivation" }];
         var brief = (generic || SingleReadiness || state.UseActualThreat) && complete ? completionSummary : null;
         if (generic && state.Details.Count == 0 && state.ResultOrder.HasValue)
             brief = "";

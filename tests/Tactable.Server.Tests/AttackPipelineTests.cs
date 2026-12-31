@@ -5241,6 +5241,12 @@ public sealed class AttackPipelineTests
             Assert.All(changes, c => Assert.Null(c.Audience));
             var others = Assert.Single(view.Rolls).Steps!.Others;
             Assert.Equal(covered && view.You == "p2" ? 3 : 4, others.Length);
+            var attack = view.Log.Where(row => row.Seq == settled.Seq).ToList();
+            var hit = attack.FindIndex(row => row.Kind == "attack.result");
+            Assert.True(hit > 0);
+            Assert.Equal("attack.primary", attack[hit - 1].Kind);
+            Assert.Equal(attack[hit].RollId, attack[hit - 1].RollId);
+            Assert.True(attack.FindIndex(row => row.Summary?.Contains("受2爆炸伤害") == true) > hit);
             Assert.Contains(others, o => o.FigureId == attacker.Id);
             Assert.Equal(attackToken, others.Any(o => o.FigureId == defender.Id));
             Assert.Contains(others, o => o.FigureId is null && o.Label == barrier.Label);

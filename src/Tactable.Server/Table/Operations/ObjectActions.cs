@@ -225,7 +225,8 @@ internal sealed partial class BoardActions
         rules.Log("attack.damage", $"{label} 受到 {damage} 点{DamageLabel(source)}伤害", audience,
             kind: primaryAttackId is null ? null : "attack.primary", rollId: primaryAttackId,
             summary: token is null || CanReportLife(token, audience)
-                ? label + BattleReport.Damage(health - previous, damage) : null,
+                ? label + BattleReport.Damage(health - previous, damage,
+                source == "attack" ? null : DamageLabel(source)) : null,
             changes: actual > 0 ? [new("damage", TokenId: token?.Id, DoorId: door?.Id, Amount: actual,
                 SourceFigureId: sourceFigureId)] : null);
         NoteObjectDamage(target, token, label, damage, SecondaryReason(source), audience, attackId);

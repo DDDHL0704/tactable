@@ -3101,6 +3101,8 @@ public sealed partial class EffectRuntimeTests
         Assert.Equal(redGroup.FigureIds[0], complete.Activation!.FigureId);
         Assert.Equal(0, complete.Action.MovementPoints);
         Assert.Equal(move ? 3 : 2, complete.Figures.Single(figure => figure.Id == blueId).X);
+        Assert.Equal(move, complete.Log.Any(line => line.Movement is not null
+            && line.Summary?.Contains("花1移动点") == true));
         Assert.Equal(1, complete.Trackers.Single(tracker => tracker.Id == "vp-p2").Value);
 
         var undone = await red.Apply(new { type = "undo" }, token);

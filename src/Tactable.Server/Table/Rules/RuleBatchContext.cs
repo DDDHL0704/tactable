@@ -412,6 +412,9 @@ internal sealed partial class RuleBatchContext
         OperationOrder = order ?? NextOrder();
     }
 
+    // 用支付当时的点数。后续响应或自动结束激活会改变余额。
+    internal string? MovementSummary { get; set; }
+
     // 部署可以直接返回操作文本，也可以在选完落点后单列明细。只关联本次返回的文本实例。
     private (string Text, string Summary)? placement;
 

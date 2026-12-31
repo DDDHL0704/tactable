@@ -879,6 +879,9 @@ internal sealed partial class EffectExecution
         }
         var recipient = Board.Groups[to];
         Board.Groups[to] = recipient.WithActivations(checked(recipient.ActivationTokens + 1), recipient.ActivationsUsed);
+        if (ArgText("action") == "grant" && FigureDamage.Audience(Board, figure.Id) is null)
+            completionSummary = BattleReport.Resource(GroupDisplay.InSentence(rules.Room, Board, figure) + "激活标记",
+                recipient.ActivationTokens, Board.Groups[to].ActivationTokens);
         state.Changed = true;
     }
 

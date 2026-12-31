@@ -25,7 +25,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         "activation.end" => EndActivation(),
         "activation.pass" => PassActivation(),
         "activation.passTurn" => SetActivationTurn(),
-        "action.move" => ActionEngine.GrantMovement(room, board, seat),
+        "action.move" => ActionEngine.GrantMovement(room, board, seat, rules),
         "action.strainMove" when rules is not null => ActionEngine.BuyMovement(rules, seat),
         "status.deploy" => DeployInStatus(reinforce: false),
         "status.deployDone" => seat == "p1" && rules?.Story is { } story
@@ -250,6 +250,8 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
                 board.ActionState = board.ActionState with { MovementPoints = board.ActionState.MovementPoints - cost };
                 board.Figures[index] = figure with { X = x, Y = y, W = end.W, H = end.H };
             }
+            if (rules?.OperationMovement is { } walk)
+                rules.MovementSummary = BattleReport.Walk(label, walk);
             return $"移动 {label}{LogLocation.Route(start.Cell, end.Cell)}，花费 {cost} 点移动{rules?.OperationMovement?.ExtraText()}";
         }
 

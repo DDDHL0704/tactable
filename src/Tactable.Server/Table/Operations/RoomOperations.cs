@@ -206,7 +206,7 @@ internal sealed partial class RoomService
                     movement = rules.OperationMovement;
                     order = rules.OperationOrder;
                     changes = rules.TakeChanges();
-                    summary = rules.CorrectionSummary ?? rules.PlacementSummary(text);
+                    summary = rules.CorrectionSummary ?? rules.MovementSummary ?? rules.PlacementSummary(text);
                     completedSupplies = rules.CompletedSupplies;
                 }
             }
@@ -215,7 +215,7 @@ internal sealed partial class RoomService
             var recorded = RecordOperation(room.WithBoard(board) with { PendingBatch = pending }, seat,
                 text, undoneSeq ?? replaced?.Seq, storyActions, audience, batchId, movement: movement,
                 kind: replaced is null ? kind : "activation.reselect", changes: changes, order: order,
-                summary: summary, undoneToSeq: undoneToSeq);
+                summary: summary, undoneToSeq: undoneToSeq, operation: type);
             RuleBatchContext.CompleteReveals(recorded.Log, batchId, reveals);
             var snapshots = room.UndoSnapshots.ToList();
             if (undoCount > 0)
@@ -744,7 +744,7 @@ internal sealed partial class RoomService
     internal static RoomState RecordOperation(RoomState room, string seat, string text, long? undoneSeq = null,
         IReadOnlyList<StoryLog>? storyActions = null, string? audience = null, string? batchId = null,
         bool continuing = false, MovementView? movement = null, string? kind = null, LogChange[]? changes = null,
-        int? order = null, string? summary = null, long? undoneToSeq = null)
+        int? order = null, string? summary = null, long? undoneToSeq = null, string? operation = null)
     {
         var seq = continuing ? room.Seq : room.Seq + 1;
         batchId ??= RoomState.NewId();
@@ -770,9 +770,11 @@ internal sealed partial class RoomService
                 entry = entry with { Changes = [.. changes ?? [], .. interaction] };
             details = [.. details[..duplicate], .. details[(duplicate + 1)..]];
         }
+        BattleReport.OrderAttacks(details);
         var log = room.Log.TakeLast(199 - details.Length).Select(item =>
             item.Seq >= (undoneToSeq ?? undoneSeq) && item.Seq <= undoneSeq ? item with { Undone = true } : item).ToList();
         log.Add(entry);
+        BattleReport.Summarize(log, operation, text, details);
         log.AddRange(details.Select(detail => new LogEntry(seq, entry.At, seat, detail.Text, false)
         {
             BatchId = batchId,
