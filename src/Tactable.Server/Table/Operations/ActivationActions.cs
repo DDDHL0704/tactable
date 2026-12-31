@@ -56,7 +56,7 @@ internal sealed partial class BoardActions
         if (board.Activation is not null)
             throw new OperationError("已有部署组正在激活");
         if (group.Activated)
-            throw new OperationError("这个部署组已用完激活标记");
+            throw new OperationError("这组的激活标记用完了，换一组");
         var (activation, figures) = PrepareGroupActivation(board, group);
         if (figures.Length == 0)
             throw new OperationError("这个部署组没有可激活的棋子");

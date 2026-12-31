@@ -65,6 +65,9 @@ internal sealed record MovementRotationValidation(long? Cost, string? Reason)
 
 internal sealed class MovementEngine
 {
+    // 实际路线会算进暗面标记和隐藏棋子带来的额外费用。
+    internal bool HideCost { get; init; }
+
     private readonly BoardGeometry _geometry;
     private readonly string[] _terrain;
     private readonly int _width;
@@ -270,7 +273,7 @@ internal sealed class MovementEngine
         {
             var to = path[index];
             if (StepCost(from, to, countSpaces) is not { } stepCost)
-                return new(null, "路径中有无法通过的一步");
+                return new(null, "路上有一步走不通，换条路");
 
             if (stepCosts is not null && stepCost.Cost <= movementPoints)
                 stepCosts[index] = (int)stepCost.Cost;
@@ -279,13 +282,13 @@ internal sealed class MovementEngine
         }
 
         if (cost > movementPoints)
-            return new(cost, "移动点不足");
+            return new(cost, HideCost ? "移动点不足" : $"还差{cost - movementPoints}移动点");
         if (requireEnd && Footprint(from).Any(_blockedEnd.Contains))
-            return new(cost, "不能停在其他棋子上");
+            return new(cost, "落点有棋子，换个空位");
         if (requireEnd && _noStopCells?.Overlaps(Footprint(from)) == true)
             return new(cost, "不能主动停在该标记格");
         if (requireEnd && !CanOccupy(Footprint(from)))
-            return new(cost, "不能停在阻挡移动的地形上");
+            return new(cost, "地形挡住了，换个落点");
         return new(cost, null);
     }
 
@@ -325,9 +328,9 @@ internal sealed class MovementEngine
         if (requireEnd && _noStopCells?.Overlaps(after) == true)
             return new(null, "不能主动停在该标记格");
         if (!CanOccupy(after) || after.Any((allowPush ? _blockedEnd : _occupied).Contains))
-            return new(null, "转向后的底座不能占用该位置");
+            return new(null, "转向后放不下底座，换个位置");
         var cost = EntryPoints([.. after.Except(before)]).Cost;
-        return new(cost, movementPoints < cost ? "移动点不足" : null);
+        return new(cost, movementPoints >= cost ? null : HideCost ? "移动点不足" : $"转向还差{cost - movementPoints}移动点");
 
         bool IsQuarterTurn(Cell[] cells)
         {

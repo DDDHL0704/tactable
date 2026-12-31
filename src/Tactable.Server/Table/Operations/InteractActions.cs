@@ -175,9 +175,9 @@ internal sealed partial class BoardActions
         var legal = InteractionOptions(figure, [target], strict: true, asHero).ToArray();
         if (legal.Length == 0)
             throw new OperationError("目标当前不能互动");
-        var candidates = legal.Where(candidate => EffectInteractionCostReason(candidate.Rule) is null).ToArray();
+        var candidates = legal.Where(candidate => EffectInteractionCostReason(candidate) is null).ToArray();
         if (candidates.Length == 0)
-            throw new OperationError(EffectInteractionCostReason(legal[0].Rule)!);
+            throw new OperationError(EffectInteractionCostReason(legal[0])!);
         SelectEffectInteraction(figure, candidates, continuation, asHero, bonusSuccesses);
     }
 
@@ -196,7 +196,7 @@ internal sealed partial class BoardActions
     private IEnumerable<InteractionCandidate> EffectInteractionCandidates(FigureView figure, bool asHero) =>
         EffectRuntime.InteractionBlocked(room, board, figure, asHero: asHero) is null
             ? InteractionOptions(figure, InteractionTargets(), strict: false, asHero)
-                .Where(candidate => EffectInteractionCostReason(candidate.Rule) is null)
+                .Where(candidate => EffectInteractionCostReason(candidate) is null)
             : [];
 
     private void SelectEffectInteraction(FigureView figure, InteractionCandidate[] candidates, EffectContinuation continuation,
@@ -256,7 +256,7 @@ internal sealed partial class BoardActions
             ActionEngine.RequireFigure(board, seat, figure.Id);
             var affordable = candidates.Where(candidate => CanSelectInteraction(figure, candidate)).ToArray();
             if (affordable.Length == 0)
-                throw new OperationError(InteractionCostReason(figure, candidates[0].Rule)!);
+                throw new OperationError(InteractionCostReason(figure, candidates[0])!);
             candidates = affordable;
         }
         return candidates;
@@ -306,7 +306,7 @@ internal sealed partial class BoardActions
                 else
                     interactionBlock ??= candidate.Rule.MovementPointCost is { } cost
                         ? $"互动还差 {cost - board.ActionState.MovementPoints} 个移动点"
-                        : InteractionCostReason(figure, candidate.Rule);
+                        : InteractionCostReason(figure, candidate);
                 return false;
             }).ToArray();
         var areas = candidates.Select(candidate => candidate.Region).OfType<InteractionRegionView>()
@@ -333,7 +333,7 @@ internal sealed partial class BoardActions
                 || CanRespondBeforeInteraction(figure, candidate));
 
     private bool CanSelectInteraction(FigureView figure, InteractionCandidate candidate) =>
-        InteractionCostReason(figure, candidate.Rule) is null || CanRespondBeforeInteraction(figure, candidate);
+        InteractionCostReason(figure, candidate) is null || CanRespondBeforeInteraction(figure, candidate);
 
     private bool CanRespondBeforeInteraction(FigureView figure, InteractionCandidate candidate) =>
         candidate.Rule.MovementPointCost is null && !IsMarkedCrate(figure, candidate.Target)
@@ -357,15 +357,19 @@ internal sealed partial class BoardActions
         && CampaignSupply.IsCrate(room.Package, token)
         && InstanceMarkers.Count(token.Markers, "recon") > 0;
 
-    private string? InteractionCostReason(FigureView figure, InteractionRule rule) =>
-        rule.MovementPointCost is { } points
-            ? points > board.ActionState.MovementPoints ? "没有足够的移动点进行互动" : null
-            : rule.TargetId is { } targetId && IsMarkedCrate(figure, new("token", targetId)) ? null
+    private string? InteractionCostReason(FigureView figure, InteractionCandidate candidate) =>
+        candidate.Rule.MovementPointCost is not null ? EffectInteractionCostReason(candidate)
+            : candidate.Rule.TargetId is { } targetId && IsMarkedCrate(figure, new("token", targetId)) ? null
             : board.Activation is { } active ? ActionEngine.ActionReason(room, board, active, figure, "interact") : null;
 
-    private string? EffectInteractionCostReason(InteractionRule rule) =>
-        rule.MovementPointCost is { } points && points > board.ActionState.MovementPoints
-            ? "没有足够的移动点进行互动" : null;
+    private string? EffectInteractionCostReason(InteractionCandidate candidate)
+    {
+        if (candidate.Rule.MovementPointCost is not { } points || points <= board.ActionState.MovementPoints)
+            return null;
+        // 暗面费用可能透露标记身份。代替另一席行动时也不能报对方的余额。
+        return board.Activation?.Seat != seat || candidate.Target.Kind == "token" && !SeesFace(candidate.Target.Id)
+            ? "没有足够的移动点进行互动" : $"互动还差{points - board.ActionState.MovementPoints}移动点";
+    }
 
     private IEnumerable<InteractionCandidate> InteractionOptions(FigureView figure, AttackTarget[] targets, bool strict, bool asHero = false)
     {
@@ -391,7 +395,7 @@ internal sealed partial class BoardActions
             var target = new AttackTarget("door", door.Id);
             var label = DoorLabel.For(board.Map, door);
             if (canInteract && InteractionOptions(figure, [target], strict: false)
-                    .Any(candidate => EffectInteractionCostReason(candidate.Rule) is null))
+                    .Any(candidate => EffectInteractionCostReason(candidate) is null))
                 yield return (new($"interact:{door.Id}", $"互动 {label}"), target, true);
             if (damage > 0 && board.DoorObjects.GetValueOrDefault(door.Id) is { Health: not null, IsIncapacitated: false })
                 yield return (new($"damage:{door.Id}", $"对 {label} 造成 {damage} 点伤害"), target, false);
@@ -756,7 +760,7 @@ internal sealed partial class BoardActions
             options.Add((rule, effect.TextZh ?? effect.Text ?? $"检定：{AttributeNames.Display(attribute)}（{TokenLabel(token)}）"));
         }
         if (strict && options.Count == 0)
-            throw new OperationError("当前棋子无法进行此属性检定");
+            throw new OperationError("这枚棋子不能做这项属性检定，换一枚");
         return options.ToArray();
     }
 
@@ -801,7 +805,7 @@ internal sealed partial class BoardActions
                 return;
         }
         if (selected.CheckedActionResponse && !selected.WaiveAction
-            && InteractionCostReason(figure, candidate.Rule) is { } unavailable)
+            && InteractionCostReason(figure, candidate) is { } unavailable)
         {
             context.Log("interact", $"未执行互动：{unavailable}", seat);
             return;
@@ -842,14 +846,14 @@ internal sealed partial class BoardActions
         ActivationView? action = null;
         if (selected.Continuation is not null)
         {
-            if (EffectInteractionCostReason(candidate.Rule) is { } reason)
+            if (EffectInteractionCostReason(candidate) is { } reason)
                 throw new OperationError(reason);
             if (candidate.Rule.MovementPointCost is { } points)
                 board.ActionState = board.ActionState with { MovementPoints = board.ActionState.MovementPoints - points };
         }
         else if (selected.Operation is not null && !selected.WaiveAction)
         {
-            if (InteractionCostReason(figure, candidate.Rule) is { } reason)
+            if (InteractionCostReason(figure, candidate) is { } reason)
                 throw new OperationError(reason);
             if (candidate.Rule.MovementPointCost is { } points)
                 board.ActionState = board.ActionState with { MovementPoints = board.ActionState.MovementPoints - points };

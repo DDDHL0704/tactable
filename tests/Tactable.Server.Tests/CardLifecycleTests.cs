@@ -45,7 +45,7 @@ public sealed class CardLifecycleTests
         Assert.Equal("这张牌已停用", CardLifecycle.UnavailableReason(Card("区域停用牌", "p1") with { ZoneDisabled = true }));
         var exhausted = CardLifecycle.Exhaust(Card("横置牌", "p1"));
         Assert.True(exhausted.Card.Exhausted);
-        Assert.Equal("这张牌已横置", CardLifecycle.UnavailableReason(exhausted));
+        Assert.Equal("这张牌已横置，重置后再用", CardLifecycle.UnavailableReason(exhausted));
         Assert.Null(CardLifecycle.UnavailableReason(CardLifecycle.ReadyAtStatus(exhausted)));
     }
 

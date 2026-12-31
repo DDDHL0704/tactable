@@ -24,6 +24,10 @@ internal readonly record struct AttackSight(Cell? Origin = null, bool IgnoreFigu
 
 internal static class Targeting
 {
+    internal const string OutOfSight = "看不到目标，换个位置或目标";
+    internal const string BeyondReach = "超出近战范围，先靠近再攻击";
+    internal const string NotAdjacent = "目标不相邻，先靠近再攻击";
+
     // 调用方提供可见的候选。道具可以传格坐标，棋子传棋子 ID 和控制方。
     public static IReadOnlyList<TargetAssessment> Evaluate(BoardGeometry geometry, Figure attacker,
         IEnumerable<TargetCandidate> candidates, bool ranged, int meleeReach = 1, AttackSight sight = default,
@@ -53,9 +57,9 @@ internal static class Targeting
                 return new(candidate.Id, null, "目标不在场");
 
             if (!ranged && !geometry.IsWithin(from, candidate.Location, meleeReach))
-                return new(candidate.Id, distance, meleeReach == 1 ? "目标不相邻" : "目标超出近战范围");
+                return new(candidate.Id, distance, meleeReach == 1 ? Targeting.NotAdjacent : Targeting.BeyondReach);
             if (needsSight && !hasSight)
-                return new(candidate.Id, distance, "没有视线");
+                return new(candidate.Id, distance, Targeting.OutOfSight);
             if (distance is null)
                 return new(candidate.Id, null, "无法计算目标距离");
 

@@ -262,7 +262,7 @@ public sealed class StatusDeploymentTests
         Assert.False((await hero.Do(deploy, token)).Ok);
         var unaffordable = await commander.Do(deploy, token);
         Assert.False(unaffordable.Ok);
-        Assert.Contains("威胁值不足", unaffordable.Error);
+        Assert.Contains("还差", unaffordable.Error);
 
         var funded = await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 8 }, token);
         Assert.Equal(groupId, Assert.Single(funded.StatusDeployment!.DeployableGroupIds));
@@ -1584,7 +1584,7 @@ public sealed class StatusDeploymentTests
         Assert.Equal(otherGroup.Id, Assert.Single(defeated.StatusDeployment!.DeployableGroupIds));
         var unaffordable = await commander.Do(new { type = "status.deploy", groupId = group.Id }, token);
         Assert.False(unaffordable.Ok);
-        Assert.Contains("需要 7", unaffordable.Error);
+        Assert.Equal("还差2威胁，需要7，现有5", unaffordable.Error);
 
         await using var restarted = new TactableApp(app.DataPath);
         await using var restored = new TableSession(restarted, commander.PlayerId);

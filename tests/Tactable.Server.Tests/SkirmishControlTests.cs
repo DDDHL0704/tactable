@@ -143,7 +143,7 @@ public sealed class SkirmishControlTests
         var moved = await game.Red.Apply(new { type = "token.move", tokenId = id, x = 0, y = 2 }, game.Token);
         var active = await game.Blue.Apply(new { type = "activation.start", groupId = blue.Id }, game.Token);
         var action = Assert.Single(active.Action.Available, a => a.Type == "interact");
-        Assert.Equal("附近没有能互动的东西，最近的信号灯相距 2 格", action.Reason);
+        Assert.Equal("最近的信号灯相距2格，先靠近", action.Reason);
         Assert.Contains("移动 信号灯", moved.Log[^1].Text);
         Assert.Contains(active.Log, entry => entry.Text == moved.Log[^1].Text);
     }

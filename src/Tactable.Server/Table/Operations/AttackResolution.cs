@@ -136,7 +136,7 @@ internal sealed partial class BoardActions
         var (index, replacement, face) = RerollSelection(option);
         var die = roll.Dice[index];
         if (die.Rerolled || die.Pool != "attack" || CurrentAttack.Rerolls <= 0)
-            throw new OperationError("这颗骰不能再重掷");
+            throw new OperationError("这颗骰不能再重掷，换一颗");
 
         var dice = roll.Dice.ToArray();
         RerollAttackDie(rules, roll, dice, die, index, replacement, face);

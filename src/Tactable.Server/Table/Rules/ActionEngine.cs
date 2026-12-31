@@ -286,9 +286,13 @@ internal static class ActionEngine
             return limit;
         if (kind == "attack" && AttackLimitReason(room, board, figure) is { } attackLimit)
             return attackLimit;
-        if (kind == "rest" && RestCost(room, board) is { } cost
-            && !board.Trackers.Any(tracker => tracker.Id == cost.TrackerId && tracker.Value >= cost.Amount))
-            return "休息所需的计数器余额不足";
+        if (kind == "rest" && RestCost(room, board) is { } cost)
+        {
+            var tracker = board.Trackers.Find(item => item.Id == cost.TrackerId);
+            if (tracker is null || tracker.Value < cost.Amount)
+                return tracker is not null && StoryVisibility.CanSeeTracker(room, tracker, null)
+                    ? $"休息还差{cost.Amount - tracker.Value}点{tracker.Name}" : "休息所需的计数器余额不足";
+        }
         return null;
     }
 
@@ -925,7 +929,7 @@ internal static class ActionEngine
         : !CanGainMovementPoints(board, figure) ? "任务限制了移动点来源，不能用疲劳换移动点"
         : Endurance(room, board, figure) is not { } limit ? "只有英雄可以用疲劳换移动点"
         : board.ActionState.StrainMoveUses >= 2 ? "本次激活已用过两次疲劳换移动点"
-        : figure.Strain >= limit ? "疲劳已达上限"
+        : figure.Strain >= limit ? "疲劳已满，先恢复疲劳再换移动点"
         : null);
 
     public static (int[] Costs, IReadOnlyList<Cell> Path, MovementFootprint[]? Footprints) PlanMovement(
@@ -1124,7 +1128,12 @@ internal static class ActionEngine
             blocksExit: blocksExit, restrictTerrainEnd: mobileTransit,
             hostileCells: TableGeometry.GroundCells(board, room.Package, def => def.HostileFigure),
             entryCosts: voluntary ? TokenEntryCosts.Costs(room, board, figure) : null,
-            companionIds: board.Groups.Where(group => group.IsCompanion).SelectMany(group => group.FigureIds).ToHashSet());
+            companionIds: board.Groups.Where(group => group.IsCompanion).SelectMany(group => group.FigureIds).ToHashSet())
+        {
+            HideCost = board.Tokens.Any(token => !token.FaceUp)
+                || board.Story is { } story && (story.Tokens.Values.Any(t => t.Audience is not (null or "all"))
+                    || board.Groups.Any(group => !StoryVisibility.CanSeeGroup(board, group.Id, null)))
+        };
     }
 
     private static Func<Cell, bool>? ExitRestriction(RoomState room, BoardState board, FigureView mover,

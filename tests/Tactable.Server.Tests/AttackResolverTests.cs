@@ -23,7 +23,7 @@ public sealed class AttackResolverTests
         Assert.Equal(1, Assert.IsType<AttackOutcome>(result.Outcome).Damage);
         Assert.True(result.Options[0].CanSelect);
         Assert.True(result.Options[1].CanSelect);
-        Assert.Equal("电不足", result.Options[2].Reason);
+        Assert.Equal("还差1电", result.Options[2].Reason);
         Assert.Contains("电 3，抵消 1，使用 0，剩余 2", result.SummaryZh);
     }
 
@@ -41,7 +41,7 @@ public sealed class AttackResolverTests
 
     [Theory]
     [InlineData("重击", "本次攻击已使用这项能力")]
-    [InlineData("压制", "电不足")]
+    [InlineData("压制", "还差1电")]
     [InlineData("未知能力", "没有这项电能力")]
     public void RejectsAnInvalidSelectionWithoutSpendingAnyOfTheBatch(string second, string reason)
     {
@@ -66,7 +66,7 @@ public sealed class AttackResolverTests
         Assert.Equal(1, result.Surges.Remaining);
         Assert.Equal(3, Assert.IsType<AttackOutcome>(result.Outcome).Damage);
         Assert.Equal("本次攻击已使用这项能力", result.Options[0].Reason);
-        Assert.Equal("电不足", result.Options[1].Reason);
+        Assert.Equal("还差1电", result.Options[1].Reason);
     }
 
     [Fact]

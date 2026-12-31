@@ -220,7 +220,7 @@ internal sealed partial class BoardActions
     }
 
     private string? DeclarationBlock(FigureView attacker, string target, bool visibleOnly = false) =>
-        GuardedRole(attacker, target, visibleOnly) ? "目标有相邻的健康友军保护，不能宣告攻击"
+        GuardedRole(attacker, target, visibleOnly) ? "目标有相邻的健康友军保护，换个目标"
         : board.Effects.AttackProhibitions.Any(pair => pair.Matches(attacker.Id, target))
             ? "本轮不能对该棋子宣告攻击" : null;
 
@@ -364,7 +364,7 @@ internal sealed partial class BoardActions
             if (!IsAttackFigure(figure))
                 return new(target, GroupDisplay.InSentence(room, board, figure), [], "目标棋子不在场");
             if (figure.IsIncapacitated)
-                return new(target, GroupDisplay.InSentence(room, board, figure), [], "不能攻击失去行动能力的棋子");
+                return new(target, GroupDisplay.InSentence(room, board, figure), [], "目标已失去行动能力，换个目标");
             if (!FigureRules.CanBeAttackTarget(board, figure, attacker.Owner))
                 return new(target, GroupDisplay.InSentence(room, board, figure), [], "任务未允许攻击中立棋子");
 
@@ -381,7 +381,7 @@ internal sealed partial class BoardActions
                 return new(target, GroupDisplay.InSentence(room, board, figure), [],
                     figure.Id == attacker.Id ? "不能攻击自己" : "目标不是敌方棋子");
             if (!suppressAbilities && EffectRuntime.BlocksFigureSight(room, board, geometry, attacker, figure))
-                return new(target, GroupDisplay.InSentence(room, board, figure), [], "对目标棋子没有视线");
+                return new(target, GroupDisplay.InSentence(room, board, figure), [], Targeting.OutOfSight);
 
             var assessments = Targeting.Evaluate(geometry, from, candidates, ranged || ignoreRange, reach, sight,
                 allFiguresHostile: ControlsHostileAttacker(attacker));
@@ -395,7 +395,7 @@ internal sealed partial class BoardActions
                     new(target, figureLabel, [], null), weapon, "attackTargetAdjacentToVisibleSpace", attackSourceEffectId))
             {
                 var indirect = assessments.Select((assessment, index) => (assessment, cell: cells[index]))
-                    .Where(item => item.assessment is { Reason: "没有视线", Distance: not null }
+                    .Where(item => item.assessment is { Reason: Targeting.OutOfSight, Distance: not null }
                         && HasVisibleEmptyNeighbor(geometry, MeasureTarget.ForFigure(attacker.Id), sight, MeasureTarget.ForFigureCell(target.Id, item.cell)))
                     .Select(item => new AttackPosition(target, item.cell, item.assessment.Distance!.Value));
                 positions = [.. positions.Concat(indirect).OrderBy(position => position.Cell!.Value.Y)
@@ -431,7 +431,7 @@ internal sealed partial class BoardActions
                 var assessment = Targeting.Evaluate(map, from,
                     [new(target.Id, endpoint)], ranged || ignoreRange, reach, sight,
                     ignoreTargetOccupants: true).Single();
-                var indirect = ranged && !suppressAbilities && assessment is { Reason: "没有视线", Distance: not null }
+                var indirect = ranged && !suppressAbilities && assessment is { Reason: Targeting.OutOfSight, Distance: not null }
                     && EffectRuntime.HasPassiveAttackTargets(room)
                     && EffectRuntime.HasPassiveAttackTargetRule(room, board, geometry, attacker, seat, attack.Type,
                         new(target, label, [], null), weapon, "attackTargetAdjacentToVisibleSpace", attackSourceEffectId)
@@ -451,9 +451,9 @@ internal sealed partial class BoardActions
         // 门在边上，沿用手动攻击的边测量，不能用门另一侧的格代替。
         var measure = MeasureDoor(geometry, attacker, door!, ranged, sight);
         if (!measure.Los || measure.Distance is not { } distance)
-            return new(target, label, [], "对门没有视线");
+            return new(target, label, [], "看不到这扇门，换个位置再瞄准");
         if (!ranged && distance > reach)
-            return new(target, label, [], reach == 1 ? "目标不相邻" : "目标超出近战范围");
+            return new(target, label, [], reach == 1 ? Targeting.NotAdjacent : Targeting.BeyondReach);
         return new(target, label, [new(target, null, distance, state!.InstanceId)], null);
     }
 

@@ -3051,7 +3051,7 @@ public sealed class AttackPipelineTests
         var option = Assert.Single(active.Action.Available, item => item.Type == "attack");
         Assert.Equal("徒手攻击", option.Label);
         Assert.Equal(adjacent.Id, Assert.Single(option.TargetIds!));
-        Assert.Equal("目标不相邻", (await heroes.Do(Attack(hero.Id, distant.Id), token)).Error);
+        Assert.Equal("目标不相邻，先靠近再攻击", (await heroes.Do(Attack(hero.Id, distant.Id), token)).Error);
         Assert.Equal("徒手攻击只能指定敌对棋子", (await heroes.Do(new
         {
             type = "attack.declare", attackerFigureId = hero.Id, target = new { kind = "door", id = "not-a-figure" }
@@ -3458,7 +3458,7 @@ public sealed class AttackPipelineTests
         var far = await Deploy(defender, "p2-unit-1", "p2", 4, 3, token);
         var active = await attacker.Apply(new { type = "activation.start", groupId = patrol.GroupId }, token);
         Assert.Equal(new[] { near.Id }, active.Action.Available.Single(item => item.Type == "attack").TargetIds);
-        Assert.Equal("目标不相邻", (await attacker.Do(Attack(patrol.Id, far.Id), token)).Error);
+        Assert.Equal("目标不相邻，先靠近再攻击", (await attacker.Do(Attack(patrol.Id, far.Id), token)).Error);
 
         var rolled = await attacker.Apply(Attack(patrol.Id, near.Id), token);
         var roll = Assert.Single(rolled.Rolls);
@@ -4434,15 +4434,15 @@ public sealed class AttackPipelineTests
         Assert.Equal("近战范围内没有敌人，最近的相距 2 格", active.Action.Available.Single(item => item.Type == "attack").Reason);
         Assert.Equal("当前轮到对方", (await enemy.Do(Attack(attacker, defender), token)).Error);
         Assert.Equal("不能攻击自己", (await player.Do(Attack(attacker, attacker), token)).Error);
-        Assert.Equal("目标不相邻", (await player.Do(Attack(attacker, defender), token)).Error);
+        Assert.Equal("目标不相邻，先靠近再攻击", (await player.Do(Attack(attacker, defender), token)).Error);
         var stunned = await player.Apply(new { type = "figure.adjust", figureId = attacker, conditionsAdd = new[] { conditionId } }, token);
         var attack = stunned.Action.Available.Single(item => item.Type == "attack");
         Assert.False(attack.Enabled);
-        Assert.Equal("眩晕不能攻击", attack.Reason);
+        Assert.Equal("眩晕时不能攻击，先解除眩晕", attack.Reason);
         var move = stunned.Action.Available.Single(item => item.Type == "move");
         Assert.False(move.Enabled);
         Assert.Equal("眩晕不能主动离格", move.Reason);
-        Assert.Equal("眩晕不能攻击", (await player.Do(Attack(attacker, defender), token)).Error);
+        Assert.Equal("眩晕时不能攻击，先解除眩晕", (await player.Do(Attack(attacker, defender), token)).Error);
         Assert.Equal(2, stunned.Action.ActionsLeft);
         var discard = stunned.Action.Available.Single(item => item.Type == "figure.conditionDiscard");
         Assert.True(discard.Enabled);

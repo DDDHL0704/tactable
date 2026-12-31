@@ -59,8 +59,10 @@ internal static class FigureRules
         switch (mode)
         {
             case StrainMode.Pay:
-                if (endurance is null || amount > endurance.Value - strain)
-                    throw new InvalidOperationException("无法支付疲劳，剩余耐力不足");
+                if (endurance is null)
+                    throw new InvalidOperationException("这枚棋子没有耐力，无法支付疲劳");
+                if (amount > endurance.Value - strain)
+                    throw new InvalidOperationException($"还差{amount - (endurance.Value - strain)}耐力");
                 return figure with { Strain = checked(strain + amount) };
             case StrainMode.Suffer:
                 var accepted = endurance is null ? 0 : Math.Min(amount, endurance.Value - strain);

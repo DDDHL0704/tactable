@@ -780,7 +780,7 @@ internal static class PreparationRules
         if (!double.IsFinite(next))
             throw Conflict("余额超出范围");
         if (checkFunds && next < 0)
-            throw Conflict($"{ResourceName(resource)}不足");
+            throw Conflict($"还差{-next}{ResourceName(resource)}");
         return SetBalance(campaign, sides, seat, resource, heroId, next);
     }
 

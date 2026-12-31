@@ -200,7 +200,7 @@ public sealed class AttackableObjectsTests
             var result = await hero.Do(new { type = "attack.declare", attackerFigureId = attacker.Id,
                 target = new { kind = targetKind, id = targetId } }, token);
             Assert.False(result.Ok);
-            Assert.Equal(targetKind == "door" ? "对门没有视线" : "没有视线", result.Error);
+            Assert.Equal(targetKind == "door" ? "看不到这扇门，换个位置再瞄准" : "看不到目标，换个位置或目标", result.Error);
         }
     }
 
