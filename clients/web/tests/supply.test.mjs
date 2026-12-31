@@ -17,7 +17,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { cratesAfter } = await vite.ssrLoadModule("/src/table/supply.ts");
+const { cratesIn } = await vite.ssrLoadModule("/src/table/supply.ts");
 const { CrateList, CrateReveal } = await vite.ssrLoadModule("/src/table/CrateReveal.tsx");
 const { missionPackage: pkg, missionView, openCrate } = await vite.ssrLoadModule("/src/table/missionFixture.ts");
 
@@ -25,14 +25,13 @@ const units = new Map(pkg.units.map((u) => [u.id, u]));
 const supply = (more) => ({ kind: "supply", figureId: "mf0", cardId: "c-medkit", used: false, ...more });
 const line = (seq, changes, more = {}) => ({ seq, at: "", seat: "p2", text: "", undone: false, changes, ...more });
 
-test("只认进来以后开的、没撤掉的箱", () => {
+test("只认没撤掉的箱，按先后", () => {
   const log = [line(3, [supply()]), line(5, [supply({ cardId: "c-flare" })], { undone: true }), line(7, [{ kind: "interact" }]), line(8, [supply({ cardId: "c-intel" })])];
-  assert.deepEqual(cratesAfter(log, 3).map((c) => c.cardId), ["c-intel"]);
-  assert.deepEqual(cratesAfter(log, 0).map((c) => c.key), ["3:c-medkit", "8:c-intel"]);
+  assert.deepEqual(cratesIn(log).map((c) => c.key), ["3:c-medkit", "8:c-intel"]);
 });
 
 test("一步里先抽到、再生效写成两行，并成一次", () => {
-  const [one, ...rest] = cratesAfter([line(8, [supply()]), line(8, [supply({ used: true, revealed: [] })])], 0);
+  const [one, ...rest] = cratesIn([line(8, [supply()]), line(8, [supply({ used: true, revealed: [] })])]);
   assert.equal(rest.length, 0);
   assert.equal(one.used, true);
   assert.deepEqual(one.revealed, []);
@@ -40,7 +39,7 @@ test("一步里先抽到、再生效写成两行，并成一次", () => {
 
 const show = (you, used) => {
   const view = openCrate(missionView(you), used);
-  const crate = cratesAfter(view.log, view.seq - 1)[0];
+  const crate = cratesIn(view.log)[0];
   return renderToStaticMarkup(createElement(CrateReveal, { crate, view, pkg, units, seatName: (s) => (s === "p1" ? "指挥官方" : "英雄方"), onDone() {} }));
 };
 

@@ -15,11 +15,11 @@ export type Crate = {
   revealed?: string[];
 };
 
-/** after 之后开的箱，按先后。撤掉的不算。同一张牌在一步里先抽到、再生效，写成两行的并成一次。 */
-export function cratesAfter(log: LogEntry[], after: number): Crate[] {
+/** 战报里开过的箱，按先后。撤掉的不算。同一张牌在一步里先抽到、再生效，写成两行的并成一次。 */
+export function cratesIn(log: LogEntry[]): Crate[] {
   const found = new Map<string, Crate>();
   for (const l of log) {
-    if (l.seq <= after || l.undone) continue;
+    if (l.undone) continue;
     for (const c of l.changes ?? []) {
       if (c.kind !== "supply" || !c.cardId) continue;
       const key = `${l.seq}:${c.cardId}`;
@@ -30,10 +30,12 @@ export function cratesAfter(log: LogEntry[], after: number): Crate[] {
   return [...found.values()];
 }
 
-/** 还没看的那一箱。进房间、刷新时已经开过的不补放；几箱连着来就一箱一箱看。 */
+/**
+ * 还没看的那一箱。进房间、刷新时已经开过的不补放；几箱连着来就一箱一箱看。
+ * 抽到的牌要先答题的，结果补写在前面那条战报上，步号比现在小，所以记的是看过哪几箱，不比步号。
+ */
 export function useCrate(view: TableView): [Crate | null, () => void] {
-  const [since] = useState(() => view.log.at(-1)?.seq ?? view.seq);
-  const [seen, setSeen] = useState<string[]>([]);
-  const crate = cratesAfter(view.log, since).find((c) => !seen.includes(c.key)) ?? null;
+  const [seen, setSeen] = useState(() => cratesIn(view.log).map((c) => c.key));
+  const crate = cratesIn(view.log).find((c) => !seen.includes(c.key)) ?? null;
   return [crate, () => crate && setSeen((s) => [...s, crate.key])];
 }
