@@ -1270,9 +1270,10 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
     setFigurePick(pickGroup?.id === g.id ? null : g.id);
   };
   // “其余留守”：正在行动的这枚和组里还没动的都不动了，服务器一步结束整组，撤回也是一步。
-  const restAll = () => {
+  // 带上确认时看到的步号：这中间桌面变了，服务器不收。
+  const restAll = (seq: number) => {
     endSure.current = true;
-    void run({ type: "activation.end", endRemaining: true });
+    void run({ type: "activation.end", endRemaining: true, seq });
     // 是他自己说都不动的，不再提醒“还有行动没用”。
     setSpare(null);
   };
@@ -3073,7 +3074,7 @@ function StatusHud({
   pickingGroup: string | null;
   onStartGroup: (g: Group) => void;
   /** 组里还没动的都不动了。 */
-  onRest: () => void;
+  onRest: (seq: number) => void;
   /** 正在选目标、互动对象或落点：放在状态条第一行。 */
   /** 指挥舱里只有候选的按钮：说明写在顶上那句，“取消”由底座摆。 */
   prompt?: ReactNode;
@@ -4214,7 +4215,7 @@ type ActingProps = {
   doorPick: "place" | "open" | null;
   onDoor: (mode: "place" | "open") => void;
   /** 组里还没动的都不动了。 */
-  onRest: () => void;
+  onRest: (seq: number) => void;
   /** 能完成目标的那件事：单独一个键，排在最前。 */
   deed: Deed | null;
   onDeed: () => void;
@@ -4309,19 +4310,23 @@ function activationParts({ view, units, run, onMove, onAttack, onInteract }: Act
   return { act, groupBase, groupNo, standInName, paren, mine, setActions, byFigure, current, nexts, done, total, actionsLeft, hero, base, pips, discardIds, discardEnabled, discardReason, handlers, buttons, showButtons, placement, strain, ending, endLabel, actions, stuck };
 }
 
-/** 组里剩下的都不动了。先点一下看清几枚不动、作废多少，再点才算；桌面一变就重来（外面按 seq 给 key）。plain 是旧状态条上的小按钮。 */
-function RestKey({ view, n, plain, onRest }: { view: TableView; n: number; plain?: boolean; onRest: () => void }) {
+/** 组里剩下的都不动了。先点一下看清几枚不动、作废多少，再点才算；桌面一变（外面按 seq 给 key）、去点了别处、交上去没成都重来。plain 是旧状态条上的小按钮。 */
+function RestKey({ view, n, plain, onRest }: { view: TableView; n: number; plain?: boolean; onRest: (seq: number) => void }) {
   const [armed, setArmed] = useState(false);
+  const box = useDismiss<HTMLButtonElement>(armed, () => setArmed(false));
   const lose = unspent(view);
-  const go = () => (armed ? onRest() : setArmed(true));
+  const go = () => {
+    setArmed(!armed);
+    if (armed) onRest(view.seq);
+  };
   const ask = n > 1 ? `${n} 枚都不动？` : "剩下的不动？";
   if (plain)
     return (
-      <button className={armed ? "danger hud-end" : "hud-end"} onClick={go}>
+      <button ref={box} className={armed ? "danger hud-end" : "hud-end"} onClick={go}>
         {armed ? (lose ? `放弃 ${lose}，${ask}` : ask) : "其余留守"}
       </button>
     );
-  return <DeskKey kind="stay" look={armed ? "sure" : ""} label={armed ? ask : "其余留守"} note={armed && lose && `放弃 ${lose}`} on onClick={go} />;
+  return <DeskKey ref={box} kind="stay" look={armed ? "sure" : ""} label={armed ? ask : "其余留守"} note={armed && lose && `放弃 ${lose}`} on onClick={go} />;
 }
 
 /**

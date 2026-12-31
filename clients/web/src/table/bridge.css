@@ -2033,8 +2033,15 @@
       white-space: nowrap;
       word-spacing: -2px;
     }
-    /* 键只有四个字宽，问的那句分两行。 */
-    .desk-fin > .desk-key.sure b {
+    /* 再点就放弃几点要看得见：问的时候占掉两个键的位置，“结束”先让开，点别处就回来。 */
+    .desk-fin > .desk-key.sure {
+      width: 117px;
+    }
+    .desk-fin > .desk-key.sure ~ * {
+      display: none;
+    }
+    .desk-fin > .desk-key.sure :is(b, small) {
+      display: block;
       font-size: 13px;
       white-space: normal;
       text-wrap: balance;
