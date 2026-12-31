@@ -117,6 +117,8 @@ internal sealed partial class BoardActions
     private const string AttackTargetChoice = "attack.target";
     private const string AttackCellChoice = "attack.cell";
     private const string RerollChoice = "attack.reroll";
+    internal const string AfterSurgeSpend = "attack.pipeline.spend";
+    internal const string AfterSurgeResolve = "attack.pipeline.surge";
     internal const string SurgeChoice = "surge";
     private const string CleaveChoice = "attack.cleave";
     private const string Pass = "finish";
@@ -152,9 +154,9 @@ internal sealed partial class BoardActions
             (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterRoll(rules));
         hooks.Register(RuleTiming.AttackBeforeSurges, RuleHookScope.AfterSides, 0, "attack.pipeline.offerSurges",
             (rules, trigger) => ResumeAttack(rules, trigger)?.BeginSurgeChoices(rules));
-        hooks.Register(RuleTiming.AttackSurgeSpend, RuleHookScope.AfterSides, 0, "attack.pipeline.spend",
+        hooks.Register(RuleTiming.AttackSurgeSpend, RuleHookScope.AfterSides, 0, AfterSurgeSpend,
             (rules, trigger) => ResumeAttack(rules, trigger)?.EnqueueSurgeResolution(rules, trigger));
-        hooks.Register(RuleTiming.AttackSurgeResolve, RuleHookScope.AfterSides, 0, "attack.pipeline.surge",
+        hooks.Register(RuleTiming.AttackSurgeResolve, RuleHookScope.AfterSides, 0, AfterSurgeResolve,
             (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterSurge(rules));
         hooks.Register(RuleTiming.DefenseResolve, RuleHookScope.AfterSides, 0, "attack.pipeline.defense",
             (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterDefense(rules));

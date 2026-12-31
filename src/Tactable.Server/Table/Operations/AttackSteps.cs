@@ -166,7 +166,9 @@ internal sealed partial class BoardActions
             need = Math.Max(need ?? 0, CurrentAttack.MinimumAccuracy);
         var surge = attack.Sum(f => f.Surge);
         var evaded = Math.Min(Math.Max(0, surge + m.Surge), Math.Max(0, defense.Sum(f => f.Evade) + m.Evade));
-        var tally = resolution?.Surges ?? new SurgeTally(Math.Max(0, surge + m.Surge), evaded, spent.Sum(s => s.Cost));
+        // 攻击结束时会重建步骤。已购项只列标价，选组时补交的电另计。
+        var tally = resolution?.Surges ?? new SurgeTally(Math.Max(0, surge + m.Surge), evaded,
+            spent.Sum(s => s.Cost) + CurrentAttack.SurgeFundedDeploymentSpent);
         var target = prior?.Target;
         var health = HealthOf(roll.Target!);
         if (prior is null && health is not null)

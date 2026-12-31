@@ -156,7 +156,9 @@ public sealed partial class EffectRuntimeTests
             {
                 Figures = 1, Attack = new("ranged", ["aim"]), Defense = [], Surges = [new(2, 2, 0, "重击")]
             }), package.Units.Single(u => u.Id == Unit) with
-                { Id = "team", Tags = ["team"], Figures = 2, Cost = 2, ReinforceCost = 2 }],
+                { Id = "team", Tags = ["team"], Figures = 2, Cost = 2, ReinforceCost = 2 },
+                package.Units.Single(u => u.Id == Unit) with
+                { Id = "cheap", Figures = 2, Cost = 2, ReinforceCost = 1 }],
             Conditions = [.. package.Conditions, new("focused", "专注", "green")],
             Scenarios = package.Scenarios.Select(s => s with
             {
@@ -173,10 +175,20 @@ public sealed partial class EffectRuntimeTests
         await blue.Join(room, "蓝方", "p2", token);
         var target = await Place(blue, "p2", 2, 1, token);
         var attacker = await Place(red, "p1", 1, 1, token);
-        var team = (await red.Apply(new { type = "group.create", unitDefId = "team", owner = "p1" }, token)).Groups[^1];
-        await red.Apply(new { type = "figure.move", figureId = team.FigureIds[0], x = 4, y = 1 }, token);
-        await red.Apply(new { type = "figure.move", figureId = team.FigureIds[1], x = 4, y = 2 }, token);
-        await red.Apply(new { type = "figure.defeat", figureId = team.FigureIds[1] }, token);
+        // 下单时有付得起的方案，实际选了较贵的组才需重问。
+        var team = await MissingMember("team", 4);
+        if (mode == "invalidated")
+            await MissingMember("cheap", 5);
+
+        async Task<GroupView> MissingMember(string unitDefId, int x)
+        {
+            var group = (await red.Apply(new { type = "group.create", unitDefId, owner = "p1" }, token)).Groups[^1];
+            await red.Apply(new { type = "figure.move", figureId = group.FigureIds[0], x, y = 1 }, token);
+            await red.Apply(new { type = "figure.move", figureId = group.FigureIds[1], x, y = 2 }, token);
+            await red.Apply(new { type = "figure.defeat", figureId = group.FigureIds[1] }, token);
+            return group;
+        }
+
         await blue.Apply(new { type = "activation.start", groupId = target.Id }, token);
         await blue.Apply(new { type = "activation.end" }, token);
         await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);

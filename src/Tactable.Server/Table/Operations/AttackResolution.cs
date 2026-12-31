@@ -447,7 +447,7 @@ internal sealed partial class BoardActions
     }
 
     // 交单和只读预计共用同一份选项、次数、费用和目标校验。旧待选也要按当前桌面复核。
-    private (AttackResolution Total, Dictionary<string, ActiveEffect> Sources) ValidateSurgeOrder(
+    private (AttackResolution Total, Dictionary<string, (ActiveEffect Source, int Extra)> Scripts) ValidateSurgeOrder(
         RuleBatchContext rules, PendingChoice choice, string[] order, bool includeOptions = false)
     {
         var offered = choice.Options.Select(option => option.Id).ToHashSet(StringComparer.Ordinal);
@@ -455,15 +455,56 @@ internal sealed partial class BoardActions
             throw new OperationError("请只选本次可用的电能力");
         var roll = CurrentAttackRoll;
         var abilities = SurgeAbilities(roll.Target!.Kind == "figure");
-        var total = ResolveAttack(roll, abilities, [.. CurrentAttack.Purchases, .. order]);
+        string[] purchases = [.. CurrentAttack.Purchases, .. order];
+        var total = ResolveAttack(roll, abilities, purchases);
         if (CurrentAttack.ContentSurges is not { Count: > 0 } ids || !includeOptions && !order.Any(ids.ContainsKey))
             return (total, []);
 
-        var balance = order.Length == 0 ? total.Surges : ResolveAttack(roll, abilities, CurrentAttack.Purchases).Surges;
-        var available = FindContentSurges(rules, balance.Remaining);
-        if (order.Any(id => ids.TryGetValue(id, out var source) && !available.ContainsKey(source)))
-            throw new OperationError("这项电能力已没有合法目标或不能使用，请重新选择");
-        return (total, available);
+        // 只发现一次来源。每次选购都用排到该项时的余额筛选合法目标，已付项不重复计价。
+        var candidates = ContentSurgeCandidates(rules).DistinctBy(c => c.Source.Id).ToDictionary(c => c.Source.Id);
+        var scripts = new Dictionary<string, (ActiveEffect Source, int Extra)>();
+        var initial = total.Surges.Remaining + order.Sum(id => CurrentAttack.Surges[ChoiceIndex(id)].Cost);
+        var remaining = initial;
+        foreach (var id in order)
+        {
+            if (Check(id, remaining, out var cost) is { } reason)
+                throw new OperationError(reason);
+            remaining -= cost;
+        }
+        if (includeOptions)
+        {
+            // 每个追加项独立试算，不消耗同一排其他按钮的预算。
+            total = total with { Options = total.Options.Select(AfterOrder).ToArray() };
+        }
+        return (total, scripts);
+
+        SurgeOption AfterOrder(SurgeOption option)
+        {
+            var ability = option.Ability;
+            if (!offered.Contains(ability.Id) || !option.CanSelect && purchases.Count(id => id == ability.Id) >= ability.MaxUses)
+                return option;
+            return option with { Reason = Check(ability.Id, remaining, out _) };
+        }
+
+        string? Check(string id, int balance, out int cost)
+        {
+            cost = CurrentAttack.Surges[ChoiceIndex(id)].Cost;
+            if (!ids.TryGetValue(id, out var sourceId))
+                return cost > balance ? $"还差{cost - balance}电" : null;
+            if (candidates.TryGetValue(sourceId, out var candidate))
+            {
+                if (candidate.ExtraCost(balance) is { } extra)
+                {
+                    cost += extra;
+                    scripts[id] = (candidate.Source, extra);
+                    return null;
+                }
+                // 开单余额只用于说明差额，不能据此放行。
+                if (balance < initial && candidate.ExtraCost(initial) is { } minimum && cost + minimum > balance)
+                    return minimum > 0 ? $"部署或增援还差{cost + minimum - balance}电" : $"还差{cost - balance}电";
+            }
+            return "这项电能力已没有合法目标或不能使用，请重新选择";
+        }
     }
 
     private void ResolveSurge(RuleBatchContext rules, string option)
@@ -515,20 +556,22 @@ internal sealed partial class BoardActions
         return values;
     }
 
-    private Dictionary<string, ActiveEffect> FindContentSurges(RuleBatchContext rules, int remainingSurges)
+    private Dictionary<string, ActiveEffect> FindContentSurges(RuleBatchContext rules, int remainingSurges) =>
+        ContentSurgeCandidates(rules).Where(c => c.ExtraCost(remainingSurges) is not null)
+            .Select(c => c.Source).DistinctBy(s => s.Id).ToDictionary(s => s.Id);
+
+    private IEnumerable<(ActiveEffect Source, Func<int, int?> ExtraCost)> ContentSurgeCandidates(RuleBatchContext rules)
     {
-        var sources = new Dictionary<string, ActiveEffect>();
         if (CurrentAttack.SuppressAttackerAbilities)
-            return sources;
+            yield break;
         var data = JsonSerializer.SerializeToElement(AttackWindow(), Database.Json);
         foreach (var timing in new[] { RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve,
                      RuleTiming.AttackSurgeAfter })
         {
             var trigger = new RuleTrigger(timing, CurrentAttack.Id, data, seat);
-            foreach (var source in EffectRuntime.AttackSurgeOptions(rules, trigger, remainingSurges))
-                sources.TryAdd(source.Id, source);
+            foreach (var candidate in EffectRuntime.AttackSurgeOptions(rules, trigger))
+                yield return candidate;
         }
-        return sources;
     }
 
     private bool RegisterContentSurges(IEnumerable<ActiveEffect> sources, int remainingSurges)
