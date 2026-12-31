@@ -392,13 +392,8 @@ internal sealed partial class EffectExecution
         }
 
         // 这笔点数只够走本次路线。别改当前激活的余额，也别存给下一次激活。
-        var reachable = ActionEngine.Movement(rules.Room, Board, figure, allowMassivePush: false).Reach(points)
-            .Where(move => move.CanEnd && move.Path.Count > 0)
-            .ToDictionary(move => $"cell:{move.Cell.X}:{move.Cell.Y}");
-        var options = reachable.Select(item => new ChoiceOptionView(item.Key,
-            $"移动到{CellLabel.For(item.Value.Cell.X, item.Value.Cell.Y)}") {
-                Cell = item.Value.Cell, MoveCost = new(item.Value.Cost, item.Value.DifficultExtra, item.Value.EnemyExtra)
-            }).ToArray();
+        var reachable = ImmediateDestinations(figure, points);
+        var options = reachable.Select(DestinationOption).ToArray();
         var destination = Pick("movement", options, $"把{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}移到哪格？",
             optional: true, choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat, figureId: figure.Id);
         if (destination is not null)
@@ -408,6 +403,8 @@ internal sealed partial class EffectExecution
             if (state.Steps.Count > 1)
                 WaitForAppendedHooks(start, EffectRuntime.MovementContinuationId);
         }
+        else if (!rules.IsPaused && FigureDamage.Audience(Board, figure.Id) is null)
+            completionSummary = GroupDisplay.InSentence(rules.Room, Board, figure) + "未移动";
     }
 
     internal bool HasRequiredMovementCandidate() => state.Steps.FirstOrDefault()?.Operation.Type switch
@@ -879,6 +876,9 @@ internal sealed partial class EffectExecution
         }
         var recipient = Board.Groups[to];
         Board.Groups[to] = recipient.WithActivations(checked(recipient.ActivationTokens + 1), recipient.ActivationsUsed);
+        if (ArgText("action") == "grant" && FigureDamage.Audience(Board, figure.Id) is null)
+            completionSummary = BattleReport.Resource(GroupDisplay.InSentence(rules.Room, Board, figure) + "激活标记",
+                recipient.ActivationTokens, Board.Groups[to].ActivationTokens);
         state.Changed = true;
     }
 

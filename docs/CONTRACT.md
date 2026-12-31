@@ -1117,7 +1117,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `skirmish.setupComplete` | 无 | 遭遇战首轮首次激活前由先手方确认双方完成开场布置。操作项由 `action.available` 提供。 |
 | `round.statusDone` | `askConfirmation?: boolean` | 战役由 p1 完成部署和增援，处理轮末剧本条件。传 `askConfirmation: true` 时先生成 `status.confirmFinish` 待选。遭遇战由本轮先手方确认进入下一轮 |
 | `effect.activate` | `effectId, targetId?, requestId?, seq?` | `effectId` 取行动选项的 `id`。仅当前方可使用。可选部署期间，指挥官方可使用已列出的同伴部署效果。有 `targetIds` 时在本地选一枚棋子，随发动提交 `targetId`。服务端按当前棋盘验目标，再付费、执行，合为一步。不传时沿用先付费再选。 |
-| `choice.resolve` | `choiceId, optionId, requestId, seq, targetId?` | 完成当前待选。只能由待选绑定的座位提交。仅 `action.inserted` 中带 `targetIds` 的能力选项可附带 `targetId`。成功后继续同一批次的剩余队列 |
+| `choice.resolve` | `choiceId, optionId, requestId, seq, targetId?, combined?` | 完成当前待选。只能由待选绑定的座位提交。仅 `action.inserted` 中带 `targetIds` 的能力选项可附带 `targetId`。成功后继续同一批次的剩余队列 |
 | `undo` | `undoTargetId?` | 任一席可发起。传 `undoPoints` 中的任一编号，省略时只撤最后一步。编号失效返回 `staleUndoTarget`。两席都有人时返回 `undoStatus: "requested"`，只发请求。对席空缺或本席独自准备保密阵容时直接撤，返回 `"undone"` |
 | `undo.answer` | `undoRequestId, accept: boolean` | 只有另一席可答。一次同意撤销目标和之后的所有步骤，返回 `undoStatus: "undone"`。拒绝返回 `"declined"` |
 | `undo.cancel` | `undoRequestId` | 只有发起席可收回，返回 `undoStatus: "cancelled"` |
@@ -1151,6 +1151,12 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 待选、剩余队列和去重记录随房间保存。重连或重启后仍使用同一个待选 ID 和选项。暂停期间接受 `choice.resolve`、`undo`、`undo.answer` 和 `undo.cancel`，其他写操作返回 `choicePending`。一般撤销恢复批次开始前的桌面并清除待选。指挥官方逐枚部署时恢复到上一次选格前。没有待选的旧房间照常运行，旧客户端可继续直接调用 `round.statusDone`。
 
 `choice.resolve` 提交 `action.choice.id`、选项 ID、当前视图的 `seq` 和新请求的 `requestId`。网络重试沿用原 ID 和参数。对手继续操作后也用原请求取回结果，不能按本席日志有无新增序号判断待选是否生效。续跑和原操作共用 `seq`、`batchId` 和撤销快照，同一个 `seq` 可以收到多份桌面更新。下一次待选有新的待选 ID。状态确认样板的 `finish` 完成本轮部署，`continue` 返回部署窗口。
+
+只有回答席可能收到 `action.choice.combined?: {kind,prompt,options,figureId?,attack?}`。它与原问共用 `choiceId`，提供另一种答法。原 `kind,prompt,options,optionCount` 以及等待席能看见的信息不变。新页面在提交前可返回重选。确认后发一次 `choice.resolve`，带 `combined:true` 和新选项的 `optionId`，不另传 `targetId`。没有合并问时不能这样提交。缺省或 `false` 仍按原列表逐问。旧存档停在选人、选格、确认攻击时直接答原问，不再付费。不另起撤销点。
+
+- `giveMovement` 的 `figureId` 是给点者。问句写横置代价和点数。选项给人名和 `target` 或“跳过”，只剩自己也要决定用不用。无人能收点不问。选中他人后照旧单独选落点。
+- `moveNow` 的 `figureId` 是移动者。问句写横置和疲劳，选项带 `cell,moveCost`，也可“付费不走”或“跳过”。前者照付，后者不付。沿路打断及中断后的新选择仍按原移动流程处理。
+- `counterattack` 的 `attack` 给完整攻击信息，先用它调用 `QueryAttackPreview`。选攻击即确认，跳过仍可用。`attackTarget` 的 `attack` 给攻击者和武器。目标列表仍展示原 `options` 全集，只有编号在 `combined.options` 里的目标能合并。补所选项的 `target,cell` 查预览，最后一问保留“重选”，确认后才提交选中的目标。需要另选武器、占格或测距方式时仍按原待选答完。两种都不代答后续响应、选骰或重掷。
 
 供应附牌沿用 `action.choice.kind: "effect"`，在所属小组旁显示。牌带 `supplyAttachment: true` 时，`card.draw`、`card.move`、`card.removeInstance` 不接受该实例。归还时该实例从场上区移除。
 
@@ -1583,7 +1589,7 @@ type Roll = {
 
 `Roll.steps.targetOutcome` 只在本次攻击的主目标实际负伤、退出或被击败后给能看到这次结果的席位。物件被摧毁也用 `defeated`。只波及别处、取消击败或结果尚未确定时省略。撤销和重连按对应快照显示。旧记录不补字段，缺字段时仍可显示原文。
 
-新战报文字用公开区域名描述位置，没有公开名称时省略。多扇无名门按从上到下、从左到右的顺序指认。剧情调整写实际变化，未公开的互动不展开细节。旧战报不重写。
+可见的移动和部署可报实际行列，坐标从 1 开始。指挥方专属的起点名只给指挥方。其他位置用公开区域名描述，没有公开名称时省略。多扇无名门按从上到下、从左到右的顺序指认。剧情调整写实际变化，未公开的互动不展开细节。旧战报不重写。
 
 移动战报的 `movement.path` 从起点开始，按实际顺序列出每步底座左上角和宽高，原地转向也占一步。逐格移动在结束时给完整路线，未走的部分不计。普通、插入和效果移动用 `move`，推动用 `push`，直接放置和手动摆放用 `place`，只列起终点，备战区坐标为空。路径跟随战报可见性，看不到棋子时不发。旧记录可无此字段，撤销后按 `undone` 忽略。
 
@@ -2642,7 +2648,7 @@ type StoryResultDef = {
 - 可用时，英雄方收到 `TableView.story.doorPlacement: {edgeCount, strainCost, edgeIds, doorIds}`。`edgeIds` 是每个合法放置位置的起始边，`doorIds` 是可打开的已放置门编号。放上地图后由双方通过 `story.doors` 看到，并沿用现有门的攻击入口。
 
 - `TableView.story.revealedRegions?: string[]` 向双方公开当前地图阶段已揭示的隐藏区域编号。含隐藏区域的剧本中才发送。桌面地图本身只包含已揭示的格子、贴图和门边。
-- 剧情部署战报按任务指定或实际选中的部署点、标记或门记名。只限制落格的区域不算起点。英雄返场写实际落格。`summary` 每组写“部署 步兵 ×3，从入口进场”，本席看不到点名时只写“部署 步兵 ×3”。多组用句号连接。`text` 保留实际落格的行列，从 1 开始计数。指挥官方专属点名仅出现在本席的摘要和明细中。
+- 剧情部署战报按任务指定或实际选中的部署点、标记或门记名。只限制落格的区域不算起点。英雄返场写实际落格。`summary` 每组写“部署 步兵 ×3，从入口进场”，本席看不到点名时只写“部署 步兵 ×3”。多组用句号连接。可见的移动和部署可报实际行列，从 1 开始计数。部署的 `text` 保留实际落格，指挥方专属的起点名只出现在指挥方的摘要和明细中。
 - `TableView.story.deployRegions?: StoryRegion[]` 按座位列出当前地图阶段已揭示且启用的部署区。指挥官方部署区仅发给 p1，英雄入口仍公开。公开战报不引用指挥官方部署区名称。仅用作剧情落点的区域也可设置 `privateName: true`，对其他座位隐藏区域名称。可见区域，保留区域的名称、格子和部署定义。窗口指定部署区时，p1 视图里的本方部署区只列该区。换图后按新阶段重新计算。非部署区和 `activeRegions` 仍只随指挥官方的视图发送。
 - 只有绑定在本存档 `p1` 的连接收到当前任务的完整 `script` 和 `pending: [{id, title, hint}]`。英雄方收到公开或已向自己揭示的事件、剧本文字、目标、结果和候选任务。未部署的预备组、暗面朝上标记物的正面也只发给指挥官方。未入座连接只获公开信息。桌面、日志、错误和推送都按同一可见范围处理。
 - 公开包保存时，若提交的地图与当前公开地图完全相同，服务器用原地图校验和保存，保留未揭示的区域。改动过的地图仍按提交内容校验。

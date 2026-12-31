@@ -267,7 +267,7 @@ internal static partial class EffectRuntime
             rules.Ask(source.Seat, "effect", execution.BlastPrompt(source.PromptLabel, option),
                 [option, new(Skip, "跳过")], ChoiceHandlerId,
                 JsonSerializer.SerializeToElement(state, Database.Json), rollId: state.Window.AttackId,
-                source: execution.ChoiceSourceFor(source.Seat));
+                source: execution.ChoiceSourceFor(source.Seat), combined: execution.GiftChoice());
             return;
         }
         new EffectExecution(rules, state).Continue();
@@ -350,7 +350,11 @@ internal static partial class EffectRuntime
                 return null;
             // 可选费用本身就是一次带价格的发动确认。
             if (effect.Cost?.Optional != true)
+            {
                 state.Awaiting = "$response";
+                if (execution.GiftOptions() is { Length: 0 })
+                    return null;
+            }
         }
         return state;
     }
@@ -717,11 +721,16 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     private bool OnlyModifiers => Definition.Operations.All(step => step.Type is "modifyRoll" or "pierce");
 
     private bool GenericLog(string? text) => BattleReport.Generic(text, Definition.NameZh)
-        || BattleReport.Generic(text, Source.AbilityName) || BattleReport.Generic(text, Source.Label);
+        || BattleReport.Generic(text, Source.AbilityName) || BattleReport.Generic(text, Source.Label)
+        || Definition.Operations is [{ Type: "grantMobile" }] && text is "此组单位拥有机动" or "此单位拥有机动";
+
+    // 选一个目标再移动仍只有一个结果。没有走或该席看不到路线时保留原文。
+    private bool SingleResult => Definition.Operations.Length == 1
+        || Definition.Operations is [{ Type: "choose" }, { Type: "extraMovement" }];
 
     private int? ResultOrder(string? summary)
     {
-        if (summary is null || Definition.Operations.Length != 1 || !GenericLog(Definition.LogZh?.Trim().TrimEnd('。', '.')))
+        if (summary is null || !SingleResult || !GenericLog(Definition.LogZh?.Trim().TrimEnd('。', '.')))
             return null;
         return state.ResultOrder ??= rules.NextOrder();
     }
@@ -754,10 +763,24 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         // 只有每项都实际记下修正，才用合并短句替代占位。忽略减值等例外仍展示原说明。
         var complete = OnlyModifiers
             ? state.Details.Count == Definition.Operations.Length && state.Details.All(detail => detail.StartsWith("本次", StringComparison.Ordinal))
-            : Definition.Operations.Length == 1;
+            : SingleResult || Definition.Operations is [{ Type: "modifyStat" }, { Type: "extraActivation" }];
         var brief = (generic || SingleReadiness || state.UseActualThreat) && complete ? completionSummary : null;
         if (generic && state.Details.Count == 0 && state.ResultOrder.HasValue)
             brief = "";
+        // 剧本房把动作写在剧情流水里。只收起紧跟公开结果的占位，未选落点或尚未附上时保留。
+        if (generic && SingleResult && state.Details.Count == 0
+            && (rules.Story?.Logs ?? rules.Logs).LastOrDefault() is { Audience: null } last)
+        {
+            if (state.LoggedAttachment && last.Type == "group.attached" && Definition.Operations is [{ Type: "attachToGroup" }]
+                || last is { Type: InsertedAction.HandlerId, Movement: not null, Summary.Length: > 0 }
+                    && Definition.Operations[^1].Type == "extraMovement")
+                brief = "";
+        }
+        if (generic && addedBlast > 0)
+            brief = $"本次攻击爆炸+{addedBlast}";
+        if (generic && (addedBlast > 0 || Definition.Operations is [{ Type: "if" }])
+            && state.Details.Count > 0 && state.Details.All(line => line.StartsWith("本次攻击", StringComparison.Ordinal)))
+            brief = (brief is null ? "" : brief + "，") + string.Join("，", state.Details.Select(line => line.TrimEnd('。')));
         var description = string.IsNullOrEmpty(summary) ? $"{EffectLabel}生效。" : $"{EffectLabel}生效，{summary}。";
         // 私有结算只公开用过哪张补给，不公开其候选或效果细节。
         if (Source.CardId is { } id && Board.Zones.SelectMany(zone => zone.Cards)
@@ -1342,7 +1365,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         rules.Ask(choosingSeat ?? Seat, "effect", prompt, options, EffectRuntime.ChoiceHandlerId,
             JsonSerializer.SerializeToElement(state, Database.Json), placement, rollId: state.Window.AttackId, movingTokenId: movingTokenId,
             source: ChoiceSourceFor(choosingSeat ?? Seat), figureId: figureId, hideOptionCount: hideOptionCount, purpose: purpose,
-            deploymentCell: deploymentCell);
+            deploymentCell: deploymentCell, combined: key == "pay" ? ImmediateMoveChoice() : null);
         return null;
     }
 

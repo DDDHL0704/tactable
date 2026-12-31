@@ -401,6 +401,9 @@ public sealed class InteractActionsTests
         var resumed = await restored.Connect(roomId, "守卫", token);
         Assert.Equal(seq, resumed.Seq);
         Assert.Equal(choiceId, resumed.Action.Choice?.Id);
+        var request = Assert.Single(resumed.Log, row => row.Seq == seq && row.Text.Contains("请求选择互动"));
+        Assert.NotEqual("", request.Summary);
+        Assert.Null(request.Prompt);
         Assert.Equal(1, resumed.Action.ActionsLeft);
         var option = Assert.Single(resumed.Action.Choice!.Options!, option => option.Label.StartsWith("打开"));
         var finished = await restored.Apply(new
@@ -411,6 +414,8 @@ public sealed class InteractActionsTests
         Assert.Null(finished.Action.Choice);
         Assert.Equal(1, finished.Action.ActionsLeft);
         Assert.Equal(new[] { RuleTiming.InteractAfter, RuleTiming.AfterAction }, timings);
+        Assert.Equal("", Assert.Single(finished.Log, row => row.Text == request.Text).Summary);
+        Assert.Contains(finished.Log, row => row.Seq == seq && row.Text.Contains("打开") && row.Summary != "");
         Assert.True(Assert.Single(finished.Map.Edges, edge => edge.Id == doorId).Open);
 
         var undone = await restored.Apply(new { type = "undo" }, token);
@@ -3242,6 +3247,36 @@ public sealed class InteractActionsTests
         var story = new StoryState("工坊册", "工坊任务", 1);
         story.Tokens.Add(room.Board.Tokens[0].Id, new("controls", null));
         return room with { Package = room.Package with { Scenarios = [scene] }, Board = room.Board with { Story = story } };
+    }
+
+    [Fact]
+    public void PublicInteractionEventBlocksAnotherUseOfThatTokenOnlyUntilNextRound()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1), new("use", new("token", "controls"), new("p2", null, null, null, null), null, null)
+        {
+            When = new("not") { Condition = new("event") { EventId = "used", Timing = "thisRound" } }
+        });
+        var scene = Assert.Single(room.Package.Scenarios);
+        var item = new StoryEventDef("used", "使用装置", null,
+            new("token") { State = "interacted", Refs = ["controls"], Seat = "p2" }, "perRound", null, "all", new("装置启动", null), null, []);
+        room = room with { Package = room.Package with { Scenarios = [scene with { Script = scene.Script! with { Events = [item] } }] } };
+        var board = room.Board;
+        var actor = board.Figures[0] = board.Figures[0] with { X = 3 };
+        board.Tokens[0] = board.Tokens[0] with { X = 3 };
+        board.Activation = new(actor.GroupId, "p2", actor.Id, 2, []);
+        var request = new { figureId = actor.Id, target = new { kind = "token", id = board.Tokens[0].Id } };
+        InteractInStory(room, request);
+        var before = board.Activation;
+        var blocked = ActionProjection.Create(room, "p2").Available.Single(a => a.Type == "interact");
+        Assert.False(blocked.Enabled);
+        Assert.Equal("这一轮已经用过", blocked.Reason);
+        Assert.Equal(blocked.Reason, Assert.Throws<OperationError>(() => Preview(room, request)).Message);
+        Assert.Equal(blocked.Reason, Assert.Throws<OperationError>(() => InteractInStory(room, request, 2)).Message);
+        Assert.Equal(before, board.Activation);
+
+        board.Round++;
+        Assert.True(ActionProjection.Create(room, "p2").Available.Single(a => a.Type == "interact").Enabled);
+        InteractInStory(room, request, 2);
     }
 
     [Fact]

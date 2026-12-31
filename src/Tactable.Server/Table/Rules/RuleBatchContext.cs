@@ -378,7 +378,8 @@ internal sealed partial class RuleBatchContext
     public void Ask(string seat, string kind, string prompt, ChoiceOptionView[] options,
         string handlerId, JsonElement? data = null, PlacementChoiceView? placement = null, string? resumeSeat = null,
         string? rollId = null, string? movingTokenId = null, ChoiceSource? source = null, string? figureId = null,
-        bool hideOptionCount = false, string? purpose = null, OpenGroupSelection? openGroups = null, bool deploymentCell = false)
+        bool hideOptionCount = false, string? purpose = null, OpenGroupSelection? openGroups = null, bool deploymentCell = false,
+        CombinedChoiceView? combined = null)
     {
         if (batch.Choice is not null)
             throw new OperationError("当前批次已有待选");
@@ -391,6 +392,7 @@ internal sealed partial class RuleBatchContext
             prompt = $"{prompt}（{placement.FigureLabel}，第 {placement.Index}/{placement.Total} 枚）";
         batch.Choice = new(IsPreview ? "preview" : RoomState.NewId(), seat, kind, prompt, [.. options], handlerId, data?.Clone())
             {
+            Combined = combined,
             OpenGroups = openGroups,
             DeploymentCell = deploymentCell,
             Purpose = purpose,
@@ -413,6 +415,11 @@ internal sealed partial class RuleBatchContext
         OperationOrder = order ?? NextOrder();
     }
 
+    // 用支付当时的点数。后续响应或自动结束激活会改变余额。
+    internal string? MovementSummary { get; set; }
+    internal ReportPrompt? Prompt { get; set; }
+    internal string? ActivationProgress { get; set; }
+
     // 部署可以直接返回操作文本，也可以在选完落点后单列明细。只关联本次返回的文本实例。
     private (string Text, string Summary)? placement;
 
@@ -429,6 +436,8 @@ internal sealed partial class RuleBatchContext
             && stack[^1].Continuation.Effect.TryGetProperty("resultOrder", out var key) && key.ValueKind == JsonValueKind.Number)
             resultOrder = key.GetInt32();
         var entry = new StoryLog(type, text, audience, movement, kind, rollId, changes, order, summary ?? PlacementSummary(text), resultOrder);
+        if (type == "figure.move")
+            entry = DescribeMovement(entry);
         // 房间入口会合并两种日志。剧本房间统一使用一份列表，保留实际执行顺序。
         if (Story is { } story)
             story.RecordLog(entry);
