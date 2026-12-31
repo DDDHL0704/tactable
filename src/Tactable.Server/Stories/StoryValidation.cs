@@ -320,6 +320,22 @@ internal static class StoryValidation
             Require(script.ObjectSightEndpointRefs is null || ValidTokenRefs(script.ObjectSightEndpointRefs),
                 $"场景 {scenario.Id} 的视线端点引用了无效标记物");
             ValidateInteractions();
+            foreach (var goal in script.Objectives.Concat(actions.Where(a => a.Type == "objective.set")
+                .Select(a => a.Objective).OfType<Objective>()))
+            {
+                var interactionIds = goal.InteractionIds;
+                Require((interactionIds is null || ValidNonEmptyIds(interactionIds)
+                            && interactionIds.All(id => script.Interactions?.Any(rule => rule.Id == id) == true))
+                        && (goal.DoorIds is not { } doors || ValidNonEmptyIds(doors)
+                            && doors.All(id => stages.Values.Any(stage => HasDoor(stage, id))))
+                        && (goal.TokenRefs is not { } refs || ValidNonEmptyIds(refs) && ValidTokenRefs(refs))
+                        && (goal.Finishes is not { } finishes || finishes.All(f => f is not null
+                            && (interactionIds ?? [goal.Id]).Contains(f.InteractionId)
+                            && script.Interactions?.Any(rule => rule.Id == f.InteractionId && rule.Check is null) == true
+                            && (f.Damage is null || f.Damage > 0 && f.When is null)
+                            && (f.When is null || f.When.Type == "tracker" && ValidCondition(f.When)))),
+                    $"场景 {scenario.Id} 的目标 {goal.Id} 互动或完成条件无效");
+            }
             ValidateActions(script.Setup?.Actions, [initial], "开局设置", setup: true);
             if (script.Setup is { BeforeHeroPlacementCount: var count } openingSetup)
                 Require(count >= 0 && count <= (openingSetup.Actions?.Length ?? 0)

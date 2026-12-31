@@ -310,6 +310,8 @@ internal sealed partial class BoardActions
                         : InteractionCostReason(figure, candidate);
                 return false;
             }).ToArray();
+        if (ExplainActions)
+            selectableInteractions = candidates;
         var areas = candidates.Select(candidate => candidate.Region).OfType<InteractionRegionView>()
             .GroupBy(region => region.Id)
             .Select(group => group.Count() == 1 ? group.First() : group.First() with { MovementPointCost = null, ActionLabel = null })
