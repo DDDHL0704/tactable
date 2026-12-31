@@ -64,11 +64,19 @@ test("一张候选一张牌，写费用和枚数；没挑齐不能确认", () =>
   assert.equal(html.match(/>共 2 张/g).length, 1);
   assert.equal(html.match(/带几份都只占 1 组/g).length, 1);
   assert.equal(html.match(/合占 1 组/g).length, 1);
-  // “带上”要手指点过那张牌才出来。
+  // 用鼠标的点牌就带上，牌角没有键。
   assert.doesNotMatch(html, /og-more/);
   assert.equal(html.match(/og-seat empty/g).length, 3);
   assert.match(html, /disabled=""[^>]*>还差 3 组/);
   assert.match(html, /暗中带上 3 组/);
   // 看地图和确认挨着，都在底下那一排。
   assert.match(html, /<footer>.*先看地图<\/button><button class="primary"/s);
+});
+
+test("触屏上能带的牌，牌角各有一个“＋”；用完的没有", (t) => {
+  globalThis.matchMedia = () => ({ matches: true });
+  t.after(() => delete globalThis.matchMedia);
+  const { openGroups } = openGroupsView().action.choice;
+  const html = renderToStaticMarkup(createElement(OpenGroups, { ask: openGroups, units: new Map(pkg.units.map((u) => [u.id, u])), pkg, sending: false, onConfirm() {} }));
+  assert.equal(html.match(/<button class="og-more" aria-label="带上[^"]+">\+<\/button>/g).length, openGroups.candidates.length);
 });
