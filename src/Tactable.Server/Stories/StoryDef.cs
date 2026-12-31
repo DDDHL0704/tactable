@@ -68,6 +68,10 @@ public sealed record Objective(string Id, string Seat, string? Audience, string 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? ProgressKinds { get; init; }
 
+    // 只描述这版目标已明示的数量，不参与任务结算。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryCondition[]? PublicCounts { get; init; }
+
     // 随当前目标一起替换。关联只用于页面提示，不授予互动资格。
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? InteractionIds { get; init; }

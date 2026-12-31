@@ -346,6 +346,8 @@ public sealed class CampaignSideDeckTests
         Assert.Equal(2, game.Version);
         var joined = useGeneralJoin ? await game.Join(game.Hero) : await game.Post(game.Hero, "side-deck/join", new { });
         Assert.Equal("p2", (string?)joined["story"]!["you"]);
+        var recovery = await game.Hero.GetFromJsonAsync<JsonObject>($"{game.Path}/recovery-code", game.Token);
+        Assert.Equal("p2", (string?)recovery!["seat"]);
         Assert.Equal(4, Deck(joined)["chooseOptions"]!.AsArray().Count);
         Assert.Equal("guide", (string?)Deck(joined)["chooseOptions"]![0]!["allyKey"]);
         Assert.Equal(2, game.Version);

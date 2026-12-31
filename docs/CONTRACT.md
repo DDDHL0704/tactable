@@ -215,6 +215,7 @@ type AttackPreview = {
 | `WatchingChanged` | `{kind, batchId?, index?, total?}`，仅同房对席接收。`{kind: null}` 表示清空 |
 | `Pinged` | `{seat, x, y}` |
 | `RoomArchived` | `{roomId}`，归档成功后通知该房间的所有在线连接。排在该连接此前已入队的推送之后 |
+| `SeatTransferred` | `{campaignId, roomId}`，只通知这场战役中原席主的旧连接。收到后关闭该连接，停止重连和补发，处理见第 12 节 |
 
 ### 对方的播放进度
 
@@ -1119,7 +1120,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `undo.answer` | `undoRequestId, accept: boolean` | 只有另一席可答。一次同意撤销目标和之后的所有步骤，返回 `undoStatus: "undone"`。拒绝返回 `"declined"` |
 | `undo.cancel` | `undoRequestId` | 只有发起席可收回，返回 `undoStatus: "cancelled"` |
 
-同一房间同时只有一条撤销请求。答复和收回传 `undoRequest.requestId` 作为 `undoRequestId`，操作自己的 `requestId` 仍另取。断线保留座位和请求，重连后可答。新桌面操作成功或换席后原请求失效。请求、拒绝、收回都只更新视图，不增加 `seq`、战报或快照，请按 `viewOrder` 接收。真正撤销才写战报。对席从答复结果知道处理情况，发起席单独收到 `undoResult`，下一次桌面操作清除。请求的 `seq` 是目标步号，`steps` 按有效快照计数，跳过已撤步骤和撤销记录。摘要写明回到第几步之前。多步只报步数，单步有公开说明时再附说明。旁观者不收到请求和结果。
+同一房间同时只有一条撤销请求。答复和收回传 `undoRequest.requestId` 作为 `undoRequestId`，操作自己的 `requestId` 仍另取。断线保留座位和请求，重连后可答。新桌面操作成功或换席后原请求失效。同席用恢复码换设备是例外，撤销请求保留，沿用原 `undoRequest.requestId`。请求、拒绝、收回都只更新视图，不增加 `seq`、战报或快照，请按 `viewOrder` 接收。真正撤销才写战报。对席从答复结果知道处理情况，发起席单独收到 `undoResult`，下一次桌面操作清除。请求的 `seq` 是目标步号，`steps` 按有效快照计数，跳过已撤步骤和撤销记录。摘要写明回到第几步之前。多步只报步数，单步有公开说明时再附说明。旁观者不收到请求和结果。
 
 巨型棋子部署时，普通棋子占格若能全部推离，仍可作为部署落点。遇到其他巨型棋子、禁止推动的棋子或没有合法推离空位时排除该落点。自动部署按完整底座到部署点的最小格距取最近合法位置，固定坐标仍限于剧本给出的范围。推离沿用 `figure.massivePush` 待选，部署、扣费与推离同批撤销。
 
@@ -2581,6 +2582,9 @@ type StoryResultDef = {
 - `story.protectedFigureId?: string` 指向公开且唯一的保护对象。用该棋子的有效生命上限减去伤害显示剩余生命，不从目标文字猜。无法确定时省略。
 - `story.result.reasonText?: string` 是自动判定时记录的公开原因。优先写保护对象被击败或轮末超时。能公开归因为达成目标，且胜方当时只有一条公开目标时，写“达成目标：目标原文”。未能公开区分或旧记录缺失时仍按 `reason` 和结局正文显示。
 - `story.roundLimit?: number` 是当前结局条件里的轮末截止轮。多轮可满足的窗口不算。初始上限已在简报公开。随事件改期时，未公开的事件正文不给出新期限。
+- `story.objectives[].counts?` 是当前这条公开目标的数量数组。每项带 `kind, label, current, target, op, direction, missing`。例如清空仓库时，`current: 3, target: 0, op: "eq", direction: "down", missing: 3`。上限用 `lte`，下限用 `gte`，恰好等于用 `eq`。`up` 表示还要增加，`down` 表示还要减少。达标时差额为零。多项分别展示，不能据此判定胜负、猜测与或关系或跳过后续互动。
+  - `tracker` 可带 `trackerId`，`removed` 带地面上的 `tokenIds`。`wounded` 含已退出的英雄。`inside`、`adjacent`、`deployed` 和 `wounded` 给 `figureIds`，按棋子计数，大底座只计一次。`cells` 是区域格 `[x,y][]`，`adjacent` 只数在区域外且相邻的英雄。可另带 `seat, regionId, regionLabel`。互动目标还可带 `tokenIds` 和行动者可站的 `actorCells`。人数超限时 `shortfalls` 的 `count` 直接读同一项。目标明确公开周边限制时可用 `progressKinds: ["nearby"]`，对应 `noNearby` 或 `noAdjacent`。此时 `nearby` 或 `adjacentEnemy` 的人数目标为零，原缺口的 `limit` 仍是范围格数。检定次数用 `checked`，累计成功数用 `retainedSuccesses`。
+  - 仅取当前双方已知的目标及条件。已有明确 `progressKinds` 的公开结局和已关联的公开区域互动可直接给数。不能唯一推导时，作者可在该版目标用 `publicCounts` 列出正文已公开的计数条件，语法与剧本条件相同。支持公开计数器、标记移除、全员负伤、区域人数和在场人数。默认双方可读的英雄目标只按显式声明给数。声明随 `objective.set` 替换，不发给页面，也不参与判胜。未公开、无法辨认或不能确定时整项省略。没有可给的项时省略 `counts`，原进度字段不变。
 - `story.progress?: { objectiveId?: string; seat: "p1" | "p2"; label: { text: string; textZh?: string }; done: number; total: number; trackerId?: string; tokenIds?: string[] }[]`。seat 为取胜方。目标或 `objective.set` 的 `progressKinds` 明确标出这一阶段公开哪些结局计数（`removed` 含领取、`wounded`、`tracker`、`checked`、`retainedSuccesses`）。只取本席可见、唯一对应的目标。私有计数器、隐藏标记和不能确定的数量省略。任一和全部条件各项分列，不能相加推断胜负。
   - 数公开计数器时，`trackerId` 对应本席 `trackers[].id`。数移除或领取标记时，`tokenIds` 对应本席 `tokens[].id`，只列仍在地面上的实例。符合条件的已移走标记只计入 `done`。整组已知但没有在地标记时给空数组。总数读 `total`，不能从数组长度反推。
   - 只按当前公开的目标、计数类型和结局条件关联。同席同类目标无法唯一配对时不猜。标记还没出现、或本席还不能辨认整组归属时省略整个 `tokenIds`，看到背面或公开种类不算看到正面。负伤、检定等其他进度不带这两个字段。
@@ -2791,6 +2795,26 @@ type StoryMapMoves = {
 - 玩家按书管理牌堆、抽取、时代限制和隐藏候选，再登记当次公开的支线候选。下一任务需要的跨关物品可记入存档。开局费用换算、跨任务计数、位置或队伍状况产生的可变奖励、下次升级的限制和选人，可用提示、预设计数器、奖励备注和可编辑的结算预填处理。
 
 ## 12. 战役整备、场景物件受击与存档版本
+
+### 故事书战役恢复码
+
+每场战役每个已绑定的席位一串码。建档、战役页入席、提前入席挑支线、房间内第一次坐下时发码。旧档启动时自动补齐。自由战役和遭遇战不发码。
+
+以下请求都用本机现有的 `X-Player-Id`。成功返回 200，响应均为 `Cache-Control: private, no-store`。只在下列专用接口的正文传码，不放到网址、本地存储、日志、战报、普通存档或推送中。
+
+| 方法 | 路径 | 请求和结果 |
+|---|---|---|
+| GET | `/api/campaigns/{id}/recovery-code` | 无正文。返回本人 `{seat, code}`，`seat` 为 `p1` 或 `p2`，`code` 为带横线的 4-4 字符串 |
+| POST | `/api/campaigns/{id}/recovery-code/rotate` | 无正文。仅换本席的码，返回新的 `{seat, code}`。旧码立即失效 |
+| POST | `/api/campaigns/recover` | 大厅提交 `{code}`。战役链接提交 `{campaignId, code}`，必须属于该战役。返回 `{campaignId, seat, activeRoomId}`，没有活动房时 `activeRoomId` 为 null |
+
+码由 `23456789ABCDEFGHJKMNPQRSTUVWXYZ` 中的 8 个字符组成。输入忽略大小写、空格和横线。可重复使用。恢复只换目标战役这一席的绑定，同一席重试直接成功。已经绑定对席的编号不能恢复本席，临时旁观也一样。
+
+- 缺少有效玩家编号返回 400，`code: "invalid_player"`。非席主看码或换码返回 403，`code: "seat_required"`。
+- 恢复失败（含码错、战役不符、已坐对席）统一返回 403，`{code:"recovery_failed", error:"无法恢复席位"}`。按服务端直连来源地址跨战役计数，不读取代理转发的地址。同一来源 1 分钟内第 30 次失败起暂停 1 分钟。此时返回 429，`code: "recovery_limited"`，`Retry-After` 响应头为剩余秒数。错误正文均带中文 `error`。
+- 战役页按 `story.you` 提供查看、复制、确认换码。大厅始终可输码。战役链接打不开时也可输码，和加入空席的 `/join` 分开。成功后清空待发操作，重读战役，有活动房时新建连接，将本地记录的 `viewOrder` 清零，再用本机编号调用 `JoinRoom`。
+- 换席不动步号、版本、待选、撤销请求和原有回执。新设备按最新视图继续回答或处理撤销。普通断线后仍在本席时沿用原请求号和步号补发。
+- 旧设备收到 `SeatTransferred`，或原先有席但重连后 `you` 为空、重读战役返回 403 时，停止操作和自动重连，关闭这条连接，清空待发操作和私密画面，忽略迟到响应。显示“席位已在另一台设备上打开”，可再输码换回，换回时也须新建连接并从零比较 `viewOrder`。
 
 ### 战役整备
 

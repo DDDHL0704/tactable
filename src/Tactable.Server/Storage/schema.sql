@@ -72,6 +72,14 @@ CREATE TABLE IF NOT EXISTS campaign_index (
     document TEXT NOT NULL
 );
 
+-- SQLite 故事书战役每席一条恢复码。可单独重复执行，老存档由服务启动时补齐。
+CREATE TABLE IF NOT EXISTS campaign_recovery (
+    campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+    seat TEXT NOT NULL CHECK (seat IN ('p1', 'p2')),
+    code TEXT NOT NULL UNIQUE CHECK (length(code) = 8 AND code NOT GLOB '*[^23456789ABCDEFGHJKMNPQRSTUVWXYZ]*'),
+    PRIMARY KEY (campaign_id, seat)
+);
+
 -- 玩家保存的开局方案。可以重复执行。
 CREATE TABLE IF NOT EXISTS plans (
     id TEXT PRIMARY KEY,

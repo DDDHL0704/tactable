@@ -60,7 +60,8 @@ public sealed class GoalInteractionTests
         var hint = Assert.Single(active.Action.ObjectiveInteractions!);
         Assert.True(hint.Enabled && hint.Wins);
         Assert.Empty(hint.Shortfalls);
-        Assert.Null(Assert.Single(active.Story!.Objectives).InteractionIds);
+        Assert.DoesNotContain("InteractionIds", System.Text.Json.JsonSerializer.Serialize(
+            Assert.Single(active.Story!.Objectives)));
         var done = await hero.Apply(new { type = "interact", figureId = active.Action.FigureId, target = hint.Target }, token);
         Assert.Equal("p2", done.Story!.Result!.Winner);
         Assert.Null(done.Action.ObjectiveInteractions);
@@ -137,6 +138,9 @@ public sealed class GoalInteractionTests
             [{"id":"rim","name":"平台外围","cells":[[2,0],[3,0],[4,0],[5,0],[2,1],[5,1],[2,2],[5,2],[2,3],[3,3],[4,3],[5,3]]}]
             """);
         script["interactions"]![0]!["actorRegionId"] = "rim";
+        script["interactions"]![0]!["when"] = JsonNode.Parse("""
+            {"type":"figure","state":"inside","selector":{"seat":"p1"},"regionId":"rim","op":"lte","value":0}
+            """);
         script["events"] = JsonNode.Parse("""
             [{"id":"ready","name":"通电","when":{"type":"token","refs":["switch"],"state":"interacted"},
               "story":{"text":"可以发送信号了"},
@@ -148,10 +152,15 @@ public sealed class GoalInteractionTests
             """);
         var active = await Start(app, hero, package, token);
         Assert.Null(active.Action.ObjectiveInteractions);
+        Assert.Null(Assert.Single(active.Story!.Objectives).Counts);
         var first = active.Tokens.Single(t => t.X == 3);
         var ready = await hero.Apply(new { type = "interact", figureId = active.Action.FigureId,
             target = new { kind = "token", id = first.Id } }, token);
         Assert.Equal(1, ready.Action.ActionsLeft);
+        var count = Assert.Single(Assert.Single(ready.Story!.Objectives).Counts!);
+        Assert.Equal((0, 0, 0L), (count.Current, count.Target, count.Missing));
+        Assert.Empty(count.FigureIds!);
+        Assert.Equal(12, count.Cells!.Length);
         var hint = Assert.Single(ready.Action.ObjectiveInteractions!);
         Assert.True(hint.Wins);
         Assert.Equal(1, hint.Distance);

@@ -332,6 +332,9 @@ internal static class StoryValidation
             foreach (var goal in script.Objectives.Concat(actions.Where(a => a.Type == "objective.set")
                 .Select(a => a.Objective).OfType<Objective>()))
             {
+                Require(goal.PublicCounts is null || goal.PublicCounts.Length > 0
+                    && goal.PublicCounts.All(c => ValidCondition(c) && StoryEngine.SupportsPublicCount(c)),
+                    $"场景 {scenario.Id} 的目标 {goal.Id} 公开计数无效");
                 var interactionIds = goal.InteractionIds;
                 Require((interactionIds is null || ValidNonEmptyIds(interactionIds)
                             && interactionIds.All(id => script.Interactions?.Any(rule => rule.Id == id) == true))
@@ -709,7 +712,7 @@ internal static class StoryValidation
 
         private static bool ValidObjective(Objective? objective) => objective is not null && IsSeat(objective.Seat)
             && (objective.ProgressKinds is null || objective.ProgressKinds.All(kind =>
-                kind is "removed" or "wounded" or "tracker" or "checked" or "retainedSuccesses"))
+                kind is "removed" or "wounded" or "tracker" or "checked" or "retainedSuccesses" or "inside" or "nearby"))
             && IsAudience(objective.Audience) && !string.IsNullOrWhiteSpace(objective.Id) && !string.IsNullOrWhiteSpace(objective.Text);
 
         private bool ValidCondition(StoryCondition? condition) => (condition?.InteractionId is null
