@@ -457,7 +457,7 @@ export function StoryCommand(props: {
 
 export type RewardLines = Record<Seat, { label: string; delta: string }[]>;
 
-/** 确认结算：点两下才交。结算后桌面只读，点一下先变成确认问句，再点一次才交。 */
+/** 确认结算：点两下才交。结算后桌面只读，点一下先变成确认问句，再点一次才交。问句要看完，不会过几秒自己变回去。 */
 export function useConfirm({ lines, rewardReady, onRetryRewards, onConfirm }: { lines?: RewardLines | null; rewardReady?: boolean; onRetryRewards?: () => void; onConfirm?: () => Promise<string | null> }) {
   // 需要对照存档时，这一份明细读完才能结算。换一份明细后上一次点的确认也作废。
   const waiting = !rewardReady && Boolean(onConfirm || onRetryRewards);
@@ -465,11 +465,6 @@ export function useConfirm({ lines, rewardReady, onRetryRewards, onConfirm }: { 
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   useEffect(() => setArmed(false), [lines]);
-  useEffect(() => {
-    if (!armed) return;
-    const t = setTimeout(() => setArmed(false), 4000);
-    return () => clearTimeout(t);
-  }, [armed]);
   const confirmNow = async () => {
     if (!onConfirm || waiting) return;
     if (!armed) return setArmed(true);
