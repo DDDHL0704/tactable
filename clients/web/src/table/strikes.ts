@@ -5,8 +5,8 @@ import { coveredBy, landingAt, type Landing } from "./landing";
 import type { MapCell } from "./MapView";
 import { centerOf, type Line } from "./moments";
 
-/** 从落点连到一个打得到的目标。by 是要再用哪个特殊行动才够得着，画虚线；直接能打的没有。named：行动名写在这条线上。 */
-export type Strike = Line & { id: string; by?: string; named?: boolean };
+/** 从落点连到一个打得到的目标。by 是要再用哪个特殊行动才够得着，画虚线；直接能打的没有。named：行动名写在这条线上，mid 是写在线的几分之几处，没给就写在正中。 */
+export type Strike = Line & { id: string; by?: string; named?: boolean; mid?: number };
 export type WalkSpot = Landing & { cell: MapCell };
 type At = { x: number; y: number };
 
@@ -29,12 +29,14 @@ export const spread = (spots: WalkSpot[], taken: (c: At) => boolean): MapCell[] 
   });
 
 /** 从落点到每个目标的线。直接能打到的就不再说还能靠什么行动打到。 */
-export function strikesFrom(base: { x: number; y: number; w: number; h: number }, reply: LandingTargets, figures: Figure[], tokens: Token[]): Strike[] {
+export function strikesFrom(base: { x: number; y: number; w: number; h: number }, reply: LandingTargets, figures: Figure[], tokens: Token[], doors: { id: string; cx: number; cy: number }[] = []): Strike[] {
   const from: [number, number] = [base.x + base.w / 2, base.y + base.h / 2];
   const line = (id: string, by?: string): Strike[] => {
     const f = figures.find((x) => x.id === id);
     const t = f ? undefined : tokens.find((x) => x.id === id);
-    const to = centerOf(f) ?? (t && ([t.x + 0.5, t.y + 0.5] as [number, number]));
+    // 打得破的门：连到整扇门中间。
+    const d = f || t ? undefined : doors.find((x) => x.id === id);
+    const to = centerOf(f) ?? (t && ([t.x + 0.5, t.y + 0.5] as [number, number])) ?? (d && ([d.cx, d.cy] as [number, number]));
     return to ? [{ id, from, to, r: f ? Math.min(f.w, f.h) / 2 : 0.42, ...(by ? { by } : {}) }] : [];
   };
   const seen = new Set(reply.attackTargetIds);

@@ -1,9 +1,9 @@
 import type { Pose } from "./landing";
 
-/** 放占好几格的棋子时待选区里的两样：朝向开关；onPlace 是已经看好位置、等确认时才有。 */
-export type LandingControl = { pose?: Pose; poses: Pose[]; onPose: (p: Pose) => void; onPlace?: () => void };
+/** 放占好几格的棋子时待选区里的两样：朝向开关；onPlace 是已经看好位置、等确认时才有，walks 是走过去、不是放下来。 */
+export type LandingControl = { pose?: Pose; poses: Pose[]; onPose: (p: Pose) => void; onPlace?: () => void; walks?: boolean };
 
-export function PosePicker({ pose, poses, onPose, onPlace, sending }: LandingControl & { sending: boolean }) {
+export function PosePicker({ pose, poses, onPose, onPlace, walks, sending }: LandingControl & { sending: boolean }) {
   return (
     <>
       {poses.length > 0 && (
@@ -18,7 +18,7 @@ export function PosePicker({ pose, poses, onPose, onPlace, sending }: LandingCon
       )}
       {onPlace && (
         <button className="primary" disabled={sending} onClick={onPlace}>
-          放在这里
+          {walks ? "走过去" : "放在这里"}
         </button>
       )}
     </>

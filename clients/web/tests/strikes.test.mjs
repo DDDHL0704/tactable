@@ -61,3 +61,11 @@ test("看不见的目标不画", () => {
   assert.deepEqual(strikesFrom({ x: 8, y: 4, w: 2, h: 2 }, { viewOrder: 1, attackTargetIds: ["没有这枚"], effects: [] }, v.figures, v.tokens), []);
   assert.ok(landingOf(v, 6, 5).attackTargetIds.length >= landingOf(v, 11, 2).attackTargetIds.length);
 });
+
+test("打得破的门也连过去，连到整扇门中间", () => {
+  const v = bigView();
+  const base = { x: 8, y: 4, w: 2, h: 2 };
+  const reply = { viewOrder: 1, attackTargetIds: ["gate"], effects: [] };
+  assert.deepEqual(strikesFrom(base, reply, v.figures, v.tokens, [{ id: "gate", cx: 8, cy: 3 }]).map((l) => l.to), [[8, 3]]);
+  assert.deepEqual(strikesFrom(base, reply, v.figures, v.tokens), []);
+});
