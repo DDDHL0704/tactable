@@ -46,7 +46,8 @@ internal static class StoryVisibility
         {
             var definition = definitions[item.Id];
             return new StoryEventView(item.Id, item.Seq, new(definition.Name, definition.NameZh), definition.Story,
-                item.Actions.Where(action => Allows(action.Audience, seat)).Select(action => action.Text).ToArray())
+                item.Actions.Where(action => Allows(action.Audience, seat))
+                    .Select(action => seat == "p1" ? action.CommanderText ?? action.Text : action.Text).ToArray())
                 { OnlySeat = definition.Audience switch { "p1" or "only:p1" => "p1", "only:p2" => "p2", _ => null } };
         }).ToArray();
 
@@ -105,9 +106,14 @@ internal static class StoryVisibility
             var roll = entry.RollId is { } id && visibleRolls.Contains(id) ? id : null;
             var movement = entry.Movement is { } move && CanSeeFigure(room.Board, move.FigureId, seat) ? move : null;
             var changes = LogChange.ForSeat(entry.Changes, seat);
+            if (seat == "p1" && entry.CommanderSummary is { } privateSummary)
+                entry = entry with { Summary = privateSummary };
             var summary = BattleReport.ForSeat(entry, changes, movement, reported);
             return entry with
             {
+                Text = seat == "p1" ? entry.CommanderText ?? entry.Text : entry.Text,
+                CommanderText = null,
+                CommanderSummary = null,
                 Audience = null,
                 Changes = changes,
                 Summary = summary,

@@ -23,9 +23,19 @@ public sealed partial class BoardGeometry
     {
         var sourceId = from.FigureId;
         var targetId = to.FigureId;
-        if (sourceId is not null && sourceId == targetId)
+        if (sourceId is not null && sourceId == targetId || from.ObjectId is not null && from.ObjectId == to.ObjectId)
         {
             return null;
+        }
+
+        // 规则参考手册第 6 页。同格的不同目标互不挡线。裸坐标和门边格不代表另一个目标。
+        if (sourceId is not null && (targetId is not null || to.IsObject)
+            || from.IsObject && targetId is not null || from.ObjectId is not null && to.ObjectId is not null)
+        {
+            foreach (var cell in sources)
+                if (targets.Contains(cell) && Resolve(from).Contains(cell)
+                    && (!BlocksStep(cell, moving: false) || SightEndpoint(cell, from) || SightEndpoint(cell, to)))
+                    return [[cell.X, cell.Y, cell.X + 1, cell.Y], [cell.X, cell.Y, cell.X + 1, cell.Y + 1]];
         }
 
         // 巨型棋子只在作为视线端点时忽略沿途棋子，墙、门和地形仍会遮挡。

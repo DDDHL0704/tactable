@@ -114,7 +114,8 @@ internal static partial class TableGeometry
         var enabled = MissionInteractions.TokenRef(board, token.Id) is { } reference
             && room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId)
                 .Script?.ObjectSightEndpointRefs?.Contains(reference) == true;
-        return enabled ? MeasureTarget.ForMobileObject(cell, allowSight: true) : MeasureTarget.ForObject(cell);
+        return enabled ? MeasureTarget.ForMobileObject(cell, allowSight: true, objectId: token.Id)
+            : MeasureTarget.ForObject(cell, token.Id);
     }
 
     public static MeasureTarget Target(BoardState board, JsonElement value, string? seat)

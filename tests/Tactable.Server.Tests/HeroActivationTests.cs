@@ -44,8 +44,10 @@ public sealed class HeroActivationTests
     [InlineData(2, 10, false, true, false, true, true)]
     [InlineData(3, 3, false, true, false, true)]
     [InlineData(3, 3, false, false, true)]
+    [InlineData(2, 10, false, true, false, false, false, true)]
+    [InlineData(3, 3, false, true, false, false, false, true)]
     public async Task HeroCardsApplyHealthAndActivationAtMissionStart(int count, int bonus, bool stackHealth = false,
-        bool structured = false, bool transfer = false, bool choosePlacement = false, bool window = false)
+        bool structured = false, bool transfer = false, bool choosePlacement = false, bool window = false, bool stowed = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -85,6 +87,41 @@ public sealed class HeroActivationTests
                    "mode":"triggered","timing":["round.start"],"logZh":"首轮就位",
                    "operations":[{"type":"resource","target":"p1","resourceId":"threat","delta":1}]}]
                 """);
+        if (stowed)
+        {
+            var units = package["units"]!.AsArray();
+            units.Single(u => (string?)u!["id"] == "p2-unit-3")!["health"] = health = 10;
+            units.Single(u => (string?)u!["id"] == "p1-unit-1")!["figures"] = 1;
+            var script = package["scenarios"]![0]!["script"]!;
+            script["setup"]!["groups"]![0]!["reserve"] = false;
+            script["setup"]!["groups"]![0]!["regionId"] = "depot";
+            script["events"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"return","name":"归队","when":{"type":"all","conditions":[
+                  {"type":"timing","timing":"figure.defeated"},{"type":"figure","selector":{"groupRef":"guard"},"state":"defeated"}]},
+                 "actions":[{"type":"hero.place","heroId":"scout","offMapOnly":true,"damage":10,
+                   "placement":{"seat":"p2","origin":{"kind":"defeatedGroup","ref":"guard"},"within":0}}]}
+                """));
+            var effects = package["effects"]!.AsArray();
+            effects[0]!["mode"] = "passive";
+            effects[1]!["mode"] = "passive";
+            effects.Add(JsonNode.Parse("""
+                {"id":"drive","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
+                 "mode":"script","timing":["mission.start"],"operations":[
+                   {"type":"setGroupController","groupRef":"guard","seat":"p2"},
+                   {"type":"replaceActivation","from":"scout","groupRef":"guard"},
+                   {"type":"returnGroup","groupRef":"scout"}]}
+                """));
+            effects.Add(JsonNode.Parse("""
+                {"id":"stop","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
+                 "mode":"triggered","timing":["mission.event"],
+                 "conditions":{"type":"compare","ref":"mission.eventId","operator":"eq","value":"check"},
+                 "operations":[{"type":"defeat","target":{"kind":"region","selector":"depot","objectKind":"figure"}}]}
+                """));
+            effects.Add(JsonNode.Parse("""
+                {"id":"release","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
+                 "mode":"triggered","timing":["figure.defeated"],"operations":[{"type":"replaceActivation","from":"scout"}]}
+                """));
+        }
         if (transfer)
             package["effects"] = JsonNode.Parse("""
                 [{"id":"handover","schemaVersion":1,"source":{"kind":"card","ref":"team-bonus"},
@@ -159,6 +196,51 @@ public sealed class HeroActivationTests
             initial = await officer.View(v => v.Seq == placing.Seq, token);
         }
 
+        if (stowed)
+        {
+            var crew = placing.Groups.Where(g => g.UnitDefId == "p2-unit-3").ToArray();
+            var driver = crew[0];
+            var vehicle = Assert.Single(placing.Groups, g => g.UnitDefId == "p1-unit-1");
+            var figure = Assert.Single(placing.Figures, f => f.GroupId == driver.Id);
+            Assert.Null(figure.X);
+            Assert.Equal(health + bonus, figure.Health);
+            Assert.Equal(2, driver.ActivationTokens);
+            Assert.Equal(4, crew.Sum(g => g.ActivationTokens));
+
+            var started = await hero.Apply(new { type = "activation.start", groupId = driver.Id }, token);
+            Assert.Equal(vehicle.Id, started.Activation?.ActingGroupId);
+            var ended = await hero.Apply(new { type = "activation.end" }, token);
+            Assert.Equal(1, ended.Groups.Single(g => g.Id == driver.Id).ActivationsUsed);
+            foreach (var teammate in crew.Skip(1))
+            {
+                await hero.Apply(new { type = "activation.start", groupId = teammate.Id }, token);
+                await hero.Apply(new { type = "activation.end" }, token);
+            }
+            var again = await hero.Apply(new { type = "activation.start", groupId = driver.Id }, token);
+            Assert.Equal(vehicle.Id, again.Activation?.ActingGroupId);
+            Assert.Equal(started.Round, again.Round);
+            Assert.Equal(1, again.Groups.Single(g => g.Id == driver.Id).ActivationsUsed);
+            var result = await officer.Apply(new { type = "story.trigger", eventId = "check" }, token);
+            Assert.True(result.Figures.Single(f => f.GroupId == vehicle.Id).Defeated);
+            var returned = result.Figures.Single(f => f.Id == figure.Id);
+            Assert.Equal((1, 1), (returned.X, returned.Y));
+            Assert.Equal(health + bonus, returned.Health);
+            Assert.Equal(10, returned.Damage);
+            Assert.False(returned.IsWounded);
+            var spent = result.Groups.Single(g => g.Id == driver.Id);
+            Assert.Equal(2, spent.ActivationTokens);
+            // 三人局这次正是全队第四次激活，进入部署阶段时各组的已用数一起清零。
+            if (count == 3)
+            {
+                Assert.Equal("status", result.Phase);
+                Assert.All(result.Groups, group => Assert.Equal(0, group.ActivationsUsed));
+            }
+            else
+                Assert.Equal(2, spent.ActivationsUsed);
+            Assert.Contains(result.Log, line => line.Text.StartsWith("放置 ") && line.Text.EndsWith("落在第 2 行第 2 列")
+                && !line.Text.Contains("仓库"));
+            return;
+        }
         var groups = initial.Groups.Where(group => group.Owner == "p2").ToArray();
         Assert.Equal(count, groups.Length);
         for (var index = 0; index < groups.Length; index++)
