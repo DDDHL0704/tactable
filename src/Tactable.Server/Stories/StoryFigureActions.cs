@@ -121,7 +121,9 @@ internal sealed partial class StoryEngine
                 {
                     var label = GroupDisplay.InSentence(room, board, target);
                     AskPlacement(targetOwner == "p2" ? "p2" : "p1", $"{label}落在最近的哪格？", [], [], nearest.Select(fit => fit.Cell).ToArray(), timing,
-                        figurePlacement: new(target.Id, label, 1, 1, []), poses: nearest.Select(fit => fit.Option(target.W)).ToArray());
+                        figurePlacement: new(target.Id, label, 1, 1, []), poses: nearest.Select(fit => fit.Option(target.W)).ToArray(),
+                        hideOptionCount: !StoryVisibility.CanSeeGroup(board, target.GroupId, null)
+                            || sourceToken is not null && !StoryVisibility.CanSeeToken(state, sourceToken.Id, null));
                     return null;
                 }
                 target = nearest[0].Orient(target);

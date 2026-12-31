@@ -47,7 +47,8 @@ public sealed class StoryRosterTests
         await using var officer = new TableSession(app);
         var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
         var opening = await hero.Connect(room, "运输队", token);
-        await officer.Join(room, "守卫", "p1", token);
+        var waiting = await officer.Join(room, "守卫", "p1", token);
+        Assert.Equal(0, waiting.Action.Choice!.OptionCount);
         var choice = opening.Action.Choice!;
         Assert.Equal("story.reserveAlly", choice.Kind);
         Assert.Equal(2, choice.Options!.Length);

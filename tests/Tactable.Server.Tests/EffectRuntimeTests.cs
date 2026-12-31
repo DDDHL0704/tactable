@@ -6446,11 +6446,14 @@ public sealed partial class EffectRuntimeTests
         var look = await red.Apply(start, token);
         Assert.Equal(2, look.Action.Choice!.Options!.Length);
         var waiting = await blue.View(view => view.Seq == look.Seq && view.Action.Choice is not null, token);
-        Assert.Null(waiting.Action.Choice!.Options);
+        Assert.Equal(0, waiting.Action.Choice!.OptionCount);
+        Assert.Null(waiting.Action.Choice.Options);
         Assert.DoesNotContain(look.Zones.Single(zone => zone.Id == "p2-hand").Cards, card => card.DefId is not null);
 
         var payment = await red.Apply(Choose(look, target.Id), token);
         Assert.Equal(new[] { pay.Id, "@skip" }, payment.Action.Choice!.Options!.Select(option => option.Id));
+        await using var observer = new TableSession(app);
+        Assert.Equal(0, (await observer.Connect(room, "旁观", token)).Action.Choice!.OptionCount);
         var skipped = await red.Apply(Choose(payment, "@skip"), token);
         Assert.Empty(skipped.Zones.Single(zone => zone.Id == "p2-discard").Cards);
         await red.Apply(new { type = "undo" }, token);

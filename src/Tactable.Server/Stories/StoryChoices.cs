@@ -25,7 +25,7 @@ internal sealed partial class StoryEngine
             interactingFigureId, pickedUp, tokenCheck, parentId, extra, interactedDoorId, moveGrant, storySignal, signalEventStart,
             TokenInteractionId, tokenSteps.Count == 0 ? null : [.. tokenSteps]);
 
-    internal static bool PublicChoice(RoomState room, PendingChoice choice)
+    internal static bool PublicChoice(RoomState room, PendingChoice choice, string? viewer)
     {
         // 任务来源公开不代表引出选择的事件也已公开。旧待选缺少父事件时不提示。
         if (choice.Data is not { ValueKind: JsonValueKind.Object } data
@@ -35,7 +35,8 @@ internal sealed partial class StoryEngine
         var script = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId).Script;
         return script?.Events.SingleOrDefault(item => item.Id == id) is { } definition
             && StoryVisibility.CanSeeEvent(definition, entry.Actions, "p1")
-            && StoryVisibility.CanSeeEvent(definition, entry.Actions, "p2");
+            && StoryVisibility.CanSeeEvent(definition, entry.Actions, "p2")
+            && (viewer is not null || StoryVisibility.CanSeeEvent(definition, entry.Actions, null));
     }
 
     private bool IsChoiceOption(string id) => script.Events.Any(item => item.Choice?.Options.Contains(id) == true);
@@ -153,7 +154,9 @@ internal sealed partial class StoryEngine
         if (extra)
             prompt = $"{prompt}，再选一项";
         batch!.Ask(choice.Seat, ChoiceKind, prompt, options.ToArray(), ChoiceKind,
-            JsonSerializer.SerializeToElement(continuation, Database.Json), source: ChoiceSource.Mission(room));
+            JsonSerializer.SerializeToElement(continuation, Database.Json), source: ChoiceSource.Mission(room),
+            hideOptionCount: choice.RepeatResourceId is { } resource && board.Trackers.Any(tracker =>
+                tracker.Id == resource && !StoryVisibility.CanSeeTracker(room, tracker, null)));
     }
 
     public void ResumeStoryChoice(string option, JsonElement data)
