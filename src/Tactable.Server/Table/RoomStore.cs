@@ -9,6 +9,7 @@ using Tactable.Server.Campaigns;
 using Tactable.Server.Content;
 using Tactable.Server.Stories;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 using Microsoft.Data.Sqlite;
 
 namespace Tactable.Server.Table;
@@ -122,18 +123,23 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
         {
             var snapshot = JsonSerializer.Deserialize<RoomState>(reader.GetString(0), SnapshotJson)!;
             var package = ReadPackage(reader.GetFieldValue<byte[]>(1));
+            snapshot = snapshot with { Package = package };
             if (snapshot.UndoRequest is { Seq: 0 } request && snapshot.UndoSnapshots.LastOrDefault() is { } last)
                 snapshot = snapshot with { UndoRequest = request with { Steps = 1, Seq = last.Seq } };
             BoardActions.RepairLegacyWithdrawals(snapshot.Board);
             if (snapshot.Mode == "campaign")
             {
-                StoryEngine.RestoreOpeningTotals(snapshot.PendingBatch, package, snapshot.ScenarioId);
-                CampaignSupply.RestoreVisibility(snapshot.Board.Zones, snapshot.PendingBatch);
-                foreach (var undo in snapshot.UndoSnapshots)
+                void RestoreCampaign(BoardState board, RuleBatch? batch)
                 {
-                    StoryEngine.RestoreOpeningTotals(undo.PendingBatch, package, snapshot.ScenarioId);
-                    CampaignSupply.RestoreVisibility(undo.Board.Zones, undo.PendingBatch);
+                    StoryEngine.RestoreOpeningTotals(batch, package, snapshot.ScenarioId);
+                    CampaignSupply.RestoreVisibility(board.Zones, batch);
+                    EffectRuntime.RestoreEquipmentSources(snapshot, board);
+                    OpeningAllies.RestorePlacement(snapshot, board, batch);
                 }
+
+                RestoreCampaign(snapshot.Board, snapshot.PendingBatch);
+                foreach (var undo in snapshot.UndoSnapshots)
+                    RestoreCampaign(undo.Board, undo.PendingBatch);
                 foreach (var group in snapshot.Board.Groups)
                     StatusDeployment.RecordDefeatedUniqueGroup(snapshot.Board, package, group.Id);
             }
@@ -143,7 +149,7 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
                 var figure = BoardActions.ActiveGroupFigures(snapshot.Board, activation).FirstOrDefault();
                 snapshot.Board.Activation = activation with { FigureId = figure?.Id, DoneFigureIds = [] };
             }
-            var room = ModePreset.EnsureTrackers(snapshot with { Package = package });
+            var room = ModePreset.EnsureTrackers(snapshot);
             rooms.Add(RefreshRewards(room, connection));
         }
 

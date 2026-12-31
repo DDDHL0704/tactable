@@ -111,6 +111,7 @@ internal sealed record EffectStat(string FigureId, string Stat, int Delta, strin
 {
     public string? SourceLabel { get; init; }
     public ChoiceSource? Origin { get; init; }
+    public string? SourceCardId { get; init; }
     public string? GroupId { get; init; }
 }
 internal sealed record EffectTrackerModifier(string TrackerId, int Delta, string Scope, string Period);

@@ -160,7 +160,7 @@ internal static class OpeningHeroPlacement
                 && StoryDeploymentCells.OnGround(rules.Board, token) && StoryVisibility.CanSeeToken(rules.Board.Story!, token.Id, null))
             .Select(token => new Cell(token.X, token.Y)).Distinct().ToArray();
 
-    private static Cell[] Origins(RuleBatchContext rules)
+    internal static Cell[] Origins(RuleBatchContext rules)
     {
         var entrances = EntranceTokens(rules);
         if (entrances.Length > 0)

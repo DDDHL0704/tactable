@@ -202,6 +202,64 @@ public sealed class OpeningHeroPlacementTests
     }
 
     [Fact]
+    public async Task OpeningAllyFillsNearestFreeCellsAroundTheEntranceInsteadOfTheHeroZone()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            package["tokens"]!.AsArray().Add(JsonNode.Parse("""{"id":"entrance","name":"入口"}""")!);
+            var scenario = package["scenarios"]!.AsArray().Single(item => (string?)item!["id"] == "supplies")!;
+            scenario["tokens"]!.AsArray().Add(JsonNode.Parse("""{"defId":"entrance","x":5,"y":4}""")!);
+            package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p2-unit-2")!["figures"] = 3;
+            package["cards"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"survey-pass","name":"测绘通行证","deck":"奖励","side":"p2",
+                 "preparation":{"deploymentOnly":true,"allyUnitDefId":"p2-unit-2"}}
+                """));
+        });
+        await game.JoinHero();
+        await game.Change(game.HeroHttp, "adjust", new
+        {
+            reason = "补记已获盟友", addCards = new[] { new { cardDefId = "survey-pass" } }
+        });
+        var room = await game.Open("first");
+        await using var hero = new TableSession(app, game.HeroId);
+        var view = await hero.Connect(room, "运输队", game.Token);
+        while (view.Action.Choice is { Kind: "story.chooseOpeningHero" or "story.placeCell" } opening)
+            view = await Pick(hero, view, opening.Options![0].Id, game.Token);
+        view = await Pick(hero, view, "unit:p2-unit-2", game.Token);
+        var cells = view.Action.Choice!.Options!;
+        Assert.True(cells.Length > 1);
+        Assert.All(cells, option =>
+        {
+            Assert.True(option.Cell is { } cell && Math.Max(Math.Abs(cell.X - 5), Math.Abs(cell.Y - 4)) == 1);
+        });
+        var next = await Pick(hero, view, cells[0].Id, game.Token);
+        var saved = Assert.Single(app.Services.GetRequiredService<RoomStore>().LoadActive(), r => r.RoomId == room);
+        var batch = saved.PendingBatch!;
+        var choice = batch.Choice!;
+        Assert.Equal(cells[0].Cell, choice.Placement!.SelectedCells[0]);
+        var second = choice.Placement.SelectedCells[1];
+        // 模拟旧房已选近格后又选了一个远格。只撤回远格，保留第一个选择。
+        var data = JsonNode.Parse(choice.Data!.Value.GetRawText())!;
+        data["cells"]![1] = new JsonObject { ["x"] = 0, ["y"] = 0 };
+        batch.Choice = choice with { Data = System.Text.Json.JsonSerializer.SerializeToElement(data), Options = [] };
+        OpeningAllies.RestorePlacement(saved, saved.Board, batch);
+        Assert.Equal(choice.Id, batch.Choice!.Id);
+        Assert.Equal(cells[0].Cell, Assert.Single(batch.Choice.Placement!.SelectedCells));
+        Assert.Equal(second, Assert.Single(batch.Choice.Options).Cell);
+        while (next.Action.Choice is { } placement)
+        {
+            Assert.DoesNotContain(placement.Options!, option => option.Cell == cells[0].Cell);
+            next = await Pick(hero, next, placement.Options![0].Id, game.Token);
+        }
+        var allies = next.Figures.Where(f => f.UnitDefId == "p2-unit-2").ToArray();
+        Assert.Equal(3, allies.Length);
+        Assert.All(allies, f => Assert.NotNull(f.X));
+        Assert.NotEqual((allies[0].X, allies[0].Y), (allies[1].X, allies[1].Y));
+    }
+
+    [Fact]
     public async Task IncludingAnOpeningAllyRequiresOffMapPlacement()
     {
         await using var app = new TactableApp();

@@ -329,7 +329,10 @@ internal sealed partial class RuleBatchContext
         get
         {
             // 响应可能引出其他响应。全部结算后再继续伤害或弃掉打出的指令牌。
-            var continuation = batch.Queue.FindIndex(hook => hook.Continuation &&
+            // 规则参考手册第 9 页。轮末任务连锁（含击败和续步）先于剩下的轮末能力。
+            var continuation = batch.Queue.FindIndex(hook =>
+                Board.Story?.AdvanceAfterRoundEnd == true && hook.Trigger.Timing == RuleTiming.RoundEnd && !hook.Continuation
+                || hook.Continuation &&
                 hook.EffectId is EffectRuntime.DamageContinuationId or CommandPlay.Discard or CommandPlay.Next
                     or SkirmishHazards.Damage or SkirmishHazards.Reposition);
             return continuation >= 0 ? continuation : batch.Queue.Count;
