@@ -7341,6 +7341,7 @@ button:disabled .deploy-cost {
   color: inherit;
   font: inherit;
   text-align: left;
+  white-space: normal;
 }
 .undo-step > span {
   display: -webkit-box;
