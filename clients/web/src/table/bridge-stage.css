@@ -892,6 +892,8 @@
     gap: 6px;
   }
   .bt .bt-key small {
+    justify-items: center;
+    text-align: center;
     font-size: 13px;
     font-weight: 500;
     color: var(--ink-2);
