@@ -90,6 +90,8 @@ internal sealed record BoardState(MapDef Map, int Round, string Initiative)
     public int ClaimedSupplyCrates { get; set; }
     // 旧桌面只记录总数。无法确认领取人的箱子仍参与结算。
     public Dictionary<string, int> SupplyCratesByHero { get; init; } = [];
+    // 历史随快照回退，不能从最近 200 条日志或剩余箱数反推。
+    public List<OpenedSupply> OpenedSupplies { get; init; } = [];
     public List<TrackerView> Trackers { get; init; } = [];
     public List<RollView> Rolls { get; init; } = [];
     internal void RecordRoll(RollView roll, RuleBatchContext? rules = null)
