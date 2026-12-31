@@ -64,6 +64,22 @@ internal sealed partial class RoomService(
         return room;
     });
 
+    // 开房后也可以从战役页入席。绑定和房间内撤销共用同一把锁。
+    public Task<Campaign> JoinCampaign(string id, Guid? player, bool sideDeckOnly) => Locked(() =>
+    {
+        var campaign = sideDeckOnly ? campaigns.JoinSideDeck(id, player) : campaigns.Join(id, player);
+        if (campaign is { ActiveRoomId: { } roomId, Story: { } story }
+            && rooms.TryGetValue(roomId, out var room) && room.CampaignId == id
+            && story.SeatOf(player) is { } seat && room.Seats[seat].PlayerId != player)
+        {
+            room = room.WithOwners(story.Players) with { CampaignVersion = campaign.Version };
+            rooms[roomId] = room;
+            Log(room, seat, "campaign.join");
+            Broadcast(room);
+        }
+        return campaign;
+    });
+
     public Task<RoomSummary[]> List() => Locked(() =>
         rooms.Values.Where(room => room.CampaignTaskStatus != RoomState.SettledTask)
             .OrderByDescending(room => room.UpdatedAt)
@@ -128,7 +144,8 @@ internal sealed partial class RoomService(
 
         nickname = nickname.Trim();
         var seat = campaigns.StoryForRoom(room)?.SeatOf(player) ?? room.SeatOf(player);
-        if (seat is not null && (room.Seats[seat].Nickname != nickname || room.Seats[seat].PlayerId != player))
+        if (seat is not null && (room.Seats[seat].Nickname != nickname || room.Seats[seat].PlayerId != player
+            || room.Seats[seat].Spectating))
         {
             var seats = new Dictionary<string, SeatState>(room.Seats)
             {
@@ -167,7 +184,7 @@ internal sealed partial class RoomService(
         var current = room.SeatOf(client.PlayerId);
         if (current == requestedSeat)
             return new TableResult(true);
-        if (requestedSeat is not null && room.Seats[requestedSeat].PlayerId is not null)
+        if (requestedSeat is not null && room.Seats[requestedSeat].PlayerId is { } owner && owner != client.PlayerId)
             return new TableResult(false, "座位已被占用");
 
         // 双方已确认说明阵容公开后撤销了部署。此时换人也只能重新部署。
@@ -192,14 +209,16 @@ internal sealed partial class RoomService(
         }
 
         var seats = new Dictionary<string, SeatState>(room.Seats);
+        var reserved = room.MissionId is not null && room.CampaignTaskStatus == RoomState.ActiveTask && binding is null;
         if (current is not null)
-            seats[current] = new(seats[current].Label);
+            seats[current] = reserved ? seats[current] with { Spectating = true } : new(seats[current].Label);
         if (requestedSeat is not null)
             seats[requestedSeat] = new(seats[requestedSeat].Label, client.PlayerId, client.Nickname);
 
         try
         {
-            if (current != requestedSeat)
+            // 临时旁观和返回原席都没有换席主，不影响已发出的请求。
+            if (!reserved)
                 room = room.FinishUndoRequest();
             room = Save(room with { Seats = seats }, binding: binding);
         }

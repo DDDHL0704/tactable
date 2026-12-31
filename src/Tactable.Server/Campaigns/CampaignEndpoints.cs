@@ -42,11 +42,8 @@ internal static class CampaignEndpoints
             var campaign = store.Create(request, player);
             return Results.Created($"/api/campaigns/{campaign.Id}", CampaignView.Create(campaign, player));
         }));
-        endpoints.MapPost("/{id}/join", (string id, HttpRequest http, CampaignStore store) => Run(() =>
-        {
-            var player = Player(http);
-            return Results.Ok(CampaignView.Create(store.Join(id, player), player));
-        }));
+        endpoints.MapPost("/{id}/join", (string id, HttpRequest http, RoomService rooms) =>
+            Join(id, http, rooms, sideDeckOnly: false));
         endpoints.MapPut("/{id}", (string id, UpdateCampaign request, HttpRequest http, CampaignStore store) => Run(() =>
         {
             var player = Player(http);
@@ -66,11 +63,8 @@ internal static class CampaignEndpoints
         var preparation = endpoints.MapGroup("/{id}/preparation");
         preparation.MapPost("/setup", (string id, SetupPreparation request, HttpRequest http, CampaignStore store) =>
             Prepare(id, http, store, request.Version, "preparation.setup", (campaign, seat) => PreparationRules.Setup(campaign, seat, request)));
-        preparation.MapPost("/side-deck/join", (string id, HttpRequest http, CampaignStore store) => Run(() =>
-        {
-            var player = Player(http);
-            return Results.Ok(CampaignView.Create(store.JoinSideDeck(id, player), player));
-        }));
+        preparation.MapPost("/side-deck/join", (string id, HttpRequest http, RoomService rooms) =>
+            Join(id, http, rooms, sideDeckOnly: true));
         preparation.MapPost("/side-deck", (string id, ChooseSideDeck request, HttpRequest http, CampaignStore store) =>
             Prepare(id, http, store, request.Version, "preparation.side-deck",
                 (campaign, seat) => CampaignSideDeck.Choose(campaign, seat, request)));
@@ -101,6 +95,19 @@ internal static class CampaignEndpoints
             store.Delete(id, Player(http), DeleteVersion(http));
             return Results.NoContent();
         }));
+    }
+
+    private static async Task<IResult> Join(string id, HttpRequest http, RoomService rooms, bool sideDeckOnly)
+    {
+        try
+        {
+            var player = Player(http);
+            return Results.Ok(CampaignView.Create(await rooms.JoinCampaign(id, player, sideDeckOnly), player));
+        }
+        catch (CampaignException exception)
+        {
+            return Error(exception);
+        }
     }
 
     private static async Task<IResult> ResolveBranch(string id, ChooseStoryBranch request, HttpRequest http,
