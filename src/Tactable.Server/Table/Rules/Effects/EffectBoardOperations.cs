@@ -48,7 +48,9 @@ internal sealed partial class EffectExecution
         var before = StatValue(figure, stat);
         Board.Effects.Stats.Add(new(figure.Id, stat, delta, duration, period)
         {
-            Origin = stat == "accuracy" ? ChoiceSource : null
+            Origin = stat == "accuracy" ? ChoiceSource : null,
+            SourceCardId = duration == "task" && state.Trigger.Timing == RuleTiming.MissionStart
+                && stat is "health" or "speed" or "strain" ? Source.CardId : null
         });
         if (stat == "health")
             EffectRuntime.RefreshHealth(rules.Room, Board, figure.Id);
@@ -1331,6 +1333,73 @@ internal static partial class EffectRuntime
     internal static bool IsMobile(BoardState board, FigureView figure) =>
         board.Effects.Stats.Any(item => item.Stat == "mobile"
             && (item.FigureId == figure.Id || item.GroupId == figure.GroupId));
+
+    // 暂扣的装备错过了开局时点。取回或换主时只重建常驻属性，不重放其他开局效果。
+    internal static void SyncEquipment(RoomState room, BoardState board, ZoneState zone, CardView card)
+    {
+        if (board.Story is not { ResultId: null })
+            return;
+        var stats = board.Effects.Stats;
+        var refresh = stats.Where(item => item.SourceCardId == card.Id && item.Stat == "health")
+            .Select(item => item.FigureId).ToHashSet();
+        stats.RemoveAll(item => item.SourceCardId == card.Id);
+        foreach (var item in EquipmentStats(room, board, zone, card))
+        {
+            stats.Add(item);
+            if (item.Stat == "health")
+                refresh.Add(item.FigureId);
+        }
+        foreach (var id in refresh)
+            RefreshHealth(room, board, id);
+    }
+
+    // 旧存档已经算过属性。按本局原牌和持有人逐笔认领已有加成，不补数值，不重放开局。
+    internal static void RestoreEquipmentSources(RoomState room, BoardState board)
+    {
+        var stats = board.Effects.Stats;
+        if (board.Story is null || !stats.Any(item => item is { SourceCardId: null, Scope: "task" }))
+            return;
+        foreach (var zone in board.Zones)
+        foreach (var card in zone.Cards)
+        {
+            if (stats.Any(item => item.SourceCardId == card.Id))
+                continue;
+            foreach (var expected in EquipmentStats(room, board, zone, card))
+            {
+                var index = stats.IndexOf(expected with { SourceCardId = null });
+                if (index >= 0)
+                    stats[index] = expected;
+            }
+        }
+    }
+
+    private static IEnumerable<EffectStat> EquipmentStats(RoomState room, BoardState board, ZoneState zone, CardView card)
+    {
+        var story = board.Story!;
+        const string prefix = "p2-hero-";
+        if (card.FaceUp && !card.Disabled && !zone.Disabled && zone.Id.StartsWith(prefix, StringComparison.Ordinal)
+            && board.Figures.Find(f => story.HeroIdsByGroup.GetValueOrDefault(f.GroupId) == zone.Id[prefix.Length..]) is { } hero)
+        {
+            foreach (var effect in room.Package.Effects ?? [])
+            {
+                if (effect.Source.Kind != "card" || effect.Source.Ref != card.DefId || effect.Mode != "passive"
+                    || !effect.Timing.Contains(RuleTiming.MissionStart) || effect.Conditions is not null
+                    || effect.Cost is not null || effect.Fallback == "manual")
+                    continue;
+                foreach (var operation in effect.Operations)
+                {
+                    if (operation.Type != "modifyStat" || operation.Arguments is not { } args
+                        || Text(args.GetValueOrDefault("stat")) is not ("health" or "speed" or "strain")
+                        || !args.TryGetValue("duration", out var duration) || duration.GetProperty("type").GetString() != "task"
+                        || !args.TryGetValue("target", out var target) || target.GetProperty("kind").GetString() != "self"
+                        || !args.TryGetValue("delta", out var delta) || delta.ValueKind != JsonValueKind.Number)
+                        continue;
+                    var stat = args["stat"].GetString()!;
+                    yield return new(hero.Id, stat, delta.GetInt32(), "task", "task") { SourceCardId = card.Id };
+                }
+            }
+        }
+    }
 
     internal static void RefreshHealth(RoomState room, BoardState board, string id)
     {
