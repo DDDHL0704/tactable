@@ -133,13 +133,16 @@ export function printedDice(attacker: Figure, target: AttackTarget, weaponId: st
   };
 }
 
-/** 对方掷哪几颗防御骰。自己的骰子还没挑够时服务器先不算，防御骰也是空的：照牌面印的摆，别写成没有防御骰。 */
-export const defenseIds = (preview: AttackPreview | null, printed: Pick<UnitDef, "defense"> | null): string[] =>
-  preview && !preview.needsDiceChoice ? preview.defenseDice.map((d) => d.dieId) : (printed?.defense ?? []);
+/** 骰池算出来了没有。能打但算不出概率时（开火后局面会变），服务器给的骰池是空的。 */
+const pooled = (p: AttackPreview) => !p.needsDiceChoice && (p.odds !== null || p.attackDice.length > 0);
 
-/** 不用自己挑时掷哪几颗攻击骰。手上还是等着挑的那份预览时也是空的，同样先照印的摆。 */
+/** 对方掷哪几颗防御骰。骰池还没算出来时照牌面印的摆，别写成没有防御骰。 */
+export const defenseIds = (preview: AttackPreview | null, printed: Pick<UnitDef, "defense"> | null): string[] =>
+  preview && pooled(preview) ? preview.defenseDice.map((d) => d.dieId) : (printed?.defense ?? []);
+
+/** 不用自己挑时掷哪几颗攻击骰，同上。 */
 export const attackIds = (preview: AttackPreview | null, printed: { attack: string[] } | null): string[] =>
-  preview && !preview.needsDiceChoice ? preview.attackDice.map((d) => d.dieId) : (printed?.attack ?? []);
+  preview && pooled(preview) ? preview.attackDice.map((d) => d.dieId) : (printed?.attack ?? []);
 
 /** 打不了的时候服务器只说原因，别的都是空的，武器还固定写“近战”：不能照着摆，当作没有预览，只用那句原因。 */
 export const spelled = (p: AttackPreview | null): AttackPreview | null => (p && (p.canSubmit || p.needsDiceChoice || p.attackDice.length > 0) ? p : null);
@@ -271,10 +274,10 @@ export const dieShort = (def: { name: string; nameZh?: string | null } | undefin
 /** 服务器的规则文字给关键字套了【】，面板里旁边就有图标，不用再套。 */
 export const unquoted = (text: string) => text.replace(/[【】]/g, "");
 
-/** 开火后还要选一项的能力，说清上面的数字是按哪一项算的。mine 是出手的一方。 */
+/** 开火后还要选一项的能力，说清上面的数字是按哪一项算的。对方有哪些选项不公开时，只提醒数字会变。mine 是出手的一方。 */
 export const assumedText = (assumed: AttackPreview["assumed"], mine: Combatant["seat"]): string =>
   (assumed ?? [])
-    .map((a) => `「${a.source}」${a.seat === mine ? "开火后再选" : "由对方选"}${a.option ? `，先按“${unquoted(a.option)}”算` : "，没算进去"}`)
+    .map((a) => `「${a.source}」${a.seat === mine ? "开火后再选" : "由对方选"}${a.option ? `，先按“${unquoted(a.option)}”算` : "，数字可能会变"}`)
     .join("；");
 
 /** 没算进预览的那几句。前面已经写了“没算进去”，服务器句子开头的“未计入”、末尾的“概率未计入”就不重复。 */
