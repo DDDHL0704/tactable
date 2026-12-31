@@ -99,17 +99,19 @@ internal sealed partial class RuleBatchContext
     internal void RecordAttackChainUse(string attackId, string effectId) =>
         (batch.AttackChainUses ??= []).Add(new(AttackChainRoot(attackId), effectId));
 
-    internal void InterruptWithAttack(string attackerSeat, EffectContinuation effect, string? storeAs)
+    internal void InterruptWithAttack(TurnView attacker, EffectContinuation effect, string? storeAs)
     {
         // 攻击后窗口已经清空 Board.Attack，仍要保存所属攻击连锁。
         var sourceAttackId = effect.Window.AttackId ?? Board.Attack?.Id;
+        var outer = CurrentTurn();
+        RecordTurn(outer?.FigureId == attacker.FigureId ? "additional" : "insert", outer, attacker);
         // 内层攻击及其后置窗口先跑完。外层队列和效果进度随待选一起存档。
         batch.SuspendedAttacks = [.. batch.SuspendedAttacks ?? [],
             new(Board.Attack, Seat, batch.Queue.ToArray(), [.. batch.PendingDefeats],
                 new(JsonSerializer.SerializeToElement(effect, Storage.Database.Json), storeAs),
-                sourceAttackId is null ? null : AttackChainRoot(sourceAttackId))];
+                sourceAttackId is null ? null : AttackChainRoot(sourceAttackId)) { Actor = attacker }];
         batch.Queue = [];
-        Seat = attackerSeat;
+        Seat = attacker.Seat;
     }
 
     internal void RecordInterruptedAttackResult(Dictionary<string, JsonElement> result, string? audience)
@@ -574,6 +576,7 @@ internal sealed partial class RuleBatchContext
         var frame = stack[^1];
         batch.SuspendedAttacks = stack.Length == 1 ? null : stack[..^1];
         batch.Queue = [.. frame.Queue];
+        ReturnTurn(frame.Actor);
         Seat = frame.OuterSeat;
         Board.Attack = Story?.IsEnded == true && frame.OuterAttack?.Completion is null ? null : frame.OuterAttack;
         if (Story?.IsEnded != true)

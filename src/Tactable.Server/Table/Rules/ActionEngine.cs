@@ -80,6 +80,7 @@ internal static class ActionEngine
         board.ActionState = new()
         {
             UsedCompanionLimits = usedCompanionLimits,
+            InsertedGroup = board.Activation?.GroupId == activation.GroupId ? board.ActionState.InsertedGroup : null,
             BaseActions = actions,
             MovementPoints = movementPoints,
             StartingSpaces = MovementFootprint.Of(figure).Cells()
@@ -481,7 +482,8 @@ internal static class ActionEngine
                 var nextFigureId = stay ? remainingFigures[0].Id : board.ActionState.NextFigureId;
                 board.ActionState = new()
                 {
-                    UsedCompanionLimits = board.ActionState.UsedCompanionLimits
+                    UsedCompanionLimits = board.ActionState.UsedCompanionLimits,
+                    InsertedGroup = board.ActionState.InsertedGroup
                 };
                 if (remainingFigures.FirstOrDefault(figure => figure.Id == nextFigureId) is not { } nextFigure)
                     return;
@@ -645,13 +647,22 @@ internal static class ActionEngine
             board.Effects.Marks.Add(new("insertGroupActivation:" + group.Owner, sharedKey, "round", period));
         if (queued.SuppressGroupKey is { } groupKey)
             board.Effects.Marks.Add(new("insertGroupActivation", groupKey, "round", period, group.Id));
+        // 整组插入发生在交棒或换轮时，没有要恢复的原激活。组内换人仍属这次插入。
+        void Started(ActivationView current)
+        {
+            var actor = TurnView.Of(current, board.ActionState, queued.SourceLabel);
+            board.ActionState = board.ActionState with { InsertedGroup = actor };
+            rules.RecordTurn("insert", null, actor);
+        }
         if (figures.Length > 1)
         {
             board.Activation = activation;
+            Started(activation);
             rules.Log("activation.start", $"{GroupDisplay.Group(board, group)} 开始激活，选择先行动的棋子");
             return activation;
         }
         var active = StartFigure(board, activation, figures[0]);
+        Started(active);
         rules.Log("activation.start", BoardActions.StartFigureLog(rules.Room, board, figures[0], 1, figures.Length));
         EnqueueActivation(rules, RuleTiming.ActivationStart, active);
         return active;
@@ -713,7 +724,8 @@ internal static class ActionEngine
                 {
                     EndRemaining = board.ActionState.EndRemaining,
                     NextFigureId = board.ActionState.NextFigureId,
-                    UsedCompanionLimits = board.ActionState.UsedCompanionLimits
+                    UsedCompanionLimits = board.ActionState.UsedCompanionLimits,
+                    InsertedGroup = board.ActionState.InsertedGroup
                 };
                 EnqueueActivation(rules, RuleTiming.ActivationEnd, active, hasAttacked);
                 if (!board.ActionState.EndRemaining)
@@ -726,6 +738,8 @@ internal static class ActionEngine
             BoardActions.UpdateActivations(board, index, group.ActivationTokens, group.ActivationsUsed + 1);
         }
         var stay = board.ActionState.EndRemaining;
+        if (board.ActionState.InsertedGroup is { } inserted && inserted.GroupId == active.GroupId)
+            rules.RecordTurn("end", TurnView.Of(active, board.ActionState, inserted.SourceLabel), null);
         board.Activation = null;
         board.ActionState = new()
         {

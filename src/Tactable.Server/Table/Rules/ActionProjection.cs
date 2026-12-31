@@ -139,7 +139,6 @@ internal static class ActionProjection
         var goals = !ended && seat is not null && board.Story is not null
             ? (activation is null || activation.Seat == seat ? actions : new BoardActions(room, board, seat, default))
                 .ProjectObjectives(available, storyView) : default;
-        var inserted = !ended && room.PendingBatch?.InsertedActor is { } actor && actor.Visible(board, seat) ? actor : null;
         var baseActions = activation?.FigureId is null ? 0 : board.ActionState.BaseActions;
         return new(phase, activeSeat, activation?.Id, activation?.GroupId, activation?.FigureId,
             activation?.FigureId is null ? 0 : baseActions + board.ActionState.GrantedActions - activation.ActionsLeft, activation?.ActionsLeft ?? 0,
@@ -151,8 +150,9 @@ internal static class ActionProjection
                 ? FigureConditionHooks.PendingRoute(room, batch, seat) : null,
             ObjectiveInteractions = goals.Hints,
             TargetDistances = goals.Distances,
-            Suspended = ended ? null : RuleBatchContext.SuspendedTurns(board, inserted, seat),
-            InsertedActor = inserted,
+            Suspended = ended ? null : RuleBatchContext.SuspendedTurns(board, room.PendingBatch, seat),
+            InsertedActor = !ended && RuleBatchContext.CurrentInsert(room.PendingBatch) is { } actor
+                && actor.Visible(board, seat) ? actor : null,
             BaseActions = baseActions,
             // 换点入口已经检查席位、行动限制和移动点来源。当前没有移动点也能补点。
             StrainMoveRemaining = available.Any(option => option.Type == "action.strainMove" && option.Enabled)

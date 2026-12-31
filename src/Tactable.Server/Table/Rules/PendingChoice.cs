@@ -79,7 +79,11 @@ internal sealed record NestedAttackContinuation(JsonElement Effect, string? Stor
 }
 
 internal sealed record SuspendedAttack(AttackState? OuterAttack, string OuterSeat, QueuedRuleHook[] Queue,
-    string[] OuterPendingDefeats, NestedAttackContinuation Continuation, string? RootAttackId = null);
+    string[] OuterPendingDefeats, NestedAttackContinuation Continuation, string? RootAttackId = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TurnView? Actor { get; init; }
+}
 
 internal sealed record RegionMovement(string MapId, string FigureId, Cell Start, Cell[] Steps)
 {

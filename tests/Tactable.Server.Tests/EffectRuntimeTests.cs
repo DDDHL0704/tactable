@@ -5395,6 +5395,9 @@ public sealed partial class EffectRuntimeTests
         var inserted = await reconnected.Apply(Choose(resumed, patrol.Id), token);
         Assert.Equal(patrol.Id, inserted.Activation?.GroupId);
         Assert.Null(inserted.Activation?.FigureId);
+        Assert.Contains(inserted.Log.SelectMany(l => l.Changes ?? []),
+            c => c.Event == "insert" && c.To?.GroupId == patrol.Id && c.From is null);
+        Assert.Null(inserted.Action.Suspended);
         Assert.Equal(0, inserted.Action.ActionsLeft);
         Assert.Equal(patrol.FigureIds.Order(),
             Assert.Single(inserted.Action.Available, option => option.Type == "activation.figure").TargetIds!.Order());
@@ -5415,6 +5418,8 @@ public sealed partial class EffectRuntimeTests
         Assert.Null(finished.Action.Choice);
         Assert.Null(finished.Activation);
         Assert.True(finished.Groups.Single(group => group.Id == patrol.Id).Activated);
+        Assert.Contains(finished.Log.SelectMany(l => l.Changes ?? []),
+            c => c.Event == "end" && c.From?.GroupId == patrol.Id && c.To is null);
         var opponentTurn = await blue.Apply(new { type = "activation.start", groupId = enemy.Id }, token);
         Assert.Equal(enemy.Id, opponentTurn.Activation?.GroupId);
     }
@@ -9672,6 +9677,8 @@ public sealed partial class EffectRuntimeTests
         await redAgain.Connect(room, "红方", token);
         var restored = await blueAgain.Connect(room, "蓝方", token);
         Assert.Equal(choiceId, restored.Action.Choice!.Id);
+        Assert.Equal(blueId, restored.Action.InsertedActor!.FigureId);
+        Assert.Equal(redId, Assert.Single(restored.Action.Suspended!).FigureId);
         var afterCounter = await blueAgain.Apply(Choose(restored, "0"), token);
         Assert.Equal("effect", afterCounter.Action.Choice!.Kind);
         var counter = Assert.Single(afterCounter.Rolls, roll => roll.AttackerFigureId == blueId);
@@ -9688,6 +9695,10 @@ public sealed partial class EffectRuntimeTests
         var original = await redAgain.View(view => view.Action.Choice is { Kind: "effect", RollId: not null }, token);
         var originalRoll = Assert.Single(original.Rolls, roll => roll.AttackerFigureId == redId);
         Assert.Equal(originalRoll.Id, original.Action.Choice!.RollId);
+        Assert.Null(original.Action.InsertedActor);
+        Assert.Null(original.Action.Suspended);
+        Assert.Contains(original.Log.SelectMany(l => l.Changes ?? []),
+            c => c.Event == "resume" && c.From?.FigureId == blueId && c.To?.FigureId == redId);
         Assert.Equal(new ChoiceView(2) { RollId = originalRoll.Id }, resumed.Action.Choice! with { Source = null });
         Assert.False(originalRoll.Applied);
         Assert.Equal(0, original.Trackers.Single(item => item.Id == "vp-p1").Value);
