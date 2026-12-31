@@ -252,7 +252,14 @@ internal static partial class EffectRuntime
                             yield return Entry(attacker.Id, GroupDisplay.InSentence(rules.Room, board, attacker), attacker.Owner, attacker.Id, hidden:
                                 !StoryVisibility.CanSeeGroup(board, attacker.GroupId, Opponent(attacker.Owner)));
                         }
-                        foreach (var figure in figures[source.Ref].Where(CanUseUnitEffect))
+                        // 开场收起棋子和转交激活的剧本仍由原英雄触发。普通能力只认在场棋子。
+                        var unitMembers = figures[source.Ref];
+                        if (trigger.Timing == RuleTiming.MissionStart && definition.Mode == "script"
+                            && definition.Operations.Any(op => op.Type is "returnGroup" or "replaceActivation"))
+                            unitMembers = unitMembers.Concat(board.Figures.Where(f => f.UnitDefId == source.Ref
+                                && board.Story?.HeroGroups.Contains(f.GroupId) == true
+                                && f.X is null && !f.Defeated && !f.IsWithdrawn));
+                        foreach (var figure in unitMembers.Where(CanUseUnitEffect))
                             yield return Entry(figure.Id, GroupDisplay.InSentence(rules.Room, board, figure), figure.Owner, figure.Id, hidden:
                                 !StoryVisibility.CanSeeGroup(board, figure.GroupId, Opponent(figure.Owner)));
                         break;
@@ -587,7 +594,9 @@ internal static partial class EffectRuntime
                             // 补给和旧快照中的牌可能只靠英雄牌区关联持有者。
                             const string heroZonePrefix = "p2-hero-";
                             var heroId = card.HeroId;
-                            if ((testWindow || diceWindow || interactionBefore || checkCard || source.GrantTo is not null
+                            var openingCard = trigger.Timing == RuleTiming.MissionStart && effect.Mode == "passive"
+                                && zone.Kind == "play" && card.FaceUp && source.GrantTo is null;
+                            if ((openingCard || testWindow || diceWindow || interactionBefore || checkCard || source.GrantTo is not null
                                     || attackWindow && (source.AttackScope is not null || source.AttackScopes is not null))
                                 && zone.Id.StartsWith(heroZonePrefix, StringComparison.Ordinal))
                                 heroId ??= zone.Id[heroZonePrefix.Length..];
@@ -604,7 +613,10 @@ internal static partial class EffectRuntime
                             }
                             var hero = heroId is null ? null : board.Groups.Find(group =>
                                 (group.HeroId ?? board.Story?.HeroIdsByGroup.GetValueOrDefault(group.Id)) == heroId);
-                            var figure = hero is null ? null : board.Figures.Find(item => item.GroupId == hero.Id && window.Participates(item));
+                            // 开场常驻牌跟随持有人。棋子不部署时仍结算一次，不把它加入普通能力的在场名单。
+                            var figure = hero is null ? null : board.Figures.Find(item => item.GroupId == hero.Id
+                                && (window.Participates(item) || openingCard && board.Story?.HeroGroups.Contains(item.GroupId) == true
+                                    && item.X is null && !item.Defeated && !item.IsWithdrawn));
                             if (source.GrantTo is { } grant)
                             {
                                 if (zone.Kind != "play" || !card.FaceUp || card.SecretOwner is not null
