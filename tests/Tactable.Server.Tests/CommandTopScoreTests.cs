@@ -66,8 +66,15 @@ public sealed class CommandTopScoreTests
             view = await game.Choose(game.Red, view, prevent ? "1" : "@skip");
         var action = mode switch { "free" => "draw", "poor" or "prevent" or "blocked" => "discard", _ => mode };
         var label = prevent ? "整备" : "补给";
+        static LogChange[] Shows(TableView table) => table.Log.SelectMany(l => l.Changes ?? [])
+            .Where(c => c.Kind == "reveal").ToArray();
+        var shown = Shows(view);
+        Assert.Equal(reveal ? 1 : 0, shown.Length);
         if (reveal)
         {
+            Assert.Equal(prevent ? "p1-card-03" : "p1-card-02", shown[0].CardId);
+            Assert.Null(shown[0].Destination);
+            Assert.NotNull(shown[0].RevealId);
             Assert.Contains(label, view.Action.Choice!.Prompt);
             Assert.Equal(mode is not ("poor" or "blocked"), view.Action.Choice.Options!.Any(o => o.Id == "draw"));
             if (mode == "draw")
@@ -78,6 +85,10 @@ public sealed class CommandTopScoreTests
                 view = await game.Pending(game.Red, other);
             }
             view = await game.Choose(game.Red, view, action);
+            var result = Assert.Single(Shows(view));
+            Assert.Equal(shown[0].RevealId, result.RevealId);
+            Assert.Equal(shown[0].Order, result.Order);
+            Assert.Equal(action switch { "draw" => "hand", "return" => "top", _ => "discard" }, result.Destination);
         }
         Assert.Null(view.Action.Choice);
         Assert.Equal(reveal ? 1 : 0, view.Log.Count(l => l.Text.Contains("展示指令牌「")));

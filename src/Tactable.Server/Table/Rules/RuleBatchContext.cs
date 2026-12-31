@@ -675,7 +675,13 @@ internal sealed partial class RuleBatchContext
     internal void BeginGeneralAction(FigureView figure, InsertedAction order)
     {
         // 特殊行动可能排入自己的攻击或后续效果。先结清它们，再恢复外层队列。
-        batch.GeneralAction = new(order.OpenAction(Board, figure), batch.GeneralAction,
+        var previous = order.OpenAction(Board, figure);
+        var actor = TurnView.Of(Board.Activation, Board.ActionState, order.PublicSource);
+        previous = previous with { Acting = actor };
+        Board.ActionState = Board.ActionState with { SuspendedActivation = previous };
+        RecordTurn(order.ActionKind == "additional" ? "additional" : "insert",
+            TurnView.Of(previous.Activation, previous.ActionState), actor);
+        batch.GeneralAction = new(previous, batch.GeneralAction,
             [.. batch.InsertedActions], batch.AfterInsertedActions?.ToArray());
         batch.InsertedActions.Clear();
         batch.AfterInsertedActions = null;
@@ -689,6 +695,7 @@ internal sealed partial class RuleBatchContext
             return true;
 
         InsertedAction.RestoreAction(Board, action.PreviousActivation, Story?.IsEnded == true);
+        ReturnTurn(action.PreviousActivation.Acting);
         batch.GeneralAction = action.Parent;
         batch.InsertedActions.AddRange(action.FollowingActions);
         batch.AfterInsertedActions = action.FollowingEffects?.ToList();
@@ -698,7 +705,10 @@ internal sealed partial class RuleBatchContext
 
     private bool ContinueInsertedActions()
     {
-        if (Board.Attack is not null || Story?.IsEnded == true)
+        if (Board.Attack is not null)
+            return false;
+        FinishInsertedTurn();
+        if (Story?.IsEnded == true)
             return false;
 
         // 跑完上一行动的后置钩子，再发下一个插入行动或恢复轮次。

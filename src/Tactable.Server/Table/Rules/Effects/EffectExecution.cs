@@ -18,6 +18,9 @@ internal sealed record EffectContinuation(ActiveEffect Source, RuleTrigger Trigg
     public Dictionary<string, string> Selections { get; init; } = [];
     public Dictionary<string, HashSet<string>> UsedChoiceOptions { get; init; } = [];
     public string? Awaiting { get; set; }
+    // 随待选一起存。只标识一次亮牌，绝不把手牌实例编号发给对席。
+    public string? PendingRevealId { get; set; }
+    public string? AgendaRevealId { get; set; }
     public string? SkipOption { get; set; }
     public List<string> Details { get; init; } = [];
     public string? LoopActor { get; set; }

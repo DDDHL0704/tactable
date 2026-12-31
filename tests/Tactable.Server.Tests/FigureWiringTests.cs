@@ -129,6 +129,12 @@ public sealed class FigureWiringTests
         ActionEngine.StartFigure(board, new("patrol", "p1", null, 0, []), ally);
         var allyActivation = board.Activation!;
         Assert.False(FigureDamage.ApplyDamage(rules, figure.Id, unit.Health, sourceFigureId: ally.Id).Defeated);
+        var changes = rules.TakeChanges(figure.Id)!;
+        Assert.Contains(changes, c => c.Kind == "damage" && c.Amount == unit.Health);
+        var deferred = Assert.Single(changes, c => c.Kind == "ruling");
+        Assert.Equal("defeat", deferred.Subject);
+        Assert.Equal("defer", deferred.Reason);
+        Assert.Equal("activationEnd", deferred.Until);
         ActionEngine.EndActivation(rules, allyActivation);
         rules.Drain();
         Assert.Empty(defeats);

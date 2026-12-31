@@ -679,7 +679,8 @@ internal sealed partial class EffectExecution
                 hand.Cards.Add(card with { FaceUp = false, SecretOwner = null, Exhausted = false });
                 EffectRuntime.EnqueueDraw(rules, $"search:{state.Trigger.Key}:{Source.Id}", Seat, selected, deck.Id);
                 var label = matches.Single(option => option.Id == selected).Label;
-                rules.Log(RuleTiming.CardDraw, $"抽取并展示指令牌「{label}」");
+                rules.Log(RuleTiming.CardDraw, $"抽取并展示指令牌「{label}」",
+                    changes: [LogChange.Reveal(card.DefId, "hand")]);
             }
         }
         ShuffleDeck(deck);
@@ -736,10 +737,13 @@ internal sealed partial class EffectExecution
 
         const string key = "commandTop";
         if (!state.Selections.ContainsKey(key))
-            rules.Log("effect.result", $"{rules.Room.Seats[Seat].Label}展示{label}。");
+            state.PendingRevealId = rules.ShowCard("effect.result", $"{rules.Room.Seats[Seat].Label}展示{label}。",
+                top.Deck.Cards[0].DefId);
         if (Pick(key, options.ToArray(), $"怎么处理{label}？") is not { } action)
             return;
         state.Changed = true;
+        rules.FinishReveal(state.PendingRevealId, action switch { "return" => "top", "draw" => "hand", _ => "discard" });
+        state.PendingRevealId = null;
         if (action == "return")
         {
             state.Details.Add($"将{label}放回牌堆顶。");
@@ -1202,7 +1206,7 @@ internal sealed partial class EffectExecution
         };
         // 查看和放回都要续跑这一步，只在第一次展示时公开牌名。
         if (Read<bool>("reveal") && !state.Selections.ContainsKey("peekDeck.card"))
-            rules.Log("effect.result", $"展示牌堆顶牌「{label}」。");
+            state.PendingRevealId = rules.ShowCard("effect.result", $"展示牌堆顶牌「{label}」。", definition?.Id);
         if (Pick("peekDeck.card", [new(deck.Cards[0].Id, label)], "查看牌堆顶牌", always: true, hideOptionCount: true,
                 choosingSeat: chooser) is null || rules.IsPaused)
             return;
@@ -1210,6 +1214,9 @@ internal sealed partial class EffectExecution
             "把牌放回哪里？", always: true, choosingSeat: chooser, hideOptionCount: true);
         if (position is null || rules.IsPaused)
             return;
+        // 展示牌面不公开由哪一端放回，只有放牌人能看去向。
+        rules.FinishReveal(state.PendingRevealId, position, Stories.StoryVisibility.Only(chooser));
+        state.PendingRevealId = null;
         if (position == "bottom")
         {
             var card = deck.Cards[0];

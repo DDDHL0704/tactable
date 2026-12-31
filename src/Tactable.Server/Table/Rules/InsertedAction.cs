@@ -44,6 +44,8 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
     public string? ExcludedWeapon { get; init; }
     public AttackWeapon[]? BorrowedWeapons { get; init; }
 
+    internal string? PublicSource => Source?.For(null) is { } source ? source.Ability ?? source.Label : null;
+
     private bool Unrestricted => ActionKind is "general" or "additional";
     private bool UsesActionWindow => Unrestricted || ActionKind is "moveAttackSpecial" or "attackSpecial";
 
@@ -136,6 +138,8 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
 
         var move = order.Reach(rules, figure).FirstOrDefault(item => CellId(item.Cell) == option)
             ?? throw new OperationError("插入行动的目标格不可达");
+        if (!order.UsesActionWindow)
+            rules.StartInsertedTurn(figure, order);
         var end = MovementFootprint.Of(figure) with { Cell = move.Cell };
         var report = MovementView.Travel(figure, move.Path, null, false,
             order.CountSpaces ? null : ActionEngine.Movement(rules.Room, rules.Board, figure));
@@ -287,6 +291,8 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
                 borrowedWeapons: BorrowedWeapons);
             return;
         }
+        if (!UsesActionWindow)
+            rules.StartInsertedTurn(figure, this);
         var triggerKey = $"inserted-action:{RoomState.NewId()}";
         var trigger = ActionEvent(figure, "attack");
         var inputData = new Dictionary<string, object?> { ["attackerFigureId"] = figure.Id };

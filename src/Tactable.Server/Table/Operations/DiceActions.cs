@@ -217,7 +217,11 @@ internal sealed partial class BoardActions
             if (!FigureRules.CanBeAttackTarget(board, figure, attackerSeat))
                 throw new OperationError("任务未允许攻击中立棋子");
             if (!FigureDamage.CanSufferDamage(board, figure, room.Package, primaryAttackSeat: attackerSeat))
+            {
+                if (rules is not null)
+                    FigureDamage.NoteImmunity(rules, figure.Id, damage, roll.TargetAudience);
                 damage = 0;
+            }
             board.Figures[figureIndex] = figure with { Damage = checked(figure.Damage + damage) };
             label = GroupDisplay.InSentence(room, board, figure);
         }

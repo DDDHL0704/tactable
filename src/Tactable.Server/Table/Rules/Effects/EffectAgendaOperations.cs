@@ -148,7 +148,9 @@ internal sealed partial class EffectExecution
     {
         CampaignCards.Reveal(Board, owned, placeIfMissing: false);
         Board.AgendaEffects.Add(new(owned, "reveal", influence));
-        rules.Log("agenda.reveal", $"公开议程「{Source.Label}」。", kind: "agenda.reveal");
+        var reveal = LogChange.Reveal(owned.CardDefId, "stay");
+        state.AgendaRevealId = reveal.RevealId;
+        rules.Log("agenda.reveal", $"公开议程「{Source.Label}」。", kind: "agenda.reveal", changes: [reveal]);
     }
 
     private void FinishAgenda()
@@ -170,6 +172,8 @@ internal sealed partial class EffectExecution
         if (action == "shuffle")
             change = change with { ShuffleIndex = rules.IsPreview ? 0 : rules.Room.Next(Board, "agenda", CurrentAgendaPool(campaign).Count + 1) };
         Board.AgendaEffects.Add(change);
+        rules.FinishReveal(state.AgendaRevealId, action, Audience);
+        state.AgendaRevealId = null;
         var summary = BattleReport.Agenda(Source.Label, action == "shuffle");
         rules.Log("agenda.finish", action == "shuffle"
             ? $"将议程「{Source.Label}」洗回议程牌堆。"

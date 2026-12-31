@@ -1651,7 +1651,7 @@ internal sealed partial class EffectExecution
         rules.EffectOutputs.Add(new(state.Trigger.Key, type, arguments, state.Window.AttackId, Seat)
         {
             RerollFlag = rerollFlag,
-            Source = type == "rerollDie" || state.Window.AttackId is not null ? ChoiceSource : null,
+            Source = type is "rerollDie" or "replaceDefeat" || state.Window.AttackId is not null ? ChoiceSource : null,
             PublicReroll = type == "rerollDie" && PublicEffectStarted
         });
         state.Changed = true;

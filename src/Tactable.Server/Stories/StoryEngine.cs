@@ -279,6 +279,7 @@ internal sealed partial class StoryEngine
             Changes = entry.Changes,
             Movement = entry.Movement
         }).ToList();
+        RuleBatchContext.CompleteReveals(log, batch.Id, rules.RevealResults);
         return room with { Log = log, InitialStoryLogs = entries };
     }
 

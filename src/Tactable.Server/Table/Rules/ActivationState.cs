@@ -14,7 +14,11 @@ internal sealed record QueuedCompanionActivation(string GroupId, bool ResumeActi
 {
     public QueuedCompanionActivation[] Following { get; init; } = [];
 }
-internal sealed record SuspendedActivation(ActivationView? Activation, ActivationState ActionState);
+internal sealed record SuspendedActivation(ActivationView? Activation, ActivationState ActionState)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TurnView? Acting { get; init; }
+}
 
 internal sealed record ActivationState
 {

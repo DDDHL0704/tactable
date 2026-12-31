@@ -519,6 +519,7 @@ internal static class ActionEngine
             {
                 board.Activation = suspended.Activation;
                 board.ActionState = suspended.ActionState;
+                rules.ReturnTurn(suspended.Acting);
                 previous = suspended.Activation;
                 continue;
             }
@@ -676,7 +677,9 @@ internal static class ActionEngine
 
         var activation = new ActivationView(group.Id, group.Owner, null, 0, []);
         var started = StartFigure(board, activation, figure);
-        board.ActionState = board.ActionState with { SuspendedActivation = suspended };
+        var actor = TurnView.Of(started, board.ActionState, "随行激活");
+        board.ActionState = board.ActionState with { SuspendedActivation = suspended with { Acting = actor } };
+        rules.RecordTurn("insert", TurnView.Of(suspended.Activation, suspended.ActionState), actor);
         rules.Log("activation.start", $"{GroupDisplay.Group(board, group)} 开始独立激活");
         EnqueueActivation(rules, RuleTiming.ActivationStart, started);
         return started;

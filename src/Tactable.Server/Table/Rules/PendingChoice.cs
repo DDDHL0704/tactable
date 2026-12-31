@@ -131,6 +131,8 @@ internal sealed record RuleBatch(string Id)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public InsertedActionFrame? GeneralAction { get; set; }
     public bool InsertedAttack { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TurnView? InsertedActor { get; set; }
     public Dictionary<string, int> TransferredAttachmentCosts { get; init; } = [];
     public Dictionary<string, long> DefeatPointReductions { get; init; } = [];
     public HashSet<string> HalfVictoryPointGroups { get; init; } = [];

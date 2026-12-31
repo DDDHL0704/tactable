@@ -34,6 +34,7 @@ internal sealed partial class BoardActions
         rules.Board.Attack = state with
         {
             Position = position,
+            RedirectedFrom = state.RedirectedFrom ?? state.Position?.Target,
             TargetReplaced = true,
             TargetReplacementIgnoreRange = ignoreRange
         };
@@ -85,6 +86,7 @@ internal sealed partial class BoardActions
         if (option != Pass)
         {
             var original = board.Figures.Single(figure => figure.Id == position.Target.Id);
+            state = state with { RedirectedFrom = state.RedirectedFrom ?? position.Target };
             var redirect = AttackScenario!.AttackRedirects!.Last(rule => rule.UnitDefId == original.UnitDefId);
             position = state.Candidates.SelectMany(candidate => candidate.Positions).ElementAt(ChoiceIndex(option));
             var replacement = FigureDamage.ChangeStrain(rules, position.Target.Id, StrainMode.Suffer, redirect.Strain);

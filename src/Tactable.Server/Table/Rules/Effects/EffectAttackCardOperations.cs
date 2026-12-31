@@ -74,7 +74,8 @@ internal sealed partial class EffectExecution
         var unit = rules.Room.Package.Units.Single(item => item.Id == unitId);
         state.Values["revealedGroup.unitDefId"] = JsonSerializer.SerializeToElement(unit.Id);
         // 只公布所选定义。移除隐藏记录会让预备组提前变成可部署组。
-        rules.Log("effect.revealDeploymentGroup", $"指挥官方展示部署牌「{ContentName.Display(unit.Name, unit.NameZh)}」。");
+        rules.Log("effect.revealDeploymentGroup", $"指挥官方展示部署牌「{ContentName.Display(unit.Name, unit.NameZh)}」。",
+            changes: [LogChange.Reveal(null, "stay", [unit.Id])]);
         state.Changed = true;
     }
 

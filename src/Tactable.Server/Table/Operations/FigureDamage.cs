@@ -71,6 +71,12 @@ internal static class FigureDamage
             && geometry.IsAdjacent(MeasureTarget.ForFigure(figure.Id), MeasureTarget.ForFigure(other.Id)));
     }
 
+    internal static void NoteImmunity(RuleBatchContext context, string id, int amount, string? audience)
+    {
+        if (amount > 0 && context.Board.FigureConditions.DamageImmuneFigureIds.Contains(id))
+            context.Note(new("ruling", id, Amount: amount, Audience: audience) { Subject = "damage", Reason = "immune" });
+    }
+
     internal static bool CanSufferDamage(BoardState board, FigureView figure, PackageDef package,
         bool fromInteractionCheck = false, string? primaryAttackSeat = null) =>
         !figure.IsIncapacitated
@@ -371,6 +377,11 @@ internal static class FigureDamage
         var deferred = context.Board.Effects.DeferredDefeats;
         if (DefeatDeferred(context.Room, context.Board, after))
         {
+            if (increased && !deferred.ContainsKey(after.Id))
+                context.Note(new("ruling", after.Id, Audience: audience)
+                {
+                    Subject = "defeat", Reason = "defer", Until = "activationEnd"
+                });
             // 记住致命伤害的来源，激活结束时沿用同一次击败的归属。
             if (after.Damage > before.Damage)
                 deferred[after.Id] = new(audience, sourceFigureId, halfVictoryPoints, suffered, primaryAttackId);
@@ -405,9 +416,16 @@ internal static class FigureDamage
         var id = window.FigureId!;
         context.PendingDefeats.Remove(id);
         var outputs = EffectRuntime.TakeOutputs(context, trigger.Key);
-        if (outputs.Any(output => output.Type == "replaceDefeat" &&
-            EffectRuntime.Text(output.Arguments.GetValueOrDefault("targetId")) == id))
+        if (outputs.FirstOrDefault(output => output.Type == "replaceDefeat" &&
+            EffectRuntime.Text(output.Arguments.GetValueOrDefault("targetId")) == id) is { } replacement)
+        {
+            if (window.Values!.GetValueOrDefault("defeat.fromDamage").ValueKind == JsonValueKind.True)
+                context.Note(new("ruling", id, Audience: EffectRuntime.Text(window.Values["defeat.audience"]))
+                {
+                    Subject = "defeat", Reason = "replace", SourceLabel = replacement.Source?.For(null)?.Label
+                });
             return;
+        }
 
         var figure = context.Board.Figures.Find(item => item.Id == id);
         var values = window.Values!;
