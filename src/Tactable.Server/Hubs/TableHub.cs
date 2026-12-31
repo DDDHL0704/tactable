@@ -34,6 +34,8 @@ internal sealed class TableHub(RoomService rooms) : Hub
 
     public Task Activity(string kind) => rooms.Activity(Context.ConnectionId, kind);
 
+    public Task Watching(WatchingInfo? info) => rooms.Watching(Context.ConnectionId, info);
+
     public Task Ping(int x, int y) => rooms.Ping(Context.ConnectionId, x, y);
 
     public Task Chat(string text) => rooms.Chat(Context.ConnectionId, text);
