@@ -5,7 +5,7 @@ import type { LogEntry, Seat, TableView } from "../api/types";
 import { isStaged } from "./battle";
 import type { LogBatch } from "./logBatches";
 import { carryOver, diffMoments, jumped, lastFoeStep, stills } from "./moments";
-import { AGAIN_MS, BEAT_MS, newLines, PLAY_MAX, playOf, THROW_MS, thrownIn, type Play } from "./play";
+import { AGAIN_MS, BEAT_MS, newLines, partsOf, PLAY_MAX, playOf, stepsIn, THROW_MS, thrownIn, type Play } from "./play";
 
 type Cell = { x: number; y: number };
 /** 对方的一步：看清它要多久，地图上看哪几格。 */
@@ -73,9 +73,6 @@ const LEAD_MAX = 200;
 /** 等着放的一份桌面。play 是它比前一份多出来的要怎么演；ended 是里面有刚打完的攻击或检定，结果不能跳过去。 */
 type Step = { view: TableView; beat: Beat | null; play: Play | null; ended: boolean };
 
-/** 停在半路的那次移动走了几格。 */
-const stepsIn = (v: TableView) => v.action?.pendingMovement?.path.length ?? 0;
-
 const still = (view: TableView): Step => ({ view, beat: null, play: null, ended: false });
 
 /**
@@ -121,9 +118,30 @@ export class Follower {
     return this.queue.length > 0;
   }
 
+  /** 已经在桌面上的和排着的里，最后那一份。 */
+  private get tail(): TableView {
+    return this.queue.at(-1)?.view ?? this.shown;
+  }
+
   push(next: TableView) {
+    const [first, ...rest] = this.motion && !this.lost.size ? partsOf(this.tail, next) : [next];
+    this.take(first);
+    if (!rest.length) return;
+    // 后半截不管是谁走的都排在后面，不顶掉前半截。
+    for (const view of rest) {
+      const prev = this.tail;
+      const lines = newLines(prev.log, view.log)!;
+      const play = playOf(prev, view, lines)!;
+      this.queue.push({ view, beat: beatOf(prev, view, view.you, { lines, play }), play, ended: false });
+    }
+    this.live = next;
+    this.changed();
+    this.plan();
+  }
+
+  private take(next: TableView) {
     const last = this.queue.at(-1);
-    const prev = last?.view ?? this.shown;
+    const prev = this.tail;
     this.live = next;
     if (this.lost.has("away")) return this.changed();
     const lines = this.motion ? newLines(prev.log, next.log) : [];

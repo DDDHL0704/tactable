@@ -2,7 +2,8 @@
 // 只看服务器推来的战报和骰卡，不推算规则。
 
 import type { LogChange, LogEntry, Movement, Roll, TableView } from "../api/types";
-import { diffMoments, type Moments } from "./moments";
+import { isStaged } from "./battle";
+import { diffMoments, jumped, type Moments } from "./moments";
 import { onMap } from "./playMap";
 
 /** 一份推送最多演这么久（毫秒）；停下来等人决定的时间另算。 */
@@ -150,17 +151,46 @@ export function cuesOf(lines: LogEntry[], thrown: Thrown[], prev: TableView, end
       if (to > pos) add({ kind: "walk", move, from: pos, to, ms: Math.round((to - pos) * each) });
       pos = Math.max(pos, to);
     };
-    // 路上触发的先演完再接着走。停下来选过的，刚打完的那一下也在接着走之前：它自己没写在第几步。
+    // 路上触发的先演完再接着走。掷骰自己没写在第几步，看它带来的变化。
     const step = (x?: Item) => x?.change?.pathIndex;
-    const shot = (x?: Item) => Boolean(x && !x.change && x.line.rollId);
-    for (; step(items[i + 1]) !== undefined || (shot(items[i + 1]) && (pos > 0 || step(items[i + 2]) !== undefined)); i++) {
-      walk(Math.min(end, step(items[i + 1]) ?? pos));
+    for (let to; (to = step(items[i + 1]) ?? (items[i + 1]?.line.rollId ? step(items[i + 2]) : undefined)) !== undefined; i++) {
+      walk(Math.min(end, to));
       happen(items[i + 1]);
     }
     walk(end);
   }
   const k = Math.min(1, (ended.size ? BATTLE_MAX : PLAY_MAX) / Math.max(1, at));
   return k < 1 ? cues.map((c) => ({ ...c, at: Math.round(c.at * k), ms: Math.round(c.ms * k) })) : cues;
+}
+
+/** 停在半路的那次移动走了几格。 */
+export const stepsIn = (v: TableView) => v.action?.pendingMovement?.path.length ?? 0;
+
+/**
+ * 带走路的一份推送拆成几份，一份一份放，不然走路全被面板挡住：
+ * 半路上那次攻击、检定打完了，棋子先留在原地，收起结果再接着走；走到了要停下来问人的，走完再问。
+ */
+export function partsOf(prev: TableView, next: TableView): TableView[] {
+  const lines = newLines(prev.log, next.log);
+  if (!next.action || !lines || jumped(prev, next)) return [next];
+  const out: TableView[] = [];
+  let from = prev;
+  const was = next.seq === prev.seq ? prev.action?.pendingMovement : undefined;
+  const [old, now] = [prev, next].map((v) => v.figures.find((f) => f.id === was?.figureId));
+  const over = next.rolls.some((r) => isStaged(r) && r.applied && !prev.rolls.find((x) => x.id === r.id)?.applied);
+  if (was && over && old && now && now.x !== null && (now.x !== old.x || now.y !== old.y)) {
+    // 接着走的那一段：走完了从那条路线起，又停下了从结论后面起。
+    const line = lines.find((l) => l.movement?.figureId === was.figureId) ?? lines[lines.map((l) => Boolean(l.rollId)).lastIndexOf(true) + 1];
+    from = {
+      ...next,
+      log: line ? next.log.slice(0, next.log.indexOf(line)) : next.log,
+      figures: next.figures.map((f) => (f === now ? { ...f, x: old.x, y: old.y, w: old.w, h: old.h } : f)),
+      action: { ...next.action, available: [], choice: null, pendingMovement: was },
+    };
+    out.push(from);
+  }
+  if (next.action.choice && playOf(from, next, newLines(from.log, next.log))?.cues.some((c) => c.kind === "walk")) out.push({ ...next, action: { ...next.action, choice: null } });
+  return [...out, next];
 }
 
 /** prev 到 next 演什么；接不上时是 null，直接摆新的样子。 */

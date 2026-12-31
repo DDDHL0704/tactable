@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { cuesOf, landings, newLines, PLAY_MAX, playOf, thrownIn, WALK_MAX } = await vite.ssrLoadModule("/src/table/play.ts");
+const { cuesOf, landings, newLines, partsOf, PLAY_MAX, playOf, thrownIn, WALK_MAX } = await vite.ssrLoadModule("/src/table/play.ts");
 const { Follower } = await vite.ssrLoadModule("/src/table/follow.ts");
 const { along, diffMoments, jumped } = await vite.ssrLoadModule("/src/table/moments.ts");
 const { nextRecap } = await vite.ssrLoadModule("/src/table/recap.ts");
@@ -81,13 +81,40 @@ test("走到一半停下来等人选：先走到停的那一格，选完接着�
   assert.deepEqual(cues(second, last), ["3-4"]);
   assert.deepEqual(cues(second, go(second, 3, route(3), [line(seq, "跳过")])), []);
   // 半路上那一枪，先看打的结果再接着走。
-  const shot = { id: "r9", kind: "attack", seq, seat: "p1", dice: [], applied: false };
+  const shot = { id: "r9", kind: "attack", automatic: true, seq, seat: "p1", dice: [], applied: false };
   const aimed = { ...second, rolls: [...second.rolls, shot] };
   const done = go(aimed, 4, undefined, [line(seq, "移动", { order: 1, movement: route(4) }), line(seq, "没打中", { order: 5, rollId: "r9" })], { rolls: [...second.rolls, { ...shot, applied: true }] });
-  const [rest] = playOf(aimed, done, done.log.slice(aimed.log.length)).cues;
-  assert.ok(rest.kind === "walk" && rest.from === 3 && rest.at >= 700);
+  const [result, ...rest] = partsOf(aimed, done);
+  assert.deepEqual([result.figures.find((g) => g.id === f.id).x, result.log.at(-1).text, rest], [f.x + 3, "没打中", [done]]);
+  assert.deepEqual([cues(aimed, result), cues(result, done)], [[], ["3-4"]]);
   // 一开始就没见过前半段（刚打开、断线回来）：从现在站的地方接着走。
   assert.deepEqual(playOf(second, last, last.log.slice(second.log.length)).moments.moved[0].trail[0], [-1, 0]);
+});
+
+test("走到了再问人：先放走路那一份，演完才摆出待选；收起结果才接着走", (t) => {
+  const f = base.figures.find((x) => x.x !== null && !x.defeated);
+  const path = [0, 1].map((i) => ({ x: f.x + i, y: f.y, w: f.w, h: f.h }));
+  const pending = { figureId: f.id, mode: "move", path, cost: 1, difficultExtra: 0, enemyExtra: 0 };
+  const calm = { ...base, action: { ...base.action, choice: null } };
+  const stop = step(calm, "p1", "开始移动", { figures: calm.figures.map((g) => (g.id === f.id ? { ...g, x: f.x + 1 } : g)), action: { ...calm.action, choice: { id: "c1", kind: "attack.confirm" }, pendingMovement: pending } });
+  const { f: q, wait } = quick(t, calm);
+  q.push(stop);
+  assert.deepEqual([brief(q.play.cues), q.view.action.choice, q.behind], [["0-1"], null, true]);
+  const { play } = q;
+  wait(1200);
+  // 摆出待选不算新的一步：走路那一份的动画接着演完，不从头来。
+  assert.deepEqual([q.view.action.choice.id, q.behind, q.play === play], ["c1", false, true]);
+  // 打完接着走：面板还开着就不走。
+  const shot = { id: "r9", kind: "attack", automatic: true, seq: stop.seq, seat: "p2", dice: [], applied: true };
+  const last = { ...stop, rolls: [...stop.rolls, shot], log: [...stop.log, line(stop.seq, "没打中", { rollId: "r9" }), line(stop.seq, "移动", { movement: { ...pending, path: [...path, { ...path[1], x: f.x + 2 }] } })], figures: stop.figures.map((g) => (g.id === f.id ? { ...g, x: f.x + 2 } : g)), action: calm.action };
+  const x = () => q.view.figures.find((g) => g.id === f.id).x;
+  q.push(last);
+  q.hold("stage", true);
+  wait(3000);
+  assert.equal(x(), f.x + 1);
+  q.hold("stage", false);
+  wait(600);
+  assert.deepEqual([x(), brief(q.play.cues)], [f.x + 2, ["1-2"]]);
 });
 
 test("先受伤再治疗分两下；缺编号的旧记录照战报的顺序", () => {
