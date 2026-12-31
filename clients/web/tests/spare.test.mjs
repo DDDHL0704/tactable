@@ -41,7 +41,7 @@ test("快赢时问一句，第二个键写的就是点下去会做的事", () =>
   assert.equal(winOther("activation.end", true), "仍要结束");
   assert.equal(winOther("activation.figure", true), "仍要换人");
   assert.equal(winOther("action.move", false), "做别的");
-  assert.equal(text(WinAsk, { label: "登上运输艇", other: "仍要结束", onWin() {}, onOther() {} }), "登上运输艇 就能赢 登上运输艇 仍要结束");
+  assert.equal(text(WinAsk, { label: "登上运输艇", other: "仍要结束", onWin() {}, onOther() {} }), "登上运输艇就能赢 登上运输艇 仍要结束");
 });
 
 test("什么都没做就结束才先问一句；动过、拿过移动点、用过疲劳都不问", () => {
