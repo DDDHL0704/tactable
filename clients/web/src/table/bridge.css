@@ -623,6 +623,9 @@
   .desk-key.sure .desk-glyph {
     display: none;
   }
+  .desk-key.sure small {
+    color: #fff;
+  }
   .desk-fin > .desk-key.sure {
     grid-template-columns: 1fr;
     gap: 1px;

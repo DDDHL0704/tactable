@@ -35,8 +35,6 @@ export const checkConclusion = (r: Roll): string | null => (!r.applied || !r.tes
 /** 没过时，掷出的成功留不留到下次。一个都没有就不用提。 */
 export const keptText = (t: RollTest): string | null => (t.passed || t.total === 0 ? null : t.retained > 0 ? `${t.retained} 个成功留着，下次接着算` : "这些成功不留到下次");
 
-/** 最多列几条后果，再多就去看战报。 */
-
 /**
  * 检定带来了什么：服务器在同一步里，紧跟着检定那一句写进战报的几条（门开了、标记翻面、受到伤害）。
  * 找不到检定那一句（不是发给自己的、旧记录已经被挤掉）就不写。同一步里再掷一次检定，算下一次的。

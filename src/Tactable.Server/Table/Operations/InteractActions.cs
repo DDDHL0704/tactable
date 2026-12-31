@@ -569,6 +569,7 @@ internal sealed partial class BoardActions
         var choices = new List<(InteractionRule Rule, string Label)>();
         var needsAdjacent = false;
         var publicRange = false;
+        var nothingToRecover = false;
         foreach (var definition in definitions)
         {
             if (definition.CarriedByActor != carried)
@@ -598,6 +599,11 @@ internal sealed partial class BoardActions
             if (definition.RequireAdjacent && !geometry.IsAdjacent(MeasureTarget.ForFigure(actor.Id), position.TokenEndpoint!.Value))
             {
                 needsAdjacent = true;
+                continue;
+            }
+            if (definition.RequiresHeldCards && !StoryEngine.HasHeldCards(board, actor.GroupId))
+            {
+                nothingToRecover = true;
                 continue;
             }
             // 只列当前应付的费用。首次免费也在开始互动时记次，检定失败后再试就要付费。
@@ -689,6 +695,14 @@ internal sealed partial class BoardActions
         {
             var extended = !needsAdjacent && CampaignSupply.Bonuses(room, board, actor).Any(item => item.ObjectRange > 1);
             throw new OperationError(extended ? "标记不在互动范围内" : "要走到标记旁边才能互动");
+        }
+        if (nothingToRecover && choices.Count == 0 && SeesFace(target.Id))
+        {
+            const string reason = "没有可取回的物品";
+            if (strict)
+                throw new OperationError(reason);
+            if (ExplainActions)
+                interactionBlock ??= reason;
         }
         if (strict && choices.Count == 0)
             throw new OperationError("当前棋子不符合互动条件");
