@@ -5849,6 +5849,16 @@ public sealed class EffectRuntimeTests
         Assert.Contains(hand.Cards, c => c.Id == original);
         Assert.Equal(Math.Max(0, count - 2), view.Zones.Single(z => z.Id == "p1-deck").Count);
         Assert.Equal(1 + Math.Min(2, count) - (discard && count > 0 ? 1 : 0), hand.Count);
+        var draws = view.Log.Where(row => row.Summary?.Contains("抽了") == true).ToArray();
+        Assert.Equal(count == 0 ? 0 : 1, draws.Length);
+        if (count > 0)
+        {
+            Assert.EndsWith($"抽了{Math.Min(count, 2)}张指令牌", draws[0].Summary);
+            Assert.Equal(discard, view.Log.Any(row => row.Summary?.EndsWith("弃了1张指令牌") == true));
+            await using var reopened = new TableSession(app, blue.PlayerId);
+            var projected = await reopened.Connect(room, "蓝方", token);
+            Assert.DoesNotContain(projected.Log, row => row.Summary?.Contains("抽了") == true);
+        }
         var undo = await red.Apply(new { type = "undo" }, token);
         Assert.Equal(original, Assert.Single(undo.Zones.Single(z => z.Id == "p1-hand").Cards).Id);
         Assert.Equal(count, undo.Zones.Single(z => z.Id == "p1-deck").Count);

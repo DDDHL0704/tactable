@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Tactable.Server.Content;
+using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table.Rules.Effects;
 
@@ -24,6 +25,19 @@ internal sealed partial class EffectExecution
         return null;
     }
 
+    private void LogReadiness(ZoneState zone, CardView card, bool exhausted, bool task = false)
+    {
+        var audience = card.SecretOwner is { } owner ? StoryVisibility.Only(owner)
+            : zone.Visibility == "all" && card.FaceUp ? null : StoryVisibility.Only(zone.Owner ?? Seat);
+        var definition = rules.Room.Package.Cards.FirstOrDefault(item => item.Id == card.DefId);
+        if (definition is null)
+            return;
+        var label = ContentName.Display(definition.Name, definition.NameZh);
+        var summary = BattleReport.Readiness($"「{label}」", exhausted, task);
+        rules.Log("effect.result", $"{EffectLabel}，{summary}。", StoryVisibility.Intersect(Audience, audience),
+            summary: summary, resultOrder: ResultOrder(summary));
+    }
+
     private void ExhaustCard()
     {
         if (ArgText("zone") is not null || ArgText("weaponOf") is not null)
@@ -35,12 +49,18 @@ internal sealed partial class EffectExecution
             return;
         if (Arg("forTask").ValueKind == JsonValueKind.True)
         {
-            if (CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(Board, entry.Zone, entry.Card)) is null)
-                state.Changed |= CampaignCards.ExhaustForTask(rules, entry.Card);
+            if (CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(Board, entry.Zone, entry.Card)) is null
+                && CampaignCards.ExhaustForTask(rules, entry.Card))
+            {
+                LogReadiness(entry.Zone, entry.Card, true, task: true);
+                state.Changed = true;
+            }
         }
         else
         {
             entry.Zone.Cards[entry.Index] = entry.Card with { Exhausted = true };
+            if (!entry.Card.Exhausted)
+                LogReadiness(entry.Zone, entry.Card, true);
             state.Changed = true;
         }
     }
@@ -62,6 +82,7 @@ internal sealed partial class EffectExecution
         if (index < 0)
             return;
         zone.Cards[index] = zone.Cards[index] with { Exhausted = false };
+        LogReadiness(zone, zone.Cards[index], false);
         state.Changed = true;
     }
 
@@ -83,6 +104,7 @@ internal sealed partial class EffectExecution
         if (index < 0)
             throw new OperationError("所选牌已不能更改状态");
         zone.Cards[index] = zone.Cards[index] with { Exhausted = exhausted };
+        LogReadiness(zone, zone.Cards[index], exhausted);
         if (ArgText("storeAs") is { } key)
             state.Values[key] = JsonSerializer.SerializeToElement(selected);
         state.Changed = true;
@@ -367,6 +389,16 @@ internal sealed partial class EffectExecution
         MoveSelectedCard(source, destination, selected, shuffle);
     }
 
+    // 只报实际转区张数。抽到的牌和待选项都不进入战报，主持席也不能代看。
+    private void LogCards(string owner, int count, bool draw, bool command, bool top = false)
+    {
+        if (count == 0)
+            return;
+        var summary = BattleReport.Cards(rules.Room.Seats[owner].Label, count, draw, command, top);
+        rules.Log("effect.result", $"{EffectLabel}，{summary}。", StoryVisibility.Intersect(Audience, StoryVisibility.Only(owner)),
+            summary: summary, resultOrder: ResultOrder(summary));
+    }
+
     private void MoveSelectedCard(ZoneState source, ZoneState destination, string selected, bool shuffle)
     {
         var index = source.Cards.FindIndex(card => card.Id == selected);
@@ -383,6 +415,8 @@ internal sealed partial class EffectExecution
         if (shuffle)
             ShuffleDeck(destination);
         EffectRuntime.EnqueueCardMove(rules, source, destination, moved);
+        if (source.Kind == "hand" && source.Owner is "p1" or "p2" && destination.Kind == "discard")
+            LogCards(source.Owner, 1, false, CommandPlay.IsCommand(rules.Room, moved));
         state.Values.Remove("discardedCommand.cost");
         if ((source.Kind == "hand" || state.Steps[0].Operation.Type == "inspectCommandTop")
             && destination.Kind == "discard" && moved.FaceUp
@@ -489,10 +523,11 @@ internal sealed partial class EffectExecution
             return false;
 
         var choices = hand.Cards.Where(card => UsableCommand(card, owner)).ToList();
+        var before = hand.Cards.Count;
         for (var i = 0; i < count; i++)
         {
             if (choices.Count == 0)
-                return false;
+                break;
             var index = rules.Room.Next(Board, "discard-command", choices.Count);
             var card = choices[index];
             choices.RemoveAt(index);
@@ -503,7 +538,9 @@ internal sealed partial class EffectExecution
             EffectRuntime.EnqueueCardMove(rules, hand, discard, moved);
             state.Changed = true;
         }
-        return true;
+        var removed = before - hand.Cards.Count;
+        LogCards(owner, removed, false, true);
+        return removed == count;
     }
 
     private void RemoveOpponentCommandDiscard()
@@ -553,6 +590,8 @@ internal sealed partial class EffectExecution
             discard.Cards.Add(moved);
             EffectRuntime.EnqueueCardMove(rules, deck, discard, moved);
         }
+        if (deck.Owner is "p1" or "p2")
+            LogCards(deck.Owner, count, false, true, top: true);
         state.Changed = true;
     }
 
@@ -1052,6 +1091,7 @@ internal sealed partial class EffectExecution
             var drawEvent = state.Window.DrawEvent ?? $"draw:{state.Trigger.Key}:{Source.Id}:{state.StepsRun}:{i}";
             EffectRuntime.EnqueueDraw(rules, drawEvent, owner, card.Id, deck.Id);
         }
+        LogCards(owner, cards.Length, true, cards.All(card => CommandPlay.IsCommand(rules.Room, card)));
         state.Changed = true;
     }
 

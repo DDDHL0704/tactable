@@ -5,6 +5,37 @@ namespace Tactable.Server.Table;
 
 internal static class BattleReport
 {
+    internal static string Cards(string seat, int count, bool draw, bool command, bool top) =>
+        seat + (draw ? "抽了" : top ? "从牌堆顶弃了" : "弃了") + $"{count}张" + (command ? "指令牌" : "牌");
+
+    internal static string Readiness(string card, bool exhausted, bool task = false) =>
+        (task ? "耗尽" : exhausted ? "横置" : "重置") + card;
+
+    internal static string Agenda(string name, bool shuffle) =>
+        shuffle ? $"将议程「{name}」洗回牌堆" : $"弃置议程「{name}」";
+
+    private static string? Duration(string scope) => scope switch
+    {
+        "activation" => "本次激活", "round" => "本轮", "attack" => "本次攻击",
+        "task" => "本次任务", "attachment" => "附属期间", _ => null
+    };
+
+    internal static string? Stat(string name, string stat, int? before, int? after, string scope)
+    {
+        if (Duration(scope) is not { } duration)
+            return null;
+        if (stat == "mobile")
+            return $"{name}{duration}获得机动";
+        var label = stat switch
+        {
+            "speed" => "速度", "health" => "生命上限", "strain" => "耐力",
+            "accuracy" => "距离修正", "powerLimit" => "强化标记上限", _ => null
+        };
+        return label is null || before is null || after is null || before == after
+            ? null : $"{name}{duration}{label}{before}→{after}";
+    }
+
+
     internal static string? Attack(RollView roll, bool inserted, string? replacement)
     {
         if (roll is not { Steps: { } steps, Tally: { Hit: bool hit } tally, DamageSuffered: int suffered })
@@ -59,7 +90,7 @@ internal static class BattleReport
 
     internal static string? Discount(string cost, int delta, string duration)
     {
-        var until = duration switch { "round" => "本轮", "activation" => "本次激活", _ => null };
+        var until = Duration(duration);
         var kind = cost switch { "deploy" => "部署", "reinforce" => "增援", _ => null };
         return until is null || kind is null ? null : $"{until}{kind}费用{delta:+0;-0;0}";
     }

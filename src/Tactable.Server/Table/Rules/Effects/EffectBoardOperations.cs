@@ -19,6 +19,24 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private int? StatValue(FigureView figure, string stat) => stat switch
+    {
+        "speed" => ActionEngine.Speed(rules.Room, Board, figure),
+        "strain" => FigureDamage.Endurance(rules.Room, Board, figure),
+        "health" => FigureRules.CurrentHealth(figure, ActionEngine.Unit(rules.Room, figure)),
+        "accuracy" => EffectRuntime.AdjustStat(Board, figure.Id, stat, 0),
+        "powerLimit" => Math.Min(EffectRuntime.AdjustStat(Board, figure.Id, stat, InstanceMarkers.PowerLimit),
+            InstanceMarkers.MaximumPowerLimit),
+        _ => null
+    };
+
+    private void ReportStat(string? summary, string? audience)
+    {
+        if (summary is not null)
+            rules.Log("effect.result", $"{EffectLabel}，{summary}。", StoryVisibility.Intersect(Audience, audience),
+                summary: summary, resultOrder: ResultOrder(summary));
+    }
+
     private void ModifyStat()
     {
         if (Target() is not { Figure: { } figure })
@@ -27,12 +45,16 @@ internal sealed partial class EffectExecution
         var stat = ArgText("stat")!;
         var period = duration == "attachment" ? Source.CardId! : Period(duration);
         var delta = Number("delta", stat == "powerLimit" ? 1 : int.MinValue);
+        var before = StatValue(figure, stat);
         Board.Effects.Stats.Add(new(figure.Id, stat, delta, duration, period)
         {
             Origin = stat == "accuracy" ? ChoiceSource : null
         });
         if (stat == "health")
             EffectRuntime.RefreshHealth(rules.Room, Board, figure.Id);
+        var current = FigureDamage.RequireFigure(Board, figure.Id);
+        ReportStat(BattleReport.Stat(GroupDisplay.InSentence(rules.Room, Board, current), stat, before,
+            StatValue(current, stat), duration), FigureDamage.Audience(Board, figure.Id));
         state.Changed = true;
     }
 
@@ -66,6 +88,11 @@ internal sealed partial class EffectExecution
         if (Board.Effects.Stats.Contains(modifier))
             return;
         Board.Effects.Stats.Add(modifier);
+        if (figure is not null)
+            ReportStat(BattleReport.Stat(GroupDisplay.InSentence(rules.Room, Board, figure), "mobile", null, null, duration),
+                FigureDamage.Audience(Board, figure.Id));
+        else if (group is not null && StoryVisibility.CanSeeGroup(Board, group.Id, null))
+            ReportStat(BattleReport.Stat(group.Label, "mobile", null, null, duration), null);
         state.Changed = true;
     }
 
