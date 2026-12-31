@@ -97,6 +97,29 @@ test("标了别的种类的行，不因为措辞像就当成攻击结论", () =>
   assert.deepEqual(logBatches(log)[0].summary, ["步兵 1 受到 2 点攻击伤害", "触发剧情「甲 攻击 乙，命中」。"]);
 });
 
+test("服务器写了短句就用整句，原文有别的话的能展开；空串不写，也不拿它顶上", () => {
+  const result = { text: hit(3, 3, 2), kind: "attack.result", rollId: "r1", summary: "重装兵 1攻击步兵 1，命中。伤害4，挡掉1，实受2，生命6→4" };
+  const [b] = logBatches(marked({ text: "步兵 1 受到 2 点攻击伤害", kind: "attack.primary", rollId: "r1", summary: "步兵 1受2伤害" }, result, { text: "「甲」的「乙」生效。", summary: "" }, { text: "重掷 第 1 颗", summary: "重掷第1颗骰，伤害 1→伤害 2" }), [card("r1", 3, 2)]);
+  assert.deepEqual(b.summary, [result.summary, "重掷第1颗骰，伤害 1→伤害 2"]);
+  assert.deepEqual([b.from[0].text, b.folded], [result.text, true]);
+  // 展开照服务器原文，不改数。
+  assert.equal(sentences(result, [card("r1", 3, 2)])[0], "重装兵 1 用「长杖」攻击 步兵 1，命中，造成 3 点伤害。");
+  // 短句和原文一样：没有别的可看，不给展开。
+  assert.equal(logBatches(marked({ text: "红方抽了2张指令牌", summary: "红方抽了2张指令牌" }))[0].folded, false);
+  // 整批都是别处说过的：收起时没有字。旁边还有旧写法的行就照旧显示那一行。
+  assert.deepEqual(logBatches(marked({ text: "「甲」生效。", summary: "" }))[0].summary, []);
+  assert.deepEqual(logBatches(marked({ text: "步兵 1 宣告攻击" }, { text: "「甲」生效。", summary: "" }))[0].summary, ["步兵 1 宣告攻击"]);
+});
+
+test("收起时写清是谁的哪个能力：接连几句只写一次，短句里有的名字不重复", () => {
+  const said = (...lines) => logBatches(marked(...lines))[0].summary;
+  const plus = { text: "「步兵 1」的「瞄准」生效，本次攻击距离 +2、伤害 +1。", summary: "本次攻击距离+2，伤害+1" };
+  assert.deepEqual(said(plus, { text: "「红方」的「急令」生效，本次攻击伤害 +1。", summary: "本次攻击伤害+1" }), ["「步兵 1」的「瞄准」，本次攻击距离+2，伤害+1", "「红方」的「急令」，本次攻击伤害+1"]);
+  assert.deepEqual(said(plus, { text: "「步兵 1」的「瞄准」，步兵 2 受到 1 点伤害。", summary: "步兵 2受1伤害，生命3→2" }), ["「步兵 1」的「瞄准」，本次攻击距离+2，伤害+1", "步兵 2受1伤害，生命3→2"]);
+  assert.deepEqual(said({ text: "「红方」的「急令」，红方 抽了 2 张指令牌。", summary: "红方抽了2张指令牌" }), ["「急令」，红方抽了2张指令牌"]);
+  assert.deepEqual(said({ text: "「浓烟」，步兵 1 获得状态。", summary: "步兵 1获得「浓烟」" }), ["步兵 1获得「浓烟」"]);
+});
+
 test("部署选完了只说部署了谁；还在选的时候说正在选", () => {
   assert.deepEqual(batch("正在选部署位置", "部署 步兵 ×2，花费 7，威胁 8 → 1").summary, ["部署 步兵 ×2，花费 7，威胁 8 → 1"]);
   assert.deepEqual(batch("正在选部署位置").summary, ["正在选部署位置"]);

@@ -53,7 +53,7 @@ export function headlineOf(view: TableView, name: (s: Seat) => string, doing: Do
   const asked = view.undoRequest;
   if (asked) {
     const other = otherSeat(asked.requester);
-    if (you === asked.requester) return { seat: other, mine: false, who: `等${name(other)}同意撤销` };
+    if (you === asked.requester) return { seat: other, mine: false, who: `等${name(other)}答复撤销请求` };
     return { seat: asked.requester, mine: you !== null, who: `${name(asked.requester)}想撤销一步` };
   }
   if (view.campaignTaskStatus === "settled") return { seat: null, mine: false, who: "任务已结算" };

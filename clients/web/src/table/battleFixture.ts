@@ -113,7 +113,7 @@ function asking(r: Roll, st: State): { seat: Seat; choice: ChoiceView } | null {
         if (d.pool !== "attack") return [];
         const label = `第 ${dieIndex + 1} 颗，${attackPackage.dice.find((x) => x.id === d.dieId)?.name}骰`;
         const others = ask.swaps ? attackPackage.dice.filter((x) => x.pool === "attack" && x.id !== d.dieId) : [];
-        return [{ id: String(dieIndex), label, dieIndex, ...ask.hint }, ...others.map((x) => ({ ...ask.hint, id: `${dieIndex}:${x.id}`, label: `${label}，换成${x.name}骰重掷`, dieIndex }))];
+        return [{ id: String(dieIndex), label, dieIndex, ...ask.hint }, ...others.map((x) => ({ ...ask.hint, id: `${dieIndex}:${x.id}`, label: `${label}，换成${x.name}骰重掷`, dieIndex, dieId: x.id }))];
       });
       return { seat: ask.seat, choice: { ...base, kind: "effect", purpose: "reroll", prompt: ask.prompt, source: { kind: "unit", ...ask.source }, optionCount: options.length + 1, options: [...options, { id: "finish", label: "结束重掷" }] } };
     }
@@ -122,7 +122,7 @@ function asking(r: Roll, st: State): { seat: Seat; choice: ChoiceView } | null {
     const options = (st.script.surges ?? []).filter((s) => s.cost <= st.left && (s.cost > 0 || !st.spent.includes(s))).map((s) => {
       const next = counted(r, { ...st, spent: [...st.spent, s] }).tally!;
       const cost = st.spent.reduce((n, x) => n + x.cost, s.cost);
-      return { id: s.label, label: `花 ${s.cost} 点：${s.label}`, surgeCost: s.cost, preview: `命中，造成 ${next.netDamage} 点伤害。电 ${next.surge}，抵消 ${next.surge - next.netSurge - cost}，使用 ${cost}，剩余 ${next.netSurge}。` };
+      return { id: s.label, label: `花 ${s.cost} 点：${s.label}`, surgeCost: s.cost, surgeLabel: s.label, surgeOnly: s.damage || s.condition ? undefined : s.pierce ? (s.accuracy ? "accuracyPierce" as const : "pierce" as const) : s.accuracy ? "accuracy" as const : undefined, preview: `命中，造成 ${next.netDamage} 点伤害。电 ${next.surge}，抵消 ${next.surge - next.netSurge - cost}，使用 ${cost}，剩余 ${next.netSurge}。` };
     });
     if (r.tally?.hit && options.length)
       return { seat: r.seat, choice: { ...base, kind: "surge", prompt: `剩余 ${st.left} 点电，请选择花法`, optionCount: options.length + 1, options: [...options, { id: "finish", label: "结束花费" }] } };

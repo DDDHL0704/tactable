@@ -271,7 +271,7 @@ export function Squad({ seat, view, pkg, units, selectedId, hits, onSelect, pick
                     );
                   const doing = act?.figureId === f.id ? "正在行动" : act && waiting?.has(f.id) ? "还没行动" : null;
                   return (
-                    <button key={f.id} className={act?.figureId === f.id ? "now" : undefined} title={[`${figureNo(f, unit)} 号`, f.defeated ? "已击败" : `生命 ${hp.now}/${hp.max}`, doing].filter(Boolean).join("，")} onClick={() => (pick ? pick(g.id) : onSelect(f.id))}>
+                    <button key={f.id} className={act?.figureId === f.id ? "now" : undefined} title={[`${figureNo(f)} 号`, f.defeated ? "已击败" : `生命 ${hp.now}/${hp.max}`, doing].filter(Boolean).join("，")} onClick={() => (pick ? pick(g.id) : onSelect(f.id))}>
                       {bar}
                     </button>
                   );

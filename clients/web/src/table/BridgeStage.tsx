@@ -155,12 +155,12 @@ export function Readout({ items, stale }: { items: { n: ReactNode; label: string
   );
 }
 
-/** 一个有厚度的键。fire 是开火，power 是花电，go 是现在该按的，别的是象牙白。idle 是用不上，压灰但照样能按。 */
-export function Key({ tone, note, idle, children, ref, ...rest }: { tone?: "fire" | "power" | "go"; note?: ReactNode; idle?: boolean; children: ReactNode; ref?: Ref<HTMLButtonElement> } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "type">) {
+/** 一个有厚度的键。fire 是开火，power 是花电，go 是现在该按的，别的是象牙白。idle 是为什么用不上，压灰但照样能按。 */
+export function Key({ tone, note, idle, children, ref, ...rest }: { tone?: "fire" | "power" | "go"; note?: ReactNode; idle?: string | null; children: ReactNode; ref?: Ref<HTMLButtonElement> } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "type">) {
   return (
     <button {...rest} type="button" ref={ref} className={["bt-key", tone, idle && "idle", rest.className].filter(Boolean).join(" ")}>
       <span>{children}</span>
-      {idle ? <small>用不上</small> : note && <small>{note}</small>}
+      {(idle || note) && <small>{idle || note}</small>}
     </button>
   );
 }

@@ -20,12 +20,14 @@ const { scrollOffset } = await vite.ssrLoadModule("/src/table/scroll.ts");
 const { LayerMenu } = await vite.ssrLoadModule("/src/table/LayerMenu.tsx");
 
 test("点过一次的电写“再点确认”，得到什么不变", () => {
-  assert.deepEqual(optionParts("花 1 点：+1 伤害", false), ["花 1 点：", "+1 伤害"]);
-  assert.deepEqual(optionParts("花 1 点：+1 伤害", true), ["再点确认", "+1 伤害"]);
+  assert.deepEqual(optionParts({ label: "花 1 点：+1 伤害" }, false), ["花 1 点：", "+1 伤害"]);
+  assert.deepEqual(optionParts({ label: "花 1 点：+1 伤害" }, true), ["再点确认", "+1 伤害"]);
   // 说明里自己带冒号、换行的只切最前面那一处。
-  assert.deepEqual(optionParts("花 2 点：选一项：\n推开", true), ["再点确认", "选一项：\n推开"]);
-  assert.deepEqual(optionParts("重掷第 1 颗骰", false), ["", "重掷第 1 颗骰"]);
-  assert.deepEqual(optionParts("重掷第 1 颗骰", true), ["再点确认", "重掷第 1 颗骰"]);
+  assert.deepEqual(optionParts({ label: "花 2 点：选一项：\n推开" }, true), ["再点确认", "选一项：\n推开"]);
+  assert.deepEqual(optionParts({ label: "重掷第 1 颗骰" }, false), ["", "重掷第 1 颗骰"]);
+  assert.deepEqual(optionParts({ label: "重掷第 1 颗骰" }, true), ["再点确认", "重掷第 1 颗骰"]);
+  // 服务器分开给了就照它。
+  assert.deepEqual(optionParts({ label: "两点电：流血", surgeCost: 2, surgeLabel: "流血" }, false), ["花 2 点：", "流血"]);
 });
 
 test("过程面板里花电的按钮只写结果，不重复掷出、抵掉、剩下几点", () => {

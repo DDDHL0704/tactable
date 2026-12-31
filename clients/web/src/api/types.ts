@@ -606,6 +606,8 @@ export type LogEntry = {
   at: string;
   seat: Seat | null;
   text: string;
+  /** 收起时写的短句。空串是同一次执行的结果别的行已经说了，收起时不写；没有就从 text 里认。 */
+  summary?: string;
   undone: boolean;
   movement?: Movement;
   /** 只有这几种行带，别的行和旧记录都没有（看 logKind.ts）。 */
@@ -837,6 +839,8 @@ export type InteractionOptionPreview = {
   /** 真要多选时才有，就是随后 interact.choose 的选项编号。只在同一个 viewOrder 下有效，用之前核对收到的候选。旧服务器没有。 */
   optionId?: string | null;
   label: string;
+  /** 要检定的才有：做什么，不带费用和“（某某检定）”。旧服务器没有。 */
+  actionLabel?: string;
   result?: string | null;
   check?: {
     attribute: string;
@@ -920,7 +924,8 @@ export type ActionOption = {
   regionShortfalls?: { id: string; label: string; cost: number; missing: number }[] | null;
 };
 /** 互动能选的一块区域（#1147），格子是当前地图阶段公开的。 */
-export type TargetRegion = { id: string; label: string; cells: { x: number; y: number }[] };
+/** actionLabel 是做什么（没加费用），movementPointCost 是要花几点移动，0 是免费。同一块地有几种做法时只写在各选项上；没写不等于免费。 */
+export type TargetRegion = { id: string; label: string; cells: { x: number; y: number }[]; actionLabel?: string; movementPointCost?: number };
 /**
  * 待玩家选择（P0b 接入）：所属座位有 id、kind、prompt 和选项，其他座位只有 optionCount。
  * 选项带 `cell`（零基）时地图准星画在那格（目标改向，#251）；逐枚放置另给 `placement`，已选格按选取顺序排。
@@ -938,8 +943,10 @@ export type ChoiceView = {
   waitText?: string | null;
   id?: string;
   kind?: string;
-  /** 通用待选（kind 是 effect）在骰子上选来做什么，别的 kind 自己就说明了。只发给选择方，旧待选没有。 */
-  purpose?: "reroll" | "setFace" | "defense" | null;
+  /** 通用待选（kind 是 effect）在骰子上选来做什么，别的 kind 自己就说明了。后三种是掷骰前移走、换掉一颗。只发给选择方，旧待选没有。 */
+  purpose?: "reroll" | "setFace" | "defense" | "removeDie" | "replaceFrom" | "replaceTo" | null;
+  /** 分奖励时问的是哪一笔，对应 rewardPreview 里 cardGrants 或 resourceGrants 的 id。旧待选没有。 */
+  grantId?: string | null;
   prompt?: string;
   /** preview：电待选里按当前骰面估算选这一项后的结果（#267），可缺省。 */
   /** w、h：棋子放在 cell（左上格）时占几列几行（#1414）；同一格可能横竖两项，按 id 提交。旧待选没有。 */
@@ -947,10 +954,11 @@ export type ChoiceView = {
   /** cardId：要打的指令牌（#1125）的手牌实例编号，借来的牌是对手公开弃牌区里的编号；“都不打”“重新选牌”不带。 */
   /** region：选项对应一块区域（#1147 区域互动的多项待选），地图上整块标出来，点任一格都回这个选项编号。 */
   /** source：这一项自己的来源（#1169），先结算哪个效果、打哪张牌这类逐项不同的待选才有。 */
-  /** dieIndex：rollId 那张骰卡里的第几颗，从 0 数；同一颗可能有几种重掷法。dieId：骰子种类，骰子还没掷或选的是骰面时给。旧待选没有。 */
-  /** surgeCost：花几点电，0 是免费；结束花费那一项没有。旧待选没有。 */
+  /** dieIndex：rollId 那张骰卡里的第几颗，从 0 数；同一颗可能有几种重掷法。dieId：骰子种类，骰子还没掷、选的是骰面、要换成别的骰时给。face：改成第几面，从 0 数。旧待选没有。 */
+  /** surgeCost：花几点电，0 是免费；结束花费那一项没有。surgeLabel：得到什么，不带费用。surgeOnly：只加距离、只穿透或只有这两样时才有，别的不能当成白花。旧待选没有。 */
+  /** target：说的是哪扇门。 */
   /** 攻击里问要不要用能力（#1476）：maxDamage 是照现在的骰面花完电最多几点净伤害，blastTargets、cleaveTargets 是现在会波及、能顺劈到的。空数组是没有目标，缺字段是说不上，不写。 */
-  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null; w?: number; h?: number; moveCost?: MovementCost | null; tokenId?: string | null; cardId?: string | null; region?: TargetRegion | null; source?: ChoiceSource | null; dieIndex?: number | null; dieId?: string | null; surgeCost?: number | null; maxDamage?: number | null; blastTargets?: AttackTarget[] | null; cleaveTargets?: AttackTarget[] | null }[];
+  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null; w?: number; h?: number; moveCost?: MovementCost | null; tokenId?: string | null; cardId?: string | null; region?: TargetRegion | null; source?: ChoiceSource | null; dieIndex?: number | null; dieId?: string | null; face?: number | null; surgeCost?: number | null; surgeLabel?: string | null; surgeOnly?: "accuracy" | "pierce" | "accuracyPierce" | null; target?: { kind: string; id: string } | null; maxDamage?: number | null; blastTargets?: AttackTarget[] | null; cleaveTargets?: AttackTarget[] | null }[];
   /** 整个待选的来源（#1169）。等待方只在来源公开时收到；规则本身的询问（选武器、选攻击格）和旧存档没有。 */
   source?: ChoiceSource | null;
   placement?: { figureId: string; figureLabel: string; index: number; total: number; selectedCells: { x: number; y: number }[] } | null;

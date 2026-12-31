@@ -19,7 +19,7 @@ const vite = await createServer({
 after(() => vite.close());
 // 进房键上写什么要看本机读没读过简报。
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-const { MissionPick, fitTrail, goKey, promptRest, wire } = await vite.ssrLoadModule("/src/campaign/MissionPick.tsx");
+const { MissionPick, fitTrail, goKey, wire } = await vite.ssrLoadModule("/src/campaign/MissionPick.tsx");
 const { nextStep } = await vite.ssrLoadModule("/src/campaign/nextStep.ts");
 const { sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, samplePlot, samplePlotStory, sampleReserveStory, storybooks, storyPackage } = await vite.ssrLoadModule("/src/campaign/storyFixture.ts");
 
@@ -73,9 +73,10 @@ test("只有一关：直接摆开，主键就是出发；带多了、内容包�
 test("当场定下一关：只认本席收到的选项，跳过也在", () => {
   const html = page(sampleReserveStory("p2"));
   assert.equal(call(html), "现在定下一关");
-  // 服务器的提示和顶上那句一个意思就不写，只留新的。
+  // 能跳过的不用多说，不能跳过的提醒一句定了不能改。
   assert.equal(act(html), undefined);
-  assert.equal(promptRest("请选择下一张剧情任务，选定后不能更改"), "选定后不能更改");
+  const must = sampleReserveStory("p2");
+  assert.equal(act(page({ ...must, choice: { ...must.choice, options: must.choice.options.slice(0, 2) } })), "选定后不能更改");
   assert.deepEqual(keys(html), ["跳过", "×先选一张任务牌"]);
   assert.deepEqual([...html.matchAll(/data-goal="([^"]+)"/g)].map((m) => m[1]), ["broken-bridge", "lighthouse"]);
 });
