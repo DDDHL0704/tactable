@@ -106,6 +106,7 @@
 | `QueryAttackPreview(request)` | `AttackPreview` | 仅向攻击方返回攻击预览，无推送 |
 | `QueryCommandPlays(plays)` | `{viewOrder, canSubmit, reason, cards}` | 遭遇战主动出牌预览，只返回给调用的本席，不改状态、不推送 |
 | `Activity(kind)` | 无 | 可选。仅接受当前行动席在公开行动阶段且没有待选、撤销请求或剧情部署时发送的 `move`、`attack`、`none`，其余静默丢弃。 |
+| `Watching(info)` | 无 | 可选。入座后报自己正在看的演出，看完传 `null`。格式见下文 |
 | `Ping(x, y)` | 无 | 广播一次标点，不记日志 |
 | `Chat(text)` | 无 | 聊天，进 `view.chat` |
 
@@ -204,8 +205,19 @@ type AttackPreview = {
 |---|---|
 | `View` | `TableView`，每次状态变化后推给每个连接（按座位过滤） |
 | `ActivityChanged` | `{seat, seq, kind}`，同房间除发送连接外都收，含旁观。只表示挑路线、挑攻击或清除，不含目标。动向改变立即转，仍在挑选时页面每 5 秒续报。同连接同席同一步的同值动向距上次转发不足 1 秒才丢弃，`none` 始终立即转。不保存、不记战报、不推进步号。页面只接受当前步当前席，换步、换人、掉线、收到 `none` 或 10 秒未更新即清除。 |
+| `WatchingChanged` | `{kind, batchId?, index?, total?}`，仅同房对席接收。`{kind: null}` 表示清空 |
 | `Pinged` | `{seat, x, y}` |
 | `RoomArchived` | `{roomId}`，归档成功后通知该房间的所有在线连接。排在该连接此前已入队的推送之后 |
+
+### 对方的播放进度
+
+`Watching(info)` 的 `info` 与推送同形。`kind` 为 `attack`、`check`、`move`、`story`、`round` 或 `null`。`batchId` 是非空白字符串，最长 64 个字符。`index` 从 1 开始，和 `total` 都是可选的正整数，同时传时不能超过总数。传 `null` 或 `{kind: null}` 都结束播放。服务端不核对播放顺序、行动席或当前步，旁观者不收不发。
+
+例如 `Watching({kind: "attack", batchId, index: 2, total: 3})` 可显示“对方在看第 2 次攻击”。有批次时带上战报的 `batchId`。如果对席当前战报里没有这一批，服务器只推 `{kind: "attack"}`，不带批次、序号或总数。此时只显示“对方在看攻击”。
+
+每席任意 1 秒内最多转发 5 次，超出时只保留最后一份，到时自动补发。刷新、断线、离座或换房清空本席进度。新连接恢复座位或刚入座时，若对方正在看，服务器向该连接补发当前进度。请在 `JoinRoom` 前注册监听，进房响应返回前也可能收到。换房、离座或掉线时清掉本地提示。
+
+进度只存在房间内存里，不改 `seq`、战报、存档或撤销。没有消息就照常显示等待栏，双方均可独立操作。
 
 ## 6. 内容包
 
