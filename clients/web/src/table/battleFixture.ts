@@ -249,7 +249,8 @@ export function beginBattle(v: TableView, a: { attackerFigureId: string; target:
 }
 
 /** 选了待选里的一项。rest 是花电一次排好的后面几项。 */
-export function answerBattle(v: TableView, optionId: string, rest: string[] = []): TableView {
+/** rest 是排在后面一起交的，交了（空的也算）就和服务器一样不再问余下的电。 */
+export function answerBattle(v: TableView, optionId: string, rest?: string[]): TableView {
   const choice = v.action?.choice;
   const roll = v.rolls.find((r) => r.id === choice?.rollId);
   const kept = choice?.id && going.get(choice.id);
@@ -259,7 +260,10 @@ export function answerBattle(v: TableView, optionId: string, rest: string[] = []
   let next = roll;
   const over = optionId === "pass" || optionId === "finish";
   if (over) st.ask++;
-  else if (ask.kind === "surge") st.spent = [...st.spent, ...[optionId, ...rest].map((id) => st.script.surges!.find((s) => s.label === id)!)];
+  else if (ask.kind === "surge") {
+    st.spent = [...st.spent, ...[optionId, ...(rest ?? [])].map((id) => st.script.surges!.find((s) => s.label === id)!)];
+    if (rest) st.ask++;
+  }
   else if (ask.kind === "effect") {
     if (ask.gives) st.mods = [...st.mods, ask.gives];
     if (ask.hits) st.others = [...st.others, ...ask.hits];
