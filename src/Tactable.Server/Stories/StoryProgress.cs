@@ -6,7 +6,8 @@ namespace Tactable.Server.Stories;
 internal sealed partial class StoryEngine
 {
     internal (int? Limit, ObjectiveProgress[]? Progress) VisibleGoals(
-        string? seat, Objective[] objectives, StoryEventView[] events)
+        string? seat, Objective[] objectives, StoryEventView[] events,
+        Dictionary<string, List<ObjectiveCount>>? counts = null)
     {
         var progress = new List<ObjectiveProgress>();
         var shownTrackers = new HashSet<(string Objective, string Tracker, int Total)>();
@@ -19,7 +20,7 @@ internal sealed partial class StoryEngine
         int? limit = limits.Count == 0 ? null : limits.Min();
         return (limit, progress.Count == 0 ? null : [.. progress]);
 
-        void Visit(StoryResultDef result, StoryCondition condition, bool standalone = true)
+        void Visit(StoryResultDef result, StoryCondition condition, bool standalone = true, bool shared = true)
         {
             if (condition.Type is "all" or "any")
             {
@@ -27,8 +28,10 @@ internal sealed partial class StoryEngine
                 var children = condition.Conditions!;
                 if (condition.Type == "all" && children.Any(c => !BranchOpen(c)))
                     return;
+                if (counts is not null && condition.Type == "all" && !children.All(SharedBranch))
+                    shared = false;
                 foreach (var child in children)
-                    Visit(result, child, standalone && condition.Type == "any");
+                    Visit(result, child, standalone && condition.Type == "any", shared);
                 return;
             }
 
@@ -48,8 +51,15 @@ internal sealed partial class StoryEngine
 
             // 同一目标会在剧情推进时换文案。只读这一版目标明确公开的计数种类。
             var kind = condition.Type is "token" or "figure" ? condition.State : condition.Type;
-            if (kind is null || result.Winner is null || objectives.Where(o => o.Seat == result.Winner
-                && o.ProgressKinds?.Contains(kind) == true).ToArray() is not [var objective])
+            if (kind is null || result.Winner is null)
+                return;
+            var matches = objectives.Where(o => o.Seat == result.Winner && o.ProgressKinds?.Contains(kind) == true).ToArray();
+            // 旧进度按席位过滤。新字段只在双方公开的目标之间配对，私有的同类目标也不能影响有无。
+            if (counts is not null && shared && matches.Where(o => o.Audience == "all").ToArray() is [var goal]
+                && goal.PublicCounts is null && CountFor(condition, goal, result) is { } count
+                && !counts[goal.Id].Any(existing => SameCount(existing, count)))
+                counts[goal.Id].Add(count);
+            if (matches is not [var objective])
                 return;
             if (ProgressFor(condition, objective, result, seat) is not { } item)
                 return;
@@ -59,6 +69,22 @@ internal sealed partial class StoryEngine
                 return;
             progress.Add(item);
         }
+
+        // 多条结局可以共用同一份负伤名单。数组是每次新建的，不能只比较引用。
+        static bool SameCount(ObjectiveCount a, ObjectiveCount b) =>
+            a == b || a.Kind == "wounded" && b.Kind == "wounded";
+
+        // 计数不能从嵌套分支泄露下一幕，也不能用主持席提前看到的标题作公开依据。
+        bool SharedBranch(StoryCondition c) => c.Type switch
+        {
+            "all" or "any" => c.Conditions!.All(SharedBranch),
+            "not" => c.Condition!.Type != "event" && SharedBranch(c.Condition),
+            "event" => script.Events.Any(e => e.Id == c.EventId && StoryVisibility.Allows(e.Audience, null))
+                && events.Any(e => e.Id == c.EventId && e.OnlySeat is null && e.Text is not null)
+                && Matches(c, null, includeSignals: false),
+            "mapStage" => Matches(c, null, includeSignals: false),
+            _ => true
+        };
 
         bool BranchOpen(StoryCondition c)
         {
@@ -173,8 +199,11 @@ internal sealed partial class StoryEngine
             && StoryVisibility.Allows(e.Audience, null));
     }
 
+    private static bool AllHeroSelector(StoryCondition condition) =>
+        condition.Selector == new FigureSelector(null, null, null, null, true, "all");
+
     private bool AllHeroes(StoryCondition condition) => state.HeroGroups.Count > 0 && condition.ByActor != true
-        && condition.Selector == new FigureSelector(null, null, null, null, true, "all");
+        && AllHeroSelector(condition);
 
     private ObjectiveProgress? ProgressFor(StoryCondition condition, Objective objective, StoryResultDef result, string? seat)
     {

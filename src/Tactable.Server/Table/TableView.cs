@@ -176,12 +176,30 @@ public sealed record InteractionRegionView(string Id, string Label, Cell[] Cells
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ActionLabel { get; init; }
 }
+public sealed record ObjectiveShortfall(string Kind, int? Missing = null, int? Current = null,
+    int? Limit = null, string? RegionId = null, string? RegionLabel = null, string? Seat = null);
+
+public sealed record ObjectiveInteractionView(string ObjectiveId, string Seat, string FigureId, AttackTarget Target,
+    string Label, int? Distance, bool Enabled, ObjectiveShortfall[] Shortfalls,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Wins = false)
+{
+    public bool Objective => true;
+}
+
 public sealed record ActionOptionView(
     string Id, string Type, string Label, bool Enabled, string? Reason = null,
     string[]? TargetIds = null, int[][]? CellOptions = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Reselect { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Objective { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Wins { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? ObjectiveTargetIds { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? WinningTargetIds { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CardId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
