@@ -35,7 +35,8 @@ internal sealed partial class StoryEngine
                 return action;
             var size = room.Package.Units.Single(unit => unit.Id == definition.UnitDefId).Size;
             if (size.W != size.H)
-                return action with { Cells = cells, Placement = new(definition.Seat) { RegionId = region } };
+                return action with { Cells = cells, RegionId = cells is null ? region : null,
+                    Placement = new(definition.Seat) { RegionId = region } };
         }
         if (action.Type == "deploy.reserved" && action.RegionId is { } reservedRegion
             && ReservedGroups(action.ReservationId!).Any(group => board.Figures.Any(f => f.GroupId == group.Id && f.W != f.H)))
@@ -399,8 +400,12 @@ internal sealed partial class StoryEngine
             state.Tokens[token.Id].Audience);
     }
 
-    private DeploymentOrigin? DeploymentPoint(StoryPlacementDef placement, Cell? origin, Cell landing)
+    private DeploymentOrigin? DeploymentPoint(StoryAction action, Cell? origin, Cell landing)
     {
+        var placement = action.Placement!;
+        // 转为选朝向时，原动作指定的部署区仍是起点。单独的 placement.regionId 只限制落格。
+        if (action is { Type: "deploy" or "deploy.reserved", RegionId: { } regionId })
+            return DeploymentOrigin.FromRegion(Regions.FirstOrDefault(r => r.Id == regionId));
         // 按任务指定的起点找名字。最近合法格可能已经在起点区域外。
         if (placement.Origin is { Kind: "token", Ref: { } reference })
         {
@@ -476,15 +481,25 @@ internal sealed partial class StoryEngine
         if (!IsDeployment(action))
             return new(action.Type, $"放置 {Names(figures)}{LogLocation.To(room, board, selected)}");
 
-        var reports = figures.Zip(selected)
-            .GroupBy(pair => groupOrigins?.GetValueOrDefault(pair.First.GroupId) ?? selectedOrigin)
-            .Select(group => DeploymentReport(Names(group.Select(pair => pair.First)),
-                group.GroupBy(pair => pair.First.GroupId)
-                    .Select(unit => (board.Groups.Single(g => g.Id == unit.Key).Label, unit.Count())).ToArray(),
-                DeploymentPoint(action.Placement!, group.Key, group.First().Second), group.Select(pair => pair.Second),
-                group.Select(pair => new LogChange(newlyDeployed.Contains(pair.First.GroupId) ? "deploy" : "reinforce",
-                    pair.First.Id)).ToArray())).ToArray();
-        return CombineDeployments(action.Type, reports);
+        // 回放按变化在战报中的顺序编号，绕回同一点时不能并进前一段。
+        Cell? OriginAt(int index) => groupOrigins?.TryGetValue(figures[index].GroupId, out var point) == true
+            ? point : selectedOrigin;
+        var reports = new List<StoryLog>();
+        for (var start = 0; start < figures.Length;)
+        {
+            var point = OriginAt(start);
+            var end = start + 1;
+            while (end < figures.Length && OriginAt(end) == point)
+                end++;
+            var run = figures[start..end];
+            var groups = run.GroupBy(f => f.GroupId)
+                .Select(unit => (board.Groups.Single(g => g.Id == unit.Key), unit.Count())).ToArray();
+            reports.Add(DeploymentReport(Names(run), groups, DeploymentPoint(action, point, selected[start]),
+                selected[start..end], run.Select(f => new LogChange(newlyDeployed.Contains(f.GroupId)
+                    ? "deploy" : "reinforce", f.Id)).ToArray()));
+            start = end;
+        }
+        return CombineDeployments(action.Type, [.. reports]);
     }
 
     internal void CompleteGroupDeployment(string groupId)

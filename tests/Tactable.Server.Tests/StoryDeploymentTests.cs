@@ -1017,6 +1017,110 @@ public sealed class StoryDeploymentTests
     }
 
     [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(false, false, false)]
+    public async Task ReservedReportsKeepPlacementOrderAndPublicGroupNumbersOnBothSeats(
+        bool perGroup, bool turn, bool privateName)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var units = package["units"]!.AsArray();
+        var scout = units.Single(unit => (string?)unit!["id"] == "p1-unit-2")!;
+        scout["cost"] = 2;
+        scout["figures"] = 1;
+        var guard = units.Single(unit => (string?)unit!["id"] == "p1-unit-3")!;
+        guard["cost"] = 3;
+        if (turn)
+            guard["size"] = JsonNode.Parse("""{"w":2,"h":1}""");
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"yard","name":"货场","cells":[[8,0],[2,0],[9,0]]},
+             {"id":"east","name":"东门","cells":[[8,0]],"deployment":{"seat":"p1","active":false}},
+             {"id":"west","name":"西门","cells":[[2,0]],"deployment":{"seat":"p1","active":false}}]
+            """);
+        script["regions"]![0]!["privateName"] = privateName;
+        script["events"] = JsonNode.Parse("""
+            [{"id":"arrival","name":"队伍抵达","mode":"manual","when":{"type":"manual"},
+              "hint":{"text":"部署队伍"},"actions":[{"type":"deploy.reserved","reservationId":"patrol","regionId":"yard"}]}]
+            """);
+        if (perGroup)
+            script["events"]![0]!["actions"]![0] = JsonNode.Parse("""
+                {"type":"deploy.reserved","reservationId":"patrol","placement":{"seat":"p1","regionId":"yard",
+                 "origin":{"kind":"deploymentRegions","regionIds":["east","west"],"perGroup":true},"nearest":true}}
+                """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"teams","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"script","visibility":"owner","timing":["mission.start"],"operations":[
+               {"type":"reserveDeploymentGroups","reservationId":"backup","prompt":"选择支援队",
+                "unitDefIds":["p1-unit-2"],"maxTotalCost":2},
+               {"type":"reserveDeploymentGroups","reservationId":"patrol","prompt":"选择巡逻队",
+                "unitDefIds":["p1-unit-2","p1-unit-3"],"maxCopiesByUnitDefId":{"p1-unit-2":3},"maxTotalCost":7}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var view = await officer.Join(room, "指挥员", "p1", token);
+        // 最先预留的同名组不出场，不占公开组号。
+        foreach (var unit in new[] { 2, 2, 2, 3 })
+            await Choose($"unit:p1-unit-{unit}");
+        var groups = view.Groups.Where(g => g.Owner == "p1").ToArray();
+        Assert.Equal(4, groups.Length);
+        var ids = groups.Skip(1).Select(g => Assert.Single(g.FigureIds)).ToArray();
+        view = await officer.Apply(new { type = "story.trigger", eventId = "arrival" }, token);
+        if (perGroup || turn)
+        {
+            await Choose("8,0");
+            await Choose("2,0");
+            await Choose(perGroup ? "8,0" : "9,0:turn");
+        }
+        Assert.Null(view.Action.Choice);
+        var visible = await hero.View(v => v.Seq == view.Seq && v.Action.Choice is null, token);
+        Assert.DoesNotContain(visible.Groups, g => g.Id == groups[0].Id);
+        Assert.Equal(new[] { 8, 2, 9 }, ids.Select(id => visible.Figures.Single(f => f.Id == id).X!.Value));
+        if (turn)
+            Assert.Equal(2, visible.Figures.Single(f => f.Id == ids[2]).H);
+        Check(view, true);
+        Check(visible, !perGroup && !privateName);
+
+        async Task Choose(string option) => view = await officer.Apply(new
+        {
+            type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId = option,
+            seq = view.Seq, requestId = Guid.NewGuid().ToString("N")
+        }, token);
+
+        void Check(TableView seat, bool showPoint)
+        {
+            var entry = Assert.Single(seat.Log, e => e.Text.Contains("落在第 1 行第 9 列"));
+            string From(string point) => showPoint ? $"，从{(perGroup ? point : "货场")}进场" : "";
+            Assert.Equal($"部署 {groups[1].Label}（第 1 组） ×1{From("东门")}。" +
+                $"部署 {groups[2].Label}（第 2 组） ×1{From("西门")}。部署 {groups[3].Label} ×1{From("东门")}", entry.Summary);
+            var changes = entry.Changes!;
+            Assert.Equal(ids, changes.Select(change => change.FigureId));
+            Assert.True(changes[0].Order < changes[1].Order && changes[1].Order < changes[2].Order);
+            var lines = entry.Text.Split('。');
+            if (turn)
+                Assert.EndsWith($"{From("东门")}，落在第 1 行第 9 列、第 1 行第 3 列、第 1 行第 10 列", Assert.Single(lines));
+            else
+            {
+                Assert.Equal(3, lines.Length);
+                Assert.EndsWith($"{From("东门")}，落在第 1 行第 9 列", lines[0]);
+                Assert.EndsWith($"{From("西门")}，落在第 1 行第 3 列", lines[1]);
+                Assert.EndsWith($"{From("东门")}，落在第 1 行第 10 列", lines[2]);
+            }
+            if (!showPoint)
+                Assert.DoesNotContain("进场", entry.Text);
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ReservedBatchChoosesPointOnceOrPerGroupAndRetainsRestrictions(bool perGroup)

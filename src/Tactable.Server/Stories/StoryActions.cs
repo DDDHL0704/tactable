@@ -249,11 +249,11 @@ internal sealed partial class StoryEngine
     }
 
     // 公开实际落格，指挥官方的专属起点只写进本席战报。
-    private static StoryLog DeploymentReport(string names, (string Label, int Count)[] groups,
+    private StoryLog DeploymentReport(string names, (GroupView Group, int Count)[] groups,
         DeploymentOrigin? point, IEnumerable<Cell> cells, LogChange[] changes)
     {
         string Summary(string? origin) => string.Join("。", groups.Select(group =>
-            LogLocation.DeploymentSummary(group.Label, group.Count, origin)));
+            LogLocation.DeploymentSummary(GroupDisplay.Group(board, group.Group), group.Count, origin)));
         var origin = point?.Name;
         var location = $"落在{LogLocation.Cells(cells)}";
         var text = $"部署 {names}，{location}";
@@ -349,6 +349,10 @@ internal sealed partial class StoryEngine
     }
 
     private StoryLog? PlaceGroup(GroupView group, int[][] cells, StoryRegion? point,
+        Func<FigureView, MovementFootprint[], MovementFootprint?>? choose = null) =>
+        PlaceGroupAndDeferReport(group, cells, point, choose)?.Invoke();
+
+    private Func<StoryLog>? PlaceGroupAndDeferReport(GroupView group, int[][] cells, StoryRegion? point,
         Func<FigureView, MovementFootprint[], MovementFootprint?>? choose = null)
     {
         var wasDeployed = board.Figures.Any(figure => figure.GroupId == group.Id && IsDeployed(figure));
@@ -398,16 +402,16 @@ internal sealed partial class StoryEngine
         group = FinishDeployment(group, !wasDeployed);
         if (!wasDeployed && batch is not null)
             GroupAttachments.Deployed(batch, group);
-        return DeploymentReport($"{group.Label} ×{placements.Count}", [(group.Label, placements.Count)], DeploymentOrigin.FromRegion(point),
+        return () => DeploymentReport($"{group.Label} ×{placements.Count}", [(group, placements.Count)], DeploymentOrigin.FromRegion(point),
             placements.Select(f => new Cell(f.X!.Value, f.Y!.Value)),
             placements.Select(f => new LogChange(wasDeployed ? "reinforce" : "deploy", f.Id)).ToArray());
 
-        StoryLog CannotPlace()
+        Func<StoryLog> CannotPlace()
         {
             var destination = point is { PrivateLocation: false } ? LogLocation.PointName(point) : "指定位置";
             var note = $"部署组 {group.Label} 无法完整放入{destination}，请手动摆放";
             state.SetupNotes.Add(note);
-            return new("deploy", note, "p1");
+            return () => new("deploy", note, "p1");
         }
     }
 
@@ -418,14 +422,10 @@ internal sealed partial class StoryEngine
             return null;
         var region = Regions.FirstOrDefault(item => item.Id == regionId)
             ?? throw new OperationError("当前地图找不到指定的部署区");
-        var publicLogs = new List<StoryLog>();
-        foreach (var group in groups)
-        {
-            var entry = PlaceGroup(group, region.Cells, region)!;
-            if (entry.Audience is null)
-                publicLogs.Add(entry);
-        }
-        return publicLogs.Count == 0 ? null : CombineDeployments("deploy.reserved", [.. publicLogs]);
+        // 全批落位后再按公开的同名组编号，未能落位的组仍保密。
+        var reports = groups.Select(group => PlaceGroupAndDeferReport(group, region.Cells, region)!).ToArray();
+        var publicLogs = reports.Select(report => report()).Where(entry => entry.Audience is null).ToArray();
+        return publicLogs.Length == 0 ? null : CombineDeployments("deploy.reserved", publicLogs);
     }
 
     private IEnumerable<GroupView> ReservedGroups(string id) =>
