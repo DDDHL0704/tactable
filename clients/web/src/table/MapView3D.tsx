@@ -2704,7 +2704,7 @@ class Board3D {
     if (!m) {
       for (const id of this.slides.keys()) this.settle(id);
       this.slides.clear();
-      this.fx?.clear();
+      this.fx?.stop();
     }
     if (!m || performance.now() - m.at > BURST_MS || reducedMotion()) return;
     const slide = (s: Slide, drop: number, late = 0) => {

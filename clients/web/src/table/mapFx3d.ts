@@ -2,17 +2,15 @@
 
 import * as THREE from "three";
 import type { Burst } from "./bursts";
-import { FX, fxOf, LAND, phoneWide, roomFor, type FxKind } from "./fx";
+import { boltLong, FX, fxOf, LAND, phoneWide, roomFor, SWING, type FxKind } from "./fx";
 import type { Light } from "./moments";
 
-/** 贴着地画：出手的高一点，压在棋子的底座上面。 */
-const [LOW, HIGH] = [0.075, 0.18];
-const PEAK = 0.86;
-/** 短尾最长几格、多宽；刀弧多厚、横着多长。 */
-const BOLT = { long: 0.72, wide: 0.28 };
-const SLASH = { long: 0.34, wide: 0.74 };
+/** 画在多高：棋子的底座占满一格，要压在它上面。 */
+const HIGH = 0.18;
+const PEAK = 0.95;
 
-type Task = { start: number; ms: number; kind: FxKind; mesh?: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; step: (m: THREE.Mesh, k: number) => number };
+/** key 是落点的，和冒字的是同一件；出手的没有。 */
+type Task = { key?: string; start: number; ms: number; kind: FxKind; mesh?: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; step: (m: THREE.Mesh, k: number) => number };
 
 /** 前一段亮起来，后一段暗下去，中间亮着。 */
 const glow = (k: number, up: number, down: number) => PEAK * Math.min(1, k / up, (1 - k) / down);
@@ -78,25 +76,26 @@ export class MapFx {
         const side = this.phone ? 0 : (k - 0.5) * 0.18;
         m.position.set(cx - uy * side, HIGH, cy + ux * side);
         return glow(k, 0.25, 0.4);
-      }, SLASH.long, SLASH.wide);
+      }, SWING.slash.long, SWING.slash.wide);
     } else {
-      // 贴着打的没有地方飞，只在枪口亮一下。
-      const long = far < 0.24 ? 0.14 : Math.min(BOLT.long, far * 0.55);
+      const long = boltLong(far);
       add((m, k) => {
-        const on = far < 0.24 ? far / 2 : long / 2 + (far - long) * k;
+        const on = far < long ? far / 2 : long / 2 + (far - long) * k;
         m.position.set(x1 + ux * on, HIGH, y1 + uy * on);
         return glow(k, 0.15, 0.15);
-      }, long, BOLT.wide);
+      }, long, SWING.bolt.wide);
     }
   }
 
-  /** 落在格子上的。done 里记着的演过了，不再演。 */
+  /** 落在格子上的。done 里记着的演过了，不再演；撤销以后单子里没有了的收掉。 */
   land(bursts: Burst[] | undefined, done: Set<string>) {
+    const keep = new Set(bursts?.map((b) => b.key));
+    this.drop((t) => t.key !== undefined && !keep.has(t.key));
     for (const b of fxOf(bursts, roomFor(this.phone))) {
       if (done.has(b.key)) continue;
       const { ms, from, to } = LAND[b.fx];
-      this.tasks.push({ start: b.start + b.delay, ms, kind: b.fx, step: (m, k) => {
-        m.position.set(b.x + b.w / 2, LOW, b.y + b.h / 2);
+      this.tasks.push({ key: b.key, start: b.start + b.delay, ms, kind: b.fx, step: (m, k) => {
+        m.position.set(b.x + b.w / 2, HIGH, b.y + b.h / 2);
         m.rotation.y = 0;
         m.scale.set(b.w, 1, b.h).multiplyScalar(from + (to - from) * Math.min(1, k / 0.65));
         return glow(k, 0.15, 0.5);
@@ -120,14 +119,18 @@ export class MapFx {
     });
   }
 
-  /** 撤销了：还没演完的都收掉。 */
-  clear() {
-    for (const t of this.tasks) if (t.mesh) t.mesh.visible = false;
-    this.tasks = [];
+  /** 这一步不演了（撤销，或者过了两秒）：还在飞的那一枪收掉。落点不归这里管：看结论看得久，收起面板时这一步早过了，正要落。 */
+  stop() {
+    this.drop((t) => t.key === undefined);
+  }
+
+  private drop(gone: (t: Task) => boolean) {
+    for (const t of this.tasks) if (t.mesh && gone(t)) t.mesh.visible = false;
+    this.tasks = this.tasks.filter((t) => !gone(t));
   }
 
   dispose() {
-    this.clear();
+    this.drop(() => true);
     for (const m of this.root.children as NonNullable<Task["mesh"]>[]) m.material.dispose();
     this.shape.dispose();
     for (const t of Object.values(this.faces)) t.dispose();

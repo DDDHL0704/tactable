@@ -14,22 +14,22 @@ export type Line = { d: string; ink: string; w: number; opacity?: number; wide?:
 /** 四周的画在 64×64 的框里，中心是那一格的正中；出手的两样是 128×64。每一笔底下先垫一道深的，压在什么板块上都看得清。 */
 export const FX: Record<FxKind, Line[]> = {
   arc: [
-    { d: "M57.4 37.4A26 26 0 0 1 44.2 55M13.6 50.4A26 26 0 0 1 6.1 29.7M21.8 8.1A26 26 0 0 1 43.8 8.8", ink: "--fx-blast", w: 5 },
-    { d: "M39 58.5h.01M4.6 23.5h.01M50 12h.01", ink: "--fx-blast", w: 5, wide: true },
+    { d: "M57.4 37.4A26 26 0 0 1 44.2 55M13.6 50.4A26 26 0 0 1 6.1 29.7M21.8 8.1A26 26 0 0 1 43.8 8.8", ink: "--fx-blast", w: 7 },
+    { d: "M39 58.5h.01M4.6 23.5h.01M50 12h.01", ink: "--fx-blast", w: 7, wide: true },
   ],
-  hook: [{ d: "M9 48Q36 4 57 33L46 29", ink: "--fx-cleave", w: 5 }],
+  hook: [{ d: "M9 48Q36 4 57 33L46 29", ink: "--fx-cleave", w: 7 }],
   tick: [
-    { d: "M6 25 14 29M58 25 50 29", ink: "--fx-tick", w: 4 },
-    { d: "M6 37 14 34M58 37 50 34", ink: "--fx-tick", w: 4, wide: true },
+    { d: "M6 25 14 29M58 25 50 29", ink: "--fx-tick", w: 6 },
+    { d: "M6 37 14 34M58 37 50 34", ink: "--fx-tick", w: 6, wide: true },
   ],
   chips: [
-    { d: "M5 19V5H19M59 45V59H45", ink: "--fx-chip", w: 5 },
-    { d: "M45 5H59V19M19 59H5V45", ink: "--fx-chip", w: 5, wide: true },
+    { d: "M5 19V5H19M59 45V59H45", ink: "--fx-chip", w: 7 },
+    { d: "M45 5H59V19M19 59H5V45", ink: "--fx-chip", w: 7, wide: true },
   ],
   bolt: [
-    { d: "M16 32H112", ink: "--fx-hot", w: 26, opacity: 0.35, wide: true },
-    { d: "M12 32H116", ink: "--fx-hot", w: 12 },
-    { d: "M30 32H117", ink: "--fx-core", w: 6 },
+    { d: "M22 32H106", ink: "--fx-hot", w: 40, opacity: 0.35, wide: true },
+    { d: "M15 32H113", ink: "--fx-hot", w: 22 },
+    { d: "M34 32H113", ink: "--fx-core", w: 11 },
   ],
   slash: [
     { d: "M20 4Q139 32 20 60 104 32 20 4Z", ink: "--fx-cleave", w: 2, fill: true },
@@ -37,12 +37,17 @@ export const FX: Record<FxKind, Line[]> = {
   ],
 };
 
+/** 出手的有多长（最长）、多宽，按几格算。 */
+export const SWING: Record<Swing, { long: number; wide: number }> = { bolt: { long: 1.2, wide: 0.42 }, slash: { long: 0.5, wide: 1 } };
+/** 短尾画多长：近处短一点。贴着打的没有地方飞，只在枪口亮一下。 */
+export const boltLong = (far: number) => (far < 0.24 ? 0.2 : Math.min(SWING.bolt.long, far * 0.6));
+
 /** 落在格子上多久、从多大到多大（几格）。 */
 export const LAND: Record<Landed, { ms: number; from: number; to: number }> = {
-  arc: { ms: 260, from: 0.84, to: 1.16 },
-  hook: { ms: 260, from: 1.05, to: 0.94 },
-  tick: { ms: 200, from: 1.1, to: 1.1 },
-  chips: { ms: 300, from: 0.9, to: 1.12 },
+  arc: { ms: 420, from: 0.84, to: 1.16 },
+  hook: { ms: 420, from: 1.05, to: 0.94 },
+  tick: { ms: 340, from: 1.1, to: 1.1 },
+  chips: { ms: 460, from: 0.9, to: 1.12 },
 };
 
 /** 几处一起落时电脑上最多画四处，手机上两处：先画打坏的，再画波及的。没画上的字照样冒。 */

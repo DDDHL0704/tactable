@@ -5,7 +5,7 @@ import { maxHealth } from "./activation";
 import { figureNo, markersText, markerTotal, tokenLook, tokenName, zhName } from "./labels";
 import { MapDefs } from "./mapDefs";
 import { BELOW, LINE, linesAbove, linesOver, rowAt, type Burst } from "./bursts";
-import { fxOf, FxShape, LAND, phoneWide, roomFor, type Landed, type Swing } from "./fx";
+import { boltLong, fxOf, FxShape, LAND, phoneWide, roomFor, SWING, type Landed, type Swing } from "./fx";
 import { BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Light, type Moments } from "./moments";
 import { around, closeUp, READ_CELL, shortTop, spreads, spreadTop, TINY_CELL, within } from "./frameMap";
 import type { Base } from "./landing";
@@ -1345,7 +1345,8 @@ function LandMark({ b }: { b: Burst & { fx: Landed } }) {
 function SwingMark({ line: [[x1, y1], [x2, y2]], fx, style }: { line: NonNullable<Light["line"]>; fx: Swing; style: CSSProperties }) {
   const far = Math.hypot(x2 - x1, y2 - y1);
   const bolt = fx === "bolt";
-  const [long, wide] = bolt ? [far < 0.24 ? 0.14 : Math.min(0.72, far * 0.55), 0.28] : [0.34, 0.74];
+  const { wide } = SWING[fx];
+  const long = bolt ? boltLong(far) : SWING.slash.long;
   const turn = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
   return (
     <g className={`map-swing ${fx}`} pointerEvents="none" transform={bolt ? `translate(${x1 * CELL} ${y1 * CELL}) rotate(${turn})` : `translate(${x2 * CELL} ${y2 * CELL}) rotate(${turn})`}>

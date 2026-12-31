@@ -51,45 +51,46 @@ const Ink = ({ d, ink, w = 3, className }: { d: string; ink: string; w?: number;
   </g>
 );
 
-/** 火星往哪边溅（度）、多长；wide 的手机上、牌上盖着印时不画。 */
+/** 火星往哪边溅（度）、多长。 */
 const RAYS = [
-  { turn: -62, len: 11, wide: true },
-  { turn: -28, len: 15 },
-  { turn: 0, len: 17, wide: true },
-  { turn: 28, len: 14 },
-  { turn: 62, len: 10, wide: true },
+  { turn: -64, len: 18 },
+  { turn: -30, len: 26 },
+  { turn: 0, len: 30 },
+  { turn: 30, len: 25 },
+  { turn: 64, len: 17 },
 ];
 
-/** 框是 48×64，左边贴着牌沿、往右是牌里面；左边那张牌翻过来画。crowded 是牌上还盖着印，让一让。 */
-export function ImpactMark({ kind, still, wait, crowded }: { kind: Impact; /** 直接摆着，不动。 */ still: boolean; /** 等多少毫秒再出：盾要等撞上。 */ wait?: number; crowded?: boolean }) {
+/** 框是 48×64，左边贴着牌沿、往右是牌里面；左边那张牌翻过来画。盖在人像上，压在名字和小牌下面。 */
+export function ImpactMark({ kind, still, wait }: { kind: Impact; /** 直接摆着，不动。 */ still: boolean; /** 等多少毫秒再出：盾要等撞上。 */ wait?: number }) {
   // 火星是一下子的事，静着摆没有意思，掉的血已经写着了。
   if (kind === "spark" && still) return null;
   return (
-    <svg className={["bt-impact", kind, still && "still", crowded && "crowded"].filter(Boolean).join(" ")} viewBox="0 0 48 64" style={{ ["--wait" as string]: `${wait ?? 0}ms` }} aria-hidden focusable={false}>
+    <svg className={["bt-impact", kind, still && "still"].filter(Boolean).join(" ")} viewBox="0 0 48 64" style={{ ["--wait" as string]: `${wait ?? 0}ms` }} aria-hidden focusable={false}>
       {kind === "spark" && (
         <g transform="translate(5 32)">
           {RAYS.map((x) => (
-            <g key={x.turn} transform={`rotate(${x.turn})`} className={x.wide ? "wide" : undefined}>
+            <g key={x.turn} transform={`rotate(${x.turn})`}>
               <g className="ray">
                 <Ink d={`M0 0H${x.len}`} ink="--fx-hot" />
                 <path d={`M0 0H${x.len * 0.6}`} stroke="var(--fx-core)" strokeWidth={2} />
               </g>
             </g>
           ))}
-          <circle className="core" r={6} fill="var(--fx-core)" stroke="var(--fx-hot)" strokeWidth={2} />
+          <circle className="core" r={9} fill="var(--fx-core)" stroke="var(--fx-hot)" strokeWidth={2} />
         </g>
       )}
       {kind === "shield" && (
         <>
+          <path className="plate body" d="M8 17 22 12 36 17V31Q36 43 22 51 8 43 8 31Z" fill="var(--fx-shield)" />
           <Ink className="plate" d="M8 17 22 12 36 17V31Q36 43 22 51 8 43 8 31Z" ink="--fx-shield" />
-          <Ink className="wide chip" d="M3 11 0 7M3 53 0 57" ink="--fx-shield" w={2} />
+          <Ink className="chip" d="M3 11 0 7M3 53 0 57" ink="--fx-shield" w={2} />
         </>
       )}
       {kind === "dodge" && (
         <>
           <Ink className="cross" d="M14 24 30 40M30 24 14 40" ink="--fx-lit" w={4} />
-          <Ink className="wide up" d="M9 21Q22 10 35 21" ink="--sky" />
-          <Ink className="wide down" d="M9 43Q22 54 35 43" ink="--sky" />
+          <Ink className="up" d="M9 21Q22 10 35 21" ink="--sky" />
+          <Ink className="down" d="M9 43Q22 54 35 43" ink="--sky" />
         </>
       )}
       {kind === "short" && (

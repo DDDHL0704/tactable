@@ -1145,7 +1145,7 @@ button.duel-die.empty {
 }
 .map-swing > g {
   opacity: 0;
-  animation: map-bolt 0.16s linear;
+  animation: map-bolt 0.2s linear;
 }
 .map-swing.slash > g {
   animation-name: map-slash;

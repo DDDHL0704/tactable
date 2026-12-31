@@ -9,7 +9,7 @@ import type { Cue } from "./play";
 type Base = { x: number; y: number; w: number; h: number };
 const EMPTY: Omit<Moments, "at"> = { moved: [], placed: [], marks: [], doors: [], roll: false, defeat: false, round: false, after: 0 };
 const TURN_MS = 260;
-const SHOT_MS = 160;
+const SHOT_MS = 200;
 /** 波及是怎么来的，落在格子上各是什么形状；战斗面板里那几行用的是同一套。 */
 export const SIGN = { blast: "arc", cleave: "hook", effect: "tick" } as const satisfies Record<string, Landed>;
 

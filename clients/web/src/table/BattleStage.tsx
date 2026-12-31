@@ -265,7 +265,7 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, querySu
     const swatch = (side: "attack" | "defense") => r.dice.filter((d) => d.pool === side).map((d) => pkg.dice.find((x) => x.id === d.dieId));
     const missed = hit.hit === false;
     const result = verdict(r, foe.name, fate);
-    const mark = battle.motion && impact && (impact !== "spark" || settled) ? <ImpactMark key={`${r.id} ${impact}`} kind={impact} still={calm} wait={impact === "shield" ? touchAt("block", true) : 0} crowded={fate !== null} /> : null;
+    const mark = battle.motion && impact && (impact !== "spark" || settled) ? <ImpactMark key={`${r.id} ${impact}`} kind={impact} still={calm} wait={impact === "shield" ? touchAt("block", true) : 0} /> : null;
     const thinking = done && !ask.mine && ask.waiting ? view.action?.waitingFor : undefined;
     const rerolling = done && ask.reroll.size > 0;
     const notes = [...diceNotes(r, "attack", look), ...diceNotes(r, "defense", look)];

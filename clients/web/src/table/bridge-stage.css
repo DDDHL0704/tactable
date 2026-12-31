@@ -294,10 +294,10 @@
      朝着对面那一边：右边这张牌在左沿，左边那张翻过来。底下垫着深色，压在什么图上都看得清；不挡字也不挡点。 */
   .bt-impact {
     position: absolute;
-    left: 4px;
-    top: 30%;
-    width: 42px;
-    height: 56px;
+    left: 0;
+    top: 4%;
+    height: 56%;
+    aspect-ratio: 3 / 4;
     overflow: visible;
     pointer-events: none;
     fill: none;
@@ -306,22 +306,21 @@
   }
   .bt-card:not(.foe) .bt-impact {
     left: auto;
-    right: 4px;
+    right: 0;
     scale: -1 1;
   }
-  .bt-impact.spark.crowded {
-    width: 26px;
-    height: 35px;
-  }
-  .bt-impact.crowded .wide {
-    display: none;
+  .bt-impact .body {
+    fill-opacity: 0.32;
   }
   .bt-impact.still {
     opacity: 0.6;
   }
   .bt-impact:not(.still) :is(.core, .ray, .plate, .chip, .cross, .up, .down, .near, .far, .ring) {
     opacity: 0;
-    animation: 0.22s var(--wait) linear;
+    animation: 0.42s var(--wait) linear;
+  }
+  .bt-impact.spark:not(.still) :is(.core, .ray) {
+    animation-duration: 0.3s;
   }
   .bt-impact:not(.still) {
     .core {
@@ -351,23 +350,24 @@
     }
     .far {
       animation-name: bt-fade;
-      animation-duration: 0.12s;
+      animation-duration: 0.24s;
     }
   }
   /* 出手那一下，打人的牌朝对面的边上一闪。 */
   .bt-muzzle {
     position: absolute;
     right: 0;
-    top: 38%;
-    width: 46px;
-    height: 18px;
+    top: 22%;
+    width: 52%;
+    height: 20%;
     pointer-events: none;
     opacity: 0;
-    animation: bt-fade 0.14s linear;
+    animation: bt-fade 0.2s linear;
   }
   .bt-muzzle.slash {
-    width: 18px;
-    height: 46px;
+    top: 8%;
+    width: 22%;
+    height: 48%;
   }
   .bt-cells.whole {
     position: relative;
@@ -1279,31 +1279,9 @@
     .bt-card.fell {
       --jolt: 4px;
     }
-    .bt-impact {
-      left: 3px;
-      top: 24%;
-      width: 24px;
-      height: 32px;
-    }
-    .bt-card:not(.foe) .bt-impact {
-      right: 3px;
-    }
-    .bt-impact.spark.crowded {
-      width: 18px;
-      height: 24px;
-    }
-    .bt-impact .wide,
     .bt-muzzle .wide,
     .bt-notch.more {
       display: none;
-    }
-    .bt-muzzle {
-      width: 26px;
-      height: 11px;
-    }
-    .bt-muzzle.slash {
-      width: 11px;
-      height: 26px;
     }
     .bt-initial {
       font-size: 60px;
@@ -1608,7 +1586,7 @@
     opacity: 0.95;
   }
   to {
-    transform: translateX(19px);
+    transform: translateX(14px);
   }
 }
 @keyframes bt-gap {
