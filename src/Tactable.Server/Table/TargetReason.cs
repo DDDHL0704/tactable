@@ -110,31 +110,43 @@ internal sealed partial class RoomService
         if (ActionEngine.MoveBlocked(room, b, actor) is not null)
             return null;
         var active = b.Activation!;
-        var movement = ActionEngine.Movement(room, b, actor, seat);
+        MovementEngine? movement = null;
         var points = b.ActionState.MovementPoints;
         var index = b.Figures.IndexOf(actor);
         var inRange = request.Action == "attack"
             ? new BoardActions(room, b, seat, default).MeleeFilter(actor, target, request.WeaponId) : null;
+        // 方底座没有转向。没有零费格和跨区通路时，每点最多沿任一轴走一格。
+        var ordinarySteps = inRange is not null && actor.W == actor.H && !TokenEntryCosts.CanMoveFree(b)
+            && (actor.W > 1 || StoryMovementLinks.Resolve(room, b, actor.Owner) is null);
         var left = 32;
         // 先试已有点数。买一次移动行动后，仍要在扣过行动和路费的局面验证出手。
         var free = points > 0 || TokenEntryCosts.CanMoveFree(b) ? Search(b, false) : null;
         if (free is not null || left == 0 || ActionEngine.ActionReason(room, b, active, actor, "move") is not null
             || !ActionEngine.CanGainMovementPoints(b, actor, moveAction: true))
             return free;
+        if (request.Action == "attack" && active.ActionsLeft < 2)
+            return null;
         var speed = ActionEngine.Speed(room, b, actor);
-        if (speed <= 0 || request.Action == "attack" && active.ActionsLeft < 2)
+        if (speed <= 0)
             return null;
         var restricted = b.ActionState.RestrictedActions.ToList();
         restricted.Remove("move");
         return Search(b with
         {
             Activation = active with { ActionsLeft = active.ActionsLeft - 1 },
-            ActionState = b.ActionState with { MovementPoints = points + speed, RestrictedActions = [.. restricted] }
+            ActionState = b.ActionState with
+            {
+                MovementPoints = points + speed, RestrictedActions = [.. restricted],
+                ActionsByKind = new(b.ActionState.ActionsByKind) { ["move"] = b.ActionState.ActionsByKind.GetValueOrDefault("move") + 1 }
+            }
         }, true);
 
         SuggestedPosition? Search(BoardState budget, bool paid)
         {
             var mp = budget.ActionState.MovementPoints;
+            if (ordinarySteps && !inRange!(actor, mp))
+                return null;
+            movement ??= ActionEngine.Movement(room, b, actor, seat);
             var steps = movement.Reach(mp).Where(c => c.CanEnd && c.Previous is not null)
                 .Select(c => (c.Cell, c.Cost, c.Path, Rotate: false));
             var rotations = movement.RotationOptions(MovementFootprint.Of(actor), mp)
@@ -154,7 +166,7 @@ internal sealed partial class RoomService
                 left--;
                 var moved = actor with { X = step.Cell.X, Y = step.Cell.Y,
                     W = step.Rotate ? actor.H : actor.W, H = step.Rotate ? actor.W : actor.H };
-                if (inRange is not null && !inRange(moved))
+                if (inRange is not null && !inRange(moved, 0))
                     continue;
                 var copy = budget with { Figures = [.. b.Figures],
                     ActionState = budget.ActionState with { MovementPoints = mp - step.Cost } };

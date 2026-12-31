@@ -796,7 +796,11 @@ internal sealed partial class BoardActions
                 continue;
             var attribute = args["attribute"].GetString()!;
             if (!FigureRules.CanTestAttribute(face, attribute))
+            {
+                if (explainTarget)
+                    interactionFailure ??= new("check", Attribute: attribute, SourceLabel: effect.NameZh ?? effect.Name);
                 continue;
+            }
             var check = new AttributeCheck(attribute, difficulty);
             var rule = new InteractionRule(effect.Id, kind, InteractWithToken, token.Id, check);
             options.Add((rule, effect.TextZh ?? effect.Text ?? $"检定：{AttributeNames.Display(attribute)}（{TokenLabel(token)}）"));
@@ -814,7 +818,15 @@ internal sealed partial class BoardActions
         var range = CampaignSupply.Bonuses(room, board, actor).Select(item => item.ObjectRange).DefaultIfEmpty(1).Max();
         var legal = InteractionEngine.LegalInteractions(geometry, figure, [candidate], choices.Select(choice => choice.Rule).ToArray(), range);
         if (explainTarget && legal.Count == 0 && (needsAdjacent || choices.Length != 0))
-            ExplainRange(geometry, actor, candidate, needsAdjacent ? 1 : range, choices.FirstOrDefault().Rule);
+        {
+            // 别让玩家为了一个付不起的互动白走。多种做法先找现在能付的那一种。
+            var payable = choices.Select(c => new InteractionCandidate(target, c.Rule, c.Label))
+                .FirstOrDefault(option => CanSelectInteraction(actor, option));
+            if (payable is null && choices.Length != 0 && !needsAdjacent)
+                interactionFailure = InteractionShortfall(actor, new(target, choices[0].Rule, choices[0].Label));
+            else
+                ExplainRange(geometry, actor, candidate, needsAdjacent ? 1 : range, payable?.Rule);
+        }
         // 明确要求相邻的互动已在组装选项时跳过，仍要和其他目标一起比较距离。
         if (ExplainActions && legal.Count == 0)
             ExplainInteraction(geometry, actor, target, candidate,

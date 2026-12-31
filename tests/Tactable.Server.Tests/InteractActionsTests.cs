@@ -679,6 +679,31 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void TargetReasonReservesTheInteractionCostAfterWalking()
+    {
+        var room = WithMissionRules(NewRoom(1), new("inspect", new("token", "controls"), null, null, null)
+            { MovementPointCost = 2, Label = "检查终端" });
+        var b = room.Board;
+        var actor = b.Figures[0];
+        b.Map = b.Map with { Edges = [] };
+        b.Tokens[0] = b.Tokens[0] with { X = 3 };
+        b.Activation = new(actor.GroupId, "p2", actor.Id, 1, []);
+        var request = new TargetReasonRequest(actor.Id, "interact", new("token", b.Tokens[0].Id));
+        TargetReason Ask() => RoomService.ExplainTarget(room, "p2", 1, request).Reason!;
+        Assert.Equal("movement", Ask().Code);
+        b.ActionState = b.ActionState with { MovementPoints = 2 };
+        var reason = Ask();
+        Assert.Equal("distance", reason.Code);
+        Assert.Equal("检查终端", reason.SourceLabel);
+        Assert.True(reason.Nearest!.UsesMoveAction);
+        Assert.Equal(2, reason.Nearest.Cost);
+        b.Activation = b.Activation with { ActionsLeft = 0 };
+        Assert.Null(Ask().Nearest);
+        b.Tokens[0] = b.Tokens[0] with { FaceUp = false };
+        Assert.Null(Ask().SourceLabel);
+    }
+
+    [Fact]
     public void TargetReasonDistinguishesCheckUsesAndPublicCosts()
     {
         var room = WithMissionRules(NewRoom(1), new("inspect", new("token", "controls"), null, null,

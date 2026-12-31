@@ -56,6 +56,7 @@ public sealed class TargetReasonTests
 
     [Theory]
     [InlineData(2, 0, true)]
+    [InlineData(2, 1, true)]
     [InlineData(2, 3, false)]
     [InlineData(1, 3, false)]
     [InlineData(1, 2, null)]
@@ -99,6 +100,21 @@ public sealed class TargetReasonTests
         Assert.Equal(code, reason.Code);
         Assert.Equal("v:2,0", reason.Blocker!.EdgeId);
         Assert.Null(reason.Nearest);
+    }
+
+    [Fact]
+    public void SharedSpaceDoesNotMakeAnAttackableObjectItsOwnBlocker()
+    {
+        var room = Create(ranged: true);
+        var b = room.Board;
+        var actor = b.Figures[0];
+        b.Tokens.Add(new("box", "box", "箱子", null, 0, 0, true, null) { Health = 3 });
+        var answer = RoomService.ExplainTarget(room, "p2", 17, new(actor.Id, "attack", new("token", "box")));
+        Assert.True(answer.Ok);
+        Assert.Null(answer.Reason);
+        var map = TableGeometry.For(b, room.Package, actor);
+        Assert.Null(map.SightBlocker(Tactable.Geometry.MeasureTarget.ForFigure(actor.Id),
+            TableGeometry.ObjectSightEndpoint(room, b, b.Tokens[^1]), ignoreTargetOccupants: true));
     }
 
     [Fact]

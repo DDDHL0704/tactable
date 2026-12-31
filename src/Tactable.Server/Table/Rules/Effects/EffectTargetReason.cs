@@ -57,7 +57,10 @@ internal static partial class EffectRuntime
             if (spec.Range is { } range && map.Distance(from, to) is { } distance && distance > range)
                 return new("distance", distance, range, distance - range, SourceLabel: label);
             if (spec.LineOfSight == true && !map.HasSight(from, to))
-                return new("sight", SourceLabel: label);
+            {
+                var obstacle = new BoardActions(room, board, seat, default).DescribeBlock(map.SightBlocker(from, to));
+                return new(obstacle?.Kind == "door" ? "doorClosed" : "sight", SourceLabel: label, Blocker: obstacle);
+            }
         }
         if (def.Operations is [{ Type: "extraAttack" } first, ..]
             && first.Arguments?.ContainsKey("attack") != true && first.Arguments?.ContainsKey("target") != true)

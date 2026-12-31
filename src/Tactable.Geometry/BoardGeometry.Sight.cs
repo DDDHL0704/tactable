@@ -11,7 +11,7 @@ public sealed partial class BoardGeometry
         SightBlock? first = null;
         IReadOnlyList<Cell> sources = origin is { } cell ? [cell] : Resolve(from);
         var lines = FindSightLines(sources, Resolve(to), from, to, ignoreTargetOccupants, ignoreFigures,
-            ignoredFigureIds: ignoredFigures, blocked: obstacle => first ??= obstacle);
+            origin.HasValue, ignoredFigures, blocked: obstacle => first ??= obstacle);
         return lines is null ? first : null;
     }
 

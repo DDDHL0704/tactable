@@ -42,7 +42,7 @@ internal sealed partial class BoardActions
     }
 
     // 沿用实战的底座间距初筛。武器可选时取最大范围，有延伸效果则交给完整判定。
-    internal Func<FigureView, bool>? MeleeFilter(FigureView actor, AttackTarget target, string? weaponId)
+    internal Func<FigureView, int, bool>? MeleeFilter(FigureView actor, AttackTarget target, string? weaponId)
     {
         if (target.Kind != "figure"
             || EffectRuntime.HasTargetPreview(room, board, RuleTiming.AttackTargeting)
@@ -57,7 +57,7 @@ internal sealed partial class BoardActions
         if (attacks.Any(a => a.Type != "melee"))
             return null;
         var reach = attacks.Max(a => a.Reach ?? 1);
-        return moved => !BeyondReach(moved, other, reach);
+        return (moved, steps) => !BeyondReach(moved, other, reach + steps);
     }
 
     private TargetReason? AttackReason(FigureView actor, AttackTarget target, string? weaponId)
@@ -135,7 +135,7 @@ internal sealed partial class BoardActions
         }
     }
 
-    private TargetBlocker? DescribeBlock(SightBlock? obstacle)
+    internal TargetBlocker? DescribeBlock(SightBlock? obstacle)
     {
         if (obstacle?.EdgeId is { } edge)
         {
@@ -166,11 +166,16 @@ internal sealed partial class BoardActions
             return null;
         if (options.Length == 0)
             return interactionFailure ?? TargetReason.Ineligible;
-        var rule = options[0].Rule;
-        var label = rule.MissionInteractionId is not null ? rule.ActionLabel : null;
-        return rule.MovementPointCost is { } cost
-            ? TargetReason.Short("movement", board.ActionState.MovementPoints, cost) with { SourceLabel = label }
+        return InteractionShortfall(actor, options[0]);
+    }
+
+    private TargetReason InteractionShortfall(FigureView actor, InteractionCandidate option)
+    {
+        var rule = option.Rule;
+        var failure = rule.MovementPointCost is { } cost
+            ? TargetReason.Short("movement", board.ActionState.MovementPoints, cost)
             : ActionFailure(actor, "interact") ?? TargetReason.Ineligible;
+        return failure with { SourceLabel = rule.MissionInteractionId is not null ? rule.ActionLabel : null };
     }
 
     private void ExplainRange(BoardGeometry map, FigureView actor, InteractionTarget target, int range,
