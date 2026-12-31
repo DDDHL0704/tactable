@@ -905,6 +905,8 @@ export type ActionOption = {
   /** 开始激活项按组编号给的按钮名（#249），同一单位的几组带“第 N 组”；互动项按目标编号给的互动名和费用（#1202）。 */
   targetLabels?: Record<string, string> | null;
   cellOptions?: [number, number][] | null;
+  /** 刚选了人、还什么都没做：点一下直接换，不作废什么。换到别的组是 activation.start，组内是 activation.figure，两项都带。 */
+  reselect?: true;
   /** 走到上面每个格子的花费，下标一一对应。旧服务器没有。 */
   moveCosts?: MovementCost[] | null;
   /** 走到每一格的上一步 [x, y, 上一步x, 上一步y]，含只能路过的格子；大型棋子按底座左上格。旧服务器没有。 */

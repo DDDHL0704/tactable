@@ -49,7 +49,7 @@ import { useArm, useSeatPalette } from "../campaign/StoryParts";
 import { finger } from "../ui/finger";
 import { announceCampaignVersion } from "../campaign/versionPing";
 import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, type StoryText, type Storybook } from "../campaign/story";
-import { canActivate, doorActor, faceOf, figureFace, fillable, firstFigures, hasActivations, inStatusPhase, maxHealth, maxStrain, nextFigures, noOwnActivation, perFigure, regionShort, regionStep, shortText, tokensOf, tokenUse, turnKnown, usedOf, soleInteraction, startable, stateTags, option, storyDeployWindow, storyDeploySeat, whoseTurn, WOUNDED } from "./activation";
+import { canActivate, doorActor, endInto, faceOf, figureFace, fillable, firstFigures, hasActivations, inStatusPhase, maxHealth, maxStrain, nextFigures, noOwnActivation, perFigure, regionShort, regionStep, shortText, tokensOf, tokenUse, turnKnown, usedOf, soleInteraction, startable, stateTags, option, storyDeployWindow, storyDeploySeat, swapping, whoseTurn, WOUNDED } from "./activation";
 import { awaitingMe, leadOf } from "./awaiting";
 import { SkirmishEnd } from "./SkirmishEnd";
 import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
@@ -469,8 +469,8 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
   const endOp = useRef<Op>({ type: "activation.end" });
   const run: Run = async (raw) => {
     const op = pin(raw);
-    // 组里换下一枚，正在行动的这枚也就到此为止。
-    const ending = op.type === "activation.end" || (op.type === "activation.figure" && Boolean(view.activation?.figureId));
+    // 组里换下一枚，正在行动的这枚也就到此为止；还没动过就换的，它照旧算没动过，不用问。
+    const ending = op.type === "activation.end" || (op.type === "activation.figure" && Boolean(view.activation?.figureId) && !swapping(view));
     const idle = ending ? untouched(view) : null;
     if (idle && !endSure.current) {
       endOp.current = raw;
@@ -1232,9 +1232,8 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
     const left = nexts.length * 2 + (view.activation?.figureId ? 1 : 0);
     if (view.activation?.groupId !== resting || view.action?.choice || view.undoRequest || left >= restLeft.current) return setResting(null);
     restLeft.current = left;
-    const next = nexts[0];
     endSure.current = true;
-    void run(next ? { type: "activation.figure", figureId: next.id } : { type: "activation.end" }).then((ok) => ok || setResting(null));
+    void run(endInto(view, nexts[0])).then((ok) => ok || setResting(null));
     // 是他自己说都不动的，不再提醒“还有行动没用”。
     setSpare(null);
   }, [resting, view.seq]);
@@ -4099,7 +4098,7 @@ function activationParts({ view, units, run, onMove, onAttack, onInteract }: Act
     interact: () => current && onInteract(current),
     rest: () => current && void run({ type: "figure.rest", figureId: current.id }),
     // 组里只剩一枚没动时不用再挑，接着就是它。
-    endActivation: () => void run(current && nexts.length === 1 ? { type: "activation.figure", figureId: nexts[0].id } : { type: "activation.end" }),
+    endActivation: () => void run(endInto(view, current && nexts.length === 1 ? nexts[0] : undefined)),
   };
   const titles: Record<string, string> = {
     move: "花 1 个行动拿到移动点，再点地图上标出的格子走过去",
