@@ -22,7 +22,7 @@ test("现在能做的：键上直接写要做的事，费用分开写", () => {
   const near = goalDeed(goalView("p2", "near"));
   assert.deepEqual([near.label, near.cost, near.wins, near.spends, near.targets.map((t) => t.id)], ["登上运输艇", null, false, true, ["ship"]]);
   const v = goalView("p2", "win");
-  v.action.objectiveInteractions[0].label = "互动：撤离（1 移动点）";
+  v.action.objectiveInteractions[0].label = "撤离（1 移动点）";
   const paid = goalDeed(v);
   assert.deepEqual([paid.label, paid.cost, paid.wins, paid.spends], ["撤离", "1 移动点", true, false]);
   // 没起名的只写了对象，补成一句做的事。
