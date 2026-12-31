@@ -1120,6 +1120,12 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 巨型棋子部署时，普通棋子占格若能全部推离，仍可作为部署落点。遇到其他巨型棋子、禁止推动的棋子或没有合法推离空位时排除该落点。自动部署按完整底座到部署点的最小格距取最近合法位置，固定坐标仍限于剧本给出的范围。推离沿用 `figure.massivePush` 待选，部署、扣费与推离同批撤销。
 
+战役状态阶段和剧本部署窗口只向指挥官方发 `statusDeployment`。在场组列为增援，场外组列为部署。可选的进 `candidates`，旧版两个编号列表只列这些组。暂时不能选的进 `unavailable`，每项带可直接显示的 `reason`。按 `reasonCode` 区分满编（`full`，显示 `onMap/total`）、差费（`shortfall`）、没有合法位置或可用部署点（`noSpace`）、窗口费用上限（`limit`）和其他关卡或单位限制（`restricted`）。窗口指定区域时带 `regionId`。待选时两列都为空。
+
+`cost` 是牌上原价，`baseCost` 是本次窗口基础价，`actualCost` 是计入自动修正后要付的总额，`shortfall` 是还缺的资源数，够付为 0。部署和增援按各自的价格算。没有增援费用的组不填印刷增援价。满编或被规则拦住时不试扣。若费用还要玩家选择，给 `costPending: true`，省略实付和缺额。页面只显示原价或窗口基础价，不推算余额。实际付款和余额看落位后的战报。
+
+状态阶段和剧本窗口用威胁（`resource: "threat"`）。攻击用电选组时，指挥官方从 `action.choice.options[].deployment` 读同样的报价，`resource` 为 `"surge"`。总价已包含发动能力付的 `prepaid` 点电，只需再付差额。另一席和旁观者看不到这些选项或组数。
+
 战役状态阶段的 `statusDeployment` 候选对应只带 `groupId` 的请求。服务端按提交时相同的费用窗口和自动落点规则检查，至少有一条待选路径可付清且能落位才列出该组。投影在桌面副本上计算。需要掷骰或随机目标的费用窗口，请明确提交部署或增援请求来实际结算。待选期间候选为空。明确提交 `cells`、`cell` 或 `regionId` 时，服务端校验请求指定的位置。
 
 普通可选部署整组共用一个启用的部署点。每枚从该点最近的合法格中选，部署点本身可用时距离为零。已经选好的底座占格后再算下一枚。增援每枚可另选一个启用点，落在该点最近的合法格。其他点空着也可以选被占用的点。多格底座按所有占格中离所选点最近的一格量距。自动落位和指定坐标用同一套规则。剧本指定区域和全图选格仍按各自限制处理。
@@ -1335,6 +1341,12 @@ type AttackSteps = {
 
 ```ts
 type Seat = "p1" | "p2";
+type DeploymentOption = {
+  groupId: string; unitDefId: string; kind: "deploy" | "reinforce"; resource: "threat" | "surge";
+  onMap: number; total: number; regionId?: string;
+  cost?: number; baseCost?: number; actualCost?: number; shortfall?: number; costPending?: true; prepaid?: number;
+  reasonCode?: "full" | "shortfall" | "noSpace" | "limit" | "restricted"; reason?: string;
+};
 type TableView = {
   roomId: string; code: string; name: string;
   mode: "skirmish" | "campaign"; packageId: string; scenarioId: string;
@@ -1350,7 +1362,10 @@ type TableView = {
   activationTurn: Seat | null;
   activation?: { groupId: string; seat: Seat; figureId: string | null; actionsLeft: number; doneFigureIds: string[] } | null;
   pendingDefeat?: { figureId: string };
-  statusDeployment?: { deployableGroupIds: string[]; reinforceableGroupIds: string[] };  // 战役状态阶段的 p1，按默认落点列可提交的组
+  statusDeployment?: {  // 战役状态阶段或剧本部署窗口的 p1
+    deployableGroupIds: string[]; reinforceableGroupIds: string[];
+    candidates: DeploymentOption[]; unavailable: DeploymentOption[];
+  };
   action: ActionContext;                    // 当前阶段、轮到谁和可做的事
   undoRequest?: { requestId: string; requester: Seat; targetId: string; summary: string; steps: number; seq: number };
   undoResult?: { requestId: string; status: "accepted" | "declined" | "cancelled" | "expired" };
@@ -1435,6 +1450,7 @@ type ChoiceView = {
   optionCount: number; id?: string; kind?: string; prompt?: string;
   options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number }; w?: number; h?: number; cardId?: string;
               tokenId?: string; dieIndex?: number; dieId?: string; face?: number;
+              deployment?: DeploymentOption;
               surgeCost?: number; surgeLabel?: string; surgeOnly?: "accuracy" | "pierce" | "accuracyPierce";
               target?: {kind: string; id: string};
               region?: {id: string; label: string; cells: {x: number; y: number}[]; actionLabel?: string; movementPointCost?: number};

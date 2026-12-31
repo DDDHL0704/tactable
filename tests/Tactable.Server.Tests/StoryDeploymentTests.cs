@@ -685,6 +685,9 @@ public sealed class StoryDeploymentTests
         var opened = await officer.Apply(new { type = "effect.activate", effectId = effect.Id }, token);
         Assert.Equal(active.Activation!.ActionsLeft - 1, opened.Activation!.ActionsLeft);
 
+        var offers = opened.StatusDeployment!.Candidates;
+        Assert.Contains(offers, item => item.GroupId == groupIds[3] && item is { Cost: 3, ActualCost: 2 });
+        Assert.Contains(offers, item => item.GroupId == groupIds[2] && item is { Cost: 3, ActualCost: 3 });
         Assert.Equal(7, Threat(await Deploy(0, 0)));
         Assert.Equal(5, Threat(await Deploy(1, 1)));
         var afterPorter = await Deploy(2, 2);

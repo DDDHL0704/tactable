@@ -388,7 +388,7 @@ internal sealed partial class RoomService
         JsonSerializer.Deserialize<BoardState>(JsonSerializer.SerializeToUtf8Bytes(board, Database.Json), Database.Json)!;
 
     private TableView View(RoomState room, Guid player, HashSet<Guid> connected) =>
-        room.View(player, connected, order => CanCompleteDeployment(room, order));
+        room.View(player, connected, order => PreviewDeployment(room, order));
 
     private void FilterDeploymentChoices(RoomState room, BoardState board, RuleBatch batch)
     {
@@ -398,13 +398,13 @@ internal sealed partial class RoomService
         // 跳过前一道减费后，后面的方案可能付不起或放不下。逐项从当前待选继续试算，不动真实费用和牌。
         var preview = order with { PreviewWithoutPlacement = true };
         var options = choice.Options.Where(option =>
-            CanCompleteDeployment(room, preview, board, batch, option.Id)).ToArray();
+            PreviewDeployment(room, preview, board, batch, option.Id).Available).ToArray();
         if (options.Length == 0)
             throw new OperationError("没有可结算的部署费用方案");
         batch.Choice = choice with { Options = options };
     }
 
-    private bool CanCompleteDeployment(RoomState room, StatusDeploymentOrder order,
+    private DeploymentPreview PreviewDeployment(RoomState room, StatusDeploymentOrder order,
         BoardState? current = null, RuleBatch? pending = null, string? selected = null)
     {
         var remainingOptions = 256;
@@ -413,32 +413,56 @@ internal sealed partial class RoomService
             start.PendingDeployment = order;
         return CanFinish(CopyBoard(current ?? room.Board), start, selected);
 
-        bool CanFinish(BoardState board, RuleBatch batch, string? optionId)
+        DeploymentPreview CanFinish(BoardState board, RuleBatch batch, string? optionId)
         {
+            RuleBatchContext? rules = null;
             try
             {
-                var rules = CreateRules(room, board, batch.Choice?.Seat ?? "p1", room.Seq + 1, batch, preview: true);
+                rules = CreateRules(room, board, batch.Choice?.Seat ?? "p1", room.Seq + 1, batch, preview: true);
                 if (optionId is null)
                     BoardActions.PreviewStatusDeployment(rules, order);
                 else
                     rules.Resolve(optionId);
                 rules.Drain();
                 if (batch.Choice is not { } choice || batch.PendingDeployment is null)
-                    return order.PreviewWithoutPlacement
+                {
+                    var placed = order.PreviewWithoutPlacement
                         ? batch.Choice is null && board.Story?.ResultId is null
                         : StatusDeployment.Placed(room.Board, board, order);
+                    return placed ? new(rules.PreviewDeploymentCost, 0)
+                        : DeploymentPreview.Blocked("本次不能完成部署或增援");
+                }
+
+                // 找到一条可行路径就够了。费用仍待选，不能把试选分支的价格当作报价。
+                var allLackSpace = choice.Options.Length > 0;
                 foreach (var option in choice.Options)
                 {
                     if (remainingOptions-- <= 0)
+                    {
+                        allLackSpace = false;
                         break;
-                    if (CanFinish(CopyBoard(board), batch.Copy(), option.Id))
-                        return true;
+                    }
+                    var result = CanFinish(CopyBoard(board), batch.Copy(), option.Id);
+                    if (result.Available)
+                        return new(CostPending: true);
+                    allLackSpace &= result.ReasonCode == "noSpace";
                 }
-                return false;
+                return allLackSpace
+                    ? new(CostPending: true, ReasonCode: "noSpace", Reason: "部署区放不下全部棋子")
+                    : new(CostPending: true, ReasonCode: "restricted", Reason: "没有可结算的费用方案");
+            }
+            catch (DeploymentError error)
+            {
+                var cost = rules?.PreviewDeploymentCost;
+                return new(cost, cost is null ? null : error.Shortfall ?? 0, ReasonCode: error.Code, Reason: error.Message);
+            }
+            catch (PreviewRequiresRoll)
+            {
+                return new(CostPending: true, ReasonCode: "restricted", Reason: "需要先结算费用窗口");
             }
             catch (Exception exception) when (exception is OperationError or OverflowException)
             {
-                return false;
+                return DeploymentPreview.Blocked("本次不能完成部署或增援");
             }
         }
     }
