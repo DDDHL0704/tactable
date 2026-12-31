@@ -1,5 +1,6 @@
 import * as signalR from "@microsoft/signalr";
 import { once } from "./once";
+import { api, ApiError } from "./rest";
 import { NOT_SENT, resend, withRequestId, type Unsure } from "./resend";
 import type { AttackPreview, AttackPreviewRequest, CommandPlay, CommandPlays, InteractionPreview, InteractionPreviewRequest, Measure, MeasureTarget, Op, ReachCell, Result, Seat, TableView } from "./types";
 
@@ -40,6 +41,8 @@ export class TableClient {
   failure: string | null = null;
   /** 在房里时房间被归档了（#668）：桌面停在归档那一刻，不再重连。 */
   archived = false;
+  /** 本席用恢复码在别的设备上打开了，记着是哪个战役：桌面作废，不再操作、不再重连。 */
+  transferred: string | null = null;
   private last: TableView | null = null;
   /** 自己已确认生效的操作里最大的序号；推送可能还没到，所以单独记。 */
   private acked = -1;
@@ -66,6 +69,9 @@ export class TableClient {
       console.info(`[tactable] 房间 ${this.roomId} 已归档，停止操作`);
       this.archived = true;
       this.end("房间已归档");
+    });
+    this.conn.on("SeatTransferred", (n: { campaignId: string; roomId: string }) => {
+      if (n.roomId === this.roomId && !this.stopped) this.seatGone(n.campaignId);
     });
     this.conn.onreconnecting(() => this.setState("reconnecting"));
     // 重连后连接 id 变了，要重新 JoinRoom，服务器按 playerId 恢复座位并给最新桌面。
@@ -139,9 +145,26 @@ export class TableClient {
       return;
     }
     console.info(`[tactable] 房间 ${this.roomId} 进房 座位 ${view.you ?? "旁观"} 序号 ${view.seq}`);
+    // 断线时席位被换走，收不到通知：原来坐着、回来没了，问一次战役，读不到就是换走了。没发完的操作跟着作废，不替新设备补发。
+    const campaignId = !view.you && this.last?.you ? this.last.campaignId : null;
+    if (campaignId && (await this.shutOut(campaignId))) return this.seatGone(campaignId);
     this.show(view);
     // 核对途中房间被归档、或者人已经离开，就不再放开操作。
     if ((await this.settleUnsure()) && !this.stopped) this.setState("online");
+  }
+
+  private shutOut(campaignId: string) {
+    return api.campaign(campaignId).then(
+      () => false,
+      (e) => e instanceof ApiError && e.status === 403,
+    );
+  }
+
+  private seatGone(campaignId: string) {
+    console.info(`[tactable] 房间 ${this.roomId} 本席换到了别的设备，停止操作`);
+    this.transferred = campaignId;
+    this.last = null;
+    this.end("席位已在另一台设备上打开");
   }
 
   private fail(message: string) {
@@ -161,6 +184,8 @@ export class TableClient {
   private order: { conn: string | null; n: number } = { conn: null, n: -1 };
 
   private show(v: TableView) {
+    // 已经停下的桌面不收迟到的推送。
+    if (this.stopped) return;
     // 服务器给每条连接的视图编了顺序号（#904）：进房响应可能比之后的推送晚到，同序号的待选、聊天、座位更新也分得清新旧。
     // 只认本连接里更新的那份；旧连接的迟到消息到不了新连接，重连后按新连接从头比。
     // 旧服务器没有顺序号，按桌面序号丢旧的，同序号的照收。
@@ -216,7 +241,7 @@ export class TableClient {
     try {
       return await this.invokeDo(op);
     } catch (e) {
-      if (this.conn.state === Connected) throw e;
+      if (this.conn.state === Connected || this.stopped) throw e;
       // 发出去后断线，服务器可能已经做了：先挂着，重新进房后再问。
       console.info(`[tactable] 房间 ${this.roomId} 操作 ${op.type} 断线时没有回音，等恢复后核对`);
       return new Promise<Result>((resolve, reject) => this.unsure.push({ op, base, resolve, reject }));

@@ -1,5 +1,5 @@
 import { getIdentity } from "../identity";
-import type { Campaign, CampaignSides, CampaignSummary, ContentPackage, Mode, NewCampaign, PackageSummary, Plan, RoomSummary } from "./types";
+import type { Campaign, CampaignSides, CampaignSummary, ContentPackage, Mode, NewCampaign, PackageSummary, Plan, RecoveredSeat, RoomSummary, Seat } from "./types";
 import type { MissionLoadout } from "../campaign/story";
 import type { ActiveChoice } from "../campaign/activeChoices";
 
@@ -7,10 +7,13 @@ import type { ActiveChoice } from "../campaign/activeChoices";
 export class ApiError extends Error {
   status: number;
   body: { error?: string; code?: string; campaign?: Campaign } | null;
-  constructor(message: string, status: number, body: ApiError["body"]) {
+  /** 服务器让等多少秒再试，没说就是 0。 */
+  retryAfter: number;
+  constructor(message: string, status: number, body: ApiError["body"], retryAfter = 0) {
     super(message);
     this.status = status;
     this.body = body;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -30,7 +33,7 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
     } catch {
       // 不是 JSON 就原样显示
     }
-    throw new ApiError(body?.error ?? (text || `${res.status} ${res.statusText}`), res.status, body);
+    throw new ApiError(body?.error ?? (text || `${res.status} ${res.statusText}`), res.status, body, Number(res.headers.get("Retry-After")) || 0);
   }
   return res;
 }
@@ -135,6 +138,10 @@ export const api = {
     request<void>(`/api/campaigns/${encodeURIComponent(id)}/preparation/loadout-editing`, player(json(body, "PUT"))),
   prepare: (id: string, action: PrepAction, body: { version?: number } & Record<string, unknown>) =>
     request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}/preparation/${action}`, player(json(body))),
+  /** 恢复码：本席自己看、换一串；在别处输入就坐回这一席。码只走这三个接口的正文。 */
+  recoveryCode: (id: string) => request<{ seat: Seat; code: string }>(`/api/campaigns/${encodeURIComponent(id)}/recovery-code`, player()),
+  rotateRecoveryCode: (id: string) => request<{ seat: Seat; code: string }>(`/api/campaigns/${encodeURIComponent(id)}/recovery-code/rotate`, player({ method: "POST" })),
+  recoverSeat: (code: string, campaignId?: string) => request<RecoveredSeat>("/api/campaigns/recover", player(json({ code, campaignId }))),
   /** 要手选支线的书：英雄方打开邀请链接后先入席（第一关前没有房间可入座），再挑支线。 */
   /** 凭入席邀请绑定存档里空着的座位（第 12 节）；已绑定的人重试取回本席存档。 */
   joinCampaign: (id: string) => request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}/join`, player({ method: "POST" })),
