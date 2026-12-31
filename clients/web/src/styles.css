@@ -3232,6 +3232,11 @@ button.initiative:hover {
   top: 8px;
   min-height: 32px;
 }
+@media (max-width: 700px) {
+  .og-more {
+    min-height: 44px;
+  }
+}
 .open-groups > footer {
   display: flex;
   align-items: center;
@@ -3414,18 +3419,25 @@ button.initiative:hover {
 .log-batch > span:last-of-type {
   display: inline;
 }
+/* 够高好点，上下各收回去一截，不把那一行撑开。 */
 .log-more {
-  margin-left: 6px;
-  padding: 0 5px;
+  min-height: 32px;
+  margin: -6px 0 -6px 6px;
+  padding: 0 10px;
   border: 1px solid var(--line-2);
   border-radius: 3px;
   background: none;
   color: var(--muted);
   font: inherit;
-  font-size: 11px;
-  line-height: 16px;
-  vertical-align: 1px;
+  font-size: 13px;
+  vertical-align: middle;
   cursor: pointer;
+}
+@media (max-width: 700px) {
+  .log-more {
+    min-height: 44px;
+    margin-block: -11px;
+  }
 }
 .log-more:hover,
 .log-more[aria-expanded="true"] {
@@ -5447,6 +5459,30 @@ a.button.primary {
   content: " ✓";
   color: var(--ok);
 }
+/* 开第一关之前谁先谁后：两席看到的是同一条，正在做的那一步亮着。 */
+.jr-order {
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  font-size: 15px;
+}
+.jr-order b {
+  margin-right: 6px;
+}
+.jr-order li {
+  padding: 4px 0;
+}
+.jr-order li + li::before {
+  margin-right: 10px;
+}
+.jr-order li.p1 b {
+  color: var(--p1);
+}
+.jr-order li.p2 b {
+  color: var(--p2);
+}
+.jr-order li.waiting b {
+  opacity: 0.6;
+}
 /* 这次整备的几步，点了滚到那一行。 */
 .prep-steps {
   display: flex;
@@ -5708,16 +5744,43 @@ a.button.primary {
   font-size: 12px;
   color: var(--text-2);
 }
-/* 头一笔买卖会关掉前面的步骤：点第一下时写在这一行，再点一下成交。 */
+/* 头一笔买卖会关掉前面的步骤：点中的那张描边，底栏写一句、换成确认键。 */
+.prep-cards li.asking .prep-art {
+  box-shadow: 0 0 0 3px var(--accent);
+}
 .prep-warn {
+  flex: 1 1 14em;
+  align-self: center;
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--accent);
 }
 /* 撤销和完成排在整备台最下面，买卖都做完再点。 */
 .prep-round > footer {
+  flex-wrap: wrap;
   gap: 8px;
+}
+.prep-panel footer button {
+  min-height: 36px;
+}
+/* 刚买的改装装在哪，跟着底栏走，不用去下面找。 */
+.prep-mount {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--accent);
+}
+@media (max-width: 700px) {
+  .prep-panel footer button {
+    min-height: 44px;
+  }
+  .prep-round > footer > .primary {
+    flex: 1 1 auto;
+  }
 }
 /* 整备牌待选：摆在整备台标题下面，和钱包行同样的底，左边一道强调色表示先处理这里。 */
 .prep-effect {
@@ -7355,6 +7418,13 @@ button:disabled .deploy-cost {
   border-color: var(--accent);
   background: var(--panel-2);
 }
+/* 剧情选项选了以后变成什么样，写在名字下面。 */
+.choice-says {
+  display: block;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text-2);
+}
 /* 手机上点中了、等再点一下的那一项。 */
 .choice-again {
   display: block;
@@ -7908,8 +7978,35 @@ button:disabled .deploy-cost {
 }
 .ld-hero li button,
 .ld-hero li select {
+  min-height: 32px;
   padding: 1px 8px;
-  font-size: 12px;
+  font-size: 13px;
+}
+.ld-mount {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+}
+.ld-mount button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+/* 能装却没装的。 */
+.ld-hero li.loose {
+  box-shadow: inset 3px 0 0 var(--accent);
+  padding-left: 8px;
+}
+.ld-hero li.loose .ld-mount,
+.prep-loadout > summary .loose {
+  color: var(--accent);
+}
+@media (max-width: 700px) {
+  .ld-hero li button,
+  .ld-hero li select {
+    min-height: 44px;
+  }
 }
 .ld-hero li .prep-look {
   padding: 3px 0;

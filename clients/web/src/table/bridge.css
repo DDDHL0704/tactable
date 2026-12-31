@@ -1034,7 +1034,8 @@
     color: var(--danger);
   }
   .desk-cards {
-    margin-left: auto;
+    min-height: 32px;
+    margin: -4px 0 -4px auto;
     padding: 3px 11px;
     border: 0;
     background: var(--glass-soft);

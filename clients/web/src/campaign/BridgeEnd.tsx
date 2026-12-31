@@ -356,6 +356,8 @@ export function BridgeEnd(props: {
       </Key>
     );
   } else if (settled) {
+    // 一席确认，两席就都结算了：没点的那一席也要看得出已经办完，不用再等谁。
+    say = <p>两边都结算好了</p>;
     keys = campaignHref && (
       <a className="bt-key go" href={campaignHref}>
         <span>回到战役</span>
@@ -389,7 +391,7 @@ export function BridgeEnd(props: {
   } else if (!seat) {
     keys = <Key onClick={onClose}>看看桌面</Key>;
   } else if (onConfirm) {
-    say = failure ? <p className="bad">{failure}</p> : armed && <p>结算后，这一关的桌面就不能再动了</p>;
+    say = failure ? <p className="bad">{failure}</p> : armed && <p>两边一起结算，结算后桌面就不能再动了</p>;
     keys = (
       <Key tone="go" autoFocus disabled={busy || waiting} onClick={() => void confirmNow()}>
         {armed ? "再点一次，结算" : "确认结算"}

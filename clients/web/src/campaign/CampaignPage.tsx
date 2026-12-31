@@ -10,12 +10,13 @@ import { boughtItemsThisRound, cardIndex, discountedBuys, editLoadout, EffectCho
 import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
 import { MissionPicks } from "./MissionFace";
 import { MissionPick } from "./MissionPick";
-import { DROPPED } from "./nextStep";
+import { DROPPED, openingOrder } from "./nextStep";
 import { Journey, Sides } from "./StoryCampaign";
 import { Paras, skin, SkipTale, useSeatPalette } from "./StoryParts";
 import { bookName, earnedLines, linkedMissions, reserving, sideName, storyZh, type MissionLoadout, type SkippedStep, type Storybook } from "./story";
 import { Upgrade, upgradeOpen } from "./Upgrade";
 import { Loadout } from "./Loadout";
+import { mountList, mountsOf, readWish, withWish, writeWish, type Wish } from "./mounts";
 import { CommanderOpening, SideDeckOpening } from "./Opening";
 import type { Picks } from "./PickTable";
 import { Shop, shopOpen } from "./Shop";
@@ -233,17 +234,42 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
     // 有没有整备写在内容包里：故事书没读到以前先不算，免得一打开就当成新来的事响一声。
     Boolean(campaign && (!campaign.story || book) && choices),
   );
-  // 自己整备完，长长的整备台一收，页面变短，人会被留在下面的资料区：回到顶上，下一步在那里。
-  const prepping = Boolean(you && prep?.status?.[you] === "inProgress");
-  const wasPrepping = useRef(false);
+  // 换了一步（谁做完了、对方把任务开了）：长长的台子一收，人会被留在下面。下一步要按的都在最上面，回到那里；正打着字的不动他。
+  const step = campaign && JSON.stringify([prep?.setupComplete, prep?.sideDeck?.built, prep?.status, campaign.activeRoomId]);
+  const lastStep = useRef(step);
   useEffect(() => {
-    if (wasPrepping.current && !prepping) window.scrollTo({ top: 0 });
-    wasPrepping.current = prepping;
-  }, [prepping]);
+    if (lastStep.current && lastStep.current !== step && !document.activeElement?.matches("input, textarea")) window.scrollTo({ top: 0 });
+    lastStep.current = step;
+  }, [step]);
   const config = book?.preparation ?? null;
   const cards = cardIndex(pkg?.cards);
   const owned = campaign?.ownedCards ?? [];
   const loadout = config && prep?.loadout && you === "p2" ? editLoadout(prep.loadout, owned, cards, loadoutDraft) : null;
+  // 整备时就选好的改装装法，先记在本机；能存方案了就合进去存上。带多了存不进去，留在草稿里，等他理完一起存。
+  const [wish, setWish] = useState<Wish>(() => readWish(campaignId));
+  const keepWish = (w: Wish) => {
+    writeWish(campaignId, w);
+    setWish(w);
+  };
+  const mounts = you !== "p2" ? [] : loadout ? mountList(loadout) : mountsOf(owned, cards, wish);
+  useEffect(() => {
+    if (!campaign || !loadout || loadoutDraft || !Object.keys(wish).length) return;
+    keepWish({});
+    const draft = withWish(prep!.loadout!, owned, cards, wish);
+    if (!draft) return;
+    setLoadoutDraft(draft);
+    const edit = editLoadout(prep!.loadout!, owned, cards, draft);
+    if ((campaign.story?.heroes ?? []).some((h) => edit.load(h.id).over > 0)) return;
+    epoch.current++;
+    // 没存成也不要紧：草稿还在，“保存方案”亮着。
+    api.loadout(campaign.id, { ...edit.next!, version: campaign.version }).then(
+      (c) => {
+        adoptRef.current(c);
+        setLoadoutDraft(null);
+      },
+      () => {},
+    );
+  }, [campaign, loadout, loadoutDraft, wish]);
   const loadoutDirty = Boolean(loadout?.next);
   const gear = Boolean(screens.loadout && loadout?.items.length);
   useEffect(() => {
@@ -603,6 +629,8 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
     effect: effectChoice,
     discounted: you === "p2" ? discountedBuys(prep.log, lastEnded, cards) : [],
     sellBlock,
+    mounts,
+    onMount: (modId: string, weaponId: string) => keepWish({ ...wish, [modId]: weaponId }),
     onEffect: choose,
     onBuy: (cardDefId: string, heroId: string | null) => void prepare("buy", heroId ? { cardDefId, heroId } : { cardDefId }),
     onSell: (ownedCardId: string) => void prepare("sell", { ownedCardId }),
@@ -622,6 +650,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   const setup = (commanderDeckId: string, agendaSetIds: string[]) => void prepare("setup", { commanderDeckId, agendaSetIds, ...(storyChoice?.kind === "campaign.agendaSetup" && storyChoice.id ? { choiceId: storyChoice.id } : {}) });
   const chooseSide = (chosenCardDefIds: string[]) => void prepare("side-deck", { chosenCardDefIds });
   const settingUp = Boolean(book && config && prep && you === "p1" && !prep.setupComplete), choosingSide = Boolean(book && prep?.setupComplete && deck?.needsChoice && !deck.built && you === "p2");
+  const order = openingOrder(prep);
   const opening = !screens.loadout ? null : settingUp ? "setup" : choosingSide ? "side" : null;
   // 对方还没入席时先留在战役页，邀请链接在那里；自己点进来的照样开。
   const opened = opening && (joined ? aside !== opening : aside === `in:${opening}`);
@@ -694,7 +723,9 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
     );
   }
   if (opened) {
-    const shell = { cards, busy, error: notice, tools: <MuteButton />, picks, onPicks: setPicks, onAside: () => setAside(joined ? opening : null) };
+    const after = order?.[order.findIndex((s) => s.state === "inProgress") + 1];
+    const then = after && `接着${after.seat ? seatName(after.seat) : ""}${after.text}`;
+    const shell = { cards, busy, then, error: notice, tools: <MuteButton />, picks, onPicks: setPicks, onAside: () => setAside(joined ? opening : null) };
     return (
       <>
         {opening === "setup" ? <CommanderOpening {...shell} book={book!} prep={prep!} onSetup={setup} /> : <SideDeckOpening {...shell} deck={deck!} config={config?.sideDeck ?? null} onChoose={chooseSide} />}
@@ -801,6 +832,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
           onChoices={registerChoices}
           onSkip={skip}
           hold={hold}
+          order={order}
           sideDeck={Boolean(deck)}
           deck={strip}
           now={
@@ -826,7 +858,6 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
             !campaign.story.seats[foe] && (prep || deck?.needsChoice)
               ? {
                   href: `${location.origin}${location.pathname}#/campaign/${encodeURIComponent(campaign.id)}/join?${new URLSearchParams({ pkg: campaign.packageId, book: campaign.story.storybookId, seat: foe })}`,
-                  then: foe === "p1" ? "做开局设置" : deck?.needsChoice && !deck.built ? "先挑支线" : "整备",
                 }
               : undefined
           }
@@ -895,6 +926,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
                   // 修正和补登记也走整备接口，关末选关没选完时服务器一律拒绝。
                   busy={busy || reserving(campaign.story)}
                   onAdjust={(body: AdjustBody) => prepare("adjust", body)}
+                  mounts={mounts}
                   resolved={campaign.story?.resolvedAgendaCardIds}
                   onResolve={seat === "p1" && you === "p1" && !active && !campaign.story?.campaignWinner ? (ownedCardId) => void prepare("resolve-agenda", { ownedCardId }) : undefined}
                 />

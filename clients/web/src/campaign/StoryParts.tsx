@@ -107,10 +107,22 @@ export function useEsc(onClose: () => void) {
 }
 
 /** 盖满整屏的一层挂到 body 上：桌面的地图区域有尺寸隔离，fixed 定位会被限制在地图里。 */
+/** 讲规则的一段：提到标记、生命、上锁、检定这些，又没有“你们”和对话。 */
+const RULE = /【|任务标记|生命|上锁|上了锁|已锁|锁住|锁定|检定|互动|任务(?:结束|进入|推进)|推进任务|单位|不能|无法|视为|部署|开局|起始|每轮|轮末|第 ?\d+ 轮|板块|棋子|玩家|改为|放到一旁|\d 格|操控|忽略|以下|效果|威胁/;
+/**
+ * 任务书的简报都是先讲故事、再写规则（哪扇门锁着、终端几点生命），中间没有分界字段。从第一段讲规则的起算规则，其余是故事。
+ * 分早分晚只影响两块谁先谁后，内容一段不少。
+ */
+export function splitBrief(text: string): { tale: string; rules: string } {
+  const parts = text.split(/\n+/).filter((p) => p.trim());
+  const at = parts.findIndex((p) => RULE.test(p) && !/你们|“/.test(p));
+  return at < 0 ? { tale: text, rules: "" } : { tale: parts.slice(0, at).join("\n"), rules: parts.slice(at).join("\n") };
+}
+
 export const toBody = (node: ReactNode) => createPortal(node, document.body);
 
 /**
- * 任务简报：进入任务房间时盖在桌面上。先是双方目标，下面左边全息地图、右边简报。
+ * 任务简报：进入任务房间时盖在桌面上。先是双方目标，紧跟着规则（门锁、终端生命这些），再往下是故事；左边是全息地图。
  * 没有剧本时只有任务名、地图和场景备注。关掉只影响自己这一侧，顶栏可以再打开。
  */
 export function Briefing(props: {
@@ -126,7 +138,7 @@ export function Briefing(props: {
   const { book, story, scenario, map, seat, started, onStart } = props;
   useEsc(onStart);
   const no = story?.missionNo;
-  const text = story?.briefing ? storyZh(story.briefing) : scenario?.notes?.trim();
+  const { tale, rules } = story?.briefing ? splitBrief(storyZh(story.briefing)) : { tale: scenario?.notes?.trim(), rules: "" };
   const objectivesOf = (o: Seat) => story?.objectives.filter((x) => x.seat === o) ?? [];
   const objectives = sidesFor(seat).filter((o) => objectivesOf(o).length);
   // 底栏一句话说第一步：战役每轮英雄方先手（规则参考第 3 页）。只在本局还没人激活过时说，之后重开简报不再提。
@@ -168,7 +180,8 @@ export function Briefing(props: {
               ))}
             </section>
           )}
-          <div className="brief-body">
+          <div className={rules ? "brief-body ruled" : "brief-body"}>
+            {rules && <Paras className="brief-text brief-rules" text={rules} />}
             {map && (
               <figure className="brief-holo">
                 <MapThumb map={map} />
@@ -176,7 +189,7 @@ export function Briefing(props: {
             )}
             <div className="brief-copy">
               {story?.opening && <Paras className="brief-text brief-opening" text={storyZh(story.opening)} />}
-              {text && <Paras className="brief-text" text={text} />}
+              {tale && <Paras className="brief-text" text={tale} />}
             </div>
           </div>
         </div>
@@ -593,7 +606,7 @@ export function MissionEnd(props: {
                 手动修正
               </button>
               <button className="story-go" autoFocus disabled={busy || waiting} onClick={() => void confirmNow()}>
-                {armed ? "确认后桌面不能再操作，再点一次" : "确认结算"}
+                {armed ? "两边一起结算，桌面不能再动，再点一次" : "确认结算"}
               </button>
             </>
           ) : (

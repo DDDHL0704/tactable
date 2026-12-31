@@ -10,7 +10,8 @@ import { deckTitle } from "./Preparation";
 import type { PreparationState, SideDeckConfig, SideDeckState, Storybook } from "./story";
 
 type Cards = Map<string, CardDef>;
-type Shell = { busy: boolean; error?: string | null; tools?: ReactNode; picks: Picks; onPicks: (picks: Picks) => void; onAside: () => void };
+/** then 是自己这一步做完轮到谁做什么。 */
+type Shell = { then?: string | null; busy: boolean; error?: string | null; tools?: ReactNode; picks: Picks; onPicks: (picks: Picks) => void; onAside: () => void };
 
 /** 能选的几套牌：一套里逐张列名字、价钱和效果；起始牌不用买。 */
 function deckStep(key: "commander" | "agenda", ids: string[] | null | undefined, need: number, book: Storybook, cards: Cards): PickStep {

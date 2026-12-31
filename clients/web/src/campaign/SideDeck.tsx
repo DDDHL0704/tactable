@@ -102,6 +102,7 @@ const SEARCH_FROM = 12;
 /**
  * 开局时英雄方挑放进牌堆的支线（基础书的绿色正好全放，后端直接建堆，用不到这一步）。
  * 左边摆候选，右边放大看指着的那张和它的中文，底下是已经挑的几格，点格子拿掉。候选加上各盟友包的牌能有几十张，多了能搜。
+ * 窄屏上只摆小牌，点一张才放大盖上来，在大牌下面选上或拿掉；点别处收起。
  * 挑满 chooseCount 张才能确定；同一个盟友的牌只能挑一张，点另一张就换过去。只给英雄方放，指挥官方在星图的下一站上看到在等谁。
  */
 export function SideDeckChoice(props: { deck: SideDeckState; config: SideDeckConfig | null; cards: CardIndex; busy: boolean; onChoose: (cardDefIds: string[]) => void }) {
@@ -110,6 +111,7 @@ export function SideDeckChoice(props: { deck: SideDeckState; config: SideDeckCon
   const [query, setQuery] = useState("");
   const all = deck.chooseOptions ?? [];
   const [look, setLook] = useState<string | null>(null);
+  const [zoomed, setZoomed] = useState(false);
   const need = config?.chooseCount ?? 0;
   const ally = (id: string) => all.find((o) => o.cardDefId === id)?.allyKey ?? null;
   // 同一个盟友的几张排在一起，好比较。
@@ -138,6 +140,12 @@ export function SideDeckChoice(props: { deck: SideDeckState; config: SideDeckCon
     });
   const lookId = shown.some((o) => o.cardDefId === look) || picked.includes(look ?? "") ? look! : shown[0]?.cardDefId;
   const lookDef = lookId ? cards.get(lookId) : undefined;
+  const pick = (id: string) => {
+    if (!matchMedia("(max-width: 900px)").matches) return toggle(id);
+    setLook(id);
+    setZoomed(true);
+  };
+  const full = (id: string) => picked.length >= need && !picked.includes(id) && !rival(id);
   return (
     <section className="prep-panel sd-choose">
       <header>
@@ -151,9 +159,9 @@ export function SideDeckChoice(props: { deck: SideDeckState; config: SideDeckCon
             const on = picked.includes(id);
             const swap = on ? undefined : rival(id);
             return (
-              // 挑满后其余的牌点不了，但还能指着看，所以悬停挂在外层。
+              // 挑满后其余的牌选不上，但还能看。
               <li key={id} onPointerEnter={() => setLook(id)}>
-                <button className="sd-option" aria-pressed={on} disabled={busy || (!on && picked.length >= need && !swap)} onFocus={() => setLook(id)} onClick={() => toggle(id)}>
+                <button className="sd-option" aria-pressed={on} aria-disabled={full(id)} disabled={busy} onFocus={() => setLook(id)} onClick={() => pick(id)}>
                   <span className="sd-face">
                     <Face def={o.def} />
                   </span>
@@ -165,12 +173,15 @@ export function SideDeckChoice(props: { deck: SideDeckState; config: SideDeckCon
           })}
         </ul>
         {lookId && (
-          <aside className="sd-look">
+          <aside className={zoomed ? "sd-look zoomed" : "sd-look"} onClick={() => setZoomed(false)}>
             <span className="sd-face">
               <Face def={lookDef} />
             </span>
             <h4>{name(lookId)}</h4>
             {lookDef?.textZh && <p>{lookDef.textZh.trim()}</p>}
+            <button className="primary sd-take" disabled={busy || full(lookId)} onClick={() => toggle(lookId)}>
+              {picked.includes(lookId) ? "拿掉" : rival(lookId) ? `换下「${name(rival(lookId)!)}」` : full(lookId) ? "已经挑满" : "选上"}
+            </button>
           </aside>
         )}
       </div>
@@ -179,7 +190,7 @@ export function SideDeckChoice(props: { deck: SideDeckState; config: SideDeckCon
           {Array.from({ length: need }, (_, i) => picked[i]).map((id, i) => (
             <li key={i}>
               {id && (
-                <button title={`拿掉${name(id)}`} disabled={busy} onPointerEnter={() => setLook(id)} onClick={() => toggle(id)}>
+                <button title={`拿掉${name(id)}`} disabled={busy} onPointerEnter={() => setLook(id)} onClick={() => pick(id)}>
                   <span className="sd-face">
                     <Face def={cards.get(id)} />
                   </span>
