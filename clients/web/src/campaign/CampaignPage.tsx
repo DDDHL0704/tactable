@@ -246,29 +246,27 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   const owned = campaign?.ownedCards ?? [];
   const loadout = config && prep?.loadout && you === "p2" ? editLoadout(prep.loadout, owned, cards, loadoutDraft) : null;
   // 整备时就选好的改装装法，先记在本机；能存方案了就合进去存上。带多了存不进去，留在草稿里，等他理完一起存。
+  // 真存上了才从本机抹掉：没存成、半路刷新，选过的都还在。
   const [wish, setWish] = useState<Wish>(() => readWish(campaignId));
+  const wishNow = useRef(wish);
+  wishNow.current = wish;
+  /** 已经合进草稿的那一份。一份只合一次，之后怎么改都听他的。 */
+  const merged = useRef<Wish | null>(null);
+  const autoSave = useRef<(plan: MissionLoadout, draft: LoadoutDraft) => void>(() => {});
   const keepWish = (w: Wish) => {
     writeWish(campaignId, w);
     setWish(w);
   };
   const mounts = you !== "p2" ? [] : loadout ? mountList(loadout) : mountsOf(owned, cards, wish);
   useEffect(() => {
-    if (!campaign || !loadout || loadoutDraft || !Object.keys(wish).length) return;
-    keepWish({});
+    if (!campaign || !loadout || loadoutDraft || lock.current || merged.current === wish || !Object.keys(wish).length) return;
     const draft = withWish(prep!.loadout!, owned, cards, wish);
-    if (!draft) return;
+    if (!draft) return keepWish({});
+    merged.current = wish;
     setLoadoutDraft(draft);
     const edit = editLoadout(prep!.loadout!, owned, cards, draft);
     if ((campaign.story?.heroes ?? []).some((h) => edit.load(h.id).over > 0)) return;
-    epoch.current++;
-    // 没存成也不要紧：草稿还在，“保存方案”亮着。
-    api.loadout(campaign.id, { ...edit.next!, version: campaign.version }).then(
-      (c) => {
-        adoptRef.current(c);
-        setLoadoutDraft(null);
-      },
-      () => {},
-    );
+    autoSave.current(edit.next!, draft);
   }, [campaign, loadout, loadoutDraft, wish]);
   const loadoutDirty = Boolean(loadout?.next);
   const gear = Boolean(screens.loadout && loadout?.items.length);
@@ -484,13 +482,23 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
     throw new Error("存档一直在变，稍后再存");
   };
   // 面板单独保存方案时，资料可能还没存。沿用 adopt 保留那份草稿。
-  const saveLoadout = async (c: Campaign, plan: MissionLoadout) => {
+  // 只收走存上的那一份：等回话时又改过的草稿、又选过的装法留着。
+  const saveLoadout = async (c: Campaign, plan: MissionLoadout, sent = loadoutDraft) => {
     const latest = await api.loadout(c.id, { ...plan, version: c.version });
     adopt(latest);
-    setLoadoutDraft(null);
+    setLoadoutDraft((d) => (d === sent ? null : d));
+    if (merged.current === wishNow.current) keepWish({});
     setNotice(null);
     return latest;
   };
+  autoSave.current = (plan, draft) =>
+    void guard(() =>
+      saveLoadout(campaign, plan, draft).catch((e) => {
+        const latest = conflictCampaign(e);
+        if (latest) adopt(latest);
+        setNotice("改装还没存上，点“保存方案”再试一次");
+      }),
+    );
   // 顶部保存和所有开任务入口共用。每步成功就收下新版本，下一步失败时只需重试没存的部分。
   const saveChanges = async () => {
     let latest = campaign;

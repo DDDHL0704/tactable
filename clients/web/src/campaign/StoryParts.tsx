@@ -601,7 +601,7 @@ export function MissionEnd(props: {
                 手动修正
               </button>
               <button className="story-go" autoFocus disabled={busy || waiting} onClick={() => void confirmNow()}>
-                {armed ? "两边一起结算，桌面不能再动，再点一次" : "确认结算"}
+                {armed ? "双方结算后不能再动，确认？" : "确认结算"}
               </button>
             </>
           ) : (

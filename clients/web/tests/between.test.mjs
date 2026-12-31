@@ -68,6 +68,20 @@ test("两处部署点都标出来；英雄方没有剧本就什么都不写", ()
   assert.equal(outcomes(["west"], { ...table, you: "p2" }).size, 0);
 });
 
+test("只给英雄方看的事件和动作不带出来；威胁到顶就停；看不到的计数不当 0", () => {
+  const events = [
+    { id: "secret", audience: "only:p2", actions: [{ type: "tracker.adjust", id: "threat", delta: 4 }] },
+    { id: "half", actions: [{ type: "tracker.adjust", id: "threat", delta: 1 }, { type: "object.set", audience: "only:p2", target: { kind: "token", ref: "a" }, attackable: { health: 9 } }] },
+    { id: "flood", actions: [{ type: "tracker.adjust", id: "threat", delta: 30 }] },
+    { id: "unknown", actions: [{ type: "tracker.adjust", id: "threat", delta: { trackerId: "hidden" } }] },
+  ];
+  const map = outcomes(["secret", "half", "flood", "unknown"], { ...table, story: { ...table.story, script: { ...table.story.script, events } } });
+  assert.deepEqual(map.get("secret"), { spots: [], says: "" });
+  assert.deepEqual(map.get("half"), { spots: [], says: "威胁 3→4" });
+  assert.equal(map.get("flood").says, "威胁 3→20");
+  assert.equal(map.get("unknown").says, "");
+});
+
 const gun = { attack: { type: "ranged", dice: [] }, modificationSlots: 1 };
 const cards = cardIndex([{ id: "gun", name: "信号枪", weapon: gun }, { id: "hook", name: "铁钩", weapon: { attack: { type: "melee", dice: [] }, modificationSlots: 1 } }, { id: "scope", name: "瞄准镜", modification: { weaponType: "ranged", traits: ["瞄具"] } }]);
 const own = (id, heroId = "h1") => ({ id: `o-${id}`, cardDefId: id, seat: "p2", heroId, source: "purchase", visibility: "all" });

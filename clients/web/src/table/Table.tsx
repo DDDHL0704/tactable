@@ -916,7 +916,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     if (tokenOn && (tokenOn.x !== x || tokenOn.y !== y))
       askReason(`把 ${tokenPick!.name} 挪到第 ${y + 1} 行第 ${x + 1} 列`, { type: "token.move", tokenId: tokenOn.id, x, y });
   };
-  const outcomes = useMemo(() => optionOutcomes(view, pkg, doors, myChoice?.options ?? []), [view, pkg, doors, myChoice]);
+  const outcomes = useMemo(() => optionOutcomes(view, pkg, doors, myChoice?.kind === "story.event" ? myChoice.options : []), [view, pkg, doors, myChoice]);
   const choiceMarks = useMemo(
     () =>
       (myChoice?.options ?? []).flatMap((o): { x: number; y: number; key: string; tokenId?: string; cell?: boolean; door?: string }[] => {

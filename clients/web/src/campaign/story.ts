@@ -310,6 +310,8 @@ export type ScriptEvent = {
    */
   actions?: {
     type: string;
+    /** 这个动作给谁看，规则同事件的 audience。 */
+    audience?: string | null;
     stageId?: string | null;
     reset?: boolean | null;
     offset?: [number, number] | null;

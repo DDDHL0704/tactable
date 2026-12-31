@@ -16,6 +16,12 @@ function defenseText(d: { block?: number | null; dice?: string[] | null } | null
   return [...kinds, ...(d?.block ? [`${d.block} 格挡`] : [])].join("、");
 }
 
+/** 剧本整份发给了指挥官方，里面只给英雄方看的（only:p2）和谁都不给看的（none）照样不能说。 */
+const shown = (x: { audience?: string | null }) => x.audience !== "only:p2" && x.audience !== "none";
+
+/** 威胁最多攒到这么多，服务器到顶就不再加。 */
+const THREAT_MAX = 20;
+
 /** 原来几点、变成几点；几样东西原来不一样多就只写变成几点。 */
 const change = (name: string, was: number[], now: number) => (was.length && was.every((n) => n === was[0]) ? `${name} ${was[0]}→${now}` : `${name} ${now}`);
 
@@ -23,8 +29,13 @@ export function optionOutcomes(view: TableView, pkg: Pick<ContentPackage, "dice"
   const script = scriptFor(view);
   if (!script) return new Map();
   const regions = new Map(stageRegions(view.story!).map((r) => [r.id, r]));
-  const tracker = (id: string) => view.trackers.find((t) => t.id === id)?.value ?? 0;
-  const amount = (n: ScriptAction["delta"]) => (typeof n === "object" && n ? tracker(n.trackerId) * (n.multiplier ?? 1) : (n ?? 0));
+  const tracker = (id: string) => view.trackers.find((t) => t.id === id)?.value;
+  /** 加减多少；按计数算而那个计数不给看的，不知道就是不知道，不当 0。 */
+  const amount = (n: ScriptAction["delta"]) => {
+    if (typeof n !== "object" || !n) return n ?? 0;
+    const at = tracker(n.trackerId);
+    return at === undefined ? null : at * (n.multiplier ?? 1);
+  };
   const doorSpot = (id: string | null | undefined): Spot[] => doors.filter((d) => d.id === id).map((d) => ({ ...doorCells(d)[0], door: d.id }));
   const areaSpots = (id: string): Spot[] => (regions.get(id)?.cells ?? []).map(([x, y]) => ({ x, y }));
   /** 剧本编号对不到桌面上的哪一枚，只有同一种标记全都算上时才知道是哪些。 */
@@ -43,7 +54,8 @@ export function optionOutcomes(view: TableView, pkg: Pick<ContentPackage, "dice"
       const door = a.target?.kind === "door" ? doors.find((d) => d.id === a.target!.doorId) : undefined;
       spots.push(...doorSpot(door?.id));
       const was = (door ? [door.health] : tokens.map((t) => t.health)).flatMap((n) => n ?? []);
-      const now = a.attackable?.health ?? (a.healthDelta && was.length ? was[0] + amount(a.healthDelta) : null);
+      const more = a.healthDelta ? amount(a.healthDelta) : null;
+      const now = a.attackable?.health ?? (more !== null && was.length ? was[0] + more : null);
       if (now !== null) says.push(change("生命", was, now));
       const defense = defenseText(a.attackable?.defense, pkg.dice);
       if (defense) says.push(`防御 ${defense}`);
@@ -58,13 +70,16 @@ export function optionOutcomes(view: TableView, pkg: Pick<ContentPackage, "dice"
       else if (a.type === "region.setActive" && a.regionId && regions.has(a.regionId)) {
         spots.push(...areaSpots(a.regionId));
         says.push(`${a.active ? "启用" : "停用"}${zhName(regions.get(a.regionId)!)}`);
-      } else if (a.type === "tracker.adjust" && a.id === "threat" && a.delta) says.push(change("威胁", [tracker("threat")], tracker("threat") + amount(a.delta)));
+      } else if (a.type === "tracker.adjust" && a.id === "threat" && a.delta) {
+        const [was, more] = [tracker("threat"), amount(a.delta)];
+        if (was !== undefined && more !== null) says.push(change("威胁", [was], Math.max(0, Math.min(THREAT_MAX, was + more))));
+      }
     }
     return { spots, says };
   };
 
   const key = (s: Spot) => s.tokenId ?? s.door ?? `${s.x},${s.y}`;
-  const each = options.map((o) => ({ id: o.id, ...read(script.events!.find((e) => e.id === o.id)?.actions ?? []) }));
+  const each = options.map((o) => ({ id: o.id, ...read(script.events!.filter((e) => e.id === o.id && shown(e)).flatMap((e) => (e.actions ?? []).filter(shown))) }));
   // 选哪项都一样的地方不标，标了反而分不出差别。
   const shared = (k: string) => each.length > 1 && each.every((e) => e.spots.some((s) => key(s) === k));
   return new Map(
