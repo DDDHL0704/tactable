@@ -562,11 +562,16 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             Window = state.Window with { Values = values },
             Steps = [.. Definition.Operations.Select(op => new EffectStep(op, null))]
         };
-        return HasTargets(pending);
+        return HasRequiredCandidate(pending, remainingSurges - cost);
+    }
+
+    private bool HasRequiredCandidate(EffectContinuation start, int? deploymentBudget = null, bool requireAttack = false)
+    {
+        return HasTargets(start);
 
         bool HasTargets(EffectContinuation pending)
         {
-            var preview = new EffectExecution(rules, pending, surgeDeploymentBudget: remainingSurges - cost);
+            var preview = new EffectExecution(rules, pending, surgeDeploymentBudget: deploymentBudget);
             while (pending.Steps.Count > 0)
             {
                 var op = pending.Steps[0].Operation;
@@ -574,7 +579,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
                     preview.Insert(preview.Read<EffectOp[]>("operations")!);
                 else if (op.Type == "if")
                     preview.Branch();
-                else if (op.Type == "extraAttack" && !preview.HasRequiredAttackCandidate())
+                else if (op.Type == "extraAttack" && !preview.HasRequiredAttackCandidate(requireAttack))
                     return false;
                 else if (op.Type == "choose" && preview.Arg("required").ValueKind == JsonValueKind.True
                     && preview.Arg("source").ValueKind == JsonValueKind.Object)
