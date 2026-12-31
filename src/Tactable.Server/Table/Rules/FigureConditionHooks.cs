@@ -136,7 +136,18 @@ internal static class FigureConditionHooks
 
     internal const string ResumePath = "movement.resumePath";
     private sealed record RemainingPath(string FigureId, MovementFootprint From, Cell[] Steps, bool Push,
-        InsertedAction? Order, bool MobileTransit = false, Cell[]? Walked = null, MovementView? Report = null, string? Audience = null, bool ExitChecked = true);
+        InsertedAction? Order, bool MobileTransit = false, Cell[]? Walked = null, MovementView? Report = null, string? Audience = null,
+        bool ExitChecked = true, FollowingWork? Following = null, int? Budget = null, MovementCost? Spent = null)
+    {
+        internal MovementView? WalkedReport(RoomState room)
+        {
+            if (Spent is not { } paid || Report is null)
+                return Report?.Walked(room, Steps.Length);
+            var length = Report.Path.Length - Steps.Length;
+            return length <= 1 ? null : Report with { Path = Report.Path[..length], Cost = paid.Cost,
+                DifficultExtra = paid.DifficultExtra, EnemyExtra = paid.EnemyExtra };
+        }
+    }
 
     internal static MovementView? PendingRoute(RoomState room, RuleBatch batch, string? seat)
     {
@@ -147,8 +158,8 @@ internal static class FigureConditionHooks
         if (BoardActions.PendingOverlap(batch.Choice!, hooks) is { Report: { } overlap, Remaining: var count })
             return Visible(overlap.Walked(room, count), null);
         var resume = hooks.FirstOrDefault(hook => hook.Continuation && hook.EffectId == ResumePath);
-        if (resume?.Trigger.Data?.Deserialize<RemainingPath>(Database.Json) is { Report: { } report } path)
-            return Visible(report.Walked(room, path.Steps.Length), path.Audience);
+        if (resume?.Trigger.Data?.Deserialize<RemainingPath>(Database.Json) is { } path)
+            return Visible(path.WalkedReport(room), path.Audience);
 
         return batch.Movement is { NextStep: > 0 } move && move.MapId == board.Map.Id
             ? Visible(move.Report(), move.Audience) : null;
@@ -199,7 +210,8 @@ internal static class FigureConditionHooks
     // 效果和插入移动不花当前激活的移动点，也可能嵌在普通移动响应中，单独保存剩余路线。
     internal static bool InterruptPath(RuleBatchContext rules, FigureView figure, IReadOnlyList<Cell> path,
         bool push, InsertedAction? order = null, bool resuming = false, bool mobileTransit = false, Cell[]? walked = null,
-        MovementView? report = null, string? audience = null, bool exitChecked = true)
+        MovementView? report = null, string? audience = null, bool exitChecked = true,
+        int? budget = null, MovementCost spent = default)
     {
         var checkSteps = order is not null && path.Count > 1;
         if (!resuming && !checkSteps && !HasExitResponses(rules) && !(order is not null && StepwisePush(rules, figure)))
@@ -208,15 +220,21 @@ internal static class FigureConditionHooks
         var index = board.Figures.IndexOf(figure);
         var mode = push ? "push" : "voluntary";
         var current = figure;
+        budget ??= order?.MoveBudget(rules, figure);
+        var pricing = order is { CountSpaces: false } ? ActionEngine.Movement(rules.Room, board, figure) : null;
         // 中断时只保存已经走过的路线，续走失败也不能把未走的格子算进去。
         var route = rules.Story is null ? null : new List<Cell>(walked ?? [new(figure.X!.Value, figure.Y!.Value)]);
+        RemainingPath Pause(MovementFootprint from, int taken, bool checkedExit) =>
+            new(figure.Id, from, [.. path.Skip(taken)], push, order, mobileTransit, route?.ToArray(), report, audience,
+                checkedExit, order is null ? null : rules.SuspendFollowingWork(), budget, order is null ? null : spent);
+
         for (var i = 0; i < path.Count; i++)
         {
             var origin = MovementFootprint.Of(current);
             var start = rules.AppendedHookIndex;
             if ((!resuming || !exitChecked || i > 0) && InterruptExit(rules, current, origin with { Cell = path[i] }, mode))
             {
-                var remaining = new RemainingPath(figure.Id, origin, [.. path.Skip(i)], push, order, mobileTransit, route?.ToArray(), report, audience);
+                var remaining = Pause(origin, i, true);
                 var data = JsonSerializer.SerializeToElement(remaining, Database.Json);
                 if (resuming)
                     rules.ContinueAfterAppendedHooks(start, ResumePath, data);
@@ -227,6 +245,13 @@ internal static class FigureConditionHooks
             if (order is not null && i == path.Count - 1 && BoardActions.StartMassivePush(rules, current,
                     origin with { Cell = path[i] }, [path[i]], null, order, report: report))
                 return true;
+            // 过格时记下实际加价，响应中的位移不能改变已走路段的费用。
+            if (pricing is not null)
+            {
+                var entry = pricing.Entry(origin, origin with { Cell = path[i] });
+                spent = new(spent.Cost + entry.Cost, spent.DifficultExtra + entry.DifficultExtra,
+                    spent.EnemyExtra + entry.EnemyExtra);
+            }
             board.Figures[index] = current with { X = path[i].X, Y = path[i].Y };
             if (route is not null)
             {
@@ -243,8 +268,7 @@ internal static class FigureConditionHooks
             // 插入移动也可能在进格时引出反击。恢复时仍要检查下一格的离格前响应。
             if (order is not null && i + 1 < path.Count && rules.AppendedHookIndex > start)
             {
-                var remaining = new RemainingPath(figure.Id, MovementFootprint.Of(current), [.. path.Skip(i + 1)],
-                    push, order, mobileTransit, route?.ToArray(), report, audience, ExitChecked: false);
+                var remaining = Pause(MovementFootprint.Of(current), i + 1, false);
                 rules.ContinueAfterAppendedHooks(start, ResumePath, JsonSerializer.SerializeToElement(remaining, Database.Json));
                 return true;
             }
@@ -263,40 +287,60 @@ internal static class FigureConditionHooks
 
     internal static void ResumeInterruptedPath(RuleBatchContext rules, RuleTrigger trigger)
     {
+        if (rules.Story?.IsEnded == true)
+            return;
         if (rules.HasPendingInsertedActions && rules.Board.Attack is null)
         {
             rules.DeferAfterInsertedActions(ResumePath, trigger.Data!.Value);
             return;
         }
         var path = trigger.Data!.Value.Deserialize<RemainingPath>(Database.Json)!;
+        rules.RestoreFollowingWork(path.Following);
         var mover = rules.Board.Figures.Find(f => f.Id == path.FigureId);
         if (mover is null || !EffectRuntime.InPlay(mover) || MovementFootprint.Of(mover) != path.From)
             return;
         var movement = ActionEngine.Movement(rules.Room, rules.Board, mover, allowMassivePush: path.Order is not null,
             allowMovementLinks: !path.Push, voluntary: !path.Push, mobileTransit: path.MobileTransit);
+        var walked = path.WalkedReport(rules.Room);
+        var report = path.Report;
+        var spent = path.Spent ?? new MovementCost(walked?.Cost ?? 0, walked?.DifficultExtra ?? 0, walked?.EnemyExtra ?? 0);
+        var remaining = path.Order is { } order
+            ? (path.Budget ?? order.MoveBudget(rules, mover)) - (order.CountSpaces ? (walked?.Path.Length ?? 1) - 1 : (int)spent.Cost)
+            : int.MaxValue;
         if (MoveBlocked(rules.Room.Package, rules.Board, mover, voluntary: !path.Push) is not null
-            || movement.ValidatePath(path.Steps, int.MaxValue).Reason is not null)
+            || movement.ValidatePath(path.Steps, remaining, countSpaces: path.Order?.CountSpaces == true).Reason is not null)
         {
-            // 插入移动没有自己的移动点池。不能留在同格时只安置移动者，不扣外层行动的余额。
+            // 不能留在同格时只安置移动者，不扣外层行动的余额。
             var landing = ActionEngine.Movement(rules.Room, rules.Board, mover, allowMassivePush: false);
-            if (rules.Story?.IsEnded != true && !landing.CanEnd(path.From.Cells()))
+            if (!landing.CanEnd(path.From.Cells()))
             {
                 var audience = StoryVisibility.Intersect(path.Audience, FigureDamage.Audience(rules.Board, mover.Id));
                 var stops = landing.NearestPlacements(path.From);
                 if (stops.Length == 0)
                     throw new OperationError("移动中断，没有可放置的空格");
-                path.Order?.LogMove(rules, mover, path.Report?.Walked(rules.Room, path.Steps.Length));
+                path.Order?.LogMove(rules, mover, walked);
                 rules.Ask(path.Order?.ChooseSeat ?? mover.Owner, "effect", "无法继续移动，放到最近的哪个空格？",
                     stops.Select(stop => stop.Option(mover.W)).ToArray(), "movement.placePath",
                     JsonSerializer.SerializeToElement(path with { Audience = audience }, Database.Json),
                     figureId: mover.Id, hideOptionCount: audience is not null);
                 return;
             }
-            path.Order?.CompleteMove(rules, mover, path.Report?.Walked(rules.Room, path.Steps.Length));
+            if (path.Order is not null && walked is not null)
+            {
+                var from = walked.Path[^2];
+                NotifyEarlyEnd(rules, mover, new(new(from.X!.Value, from.Y!.Value), from.W, from.H), path.From);
+            }
+            path.Order?.CompleteMove(rules, mover, walked);
             return;
         }
+        if (path.Order is { CountSpaces: false } && report is not null)
+        {
+            var rest = MovementView.Travel(mover, path.Steps, null, false, movement);
+            report = report with { Cost = spent.Cost + rest.Cost, DifficultExtra = spent.DifficultExtra + rest.DifficultExtra,
+                EnemyExtra = spent.EnemyExtra + rest.EnemyExtra };
+        }
         InterruptPath(rules, mover, path.Steps, path.Push, path.Order, resuming: true, mobileTransit: path.MobileTransit, walked: path.Walked,
-            report: path.Report, audience: path.Audience, exitChecked: path.ExitChecked);
+            report: report, audience: path.Audience, exitChecked: path.ExitChecked, budget: path.Budget, spent: spent);
         // 插入移动自己写落点。效果移动被打断过的，走完在这里补写。
         var end = path.Steps[^1];
         if (path.Order is null && rules.Board.Figures.Find(f => f.Id == path.FigureId) is { } moved && moved.X == end.X && moved.Y == end.Y)

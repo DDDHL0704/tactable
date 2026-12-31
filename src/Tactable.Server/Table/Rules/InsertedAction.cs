@@ -18,6 +18,8 @@ internal sealed record InsertedAttackModifiers(int Accuracy = 0, int Damage = 0,
     public ChoiceSource? Origin { get; init; }
 }
 
+internal sealed record FollowingWork(InsertedAction[] Actions, QueuedRuleHook[]? Effects);
+
 internal sealed record InsertedActionFrame(SuspendedActivation PreviousActivation, InsertedActionFrame? Parent,
     InsertedAction[] FollowingActions, QueuedRuleHook[]? FollowingEffects, PendingMovement? OuterMovement = null);
 
@@ -348,7 +350,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             .Where(move => move.CanEnd && (move.Cell.X != figure.X || move.Cell.Y != figure.Y));
     }
 
-    private int MoveBudget(RuleBatchContext rules, FigureView figure)
+    internal int MoveBudget(RuleBatchContext rules, FigureView figure)
     {
         var points = Points ?? ActionEngine.Speed(rules.Room, rules.Board, figure);
         return MovementPointsOnly ? points : SkirmishAttachments.MoveBudget(rules.Room, rules.Board, figure, points);

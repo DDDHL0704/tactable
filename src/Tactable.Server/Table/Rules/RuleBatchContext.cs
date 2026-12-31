@@ -193,6 +193,26 @@ internal sealed partial class RuleBatchContext
         batch.InsertedActions.Insert(next ? 0 : batch.InsertedActions.Count, action);
     }
 
+    // 移动前就排好的行动和后续效果都等整段移动结束，只有本格新引出的响应可以插队。
+    internal FollowingWork? SuspendFollowingWork()
+    {
+        if (batch.InsertedActions.Count == 0 && batch.AfterInsertedActions is null)
+            return null;
+        var work = new FollowingWork([.. batch.InsertedActions], batch.AfterInsertedActions?.ToArray());
+        batch.InsertedActions.Clear();
+        batch.AfterInsertedActions = null;
+        return work;
+    }
+
+    internal void RestoreFollowingWork(FollowingWork? work)
+    {
+        if (work is null)
+            return;
+        batch.InsertedActions.AddRange(work.Actions);
+        if (work.Effects is not null)
+            (batch.AfterInsertedActions ??= []).AddRange(work.Effects);
+    }
+
     internal bool HasPendingInsertedActions => batch.InsertedActions.Count > 0 || batch.InsertedAttack;
 
     internal void DeferAfterInsertedActions(string handler, JsonElement data)
@@ -766,7 +786,10 @@ internal sealed partial class RuleBatchContext
             return false;
         FinishInsertedTurn();
         if (Story?.IsEnded == true)
+        {
+            batch.InsertedActions.Clear();
             return false;
+        }
 
         // 跑完上一行动的后置钩子，再发下一个插入行动或恢复轮次。
         if ((batch.InsertedAttack || batch.InsertedActions.Count > 0) && EnqueueAfterAction())
