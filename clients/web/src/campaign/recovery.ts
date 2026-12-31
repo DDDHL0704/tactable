@@ -1,7 +1,7 @@
 import { ApiError } from "../api/rest";
 import type { RecoveredSeat } from "../api/types";
 
-/** 恢复码 8 个字，横线、空格不算。凑够了才让交，免得白用掉一次机会（一分钟错五次要等五分钟）。 */
+/** 恢复码 8 个字，横线、空格不算。凑够了才让交，免得白用掉一次机会（错得太多要停一会儿）。 */
 export const codeReady = (text: string) => text.replace(/[\s-]/g, "").length === 8;
 
 /** 坐回来以后去哪：任务开着就进房接着打，没有就到战役页。 */
@@ -18,7 +18,7 @@ export function goSeat(r: RecoveredSeat) {
 /** 坐不回去时说什么。服务器不说是码错、换过还是坐着对面，这里把三种都列出来让人自己对。 */
 export function codeFailure(e: unknown): string {
   if (!(e instanceof ApiError)) return "没连上服务器，再试一次";
-  if (e.body?.code === "recovery_limited") return `试得太多了，${e.retryAfter ? `${Math.ceil(e.retryAfter / 60)} 分钟后` : "过几分钟"}再试`;
+  if (e.body?.code === "recovery_limited") return `试得太多了，${e.retryAfter ? `${Math.ceil(e.retryAfter / 60)} 分钟后` : "过一会儿"}再试`;
   if (e.body?.code === "recovery_failed") return "坐不回去：码不对、已经换过，或者这个浏览器坐着对面那一席";
   return e.status >= 500 ? "没连上服务器，再试一次" : e.message;
 }

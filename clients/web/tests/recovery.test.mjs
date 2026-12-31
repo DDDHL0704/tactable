@@ -27,11 +27,11 @@ test("任务开着就进房接着打，没有就到战役页", () => {
   assert.equal(seatHash({ campaignId: "c1", seat: "p1", activeRoomId: null }), "#/campaign/c1");
 });
 
-test("坐不回去的三种原因一起列，试多了写还要等几分钟", () => {
+test("坐不回去的三种原因一起列，试多了写还要等多久", () => {
   const failed = codeFailure(new ApiError("无法恢复席位", 403, { code: "recovery_failed" }));
   for (const why of ["码不对", "换过", "对面"]) assert.ok(failed.includes(why), why);
   const limited = { code: "recovery_limited" };
-  assert.equal(codeFailure(new ApiError("", 429, limited, 241)), "试得太多了，5 分钟后再试");
-  assert.equal(codeFailure(new ApiError("", 429, limited)), "试得太多了，过几分钟再试");
+  assert.equal(codeFailure(new ApiError("", 429, limited, 60)), "试得太多了，1 分钟后再试");
+  assert.equal(codeFailure(new ApiError("", 429, limited)), "试得太多了，过一会儿再试");
   assert.equal(codeFailure(new TypeError("Failed to fetch")), "没连上服务器，再试一次");
 });
