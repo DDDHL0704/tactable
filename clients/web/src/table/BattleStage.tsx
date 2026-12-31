@@ -200,7 +200,7 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, querySu
   const fate = r.applied ? (fell ?? (r.steps?.target?.defeated ? (was ?? foe).end : null)) : null;
   const end = conclusion(r, foe.name, fate);
   const lost = suffered(r);
-  const { step, done, settled, still: calm, rolling, shell } = useStage({
+  const { step, done, settled, calm, rolling, shell } = useStage({
     battle, roll: r, still,
     // “指挥舱”里停下来问人时先不抵格挡、不出结果，问完再接着演。
     last: skin && !r.applied ? BRIDGE_PACE.resume : LAST_STEP,

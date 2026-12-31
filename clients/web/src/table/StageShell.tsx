@@ -12,7 +12,7 @@ export const FAST_KEY = "battle-fast";
 
 /**
  * 过程面板怎么走：骰子落定后一行行出，停在结论上，点“继续”才收起。攻击和检定共用，各自只画自己的几行。
- * onSettled 在当场看完时响一声，翻旧记录、刷新后看到的不响；still 是没有一步步演，直接摆的结果。
+ * onSettled 在当场看完时响一声，翻旧记录、刷新后看到的不响；calm 是没有一步步演，直接摆的结果。
  */
 type Pace = { gap: number; resume: number; hold?: number };
 
@@ -24,7 +24,7 @@ export function useStage({ battle, roll, last, still, pace, onSettled }: {
   still: boolean;
   /** 每步隔多久；resume 是停下来问完人、结算下来以后从第几步接着演，不给就直接摆结论；hold 是出结论前再多等多久。 */
   pace?: Pace;
-  onSettled: (still: boolean) => void;
+  onSettled: (calm: boolean) => void;
 }) {
   const { anim, review } = battle;
   const [fast, setFast] = useState(() => localStorage.getItem(FAST_KEY) === "1");
@@ -36,7 +36,7 @@ export function useStage({ battle, roll, last, still, pace, onSettled }: {
   // 当场演过来的，不是一打开就摆着结论。
   const played = useRef(false);
   if (!done) played.current = true;
-  const still = !played.current || review || fast || skipped || reducedMotion();
+  const calm = !played.current || review || fast || skipped || reducedMotion();
   const opened = useRef(performance.now());
   const next = () => {
     // 确认面板的主按钮就在同一个位置，双击的第二下不算。
@@ -53,7 +53,7 @@ export function useStage({ battle, roll, last, still, pace, onSettled }: {
     if (review) return;
     battle.settle(roll);
     // 刚打开的那一刻动画还没挂上，会先当成演完了；等一下再响，挂上了就不响。
-    const t = window.setTimeout(() => !document.hidden && onSettled(still), 30);
+    const t = window.setTimeout(() => !document.hidden && onSettled(calm), 30);
     return () => window.clearTimeout(t);
   }, [settled]);
   useDuelKeys(box, go, { enter: next, escape: () => (settled || review ? battle.close() : battle.fold()) });
@@ -62,7 +62,7 @@ export function useStage({ battle, roll, last, still, pace, onSettled }: {
     setFast(on);
   };
   // 跳过以后骰子也直接停住。
-  return { step, done, settled, still, rolling: step === 0 ? anim : null, shell: { battle, applied: roll.applied, joined, fast, pickFast, done, settled, next, box, go } };
+  return { step, done, settled, calm, rolling: step === 0 ? anim : null, shell: { battle, applied: roll.applied, joined, fast, pickFast, done, settled, next, box, go } };
 }
 
 /** 过程面板的外壳：底下一条是结论、快速结算和主按钮。 */
