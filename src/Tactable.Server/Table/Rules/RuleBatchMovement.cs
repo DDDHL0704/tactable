@@ -28,9 +28,7 @@ internal sealed partial class RuleBatchContext
         var previousStep = movement.NextStep == 0 ? movement.Origin : movement.Footprints[movement.NextStep - 1];
         if (Story?.IsEnded == true || Board.Map.Id != movement.MapId || Board.Activation?.Id != movement.ActivationId
             || figure is null || figure.Id != movement.FigureId || MovementFootprint.Of(figure) != previousStep
-            || (figure.IsWounded && Room.Board.Figures.Find(original => original.Id == figure.Id) is { IsWounded: false })
-            || Board.ActionState.BlockedActions.Contains("move") || ActionEngine.MoveBlocked(Room, Board, figure) is not null
-            || ResumeMovementCost(movement, figure, previousStep) is not { } cost)
+            || (figure.IsWounded && Room.Board.Figures.Find(original => original.Id == figure.Id) is { IsWounded: false }))
         {
             RestoreLegalStop(movement, previousStep);
             var partial = movement.NextStep > 0 ? movement.Report() : null;
@@ -39,6 +37,10 @@ internal sealed partial class RuleBatchContext
         }
 
         Seat = movement.Seat;
+        var blocked = Board.ActionState.BlockedActions.Contains("move") || ActionEngine.MoveBlocked(Room, Board, figure) is not null;
+        if (blocked || ResumeMovementCost(movement, figure, previousStep) is not { } cost)
+            return InterruptMovement(movement, figure, previousStep, blocked);
+
         var previous = Story?.CaptureHookState();
         ApplyMovementStep(movement, figure, cost, resuming: true);
         BoardActions.FollowObjectiveTokens(Board);
@@ -63,7 +65,7 @@ internal sealed partial class RuleBatchContext
             || movement.MapId != Board.Map.Id)
             return true;
 
-        // 途中判定集合可能直接结束任务。与中断退回共用同一停留规则。
+        // 途中判定集合可能直接结束任务。与中断选格共用同一停留规则。
         var step = movement.Footprints[movement.NextStep - 1];
         return MovementFootprint.Of(figure) != step
             || ActionEngine.Movement(Room, Board, figure, allowMassivePush: false).CanEnd(step.Cells());
@@ -78,7 +80,7 @@ internal sealed partial class RuleBatchContext
         if (MovementFootprint.Of(mover) != interrupted)
             return;
 
-        // 路过占格时被中断。只退回已走过的合法底座，不退费、不重放进格响应。
+        // 激活已终止或负伤时不再发起新的移动选择。
         var engine = ActionEngine.Movement(Room, Board, mover, allowMassivePush: false);
         if (engine.CanEnd(interrupted.Cells()))
             return;
@@ -87,8 +89,82 @@ internal sealed partial class RuleBatchContext
             ?? throw new OperationError("移动中断，沿途没有可停留的位置");
         Board.Figures[index] = mover with { X = stop.Cell.X, Y = stop.Cell.Y, W = stop.W, H = stop.H };
         BoardActions.FollowObjectiveTokens(Board);
-        Log("figure.move", $"移动中断，退回合法位置{LogLocation.To(Room, Board, stop.Cell.X, stop.Cell.Y, "，位于")}", movement.Audience,
+        Log("figure.move", $"移动结束，重新安置{LogLocation.To(Room, Board, stop.Cell.X, stop.Cell.Y, "，位于")}", movement.Audience,
             MovementView.Place(mover, Board.Figures[index]));
+    }
+
+    private IEnumerable<MovementReach> Continuations(FigureView figure) =>
+        ActionEngine.Movement(Room, Board, figure, allowMassivePush: FigureConditionHooks.StepwisePush(this, figure))
+            .Reach(Board.ActionState.MovementPoints).Where(move => move.CanEnd && move.Path.Count > 0);
+
+    private bool InterruptMovement(PendingMovement movement, FigureView figure, MovementFootprint here, bool blocked)
+    {
+        var engine = ActionEngine.Movement(Room, Board, figure, allowMassivePush: false);
+        var at = CellLabel.For(here.Cell.X, here.Cell.Y);
+        var reason = blocked ? "已不能移动" : "原路线下一步已不能走";
+        if (engine.CanEnd(here.Cells()))
+        {
+            var report = movement.NextStep > 0 ? movement.Report() : null;
+            Log("figure.move", $"{reason}，停在{at}，保留剩余移动点{report?.CostText()}", movement.Audience, report, order: movement.Order);
+            return false;
+        }
+
+        // 规则参考手册第 15、19 页。改道仍是同一次移动，只有无路可走时才改为放置。
+        batch.Movement = movement;
+        if (!blocked && Board.ActionState.MovementPoints > 0)
+        {
+            var options = Continuations(figure).Select(move =>
+            {
+                var option = (here with { Cell = move.Cell }).Option(figure.W);
+                return option with { Label = $"移动到{option.Label}", MoveCost = new(move.Cost, move.DifficultExtra, move.EnemyExtra) };
+            }).ToArray();
+            if (options.Length > 0)
+            {
+                Log("figure.move", $"{reason}，{at}不能停留，需从这里改道", movement.Audience);
+                Ask(movement.Seat, "effect", $"从{at}接着走到哪格？还剩 {Board.ActionState.MovementPoints} 点移动",
+                    options, "movement.resume", figureId: figure.Id, hideOptionCount: movement.Audience is not null);
+                return true;
+            }
+        }
+
+        var stops = engine.NearestPlacements(here);
+        if (stops.Length == 0)
+            throw new OperationError("移动中断，没有可放置的空格");
+        Board.ActionState = Board.ActionState with { MovementPoints = 0 };
+        var partial = movement.NextStep > 0 ? movement.Report() : null;
+        Log("figure.move", $"{reason}，{at}不能停留且无法继续，清空剩余移动点{partial?.CostText()}",
+            movement.Audience, partial, order: movement.Order);
+        Ask(movement.Seat, "effect", "无法继续移动，放到最近的哪个空格？",
+            stops.Select(stop => stop.Option(figure.W)).ToArray(), "movement.place", figureId: figure.Id,
+            hideOptionCount: movement.Audience is not null);
+        return true;
+    }
+
+    internal void ResumeMovementAt(string optionId)
+    {
+        var movement = batch.Movement!;
+        var figure = ActionEngine.CurrentFigure(Board)!;
+        var here = MovementFootprint.Of(figure);
+        var move = Continuations(figure).Single(item => (here with { Cell = item.Cell }).Option(figure.W).Id == optionId);
+        // 只替换未走的一段。沿用逐步扣费、离格和进格响应，以及整条路线的战报。
+        batch.Movement = movement with
+        {
+            Footprints = [.. movement.Footprints[..movement.NextStep], .. move.Path.Select(cell => here with { Cell = cell })],
+            ExitChecked = false
+        };
+    }
+
+    internal void PlaceInterruptedMover(string optionId)
+    {
+        var movement = batch.Movement!;
+        batch.Movement = null;
+        var figure = ActionEngine.CurrentFigure(Board)!;
+        var stop = ActionEngine.Movement(Room, Board, figure, allowMassivePush: false)
+            .NearestPlacements(MovementFootprint.Of(figure)).Single(item => item.Option(figure.W).Id == optionId);
+        var placed = figure with { X = stop.Cell.X, Y = stop.Cell.Y, W = stop.W, H = stop.H };
+        Board.Figures[Board.Figures.IndexOf(figure)] = placed;
+        BoardActions.FollowObjectiveTokens(Board);
+        Log("figure.move", $"放到最近空格{CellLabel.For(stop.Cell.X, stop.Cell.Y)}", movement.Audience, MovementView.Place(figure, placed));
     }
 
     private int? ResumeMovementCost(PendingMovement movement, FigureView figure, MovementFootprint previous)
