@@ -32,15 +32,14 @@ internal static class BattleReport
                 details[i] = line with { Summary = "" };
                 break;
             }
-            if (operation == "figure.move" && text.EndsWith(" 开始移动", StringComparison.Ordinal)
-                && line is { Type: "figure.move", Movement: not null }
-                || operation is "status.deploy" or "status.reinforce" && line.Type == operation
-                    && line.Summary is { Length: > 0 } && head.Summary is null)
+            if (operation is "status.deploy" or "status.reinforce" && line.Type == operation
+                && line.Summary is { Length: > 0 } && head.Summary is null)
                 log[^1] = head with { Summary = "" };
 
-            // 换轮或互动有时要答完待选才写结果。只回看同批，不动旧快照。
+            // 移动、换轮或互动有时要答完待选才写结果。只回看同批，不动旧快照。
             var prompt = line switch
             {
+                { Type: "figure.move", Movement: not null } => "开始移动",
                 { Kind: "round.start" } => "部署和增援完成",
                 { Type: "interact" or "token.pickup" or "token.claimSupply" } => "请求选择互动",
                 _ => null

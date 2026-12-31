@@ -762,6 +762,15 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         var brief = (generic || SingleReadiness || state.UseActualThreat) && complete ? completionSummary : null;
         if (generic && state.Details.Count == 0 && state.ResultOrder.HasValue)
             brief = "";
+        // 只在公开附属记录确实写出后收起占位。尚在选组或等部署时保留提示。
+        if (generic && state.LoggedAttachment && Definition.Operations is [{ Type: "attachToGroup" }]
+            && rules.Logs.LastOrDefault() is { Type: "group.attached", Audience: null })
+            brief = "";
+        if (generic && addedBlast > 0)
+            brief = $"本次攻击爆炸+{addedBlast}";
+        if (generic && (addedBlast > 0 || Definition.Operations is [{ Type: "if" }])
+            && state.Details.Count > 0 && state.Details.All(line => line.StartsWith("本次攻击", StringComparison.Ordinal)))
+            brief = (brief is null ? "" : brief + "，") + string.Join("，", state.Details.Select(line => line.TrimEnd('。')));
         var description = string.IsNullOrEmpty(summary) ? $"{EffectLabel}生效。" : $"{EffectLabel}生效，{summary}。";
         // 私有结算只公开用过哪张补给，不公开其候选或效果细节。
         if (Source.CardId is { } id && Board.Zones.SelectMany(zone => zone.Cards)

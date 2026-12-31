@@ -408,6 +408,8 @@ internal sealed partial class EffectExecution
             if (state.Steps.Count > 1)
                 WaitForAppendedHooks(start, EffectRuntime.MovementContinuationId);
         }
+        else if (!rules.IsPaused && FigureDamage.Audience(Board, figure.Id) is null)
+            completionSummary = GroupDisplay.InSentence(rules.Room, Board, figure) + "未移动";
     }
 
     internal bool HasRequiredMovementCandidate() => state.Steps.FirstOrDefault()?.Operation.Type switch

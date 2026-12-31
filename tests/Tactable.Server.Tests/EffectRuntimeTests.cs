@@ -9280,6 +9280,7 @@ public sealed partial class EffectRuntimeTests
         Assert.DoesNotContain(restored.Log.SelectMany(l => l.Changes ?? []), c => c.Kind == "actionTurn");
         var moved = await player.Apply(Choose(restored, "cell:2:1"), token);
         Assert.Equal((2, 1), (Position(moved).X, Position(moved).Y));
+        Assert.Contains(moved.Log, line => line.Movement?.FigureId == attacker && line.Summary?.EndsWith("花1移动点") == true);
         var finished = await player.Apply(Choose(moved, "attack"), token);
         for (var step = 0; finished.Action.Choice is { } choice && step < 8; step++)
             finished = await player.Apply(Choose(finished, choice.Options!.Last().Id), token);

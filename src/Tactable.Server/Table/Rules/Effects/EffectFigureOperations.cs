@@ -20,6 +20,11 @@ internal sealed partial class EffectExecution
                     changes, movement, ConditionLogName),
             _ => null
         };
+        if (Step.Operation.Type == "recover" && summary is null && changes is null)
+            summary = name + (ArgText("resource") switch
+            {
+                "damage" => "伤害未变", "strain" => "疲劳未变", _ => "疲劳和伤害未变"
+            });
         rules.Log(type, $"{EffectLabel}，{name}{detail}", StoryVisibility.Intersect(Audience, FigureDamage.Audience(Board, figure.Id)),
             movement, changes: changes, summary: summary, resultOrder: ResultOrder(summary));
     }

@@ -158,7 +158,11 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         var board = rules.Board;
         var end = MovementFootprint.Of(board.Figures.Single(item => item.Id == figure.Id)).Cell;
         var audience = StoryVisibility.CanSeeFigure(board, figure.Id, null) ? null : figure.Owner;
-        rules.Log(HandlerId, $"移动 {GroupDisplay.InSentence(rules.Room, board, figure)}{report?.RouteText() ?? LogLocation.To(rules.Room, board, end.X, end.Y)}{report?.CostText()}", audience, report);
+        var name = GroupDisplay.InSentence(rules.Room, board, figure);
+        // 有的插入移动按格数走，不花移动点。
+        var summary = report is null ? null : CountSpaces ? BattleReport.Move(name, report) : BattleReport.Walk(name, report);
+        rules.Log(HandlerId, $"移动 {name}{report?.RouteText() ?? LogLocation.To(rules.Room, board, end.X, end.Y)}{report?.CostText()}",
+            audience, report, summary: summary);
         if (MovementPointsOnly)
             return;
         if (UsesActionWindow)
