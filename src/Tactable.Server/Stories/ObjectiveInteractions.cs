@@ -92,19 +92,4 @@ internal sealed partial class StoryEngine
             .SelectMany(r => Alternatives(r.When)).Any(c => PublicChange(c)
                 && !Matches(c, null, includeSignals: false) && after.Matches(c, null, includeSignals: false));
     }
-
-    internal ObjectiveShortfall? CountShortfall(StoryCondition? condition)
-    {
-        if (condition is not { Type: "figure", State: "inside", RegionId: { } id, Op: "lte",
-                Number: { } limit, Selector.Seat: { } side }
-            || condition.Selector != new FigureSelector(null, null, null, side, null, null)
-            || Regions.FirstOrDefault(r => r.Id == id) is not { } region
-            || FigureStateMatcher(condition) is not { } inside)
-            return null;
-        // 沿用任务自己的占区判定，大体型跨多格仍只算一枚。绝不报出隐藏单位数。
-        var figures = board.Figures.Where(f => SelectsFigure(condition.Selector, f) && inside(f)).ToArray();
-        return figures.Length > limit && figures.All(f => StoryVisibility.CanSeeFigure(board, f.Id, null))
-            ? new("count", figures.Length - limit, figures.Length, limit, id, region.NameZh ?? region.Name, side)
-            : null;
-    }
 }
