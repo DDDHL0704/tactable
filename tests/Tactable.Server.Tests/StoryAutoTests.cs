@@ -512,6 +512,9 @@ public sealed class StoryAutoTests
             Assert.Equal("campaign.reward", rewardChoice.Kind);
             Assert.Contains(rewardChoice.Options!, option => option.Id == "defer");
             var other = await officer.View(view => view.Seq == seq, token);
+            Assert.NotNull(rewardChoice.GrantId);
+            Assert.Contains(ended.Story!.Result!.RewardPreview!.CardGrants!, grant => grant.Id == rewardChoice.GrantId);
+            Assert.Null(other.Action.Choice?.GrantId);
             foreach (var rewards in new[] { ended.Story!.Result!.RewardPreview!, other.Story!.Result!.RewardPreview! })
             {
                 Assert.Contains(rewards.ResourceGrants!, g => g.Amount == 2 && g.Label == "任务奖励");
@@ -531,6 +534,7 @@ public sealed class StoryAutoTests
         var rejoined = await player.Connect(roomId, "步兵", token);
         Assert.Equal(seq, rejoined.Seq);
         Assert.Equal(rewardChoice.Id, rejoined.Action.Choice!.Id);
+        Assert.Equal(rewardChoice.GrantId, rejoined.Action.Choice.GrantId);
         Assert.Equal(rewardChoice.Options, rejoined.Action.Choice.Options);
         var deferred = await player.Apply(new
         {

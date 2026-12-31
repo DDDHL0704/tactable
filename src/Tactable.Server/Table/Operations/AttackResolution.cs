@@ -100,13 +100,15 @@ internal sealed partial class BoardActions
                     continue;
                 foreach (var face in AttackDieFaces(index, includeCurrent: false))
                     yield return new($"face:{index}:{face.Id}:{card.Id}",
-                        $"{label}，横置「{ContentName.Display(source.Name, source.NameZh)}」改为{face.Label}") { DieIndex = index };
+                        $"{label}，横置「{ContentName.Display(source.Name, source.NameZh)}」改为{face.Label}")
+                        { DieIndex = index, DieId = die.DieId, Face = face.Face };
             }
         }
         if (ActionEngine.Unit(room, owner).CanReplaceRerollDie != true)
             yield break;
         foreach (var other in room.Package.Dice.Where(d => d.Pool == die.Pool && d.Id != die.DieId))
-            yield return new($"{original.Id}:{other.Id}", $"{label}，换成{ContentName.Display(other.Name, other.NameZh)}重掷") { DieIndex = index };
+            yield return new($"{original.Id}:{other.Id}", $"{label}，换成{ContentName.Display(other.Name, other.NameZh)}重掷")
+                { DieIndex = index, DieId = other.Id };
     }
 
     private (int Index, string? Replacement, int? Face) RerollSelection(string option)
@@ -294,10 +296,26 @@ internal sealed partial class BoardActions
                 return new ChoiceOptionView(ability.Id, $"花 {ability.Cost} 点：{label}")
                 {
                     SurgeCost = ability.Cost,
+                    SurgeLabel = label,
+                    SurgeOnly = effectId is null ? SoleSurgeBenefit(ability.Effects) : null,
                     Preview = next?.SummaryZh,
                     Source = source is null ? null : ChoiceSource.Of(rules, source, seat)
                 };
             }), new(Pass, "结束花电")], SurgeChoice);
+    }
+
+    // 只有这两种收益才可用当前骰卡判断是否白花。脚本效果或附带其他收益的不能这样推断。
+    internal static string? SoleSurgeBenefit(SurgeEffects effects)
+    {
+        if ((effects with { Accuracy = 0, Pierce = 0 }) != new SurgeEffects())
+            return null;
+        return (effects.Accuracy, effects.Pierce) switch
+        {
+            (> 0, 0) => "accuracy",
+            (0, > 0) => "pierce",
+            (> 0, > 0) => "accuracyPierce",
+            _ => null
+        };
     }
 
     private string SurgeLabel(AttackState state, int index, bool publicOnly)

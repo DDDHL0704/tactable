@@ -140,7 +140,13 @@ public sealed record ActivationView(string GroupId, string Seat, string? FigureI
 public sealed record PendingDefeatView(string FigureId);
 public sealed record StatusDeploymentView(string[] DeployableGroupIds, string[] ReinforceableGroupIds);
 public sealed record RegionShortfall(string Id, string Label, int Cost, int Missing);
-public sealed record InteractionRegionView(string Id, string Label, Cell[] Cells);
+public sealed record InteractionRegionView(string Id, string Label, Cell[] Cells)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MovementPointCost { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ActionLabel { get; init; }
+}
 public sealed record ActionOptionView(
     string Id, string Type, string Label, bool Enabled, string? Reason = null,
     string[]? TargetIds = null, int[][]? CellOptions = null)
@@ -201,6 +207,8 @@ public sealed record ChoiceView(int OptionCount,
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Purpose { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? GrantId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ChoiceAttack? Attack { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? MovingTokenId { get; init; }
@@ -248,7 +256,13 @@ public sealed record ChoiceOptionView(string Id, string Label)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DieId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Face { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? SurgeCost { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SurgeLabel { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SurgeOnly { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? MaxDamage { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

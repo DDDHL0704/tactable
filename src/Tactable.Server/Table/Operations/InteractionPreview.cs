@@ -12,7 +12,8 @@ internal sealed record InteractionPreview(long ViewOrder, bool CanSubmit, string
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Undecided = null);
 internal sealed record InteractionOptionPreview(string Label, string? Result,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CheckPreview? Check,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OptionId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OptionId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ActionLabel = null);
 internal sealed record CheckPreview(string Attribute, PreviewDie[] Dice, int? AutomaticSuccesses, int Required,
     int PriorRetained, CheckModifier[] Modifiers, bool Keeps, CheckOdds? Odds);
 internal sealed record CheckModifier(int Amount, string? Source);
@@ -125,7 +126,9 @@ internal sealed partial class BoardActions
                 _ => null
             };
             var optionId = undecided is null && choices.Length > 1 ? choices[previews.Count].Id : null;
-            previews.Add(new(InteractionChoiceLabel(candidate), result, check, optionId));
+            var actionLabel = check is not null && candidate.Rule.ActionLabel is { } name
+                ? InteractionChoiceLabel(candidate with { Label = name }) : null;
+            previews.Add(new(InteractionChoiceLabel(candidate), result, check, optionId, actionLabel));
         }
         return new(order, true, null, previews.ToArray(), notes.ToArray(), undecided);
     }

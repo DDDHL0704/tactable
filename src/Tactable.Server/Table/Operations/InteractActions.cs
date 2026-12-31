@@ -273,6 +273,7 @@ internal sealed partial class BoardActions
         {
             Region = candidate.Region,
             TokenId = token?.Id,
+            Target = candidate.Target.Kind == "door" ? candidate.Target : null,
             Cell = candidate.Target.Kind switch
             {
                 "token" when token is not null => new(token.X, token.Y),
@@ -310,7 +311,9 @@ internal sealed partial class BoardActions
                 return false;
             }).ToArray();
         var areas = candidates.Select(candidate => candidate.Region).OfType<InteractionRegionView>()
-            .DistinctBy(region => region.Id).ToArray();
+            .GroupBy(region => region.Id)
+            .Select(group => group.Count() == 1 ? group.First() : group.First() with { MovementPointCost = null, ActionLabel = null })
+            .ToArray();
         regions = areas.Length > 0 ? areas : null;
         var targets = candidates.GroupBy(candidate => candidate.Target.Id).ToArray();
         // 只有一种互动时提交就直接结算，先把要做什么、花多少告诉玩家。多种互动会弹待选，不在这里写。
@@ -444,7 +447,10 @@ internal sealed partial class BoardActions
             var view = new InteractionRegionView(region.Id, region.NameZh ?? region.Name, cells);
             var options = MissionOptions(geometry, actor, target, new(target.Id, InteractionTargetKind.Region, cells),
                 region.Id, InteractWithRegion, $"互动：{view.Label}", strict, asHero: asHero);
-            return options?.Select(option => option with { Region = view }) ?? [];
+            return options?.Select(option => option with
+            {
+                Region = view with { MovementPointCost = option.Rule.MovementPointCost, ActionLabel = option.Rule.ActionLabel }
+            }) ?? [];
         }
 
         if (target.Kind == "door")
@@ -587,7 +593,8 @@ internal sealed partial class BoardActions
             // 只列当前应付的费用。首次免费也在开始互动时记次，检定失败后再试就要付费。
             var movementCost = free ? 0 : definition.MovementPointCost;
             var action = definition.KeepDoorClosed ? InteractWithClosedDoor : result;
-            var actionLabel = definition.Label ?? (definition.KeepDoorClosed ? closedDoorLabel! : label);
+            var baseLabel = definition.Label ?? (definition.KeepDoorClosed ? closedDoorLabel! : label);
+            var actionLabel = baseLabel;
             // 费用不是一个行动时写进名字。有些内容自己已经写了，不重复写。
             if (movementCost is { } cost && !actionLabel.Contains("移动点", StringComparison.Ordinal))
                 actionLabel += cost == 0 ? "（不花行动）" : $"（{cost} 移动点）";
@@ -595,7 +602,7 @@ internal sealed partial class BoardActions
                 MissionInteractionId: definition.Id, MovementPointCost: movementCost,
                 ActorInTargetRegion: definition.ActorRegionId is { } regionId
                     && MissionInteractions.ActorOccupiesRegion(room, board, actor, regionId),
-                OncePerActivation: once || free);
+                OncePerActivation: once || free, ActionLabel: baseLabel);
             if (definition.Check is not { } check)
             {
                 if (normallyAllowed || asHero)
