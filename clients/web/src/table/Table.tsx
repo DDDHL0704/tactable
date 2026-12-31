@@ -4135,7 +4135,7 @@ function RestKey({ view, n, plain, onRest }: { view: TableView; n: number; plain
   const [armed, setArmed] = useState(false);
   const lose = unspent(view);
   const go = () => (armed ? onRest() : setArmed(true));
-  const ask = n > 1 ? `${n} 枚都不动？` : "剩下这枚也不动？";
+  const ask = n > 1 ? `${n} 枚都不动？` : "剩下的不动？";
   if (plain)
     return (
       <button className={armed ? "danger hud-end" : "hud-end"} onClick={go}>

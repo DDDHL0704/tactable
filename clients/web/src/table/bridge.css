@@ -623,6 +623,11 @@
   .desk-key.sure .desk-glyph {
     display: none;
   }
+  .desk-fin > .desk-key.sure {
+    grid-template-columns: 1fr;
+    gap: 1px;
+    text-align: center;
+  }
   .desk-key.ready:not(:disabled, [aria-disabled]) {
     --key-face: linear-gradient(#ffd48b, #f3a63b 60%, #d98a1d);
     animation: desk-beat 1.4s infinite;
@@ -1918,9 +1923,16 @@
       grid-template-columns: 1fr;
       gap: 1px;
     }
-    .desk-fin > .desk-key:is(.next, .stay) b {
+    .desk-fin > .desk-key:is(.next, .stay) b,
+    .desk-fin > .stay ~ * b {
       font-size: 12px;
       white-space: nowrap;
+    }
+    /* 键只有四个字宽，问的那句分两行。 */
+    .desk-fin > .desk-key.sure b {
+      font-size: 13px;
+      white-space: normal;
+      text-wrap: balance;
     }
     .desk-body.pick {
       height: 158px;
