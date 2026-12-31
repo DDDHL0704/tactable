@@ -1927,6 +1927,7 @@
     .desk-fin > .stay ~ * b {
       font-size: 12px;
       white-space: nowrap;
+      word-spacing: -2px;
     }
     /* 键只有四个字宽，问的那句分两行。 */
     .desk-fin > .desk-key.sure b {
