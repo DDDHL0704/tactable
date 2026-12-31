@@ -402,6 +402,9 @@ internal sealed partial class EffectExecution
             MoveAlongPath(figure, [.. reachable[destination].Path], push: false, immediatePoints: points);
             if (state.Steps.Count > 1)
                 WaitForAppendedHooks(start, EffectRuntime.MovementContinuationId);
+            else
+                // 即使能力到此结束，也要先走完即时移动，外层续走才能判断落点是否空出。
+                rules.PrioritizeAppendedHooks(start);
         }
         else if (!rules.IsPaused && FigureDamage.Audience(Board, figure.Id) is null)
             completionSummary = GroupDisplay.InSentence(rules.Room, Board, figure) + "未移动";

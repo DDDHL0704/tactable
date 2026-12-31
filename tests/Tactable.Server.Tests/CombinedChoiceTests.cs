@@ -190,6 +190,59 @@ public sealed partial class EffectRuntimeTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task OrderedMoveWaitsForImmediateMoveToClearTheLanding(bool combined)
+    {
+        await using var app = new TactableApp();
+        var response = ImmediateStepResponse();
+        var room = await MovementCardRoom(app, response);
+        var hit = OnArrival("hit", "cell:12:6",
+            """{"type":"damage","target":{"kind":"context","selector":"movement.figure"},"amount":1}""");
+        room = room with
+        {
+            Board = room.Board with { Story = new("practice", "supplies", 1) },
+            Package = room.Package with { Effects = [response, hit] }
+        };
+        var board = room.Board;
+        board.Map = new("practice", "演练场", 16, 9,
+            Enumerable.Range(0, 9).Select(y => y == 6 ? "~~~~~~~~~~~~~~~~" : "................").ToArray(), [], null);
+        board.Figures[0] = board.Figures[0] with { X = 11, Y = 7 };
+        board.Story!.HeroGroups.Add("squad");
+        var lead = NoticeFigure("lead", "orders", "p1", Unit, 10, 5);
+        var walker = NoticeFigure("walker", "moving", "p1", Unit, 10, 4);
+        board.Groups.Add(new("orders", "p1", Unit, "指挥", false, [lead.Id]));
+        board.Groups.Add(new("moving", "p1", Unit, "前哨", false, [walker.Id]));
+        board.Figures.Add(lead);
+        board.Figures.Add(walker);
+        board.Activation = new(lead.GroupId, lead.Owner, lead.Id, 1, []);
+        var batch = new RuleBatch("order");
+        var rules = new RuleBatchContext(room, board, "p1", null, new RuleHooks(), batch);
+        rules.InsertAction(new(walker.Id, "move", 3, null));
+        rules.Drain();
+        rules.Resolve("cell:12:6");
+        rules.Drain();
+        Assert.Equal((11, 5), (board.Figures[^1].X, board.Figures[^1].Y));
+
+        // 即时移动经过外层的终点，双方应先后在该格受伤。
+        var dest = Assert.Single(batch.Choice!.View("p2").Combined!.Options, o => o.Cell == new Cell(13, 5));
+        rules = new(room, board, "p2", null, new RuleHooks(), batch);
+        if (combined)
+            rules.ResolveCombined(dest.Id);
+        else
+        {
+            rules.Resolve("pay");
+            rules.Resolve(dest.Id);
+        }
+        rules.Drain();
+        Assert.Null(batch.Choice);
+        var actor = board.Figures[0];
+        Assert.Equal((13, 5, 1, 1), (actor.X, actor.Y, actor.Damage, actor.Strain));
+        var moved = board.Figures[^1];
+        Assert.Equal((12, 6, 1), (moved.X, moved.Y, moved.Damage));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task ImmediatePointsPauseForRescueOnTheInjuredStepAndResumeOnce(bool combined)
     {
         await using var app = new TactableApp();
