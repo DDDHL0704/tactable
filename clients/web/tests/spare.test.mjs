@@ -20,7 +20,7 @@ after(() => vite.close());
 const load = (path) => vite.ssrLoadModule(path);
 const { missionPackage: pkg, missionView } = await load("/src/table/missionFixture.ts");
 const { EndAsk, leftBehind, onStep, untouched } = await load("/src/table/Spare.tsx");
-const { ThreatCost, ThreatValue } = await load("/src/table/Threat.tsx");
+const { ThreatValue } = await load("/src/table/Threat.tsx");
 const { UnitBasics } = await load("/src/table/HeroVitals.tsx");
 
 const text = (component, props) =>
@@ -70,10 +70,6 @@ test("威胁写每轮涨多少，不涨也写明，服务器没给就只写现�
   assert.equal(text(ThreatValue, { value: 5, level, gain: 0 }), "威胁 5 ，本轮不涨");
   assert.equal(text(ThreatValue, { value: 3, level }), "威胁 3");
   assert.match(renderToStaticMarkup(createElement(ThreatValue, { value: 3, level })), /title="用来部署和增援（威胁等级 2）"/);
-  assert.match(renderToStaticMarkup(createElement(ThreatCost, { cost: 2 })), /<svg.*<\/svg>2<\/i>$/);
-  assert.equal(text(ThreatCost, { cost: null }), "—");
-  // 0 是免费，不能写成没有。
-  assert.equal(text(ThreatCost, { cost: 0 }), "0");
 });
 
 test("部署卡上有速度和攻击骰", () => {

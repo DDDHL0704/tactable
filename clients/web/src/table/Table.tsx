@@ -119,7 +119,7 @@ import { EndAsk, leftBehind, SpareNote, untouched, useSpare, WinAsk, type Spare 
 import { spotAt, spread, strikesFrom, walkSpots, type Strike, type WalkSpot } from "./strikes";
 import { farCells, HitOrStepAsk, StrainAsk, strainRoom, type HitOrStep, type StrainStep } from "./strainWalk";
 import { WhyAsk, whyMarks, whyText, worthSaying, type Why } from "./targetWhy";
-import { ThreatCost, ThreatValue } from "./Threat";
+import { costTitle, ThreatCost, ThreatValue } from "./Threat";
 import { UndoAsk, undoTalk } from "./UndoAsk";
 import { CutBar, STALE_UNDO, UndoButton, useUndoCut } from "./undoCut";
 import { WhyButton } from "./WhyButton";
@@ -3625,9 +3625,8 @@ function StatusHud({
 }
 
 /**
- * 状态阶段指挥官方的部署和增援（#106）：候选组来自服务器的 statusDeployment；剧本部署窗口（#181）里来自
- * available 的 status.deploy，允许增援的窗口另有 status.reinforce（#461）（候选没按默认落点筛过，多半要点地图）。服务器已经按减费后的费用和默认落点
- * 筛过（#183），列出来的就是“自动摆放”付得起、放得下的，按钮上的数字只是基础费用。选中一组后：自动摆放
+ * 状态阶段和剧本部署窗口里指挥官方的部署、增援：候选和价钱都来自服务器的 statusDeployment，已经按减费后的
+ * 费用和落点筛过，列出来的就是付得起、放得下的，按钮上写真要付的价。选中一组后：自动摆放
  * （只提交组 ID，落点由服务器在所有启用的部署区里选）、指定另一个启用的部署区，或者在地图上点落点；
  * 后两种由服务器校验落点，放不下时把它的错误原样显示。
  */
@@ -3646,27 +3645,20 @@ function StatusDeploy({
 }) {
   const [pick, setPick] = useState<{ kind: "deploy" | "reinforce"; groupId: string } | null>(null);
   const windowDeploy = option(view, "status.deploy");
-  const sd = windowDeploy
-    ? { deployableGroupIds: windowDeploy.targetIds ?? [], reinforceableGroupIds: option(view, "status.reinforce")?.targetIds ?? [] }
-    : view.statusDeployment;
   if (view.you !== "p1" || view.story?.result) return null;
-  const open = sd && (windowDeploy || inStatusPhase(view)) ? sd : null;
   const effects = deployRowEffects(view);
-  if (!open && !effects.length) return null;
   const threat = view.trackers.find((t) => t.id === "threat")?.value ?? 0;
   // 没有候选的一栏不显示，两栏都空、也没有同伴部署效果就整行不显示。
-  // 剧本部署窗口（#1104）的栏名用服务器给的 label。窗口另定了基础费用时带 baseCost（#1114），每组都按它，不按卡上印的费用；
-  // 0 是免费，不能当没有，所以只看字段在不在。
-  const windowReinforce = option(view, "status.reinforce");
-  const lists = open
-    ? [
-        { kind: "deploy" as const, title: windowDeploy?.label ?? "部署", price: windowDeploy?.baseCost ?? null, ids: open.deployableGroupIds },
-        { kind: "reinforce" as const, title: windowReinforce?.label ?? "增援", price: windowReinforce?.baseCost ?? null, ids: open.reinforceableGroupIds },
-      ].filter((l) => l.ids.length > 0)
-    : [];
+  // 剧本部署窗口（#1104）的栏名用服务器给的 label。
+  const lists = [
+    { kind: "deploy" as const, title: windowDeploy?.label ?? "部署" },
+    { kind: "reinforce" as const, title: option(view, "status.reinforce")?.label ?? "增援" },
+  ]
+    .map((l) => ({ ...l, items: view.statusDeployment?.candidates.filter((c) => c.kind === l.kind) ?? [] }))
+    .filter((l) => l.items.length > 0);
   if (!lists.length && !effects.length) return null;
   // 选中的组不在候选里了（威胁花掉了、撤销了），就当没选。
-  const picked = pick && lists.some((l) => l.kind === pick.kind && l.ids.includes(pick.groupId)) ? pick : null;
+  const picked = pick && lists.some((l) => l.items.some((c) => c.kind === pick.kind && c.groupId === pick.groupId)) ? pick : null;
   const chosen = picked ? view.groups.find((g) => g.id === picked.groupId) : undefined;
   const send = (extra: Record<string, unknown>) =>
     picked && void run({ type: picked.kind === "deploy" ? "status.deploy" : "status.reinforce", groupId: picked.groupId, ...extra }).then((ok) => ok && setPick(null));
@@ -3678,23 +3670,20 @@ function StatusDeploy({
             {l.title}
             <small>{l.kind === "deploy" ? "整组" : "补 1 枚"}</small>
           </b>
-          {l.ids.map((id) => {
-            const g = view.groups.find((x) => x.id === id);
+          {l.items.map((c) => {
+            const g = view.groups.find((x) => x.id === c.groupId);
             if (!g) return null;
-            const unit = units.get(g.unitDefId);
-            // 按钮上是基础费用。战役效果可能减费（#158），实际扣多少以服务器为准；要选怎么减的会停在待选区。
-            const cost = l.price ?? (l.kind === "deploy" ? (unit?.cost ?? 0) : (unit?.reinforceCost ?? null));
-            const on = picked?.kind === l.kind && picked.groupId === id;
+            const on = picked?.kind === c.kind && picked.groupId === c.groupId;
             return (
               <button
-                key={id}
+                key={c.groupId}
                 className={on ? "on" : undefined}
                 aria-pressed={on}
-                title={cost === null ? undefined : cost > threat ? `基础费用 ${cost}，减费后付得起` : `基础费用 ${cost}，剩 ${threat - cost}`}
-                onClick={() => setPick(on ? null : { kind: l.kind, groupId: id })}
+                title={costTitle(c, threat)}
+                onClick={() => setPick(on ? null : { kind: c.kind, groupId: c.groupId })}
               >
-                {groupName(g, unit)}
-                <ThreatCost cost={cost} />
+                {groupName(g, units.get(g.unitDefId))}
+                <ThreatCost of={c} />
               </button>
             );
           })}
@@ -4172,9 +4161,9 @@ function Notices({ view }: { view: TableView }) {
   );
 }
 
-/** 点一下变成确认问句，再点一次才执行；过几秒没点，或者桌面变了，就复原。 */
+/** 点一下变成确认问句，再点一次才执行；点了别处，或者桌面变了，就复原。 */
 function ArmButton({ label, confirm, seq, onConfirm }: { label: string; confirm: string; seq: number; onConfirm: () => void }) {
-  const { armed, press } = useArm(seq, 4000);
+  const { armed, press } = useArm(seq);
   return (
     <button className={armed ? "hud-end danger" : "hud-end"} onClick={() => press("go", onConfirm)}>
       {armed ? confirm : label}
@@ -5643,7 +5632,7 @@ function Inspector(p: {
   const used = group ? usedOf(group) : 0;
   const setUsed = (activated: boolean) =>
     group && p.askReason(`${groupName(group, unit)}${activated ? "用掉" : "恢复"}一个激活标记`, { type: "group.setActivated", groupId: group.id, activated });
-  const { armed, press } = useArm(view.seq, 4000);
+  const { armed, press } = useArm(view.seq);
   // 有耐力的是英雄：疲劳从 0 累积到耐力（术语照 ia 术语表），另能登记负伤、退出任务（剧本条件读这两个标记）。
   const endurance = maxStrain(figure, unit);
   const hero = campaignHero(view, figure, unit);
