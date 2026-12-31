@@ -15,8 +15,10 @@ export function actorOf(step: LogBatch, { view, units }: Pick<Lookup, "view" | "
   const rolled = (theirs.find((r) => step.lines.some((l) => l.rollId === r.id)) ?? theirs.find((r) => r.seq >= first && r.seq <= last))?.attackerFigureId;
   const id = walked ?? rolled;
   if (id) return view.figures.find((f) => f.id === id);
+  // 看原文，不看短句：短句开头常是挨打的那个。
+  const text = step.from[0].text;
   // 单枚的单位战报里不写编号，旧战报还写；一个名字是另一个的开头时认长的那个。
-  const said = (f: Figure) => Math.max(0, ...[sayFigure(f, units, view), figureName(f, units)].filter((n) => step.summary[0].startsWith(n) && !/\d/.test(step.summary[0].charAt(n.length))).map((n) => n.length));
+  const said = (f: Figure) => Math.max(0, ...[sayFigure(f, units, view), figureName(f, units)].filter((n) => text.startsWith(n) && !/\d/.test(text.charAt(n.length))).map((n) => n.length));
   return view.figures.filter((f) => f.owner === step.seat && said(f)).sort((a, b) => said(b) - said(a))[0];
 }
 

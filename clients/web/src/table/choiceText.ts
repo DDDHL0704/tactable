@@ -1,6 +1,6 @@
 // 待选和选目标的按钮上写什么、画哪张牌。
 
-import type { AttackTarget, CardDef, UnitDef } from "../api/types";
+import type { AttackTarget, CardDef, MapDef, UnitDef } from "../api/types";
 import type { ChoiceOption } from "./choiceDice";
 
 /**
@@ -14,10 +14,10 @@ export function optionFace(id: string, cards: CardDef[], units: Map<string, Unit
 
 /**
  * 带估算的选项拆成两截：前面是花费，后面是得到什么。触屏第一下只摆出估算（armed），前面那截换成“再点确认”。
- * 两截分开画，前面那截宽度固定，换字时按钮不变宽，第二下还点在原处。
+ * 两截分开画，前面那截宽度固定，换字时按钮不变宽，第二下还点在原处。旧待选没分开给，从文字里拆。
  */
-export function optionParts(label: string, armed: boolean): [lead: string, gain: string] {
-  const [, lead = "", gain = label] = /^(花 \d+ 点：)([\s\S]+)$/.exec(label) ?? [];
+export function optionParts(o: Pick<ChoiceOption, "label" | "surgeCost" | "surgeLabel">, armed: boolean): [lead: string, gain: string] {
+  const [lead = "", gain = o.label] = o.surgeLabel ? [`花 ${o.surgeCost} 点：`, o.surgeLabel] : (/^(花 \d+ 点：)([\s\S]+)$/.exec(o.label)?.slice(1) ?? []);
   return [armed ? "再点确认" : lead, gain];
 }
 
@@ -57,3 +57,27 @@ export function placed<T extends { label: string; at: { x: number; y: number } |
 /** 花电的预览只留结果。掷出几点、抵掉几点、还剩几点，过程面板同一行已经写着。没打完的旧局里还写作“涌动”。 */
 export const surgeResult = (preview: string): string =>
   preview.split("。").filter((s) => s && !/^(?:涌动|电) \d+，抵消 /.test(s)).join("。").replace(/^命中，/, "");
+
+/** 区域互动的一项：几点移动没写进名字的补上，0 点写明不花。服务器没给费用的照原文，不当成免费。 */
+export function regionLabel(o: Pick<ChoiceOption, "label" | "region">): string {
+  const { actionLabel: name, movementPointCost: cost } = o.region ?? {};
+  if (!name || cost == null || /\d+ ?点?移动|不花/.test(o.label)) return o.label;
+  const rest = o.label.startsWith(name) ? o.label.slice(name.length) : "";
+  return `${name}（${cost > 0 ? `${cost} 移动点` : "不花移动点"}）${rest}`;
+}
+
+const TILE = "tile:";
+type Region = { id: string; cells: [number, number][] };
+/**
+ * 待选项对应的地图板块格子，不是板块就是空的。
+ * #1018 的选项编号就是地图 tileCells 的键；#1019 写成 "tile:编号"，编号先按剧本区域找（服务器同名时只用剧本的），再找 tileCells。
+ */
+export function tileCellsOf(optionId: string, map: MapDef, regions: Region[]): [number, number][] {
+  const id = optionId.startsWith(TILE) ? optionId.slice(TILE.length) : optionId;
+  return (id !== optionId && regions.find((r) => r.id === id)?.cells) || (map.tileCells?.[id] ?? []);
+}
+/** 底图板块的按钮只写板块名，不带行列；剧本自己起了名字的区域不算，照服务器写的。 */
+export function tileName(optionId: string, map: MapDef, regions: Region[]): string | null {
+  const id = optionId.startsWith(TILE) ? optionId.slice(TILE.length) : optionId;
+  return map.tileCells?.[id] && !(id !== optionId && regions.some((r) => r.id === id)) ? id : null;
+}

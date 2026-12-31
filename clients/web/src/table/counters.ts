@@ -4,6 +4,7 @@
 import type { DieFace, Roll, RollDie } from "../api/types";
 import { needOf, pierceOf } from "./battle";
 import { unquoted } from "./attackPlan";
+import type { ChoiceOption } from "./choiceDice";
 
 /** die 是从第几颗骰出来的，加成、电买来的是 null。gone 是抵掉了，spent 是花掉的电、被穿透的格挡。 */
 export type Counter = { kind: "surge" | "damage" | "block" | "evade" | "dodge"; die: number | null; state: "on" | "gone" | "spent" };
@@ -61,13 +62,22 @@ export function counters(r: Roll, faceOf: (d: RollDie) => DieFace | undefined, s
 }
 
 /**
- * 花电的这一项现在用不用得上：距离已经够了还加距离，没有格挡可穿还买穿透，都是白花。
- * 只认得出这两种；一项里带着别的好处，或者认不出写的什么，都当用得上。
+ * 花电的这一项为什么是白花：距离够了还加距离，没有格挡可穿还买穿透。用得上，或者还带着别的好处，就是 null。
+ * 旧待选没写只有这两样好处，从文字里认，认不出写的什么都当用得上。
  */
-export function idleSurge(label: string, r: Roll): boolean {
+export function idleSurge(o: Pick<ChoiceOption, "label" | "surgeLabel" | "surgeOnly">, r: Roll): string | null {
+  const only = o.surgeLabel ? o.surgeOnly : onlyOf(o.label);
   const need = needOf(r);
   const enough = need === null || (r.steps?.accuracy.total ?? r.tally?.accuracy ?? 0) >= need;
   const bare = Math.max(0, r.steps?.damage.block ?? r.tally?.block ?? 0) <= pierceOf(r);
-  const parts = unquoted(label).replace(/^花 \d+ 点：/, "").replace(/（第 \d+ 项）$/, "").split(/[，、]/).map((x) => x.trim());
-  return parts.every((x) => (/^\+\d+ ?距离$/.test(x) && enough) || (/^穿透 ?\d+$/.test(x) && bare));
+  const far = need === null ? "不需要距离" : "距离已够";
+  if (only === "accuracy") return enough ? far : null;
+  if (only === "pierce") return bare ? "没有格挡可穿" : null;
+  return only === "accuracyPierce" && enough && bare ? `${far}，也没有格挡可穿` : null;
+}
+
+function onlyOf(label: string): ChoiceOption["surgeOnly"] {
+  const parts = unquoted(label).replace(/^花 \d+ 点：/, "").replace(/（第 \d+ 项）$/, "").split(/[，、]/).map((x) => (/^\+\d+ ?距离$/.test(x.trim()) ? "accuracy" : /^穿透 ?\d+$/.test(x.trim()) ? "pierce" : null));
+  if (parts.includes(null)) return null;
+  return new Set(parts).size > 1 ? "accuracyPierce" : parts[0];
 }

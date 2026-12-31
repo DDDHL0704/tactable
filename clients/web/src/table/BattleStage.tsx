@@ -293,7 +293,7 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
         }
         keys={
           <>
-            {rerolling && rerollKeys(ask.others, pick.ways).map((o) => (
+            {rerolling && rerollKeys(ask.others, pick.ways, pkg.dice).map((o) => (
               <Key key={o.id} tone={o.way ? "go" : undefined} disabled={sending} onClick={() => onResolve(o.id)}>
                 {o.text}
               </Key>
@@ -307,9 +307,9 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
                       不用了
                     </Key>
                   ) : (
-                    <Key key={o.id} tone="power" idle={idleSurge(o.label, r)} note={o.preview && surgeResult(o.preview)} disabled={sending} onClick={() => onResolve(o.id)}>
+                    <Key key={o.id} tone="power" idle={idleSurge(o, r)} note={o.preview && surgeResult(o.preview)} disabled={sending} onClick={() => onResolve(o.id)}>
                       {cost === 0 ? <em>免费</em> : <Bolts n={cost} />}
-                      {unquoted(optionParts(o.label, false)[1])}
+                      {unquoted(optionParts(o, false)[1])}
                     </Key>
                   );
                 })}
@@ -339,7 +339,7 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
       </div>
 
       <div className="duel-rows battle">
-        {step > 0 && ask.reroll.size > 0 && <RerollRow ask={ask} options={ask.others} ways={pick.ways} hints={hints} sending={sending} onResolve={onResolve} />}
+        {step > 0 && ask.reroll.size > 0 && <RerollRow ask={ask} options={ask.others} ways={pick.ways} dice={pkg.dice} hints={hints} sending={sending} onResolve={onResolve} />}
         <StageRow name="命中" shown={step >= 1} value={step >= 1 && hit.hit !== null && (hit.hit ? "命中" : "未命中")} tone={hit.hit === false ? "bad" : "good"}>
           {step >= 1 && hit.text}
           {step >= 1 && hit.why && <p className="duel-why">{hit.why}</p>}
@@ -429,7 +429,7 @@ function SurgeButtons({ choice, left, sending, onResolve }: { choice: ChoiceView
           <button key={o.id} type="button" className={cost === null ? "pass" : undefined} disabled={sending} onClick={() => onResolve(o.id)}>
             <span>
               {cost === 0 ? <em>免费</em> : cost !== null && <Cost n={cost} />}
-              {cost === null ? surgeEnd(o.label, left) : unquoted(optionParts(o.label, false)[1])}
+              {cost === null ? surgeEnd(o.label, left) : unquoted(optionParts(o, false)[1])}
             </span>
             {o.preview && <small>{surgeResult(o.preview)}</small>}
           </button>

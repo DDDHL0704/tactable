@@ -1,13 +1,14 @@
 // 待选说的是哪颗骰、选来做什么。服务器给了字段就照字段；旧存档里停着的待选没有这些字段，才从文字里认。
 
 import type { ChoiceView, DieDef, Roll, RollDie } from "../api/types";
+import { faceText } from "./DicePanel";
 import { zhName } from "./labels";
 
 export type ChoiceOption = NonNullable<ChoiceView["options"]>[number];
 type Choice = Pick<ChoiceView, "kind" | "prompt" | "purpose" | "options">;
 
-/** reroll 是挑哪颗、怎么重掷，askReroll 是先问要不要重掷。 */
-export type DiceUse = "reroll" | "askReroll" | "setFace" | "defense";
+/** reroll 是挑哪颗、怎么重掷，askReroll 是先问要不要重掷。removeDie、replaceFrom、replaceTo 是掷骰前移走一颗、换掉哪颗、换成什么。 */
+export type DiceUse = "askReroll" | NonNullable<ChoiceView["purpose"]>;
 
 const NTH = /^(?:重掷)?第 (\d+) 颗[，骰]/;
 
@@ -37,9 +38,9 @@ export function dieIndexOf(c: Choice, o: ChoiceOption): number | null {
 export const choiceRoll = (c: Pick<ChoiceView, "rollId">, rolls: Roll[]): Roll | undefined =>
   c.rollId ? rolls.find((r) => r.id === c.rollId) : [...rolls].reverse().find((r) => r.kind === "attack" && !r.applied);
 
-/** 设置骰面的第二步，选项就是骰子的一面，编号是第几面，从 0 数。 */
+/** 设置骰面的第二步，选项就是骰子的一面。旧待选没写第几面，编号就是，从 0 数。 */
 export function optionDie(c: Choice, o: ChoiceOption, dice: DieDef[]): RollDie | undefined {
-  const face = Number(o.id);
+  const face = o.face ?? Number(o.id);
   const old = o.dieId == null && o.dieIndex == null ? /^(.+) 第 (\d+) 面（/.exec(o.label) : null;
   const def =
     o.dieId != null
@@ -68,10 +69,15 @@ export function rerollWays(c: ChoiceView | null | undefined, r: Roll): Map<numbe
 }
 
 /**
- * 同一颗骰的几种重掷法，去掉各项开头一样的“第几颗，什么骰”。开头对不上就写全句。
- * 骰子已经选中，直接改骰面的只写改成什么结果，不写是第几面。
+ * 同一颗骰的几种重掷法。骰子已经选中，不写是第几颗；直接改骰面的只写改成什么结果，不写是第几面。
+ * 旧待选没写换成哪种骰、改成哪一面，从文字里拆：去掉各项开头一样的“第几颗，什么骰”，开头对不上就写全句。
  */
-function wayText(o: ChoiceOption, ways: ChoiceOption[]): string {
+function wayText(o: ChoiceOption, ways: ChoiceOption[], dice: DieDef[]): string {
+  const def = dice.find((d) => d.id === o.dieId);
+  // 横置的是哪张牌没有单独的字段，牌名还从文字里取，取不到就只写结果。
+  if (def && o.face != null) return `${/横置「[^」]+」/.exec(o.label)?.[0] ?? ""}改成 ${faceText(def.faces[o.face])}`;
+  if (def) return `换成${zhName(def)}重掷`;
+  if (ways.some((w) => w.dieId != null)) return "直接重掷";
   const plain = ways.find((w) => ways.every((x) => x === w || x.label.startsWith(`${w.label}，`)));
   if (!plain) return o.label;
   if (o === plain) return "直接重掷";
@@ -79,7 +85,7 @@ function wayText(o: ChoiceOption, ways: ChoiceOption[]): string {
 }
 
 /** 摆出来的几种重掷法。骰子上有两面一样时改成哪一面都是同一个结果，只摆一项。 */
-export function wayList(ways: ChoiceOption[]): { id: string; text: string }[] {
-  const list = ways.map((o) => ({ id: o.id, text: wayText(o, ways) }));
+export function wayList(ways: ChoiceOption[], dice: DieDef[]): { id: string; text: string }[] {
+  const list = ways.map((o) => ({ id: o.id, text: wayText(o, ways, dice) }));
   return list.filter((x, i) => list.findIndex((y) => y.text === x.text) === i);
 }
