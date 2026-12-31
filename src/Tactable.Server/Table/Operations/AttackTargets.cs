@@ -310,12 +310,12 @@ internal sealed partial class BoardActions
             return new(target, string.Empty, [], "徒手攻击只能指定敌对棋子");
         sight = CurrentAttackSight(geometry, attacker, attack, target, weapon, sight, suppressAbilities);
         var candidate = AssessGeometry(geometry, attacker, attack, target, weapon, sight, ignoreRange, suppressAbilities);
-        if (!suppressAbilities && previewSight && EffectRuntime.HasAttackTargeting(room))
+        if (!suppressAbilities && previewSight && EffectRuntime.HasTargetPreview(room, board, RuleTiming.AttackTargeting))
         {
             candidate = PreviewAttackReach(geometry, attacker, attack, candidate, weapon, sight);
             candidate = PreviewAttackSight(geometry, attacker, attack, candidate, weapon, sight);
         }
-        return !suppressAbilities && candidate.Positions.Length > 0 && EffectRuntime.HasPassiveAttackTargets(room)
+        return !suppressAbilities && candidate.Positions.Length > 0 && EffectRuntime.HasTargetPreview(room, board, RuleTiming.AttackTargetCheck)
             && EffectRuntime.HasPassiveAttackTargetRule(room, board, geometry, attacker, seat, attack.Type,
                 candidate, weapon, "blockAttackTarget", attackSourceEffectId)
             ? candidate with { Positions = [], Reason = "攻击者的效果禁止选择该目标" }
@@ -344,7 +344,7 @@ internal sealed partial class BoardActions
         if (!suppressAbilities)
             sight = EffectRuntime.ObserverSight(room, board, geometry, attacker, sight,
                 target.Kind == "figure" ? board.Figures.Find(f => f.Id == target.Id) : null);
-        return !suppressAbilities && EffectRuntime.HasPassiveAttackTargets(room)
+        return !suppressAbilities && EffectRuntime.HasTargetPreview(room, board, RuleTiming.AttackTargetCheck)
             ? EffectRuntime.ApplyPassiveAttackSight(room, board, geometry, attacker, seat, attack.Type,
                 new(target, string.Empty, [], null), weapon, sight, attackSourceEffectId)
             : sight;
@@ -368,6 +368,15 @@ internal sealed partial class BoardActions
             if (!FigureRules.CanBeAttackTarget(board, figure, attacker.Owner))
                 return new(target, GroupDisplay.InSentence(room, board, figure), [], "任务未允许攻击中立棋子");
 
+            // 一格最多沿各轴走一步。底座间隔已经超过延伸距离时，免去逐格寻路和视线计算。
+            // 可选的延伸能力仍会在 PreviewAttackReach 中按增加后的距离重查。
+            if (!ranged && !ignoreRange && (attacker.X - (figure.X + figure.W - 1) > reach
+                || figure.X - (attacker.X + attacker.W - 1) > reach
+                || attacker.Y - (figure.Y + figure.H - 1) > reach
+                || figure.Y - (attacker.Y + attacker.H - 1) > reach))
+                return new(target, GroupDisplay.InSentence(room, board, figure), [],
+                    reach == 1 ? Targeting.NotAdjacent : Targeting.BeyondReach);
+
             var cells = AttackCells(figure).ToArray();
             // 只对指定区域内的占格免查视线。距离和阵营仍按原目标判定。
             var visibleRegion = ranged && sight.FigureSightRegionId is { } regionId
@@ -390,7 +399,7 @@ internal sealed partial class BoardActions
                 .Select(item => new AttackPosition(target, item.cell, item.assessment.Distance!.Value)).ToArray();
             var figureLabel = GroupDisplay.InSentence(room, board, figure);
             if (positions.Length < cells.Length && ranged && IsHostileAttackTarget(attacker, figure)
-                && !suppressAbilities && EffectRuntime.HasPassiveAttackTargets(room)
+                && !suppressAbilities && EffectRuntime.HasTargetPreview(room, board, RuleTiming.AttackTargetCheck)
                 && EffectRuntime.HasPassiveAttackTargetRule(room, board, geometry, attacker, seat, attack.Type,
                     new(target, figureLabel, [], null), weapon, "attackTargetAdjacentToVisibleSpace", attackSourceEffectId))
             {
@@ -432,7 +441,7 @@ internal sealed partial class BoardActions
                     [new(target.Id, endpoint)], ranged || ignoreRange, reach, sight,
                     ignoreTargetOccupants: true).Single();
                 var indirect = ranged && !suppressAbilities && assessment is { Reason: Targeting.OutOfSight, Distance: not null }
-                    && EffectRuntime.HasPassiveAttackTargets(room)
+                    && EffectRuntime.HasTargetPreview(room, board, RuleTiming.AttackTargetCheck)
                     && EffectRuntime.HasPassiveAttackTargetRule(room, board, geometry, attacker, seat, attack.Type,
                         new(target, label, [], null), weapon, "attackTargetAdjacentToVisibleSpace", attackSourceEffectId)
                     && HasVisibleEmptyNeighbor(map, MeasureTarget.ForFigure(attacker.Id), sight,
@@ -488,7 +497,7 @@ internal sealed partial class BoardActions
         AttackTarget target, AttackWeapon? weapon, bool suppressAbilities = false)
     {
         var reach = attack.Reach ?? 1;
-        return attack.Type == "melee" && !suppressAbilities && EffectRuntime.HasPassiveAttackReach(room)
+        return attack.Type == "melee" && !suppressAbilities && EffectRuntime.HasTargetPreview(room, board, RuleTiming.AttackTargetCheck, "extendAttackReach")
             ? EffectRuntime.PassiveAttackReach(room, board, geometry, attacker, seat, target, weapon, reach, attackSourceEffectId)
             : reach;
     }
