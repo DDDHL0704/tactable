@@ -77,7 +77,26 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
         return package;
     }
 
-    public List<RoomState> LoadActive() => LoadRooms(null);
+    public List<RoomState> LoadActive()
+    {
+        var rooms = LoadRooms(null);
+        var ids = rooms.Where(r => r.MissionId is not null && r.CampaignTaskStatus == RoomState.ActiveTask)
+            .Select(r => r.CampaignId!).ToArray();
+        if (ids.Length == 0)
+            return rooms;
+
+        // 一次查本批活动房的轻量索引。只修内存，随正常存房落盘，不推进步骤或存档版本。
+        using var connection = database.Open();
+        var stories = CampaignStore.ReadIndex(connection, activeIds: ids).ToDictionary(item => item.Id);
+        for (var i = 0; i < rooms.Count; i++)
+        {
+            var room = rooms[i];
+            if (room.CampaignId is { } id && stories.GetValueOrDefault(id) is { Players: { } players } story
+                && story.ActiveRoomId == room.RoomId)
+                rooms[i] = room.WithOwners(players);
+        }
+        return rooms;
+    }
 
     public RoomState? LoadSettled(string id) => LoadRooms(id).SingleOrDefault();
 

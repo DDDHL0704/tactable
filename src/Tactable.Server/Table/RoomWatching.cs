@@ -9,14 +9,42 @@ internal sealed record WatchingInfo(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Index = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Total = null)
 {
-    public bool Valid() => Kind is (null or "attack" or "check" or "move" or "story" or "round")
+    public bool Valid() => Kind is (null or "attack" or "check" or "move" or "story" or "briefing" or "round")
         && (BatchId is null || BatchId.Length <= 64 && !string.IsNullOrWhiteSpace(BatchId))
         && Index is not <= 0 && Total is not <= 0 && !(Index > Total);
 
-    // 批次按接收席当前战报的可见范围判断，重连时也重新判断。
-    public WatchingInfo ForSeat(RoomState room, string seat) =>
-        BatchId is not null && !room.Log.Any(line => line.BatchId == BatchId && StoryVisibility.Allows(line.Audience, seat))
-            ? new(Kind) : this;
+    // 不可见和未在播放同义，连演出种类也不公布。
+    public WatchingInfo ForSeat(RoomState room, string seat)
+    {
+        if (Kind == "briefing")
+            return BatchId is null && room.Board.Story is not null ? new("briefing") : new(null);
+        if (BatchId is null)
+            return Kind == "story" ? new(null) : this;
+
+        var batch = room.Log.Where(line => line.BatchId == BatchId && !line.Undone).ToArray();
+        if (!batch.Any(line => StoryVisibility.Allows(line.Audience, seat)))
+            return new(null);
+
+        // 同一批可能既有公开摘要也有私密明细。没有单项编号时，混合批次不报这一类进度。
+        if (Kind == "story")
+        {
+            if (room.Board.Story is not { } story)
+                return new(null);
+            var script = room.Package.Scenarios.Single(s => s.Id == room.ScenarioId).Script!;
+            var steps = batch.Select(line => line.Seq).ToHashSet();
+            var events = story.Events.Where(e => steps.Contains(e.Seq)).ToArray();
+            if (events.Length == 0 || events.Any(e =>
+                script.Events.FirstOrDefault(item => item.Id == e.Id) is not { } definition
+                || !StoryVisibility.CanSeeEvent(definition, e.Actions, "p1")
+                || !StoryVisibility.CanSeeEvent(definition, e.Actions, "p2")))
+                return new(null);
+        }
+        else if (batch.Any(line => !StoryVisibility.Allows(line.Audience, seat)
+            || line.Movement is { } move && !StoryVisibility.CanSeeFigure(room.Board, move.FigureId, seat)
+            || line.RollId is { } id && !room.Board.Rolls.Any(r => r.Id == id && StoryVisibility.CanSeeRoll(room.Board, r, seat))))
+            return new(null);
+        return this;
+    }
 }
 
 internal sealed partial class RoomService
@@ -37,6 +65,8 @@ internal sealed partial class RoomService
         if (!TryGetClient(connectionId, out var room, out var client) || room.SeatOf(client.PlayerId) is not { } seat
             || info?.Valid() == false)
             return false;
+        // 私密进度不进缓存。已经空闲时不额外发一条清空，避免暴露开始时间。
+        info = info?.ForSeat(room, seat == "p1" ? "p2" : "p1");
         if (info?.Kind is null)
             ClearWatching(room, seat, connectionId);
         else
@@ -45,7 +75,7 @@ internal sealed partial class RoomService
                 watching[(room.RoomId, seat)] = slot = new();
             slot.Sender = connectionId;
             slot.Latest = info;
-            ForwardWatching(room, seat, slot);
+            ForwardWatching(room, seat, slot, info);
         }
         return true;
     });
@@ -64,11 +94,11 @@ internal sealed partial class RoomService
     private void SendCurrentWatching(RoomState room, string? seat, RoomPush push)
     {
         if (seat is not null && watching.TryGetValue((room.RoomId, seat == "p1" ? "p2" : "p1"), out var other)
-            && other.Latest.Kind is not null)
-            push.Send(room.RoomId, seat, "WatchingChanged", other.Latest.ForSeat(room, seat));
+            && other.Latest.ForSeat(room, seat) is { Kind: not null } message)
+            push.Send(room.RoomId, seat, "WatchingChanged", message);
     }
 
-    private void ForwardWatching(RoomState room, string seat, WatchingSlot slot)
+    private void ForwardWatching(RoomState room, string seat, WatchingSlot slot, WatchingInfo? visible = null)
     {
         if (slot.Scheduled)
             return;
@@ -83,10 +113,10 @@ internal sealed partial class RoomService
         }
 
         var other = seat == "p1" ? "p2" : "p1";
-        var message = slot.Latest.ForSeat(room, other);
+        var message = visible ?? slot.Latest.ForSeat(room, other);
         slot.Sent.Enqueue(now);
         foreach (var receiver in clients.Values)
-            if (receiver.RoomId == room.RoomId && receiver.PlayerId == room.Seats[other].PlayerId)
+            if (receiver.RoomId == room.RoomId && room.SeatOf(receiver.PlayerId) == other)
                 receiver.Push.Send(room.RoomId, other, "WatchingChanged", message);
     }
 

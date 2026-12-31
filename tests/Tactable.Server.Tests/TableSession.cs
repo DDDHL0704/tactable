@@ -57,7 +57,7 @@ internal sealed class TableSession : IAsyncDisposable
             var room = application.Services.GetRequiredService<RoomStore>().LoadActive().Single(r => r.RoomId == pending.RoomId);
             var other = room.Seats[request.Requester == "p1" ? "p2" : "p1"];
             await using var respondent = new TableSession(application, other.PlayerId!.Value.ToString());
-            await respondent.Connect(room.RoomId, other.Nickname!, token);
+            await respondent.Connect(room.RoomId, other.Nickname ?? other.Label, token);
             result = await respondent.Do(new { type = "undo.answer", undoRequestId = request.RequestId, accept = true }, token);
             Assert.True(result.Ok, result.Error);
         }

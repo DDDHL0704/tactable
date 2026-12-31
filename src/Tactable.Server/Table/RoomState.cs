@@ -8,7 +8,12 @@ using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
 
-internal sealed record SeatState(string Label, Guid? PlayerId = null, string? Nickname = null);
+internal sealed record SeatState(string Label, Guid? PlayerId = null, string? Nickname = null)
+{
+    // 战役席主可暂时旁观。重连按存档重新入座，不保存这次离座。
+    [JsonIgnore]
+    public bool Spectating { get; init; }
+}
 internal sealed record ZoneState(string Id, string? Owner, string Kind, string Name, string Visibility, List<CardView> Cards)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -168,7 +173,21 @@ internal sealed record RoomState(
         UndoResult = UndoRequest is { } request ? new(request.RequestId, status) : null
     };
 
-    public string? SeatOf(Guid player) => Seats.FirstOrDefault(entry => entry.Value.PlayerId == player).Key;
+    public string? SeatOf(Guid player) =>
+        Seats.FirstOrDefault(entry => entry.Value.PlayerId == player && !entry.Value.Spectating).Key;
+
+    // 旧活动房可能只记了进过房的人。按存档认席主，不能把旧昵称转给另一个人。
+    public RoomState WithOwners(Dictionary<string, Guid> players)
+    {
+        var seats = new Dictionary<string, SeatState>(Seats);
+        foreach (var (seat, state) in Seats)
+        {
+            Guid? owner = players.TryGetValue(seat, out var id) ? id : null;
+            if (state.PlayerId != owner)
+                seats[seat] = new(state.Label, owner);
+        }
+        return this with { Seats = seats };
+    }
 
     public TableView View(Guid player, HashSet<Guid> connected,
         Func<StatusDeploymentOrder, bool>? canCompleteDeployment = null)
@@ -316,7 +335,7 @@ internal sealed record RoomState(
         };
 
         DoorObjects.Initialize(board, scenario.Doors ?? []);
-        return new(NewId(), code, request.Name.Trim(), request.Mode, package, scenario.Id, DateTimeOffset.UtcNow,
+        var room = new RoomState(NewId(), code, request.Name.Trim(), request.Mode, package, scenario.Id, DateTimeOffset.UtcNow,
             new()
             {
                 ["p1"] = new(story is null ? campaign ? "指挥官" : "红方" : ContentName.Display(story.Book.Sides.P1.Name, story.Book.Sides.P1.NameZh)),
@@ -328,6 +347,7 @@ internal sealed record RoomState(
             MissionId = story is null ? null : request.MissionId,
             CampaignTaskStatus = request.CampaignId is null ? null : ActiveTask
         };
+        return story is null ? room : room.WithOwners(story.Players);
     }
 
     // 选任务和撤销都从同一份桌面快照恢复场景，避免地图已换、规则来源仍指向旧任务。

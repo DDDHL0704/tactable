@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Microsoft.AspNetCore.SignalR.Client;
 using Tactable.Server.Table;
@@ -25,7 +26,7 @@ public sealed class WatchingTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task OnlyOpponentReceivesProgressAndPrivateBatchesLoseAllNumbers(bool freeSetup)
+    public async Task OnlyOpponentReceivesProgressAndPrivateBatchesClearIt(bool freeSetup)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -47,9 +48,11 @@ public sealed class WatchingTests
         var batchId = before.Log.Last().BatchId;
         Assert.NotNull(batchId);
         await spectator.InvokeAsync("Watching", new { kind = "move" }, token);
+        await red.Invoke<object?>("Watching", [new { kind = "round" }], token);
+        Assert.Equal("round", (await messages.ReadAsync(token)).GetProperty("kind").GetString());
         await red.Invoke<object?>("Watching", [new { kind = "attack", batchId, index = 2, total = 3 }], token);
         var message = await messages.ReadAsync(token);
-        Assert.Equal("attack", message.GetProperty("kind").GetString());
+        Assert.Equal(freeSetup ? "attack" : null, message.GetProperty("kind").GetString());
         if (freeSetup)
         {
             Assert.Equal(batchId, message.GetProperty("batchId").GetString());
@@ -62,11 +65,17 @@ public sealed class WatchingTests
         await using var again = TableClient.ConnectTo(app);
         var replay = Listen(again);
         var after = await Connect(again, room, id, token);
-        Assert.Equal(message.GetRawText(), (await replay.ReadAsync(token)).GetRawText());
+        if (freeSetup)
+            Assert.Equal(message.GetRawText(), (await replay.ReadAsync(token)).GetRawText());
         Assert.Equal(freeSetup, after.Log.Any(line => line.BatchId == batchId));
         await red.Invoke<object?>("Watching", [null!], token);
-        Assert.Equal(JsonValueKind.Null, (await messages.ReadAsync(token)).GetProperty("kind").ValueKind);
+        if (freeSetup)
+        {
+            Assert.Equal(JsonValueKind.Null, (await messages.ReadAsync(token)).GetProperty("kind").ValueKind);
+            Assert.Equal(JsonValueKind.Null, (await replay.ReadAsync(token)).GetProperty("kind").ValueKind);
+        }
         await red.Invoke<object?>("Ping", [0, 0], token);
+        Assert.Equal(JsonValueKind.Undefined, (await replay.ReadAsync(token)).ValueKind);
         Assert.Equal(JsonValueKind.Undefined, (await watching.ReadAsync(token)).ValueKind);
 
         await using var reopened = new TableSession(app, red.PlayerId);
@@ -74,6 +83,59 @@ public sealed class WatchingTests
         Assert.Equal(before.Seq, current.Seq);
         Assert.Equal(before.Log.Select(line => line.Text), current.Log.Select(line => line.Text));
         Assert.Equal(before.UndoTarget?.Id, current.UndoTarget?.Id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StoryRequiresAPublicEventEvenWithAPublicSummary(bool mixed)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var events = new JsonArray(JsonNode.Parse("""
+            {"id":"news","name":"播报","when":{"type":"round","timing":"end"},"story":{"text":"开始巡查"}}
+            """));
+        if (mixed)
+            events.Add(JsonNode.Parse("""
+                {"id":"orders","name":"内部指示","audience":"p1","when":{"type":"round","timing":"end"},"story":{"text":"守住入口"}}
+                """));
+        package["scenarios"]![0]!["script"]!["events"] = events;
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        var heroId = Guid.NewGuid().ToString();
+        var room = await StoryEngineTests.Start(http, heroId, token);
+        await using var hero = TableClient.ConnectTo(app);
+        var messages = Listen(hero);
+        await Connect(hero, room, heroId, token);
+        await using var officer = new TableSession(app);
+        await officer.Join(room, "守卫", "p1", token);
+        await officer.Apply(new { type = "round.end" }, token);
+        var view = await officer.Apply(new { type = "round.statusDone" }, token);
+        var batchId = view.Log.Last(line => line.Seq == view.Seq).BatchId;
+        Assert.NotNull(batchId);
+        Assert.Equal(mixed ? 2 : 1, view.Story!.Events.Length);
+
+        await officer.Invoke<object?>("Watching", [new { kind = "briefing" }], token);
+        Assert.Equal("briefing", (await messages.ReadAsync(token)).GetProperty("kind").GetString());
+        await officer.Invoke<object?>("Watching", [new { kind = "story" }], token);
+        Assert.Equal(JsonValueKind.Null, (await messages.ReadAsync(token)).GetProperty("kind").ValueKind);
+        await officer.Invoke<object?>("Watching", [new { kind = "story", batchId, index = 1, total = 1 }], token);
+        if (!mixed)
+            Assert.Equal("story", (await messages.ReadAsync(token)).GetProperty("kind").GetString());
+
+        await using var again = TableClient.ConnectTo(app);
+        var replay = Listen(again);
+        var restored = await Connect(again, room, heroId, token);
+        Assert.Contains(restored.Log, line => line.BatchId == batchId);
+        Assert.Equal("news", Assert.Single(restored.Story!.Events).Id);
+        if (!mixed)
+            Assert.Equal(batchId, (await replay.ReadAsync(token)).GetProperty("batchId").GetString());
+        await officer.Invoke<object?>("Ping", [0, 0], token);
+        Assert.Equal(JsonValueKind.Undefined, (await messages.ReadAsync(token)).ValueKind);
+        Assert.Equal(JsonValueKind.Undefined, (await replay.ReadAsync(token)).ValueKind);
     }
 
     [Fact]
@@ -93,9 +155,9 @@ public sealed class WatchingTests
             await using (var old = new TableSession(app, id))
             {
                 await old.Join(room, "红方", "p1", token);
-                await old.Invoke<object?>("Watching", [new { kind = "story" }], token);
+                await old.Invoke<object?>("Watching", [new { kind = "round" }], token);
                 Assert.True((await blue.InvokeAsync<TableResult>("TakeSeat", "p2", token)).Ok);
-                Assert.Equal("story", (await messages.ReadAsync(token)).GetProperty("kind").GetString());
+                Assert.Equal("round", (await messages.ReadAsync(token)).GetProperty("kind").GetString());
                 await fresh.Connect(room, "红方", token);
                 Assert.Equal(JsonValueKind.Null, (await messages.ReadAsync(token)).GetProperty("kind").ValueKind);
                 await fresh.Invoke<object?>("Watching", [new { kind = "move" }], token);
