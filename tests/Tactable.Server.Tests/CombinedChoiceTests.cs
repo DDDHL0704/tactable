@@ -119,6 +119,13 @@ public sealed partial class EffectRuntimeTests
         Assert.Equal(2, board.Activation.ActionsLeft);
     }
 
+    private static EffectDef ImmediateStepResponse() =>
+        Effect("dodge-step", "card", "p2-card-01", RuleTiming.FigureEnterSpace,
+            """{"type":"extraMovement","target":{"kind":"self"},"points":3,"immediateOutsideActivation":true}""")
+            with { Cost = new() { Strain = 1, Exhaust = true, Optional = true },
+                Conditions = new("compare") { Ref = "movement.figure.owner", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement("p1") } };
+
     [Theory]
     [InlineData("move")]
     [InlineData("resume")]
@@ -128,12 +135,7 @@ public sealed partial class EffectRuntimeTests
     public async Task CombinedMovementResponsePreservesCostAndNeverMovesTheActiveFigure(string mode)
     {
         await using var app = new TactableApp();
-        var response = Effect("dodge-step", "card", "p2-card-01", RuleTiming.FigureEnterSpace,
-            """{"type":"extraMovement","target":{"kind":"self"},"points":3,"immediateOutsideActivation":true}""")
-            with { Cost = new() { Strain = 1, Exhaust = true, Optional = true },
-                Conditions = new("compare") { Ref = "movement.figure.owner", Operator = "eq",
-                    Value = JsonSerializer.SerializeToElement("p1") } };
-        var room = await MovementCardRoom(app, response);
+        var room = await MovementCardRoom(app, ImmediateStepResponse());
         var board = room.Board;
         var walker = NoticeFigure("walker", "moving", "p1", Unit, 3, 1);
         board.Groups.Add(new("moving", "p1", Unit, "前哨", false, [walker.Id]));
@@ -184,6 +186,82 @@ public sealed partial class EffectRuntimeTests
         type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId, combined = true,
         seq = view.Seq, requestId = Guid.NewGuid().ToString()
     };
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ImmediatePointsPauseForRescueOnTheInjuredStepAndResumeOnce(bool combined)
+    {
+        await using var app = new TactableApp();
+        var response = ImmediateStepResponse();
+        var room = await MovementCardRoom(app, response);
+        var hit = OnArrival("hit", "cell:13:6",
+            """{"type":"damage","target":{"kind":"context","selector":"movement.figure"},"amount":1}""");
+        var rescue = new EffectDef("aid", 1, new("card", "kit"), "replacement", [RuleTiming.FigureBeforeWound],
+            [JsonSerializer.Deserialize<EffectOp>(
+                """{"type":"replaceDefeat","operations":[{"type":"recover","resource":"damage","amount":3}]}""",
+                Database.Json)!])
+        {
+            Visibility = "all", Cost = new() { Optional = true, Exhaust = true },
+            Conditions = new("hasTargets") { Target = new("context") { Selector = "defeat.figure",
+                ObjectKind = "hero", Range = 4, Relation = "ally", ExcludeRef = "source.figure" } }
+        };
+        room = room with
+        {
+            Board = room.Board with { Story = new("practice", "supplies", 1) },
+            Package = room.Package with
+            {
+                Cards = [.. room.Package.Cards, new("kit", "急救", "gear", null, null, null, null)],
+                Effects = [response, hit, rescue],
+                Units = room.Package.Units.Select(u => u.Id == Enemy ? u with { Health = 1 } : u).ToArray()
+            }
+        };
+        var board = room.Board;
+        board.Map = new("practice", "演练场", 16, 9,
+            Enumerable.Range(0, 9).Select(y => y == 6 ? "............~~~." : "................").ToArray(), [], null);
+        board.Figures[0] = board.Figures[0] with { X = 12, Y = 5 };
+        // 经过困难格时距救援者正好四格，到了终点就超出范围。
+        board.Figures.Add(NoticeFigure("medic", "aid", "p2", Enemy, 9, 6));
+        board.Groups.Add(new("aid", "p2", Enemy, "救护", false, ["medic"]) { HeroId = "medic" });
+        board.Story!.HeroGroups.UnionWith(board.Groups.Select(g => g.Id));
+        board.Zones.Add(new("p2-hero-medic", "p2", "play", "装备区", "all",
+            [new("first-aid", "kit", true, false) { HeroId = "medic" }]));
+        var walker = NoticeFigure("walker", "moving", "p1", Unit, 10, 5);
+        board.Groups.Add(new("moving", "p1", Unit, "前哨", false, [walker.Id]));
+        board.Figures.Add(walker);
+        board.Activation = new("moving", "p1", walker.Id, 1, []);
+        board.ActionState = board.ActionState with { MovementPoints = 2 };
+        var batch = new RuleBatch("response");
+        var rules = new RuleBatchContext(room, board, "p1", null, new RuleHooks(), batch);
+        rules.StartMovement(walker, [new(new(11, 5), 1, 1), new(new(11, 6), 1, 1)], 1, 0);
+        rules.Drain();
+        var dest = Assert.Single(batch.Choice!.View("p2").Combined!.Options, o => o.Cell == new Cell(14, 7));
+        rules = new(room, board, "p2", null, new RuleHooks(), batch);
+        if (combined)
+            rules.ResolveCombined(dest.Id);
+        else
+        {
+            rules.Resolve("pay");
+            rules.Resolve(dest.Id);
+        }
+        rules.Drain();
+        Assert.NotNull(batch.Choice);
+        Assert.Equal((13, 6, 1), (board.Figures[0].X, board.Figures[0].Y, board.Figures[0].Strain));
+        Assert.Equal(1, board.ActionState.MovementPoints);
+        Assert.Equal(2, FigureConditionHooks.PendingRoute(room, batch, "p2")!.Cost);
+
+        batch = ReloadChoice(batch);
+        rules = new(room, board, "p2", null, new RuleHooks(), batch);
+        rules.Resolve("pay");
+        rules.Drain();
+        Assert.Null(batch.Choice);
+        var actor = board.Figures[0];
+        Assert.Equal((14, 7, 1, 0), (actor.X, actor.Y, actor.Strain, actor.Damage));
+        Assert.True(board.Zones[^1].Cards[0].Exhausted);
+        Assert.Contains(rules.Logs, e => e.Movement?.FigureId == actor.Id && e.Movement.Cost == 3);
+        Assert.Equal((11, 6), (board.Figures[^1].X, board.Figures[^1].Y));
+        Assert.Equal(0, board.ActionState.MovementPoints);
+    }
 
     [Theory]
     [InlineData("combined")]
