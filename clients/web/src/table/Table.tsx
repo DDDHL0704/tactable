@@ -1211,6 +1211,8 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   const metChoice = useRef<string | undefined>(undefined);
   useEffect(() => {
     const cell = aimed.current;
+    // 答完、撤掉了就忘掉：撤销后重做，问的可能还是同一个编号。
+    if (!myChoice) metChoice.current = undefined;
     if (!myChoice || early || metChoice.current === myChoice.id) return;
     metChoice.current = myChoice.id;
     aimed.current = null;
