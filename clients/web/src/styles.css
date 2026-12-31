@@ -1697,6 +1697,25 @@ select {
   font: 700 17px/1 var(--font-num);
   color: var(--text);
 }
+/* 点开看每一箱开出了什么：平时和旁边的数一个样。 */
+button.crates {
+  position: relative;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: inherit;
+}
+button.crates::after {
+  content: "";
+  position: absolute;
+  inset: -12px -6px;
+}
+button.crates:hover:not(:disabled) {
+  background: none;
+  color: var(--text);
+}
 .crates small {
   display: inline-block;
   font-size: 12px;
@@ -3771,12 +3790,17 @@ button.initiative:hover {
     opacity: 1;
   }
 }
+/* 战报里没有的一步，只有步号。 */
+.log-batch.log-step {
+  color: var(--muted);
+}
 .log-cut {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 8px 0 0;
 }
-.log-cut > .danger {
+.log-cut > button:nth-last-child(2) {
   flex: 1;
 }
 /* 一批日志：结论一句一行，展开钮跟在最后一句后面；展开后逐句列出，接在上一句后面的明细缩进。 */
@@ -7288,8 +7312,14 @@ button:disabled .deploy-cost {
 .undo-pop p {
   margin: 0;
 }
-.undo-pop .undo-changed {
+.undo-pop .undo-changed,
+.log-cut > .undo-changed {
   color: var(--danger);
+}
+.log-cut > .undo-changed {
+  flex: 1 0 100%;
+  margin: 0;
+  font-size: 13px;
 }
 /* 撤销请求：横在顶栏下面，压过战斗舞台和待选面板，对方正忙着选也看得见。 */
 .undo-ask {

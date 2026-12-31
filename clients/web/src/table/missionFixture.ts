@@ -252,12 +252,13 @@ export function undoView(you: Seat): TableView {
   return { ...v, log: [step], undoTarget: { id: "u1", seat: foe, batchId: "b1", seq: v.seq }, undoRequest: { requestId: "ask1", requester: foe, targetId: "u1", summary: step.text } };
 }
 
-/** 走了六步，哪一步都能撤到。asking 是对方已经发来请求，一次要撤四步。 */
+/** 走了六步，哪一步都能撤到，中间还夹着对方不给看的一步（只有步号）。asking 是对方已经发来请求，一次要撤四步。 */
 export function stepsView(you: Seat, asking: boolean): TableView {
   const v = { ...missionView(you), seq: 126 }, foe = otherSeat(you);
   const said = ["斥候·阿黎 开始激活", "斥候·阿黎 花 1 个行动移动，移动点增加 4", "斥候·阿黎 移动到第 5 行第 3 列，花费 3 点移动", "斥候·阿黎 移动到第 6 行第 4 列，花费 1 点移动", "斥候·阿黎 领取物资箱，获得「急救包」", "斥候·阿黎 恢复 2 点疲劳"];
-  const log = said.map((text, i) => ({ seq: v.seq - 5 + i, batchId: `s${i}`, at: `2026-12-07T19:0${i}:00+08:00`, seat: "p2" as const, text, undone: false }));
-  const undoPoints = log.map((l) => ({ id: `u${l.seq}`, seq: l.seq, seat: l.seat })).reverse();
+  const log = said.map((text, i) => ({ seq: i ? v.seq - 5 + i : v.seq - 6, batchId: `s${i}`, at: `2026-12-07T19:0${i}:00+08:00`, seat: "p2" as const, text, undone: false }));
+  const undoPoints: NonNullable<TableView["undoPoints"]> = [...log].reverse().map((l) => ({ id: `u${l.seq}`, seq: l.seq, seat: l.seat }));
+  undoPoints.splice(5, 0, { id: `u${v.seq - 5}`, seq: v.seq - 5 });
   return {
     ...v, rolls: [], log, undoPoints, undoTarget: { ...undoPoints[0], batchId: "s5" },
     ...(asking ? { undoRequest: { requestId: "ask4", requester: foe, targetId: undoPoints[3].id, summary: "撤销 4 步", steps: 4, seq: undoPoints[3].seq } } : {}),
@@ -357,8 +358,8 @@ export function goalView(you: Seat, stage: GoalStage): TableView {
       objectiveInteractions: [row], targetDistances: { ship: row.distance! },
       available: you === "p2" ? [{ id: "move", type: "move", label: "移动", enabled: true }, interact, rest, ...(stage === "near" ? [] : [walk]), { id: "end", type: "endActivation", label: "结束激活", enabled: true }] : [],
     },
-    // far 顺带看清单：领过五箱，前两箱开的时候还没有记录。
-    story: { ...v.story!, ...(stage === "far" ? { supplyCrates: { ...v.story!.supplyCrates!, total: 5 } } : {}), progress: undefined, objectives: [{ id: "leave", seat: "p2", text: "机库里的敌人不超过 2 名时，登上运输艇撤离。" }, v.story!.objectives.find((o) => o.seat === "p1")!] },
+    // 顺带看清单：far 手上五箱、只记了三箱，near 三箱都花掉了。
+    story: { ...v.story!, ...(stage === "win" ? {} : { supplyCrates: { ...v.story!.supplyCrates!, total: stage === "far" ? 5 : 0 } }), progress: undefined, objectives: [{ id: "leave", seat: "p2", text: "机库里的敌人不超过 2 名时，登上运输艇撤离。" }, v.story!.objectives.find((o) => o.seat === "p1")!] },
   };
 }
 

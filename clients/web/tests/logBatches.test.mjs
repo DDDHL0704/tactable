@@ -14,10 +14,10 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { logBatches, sentences } = await vite.ssrLoadModule("/src/table/logBatches.ts");
+const { logBatches, logRows, sentences } = await vite.ssrLoadModule("/src/table/logBatches.ts");
 
 const at = "2026-12-23T00:00:00Z";
-const batch = (...texts) => logBatches(texts.map((text, i) => ({ seq: i + 1, batchId: "b1", at, seat: "p2", text, undone: false })))[0];
+const batch = (...texts) => logBatches(texts.map((text) => ({ seq: 1, batchId: "b1", at, seat: "p2", text, undone: false })))[0];
 
 test("用武器的攻击：结论一句，受到伤害那行藏起来", () => {
   const b = batch(
@@ -123,4 +123,21 @@ test("收起时写清是谁的哪个能力：接连几句只写一次，短句�
 test("部署选完了只说部署了谁；还在选的时候说正在选", () => {
   assert.deepEqual(batch("正在选部署位置", "部署 步兵 ×2，花费 7，威胁 8 → 1").summary, ["部署 步兵 ×2，花费 7，威胁 8 → 1"]);
   assert.deepEqual(batch("正在选部署位置").summary, ["正在选部署位置"]);
+});
+
+test("逐枚摆放共用一个批次，一枚一步：分开算，撤掉最后一枚只划那一枚", () => {
+  const put = (seq, undone = false) => ({ seq, batchId: "d1", at, seat: "p1", text: `摆上第 ${seq} 枚`, undone });
+  const batches = logBatches([put(5), put(6), put(7, true)]);
+  assert.deepEqual(batches.map((b) => [b.summary[0], b.undone]), [["摆上第 5 枚", false], ["摆上第 6 枚", false], ["摆上第 7 枚", true]]);
+  assert.equal(new Set(batches.map((b) => b.key)).size, 3);
+  assert.deepEqual(logRows(batches, [{ id: "u6", seq: 6 }, { id: "u5", seq: 5 }]).map((r) => r.cut), ["u5", "u6", undefined]);
+});
+
+test("能撤的步每一步都有一行：战报里没有的只写步号，排在它该在的位置", () => {
+  const line = (seq, batchId) => ({ seq, batchId, at: `2026-12-31T00:00:${seq}Z`, seat: "p2", text: `第 ${seq} 步做的`, undone: false });
+  const points = [15, 14, 13, 12, 9, 8].map((seq) => ({ id: `u${seq}`, seq }));
+  // 13 这一步引出的剧情另算一批，钮只放在头一批上；14 本席看不到；8、9 已经滚出去了；15 之后还没有战报。
+  const rows = logRows(logBatches([line(12, "a"), line(13, "b"), line(13, "c")]), points);
+  assert.deepEqual(rows.map((r) => [r.seq, r.cut, Boolean(r.batch)]), [[8, "u8", false], [9, "u9", false], [12, "u12", true], [13, "u13", true], [13, undefined, true], [14, "u14", false], [15, "u15", false]]);
+  assert.ok(rows.every((r, i) => !i || r.at >= rows[i - 1].at));
 });

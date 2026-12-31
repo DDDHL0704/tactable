@@ -66,10 +66,12 @@ test("点物资箱看每一箱开出了什么，结算换多少只写一次", ()
   assert.match(html, /结算时每箱 <b>50<\/b> 信用点/);
 });
 
-test("升级前开的箱子没有记录：写明前几箱，数目照实", () => {
+test("升级前开的箱子没有记录：照实说，不写可能偏少的数；花光了照样能翻", () => {
   const view = missionView("p2");
   const list = (opened, count) => renderToStaticMarkup(createElement(CrateList, { opened, count, each: 50, view, pkg, units, onClose() {} }));
-  assert.match(list(view.story.supplyCrates.opened, 5), /前 2 箱/);
+  assert.match(list(view.story.supplyCrates.opened, 5), /更早开的没有记录/);
+  assert.match(list(view.story.supplyCrates.opened, 5), /还有 <b>5<\/b> 箱/);
   assert.doesNotMatch(list(view.story.supplyCrates.opened, 3), /crate-lost/);
-  assert.match(list([], 3), /前 3 箱/);
+  assert.match(list([], 3), /更早开的没有记录/);
+  assert.match(list(view.story.supplyCrates.opened, 0), /箱子都花掉了/);
 });

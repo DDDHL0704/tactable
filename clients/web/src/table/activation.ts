@@ -97,6 +97,10 @@ export function nextFigures(view: TableView): Figure[] {
 /** 正在行动的这枚刚选上、什么都没做：这时发 activation.figure 是换人，它还算没动过，不是结束它。 */
 export const swapping = (view: TableView): boolean => Boolean(view.activation?.figureId && option(view, "activation.figure")?.reselect);
 
+/** 这一下是不是免费换人：选中的还什么都没做，服务器给这一项标了 reselect。 */
+export const reselects = (view: TableView, op: Op): boolean =>
+  Boolean(view.activation?.figureId) && (op.type === "activation.start" || op.type === "activation.figure") && Boolean(option(view, op.type)?.reselect);
+
 /** 正在行动的这枚到此为止，接着轮到 next。会被当成换人时先单独结束它，下一枚等下一步再叫。 */
 export const endInto = (view: TableView, next: Figure | undefined): Op => (next && !swapping(view) ? { type: "activation.figure", figureId: next.id } : { type: "activation.end" });
 

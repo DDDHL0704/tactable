@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { canActivate, endInto, inStatusPhase, startable, swapFigures } = await vite.ssrLoadModule("/src/table/activation.ts");
+const { canActivate, endInto, inStatusPhase, reselects, startable, swapFigures } = await vite.ssrLoadModule("/src/table/activation.ts");
 const fixture = await vite.ssrLoadModule("/src/table/missionFixture.ts");
 
 const group = (extra) => ({ id: "g1", owner: "p1", unitDefId: "u-raider", label: "游击手", activated: false, activationTokens: 1, activationsUsed: 0, figureIds: ["f1"], ...extra });
@@ -44,6 +44,12 @@ test("刚选了人还没动：别的组能直接换过去；动过以后、有�
   assert.equal(startable(moved, others[0]), false);
   assert.equal(swapFigures({ ...v, action: { ...v.action, choice: { id: "c" } } }).length, 0);
   assert.equal(swapFigures({ ...v, you: "p1" }).length, 0);
+  // 免费换人要认出来：带步号、前一步没回来就先不发。动过以后换的是另一回事，要问过才换。
+  const go = { type: "activation.start", groupId: others[0].id };
+  assert.equal(reselects(v, go), true);
+  assert.equal(reselects(v, { type: "activation.figure", figureId: "x" }), false);
+  assert.equal(reselects(moved, go), false);
+  assert.equal(reselects({ ...v, activation: null }, go), false);
 });
 
 test("一枚没动就结束，不会变成换人", () => {

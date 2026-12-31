@@ -26,12 +26,15 @@ const FALLS: ReadonlySet<string> = new Set(["defeat", "wound", "token.destroy", 
 /** 这一句说的是谁倒下、什么被毁。没带变化的行从字面认。 */
 export const isFall = (text: string, l: LogEntry) => l.changes?.some((c) => FALLS.has(c.kind)) ?? /击败|摧毁|负伤/.test(text);
 
-/** 连续、同一 batchId 的日志算一批；旧日志没有 batchId，一行一批。 */
+/**
+ * 连续、同一步、同一 batchId 的日志算一批；旧日志没有 batchId，一行一批。
+ * 开局逐枚摆放共用一个 batchId，却一枚一步、能单独撤，所以步号也要一样。
+ */
 export function logBatches(log: LogEntry[], rolls: Roll[] = []): LogBatch[] {
   const out: LogEntry[][] = [];
   for (const l of log) {
     const last = out[out.length - 1];
-    if (l.batchId && last?.[0].batchId === l.batchId) last.push(l);
+    if (l.batchId && last?.[0].batchId === l.batchId && last[0].seq === l.seq) last.push(l);
     else out.push([l]);
   }
   const seen = new Map<string, number>();
@@ -39,7 +42,7 @@ export function logBatches(log: LogEntry[], rolls: Roll[] = []): LogBatch[] {
     const { summary, from, folded } = summarize(lines, rolls);
     // 同一 seq 可能有好几批（剧本动作和触发它的操作），key 带上是第几个同名批次。
     // 不用整体下标：视图只带最近 200 条，满了以后旧行从头上掉，下标跟着变，展开的批次会被收起。
-    const base = String(lines[0].batchId ?? lines[0].seq);
+    const base = `${lines[0].batchId ?? ""}:${lines[0].seq}`;
     const n = seen.get(base) ?? 0;
     seen.set(base, n + 1);
     return {
@@ -53,6 +56,29 @@ export function logBatches(log: LogEntry[], rolls: Roll[] = []): LogBatch[] {
       undone: lines.every((l) => l.undone),
     };
   });
+}
+
+/** 战报里的一行：一批日志，或者只有步号的一步。cut 是能撤到这一步的编号。 */
+export type LogRow = { seq: number; at: number; cut?: string; batch?: LogBatch };
+
+/**
+ * 战报排哪几行，“撤到这里”放在哪几行。一步可能有好几批（它引出的剧情另算一批），钮只放在最前面那批上。
+ * 能撤、战报里却没有的步（本席看不到，或者已经滚出最近 200 行）补一行，只有步号，排在它该在的位置。
+ */
+export function logRows(batches: LogBatch[], points: { id: string; seq: number }[]): LogRow[] {
+  const left = new Map(points.map((p) => [p.seq, p.id]));
+  const rows: LogRow[] = batches.map((batch) => {
+    const seq = batch.lines[0].seq;
+    const cut = batch.undone ? undefined : left.get(seq);
+    if (cut) left.delete(seq);
+    return { seq, at: batch.at, cut, batch };
+  });
+  for (const [seq, cut] of left) {
+    const next = rows.findIndex((r) => r.seq > seq);
+    const i = next < 0 ? rows.length : next;
+    rows.splice(i, 0, { seq, at: (rows[i] ?? rows[i - 1])?.at ?? 0, cut });
+  }
+  return rows;
 }
 
 /** 一行拆成句子（按句号），展开后一句一行；攻击结算这种服务器把明细接在结论后面的长行靠这个拆开。 */

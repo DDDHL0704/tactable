@@ -51,7 +51,7 @@ import { useArm, useSeatPalette } from "../campaign/StoryParts";
 import { finger } from "../ui/finger";
 import { announceCampaignVersion } from "../campaign/versionPing";
 import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, type StoryText, type Storybook } from "../campaign/story";
-import { canActivate, doorActor, faceOf, figureFace, fillable, firstFigures, hasActivations, inStatusPhase, maxHealth, maxStrain, nextFigures, noOwnActivation, perFigure, regionShort, regionStep, shortText, tokensOf, tokenUse, turnKnown, usedOf, soleInteraction, startable, swapFigures, stateTags, option, storyDeployWindow, storyDeploySeat, whoseTurn, WOUNDED, endInto, swapping } from "./activation";
+import { canActivate, doorActor, faceOf, figureFace, fillable, firstFigures, hasActivations, inStatusPhase, maxHealth, maxStrain, nextFigures, noOwnActivation, perFigure, regionShort, regionStep, shortText, tokensOf, tokenUse, turnKnown, usedOf, soleInteraction, startable, swapFigures, reselects, stateTags, option, storyDeployWindow, storyDeploySeat, whoseTurn, WOUNDED, endInto, swapping } from "./activation";
 import { awaitingMe, leadOf } from "./awaiting";
 import { SkirmishEnd } from "./SkirmishEnd";
 import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
@@ -96,7 +96,7 @@ import { FAST_KEY } from "./StageShell";
 import { describe, MapTip, type Pointed } from "./MapTip";
 import { MapView, regionLabelAt, routeOpen, type Cover, type MapCell, type MapViewProps, type Ping } from "./MapView";
 import { costText } from "./moveCost";
-import { logBatches, sentences, type LogBatch } from "./logBatches";
+import { logBatches, logRows, sentences, type LogBatch } from "./logBatches";
 import { isKind } from "./logKind";
 import { useEdgeFade } from "../ui/EdgeFade";
 import { useDismiss } from "../ui/dismiss";
@@ -488,8 +488,12 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
     setWinHeld({ seq: view.seq, go });
     return true;
   };
+  const inFlight = useRef(0);
   const run: Run = async (raw) => {
-    const op = pin(raw);
+    // 免费换人只在选中的还什么都没做时成立。前一步没回来就换，后端会按“结束前一枚”处理，剩下的行动和移动点全丢：等它回来，再带上看到的步号。
+    const free = reselects(view, raw);
+    if (free && inFlight.current > 0) return false;
+    const op = free ? { ...raw, seq: seenSeq(seen.current!, performance.now()) } : pin(raw);
     // 组里换下一枚，正在行动的这枚也就到此为止；还没动过就换的，它照旧算没动过，不用问。
     const ending = op.type === "activation.end" || (op.type === "activation.figure" && Boolean(view.activation?.figureId) && !swapping(view));
     // 问过这一句，“一个行动都没用”就不再问。
@@ -506,6 +510,7 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
     setError(null);
     // 上一次操作指着的格子也作废，要接着用的由 runAimed 在提交后再记（ZS-135）。
     aimed.current = null;
+    inFlight.current++;
     try {
       const r = await actions.do(op);
       if (!r.ok) setError(r.error ?? "操作没有成功", r.code);
@@ -514,6 +519,8 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       return false;
+    } finally {
+      inFlight.current--;
     }
   };
 
@@ -1758,10 +1765,10 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
   // 只有指挥官方有这个入口。
   const openScript = scriptFor(live) ? () => setStoryAsk({ what: "script", n: Date.now() }) : undefined;
   const farSeat = (
-    <SeatPanel side="far" purse={purse} crates={crates} view={view} pkg={pkg} units={units} seat={foe} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
+    <SeatPanel side="far" purse={purse} crates={crates} onCrates={() => setCratesShown(true)} view={view} pkg={pkg} units={units} seat={foe} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
   );
   const nearSeat = (
-    <SeatPanel side="near" planning={planning} onPlanning={setPlanning} adding={adding} onAdding={setAdding} purse={purse} crates={crates} view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} queryPlays={actions.queryCommandPlays} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
+    <SeatPanel side="near" planning={planning} onPlanning={setPlanning} adding={adding} onAdding={setAdding} purse={purse} crates={crates} onCrates={() => setCratesShown(true)} view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} queryPlays={actions.queryCommandPlays} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
   );
   const nameFigure = (id: string) => {
     const f = live.figures.find((x) => x.id === id);
@@ -4647,6 +4654,8 @@ function SeatPanel(p: {
   onAdding?: (open: boolean) => void;
   purse: Purse | null;
   crates: ReturnType<typeof cratesOwed>;
+  /** 翻看每一箱开出了什么。 */
+  onCrates: () => void;
 }) {
   const { view, pkg, seat } = p;
   const info = view.seats[seat];
@@ -4732,14 +4741,14 @@ function SeatPanel(p: {
             </span>
           )}
           {heroSide && p.crates && (
-            <span className="purse crates">
+            <button className="purse crates" onClick={p.onCrates}>
               物资箱 <b>{p.crates.count}</b>
               {p.crates.credits != null && (
                 <small>
                   任务结束 <b>+{p.crates.credits}</b>
                 </small>
               )}
-            </span>
+            </button>
           )}
           {stage && info.playerId && <span className={stage.ready.includes(seat) ? "seat-ready on" : "seat-ready"}>{stage.ready.includes(seat) ? "已准备" : "组军中"}</span>}
           {/* 有剧本的战役由服务器布置双方的组，自己加组只用来补救，收在状态条的“手动修正”里。 */}
@@ -6038,6 +6047,20 @@ function LogBatchItem({ batch: b, rolls, open, onToggle, cutting, onCut }: {
   );
 }
 
+/** 能撤、战报里却没有的一步：只写步号，是谁、做了什么都不补。 */
+function LogStep({ seq, cutting, onCut }: { seq: number; cutting: boolean; onCut?: () => void }) {
+  return (
+    <li className={["log-batch log-step", cutting ? "cutting" : "", onCut ? "cuttable" : ""].join(" ")}>
+      <span>第 {seq} 步</span>
+      {onCut && (
+        <button className="log-cut-here" onClick={onCut}>
+          撤到这里
+        </button>
+      )}
+    </li>
+  );
+}
+
 const LEFT_KEY = "tactable.left";
 /**
  * 上次离开（页面藏到后台、关掉、断线）时最后一条记录的时间，日志从它后面画一道线。记在本机，关掉再打开也认得。
@@ -6073,7 +6096,7 @@ function useLeftAt(roomId: string, newest: number, online: boolean) {
   return left;
 }
 
-type FeedItem = { key: string; at: number; end: number; mine: boolean; node: ReactNode };
+type FeedItem = { key: string; at: number; end: number; mine: boolean; node: ReactNode; /** 旧行滚出去以后补的步号，不算新来的。 */ old?: true };
 
 /**
  * 从上往下排、新的在底下的一栏，日志和聊天各用一份，各滚各的。
@@ -6098,7 +6121,7 @@ function Feed({ className, items, tail, left }: { className: string; items: Feed
     seen.current = { tail, keys: new Set(items.map((it) => it.key)) };
     if (!box || tail === before.tail) return;
     if (stick.current) box.scrollTop = box.scrollHeight;
-    else setUnread((n) => n + Math.max(items.filter((it) => !before.keys.has(it.key)).length, 1));
+    else setUnread((n) => n + Math.max(items.filter((it) => !it.old && !before.keys.has(it.key)).length, 1));
   }, [tail]);
   // 回来时翻到那道线：新的一屏放得下就还在底部，放不下就从第一条新的看起。
   const markRef = useRef<HTMLLIElement>(null);
@@ -6145,17 +6168,20 @@ function Feed({ className, items, tail, left }: { className: string; items: Feed
 /** 右栏下半：上面是对局记录，下面是聊天，分成两栏，聊天不会被一串结算冲走。only：指挥舱里两样分开放，各摆各的。 */
 function Log({ view, online, onChat, undo, only }: { view: TableView; online: boolean; onChat: (text: string) => void; undo?: (op: Op) => Promise<Result>; only?: "log" | "chat" }) {
   // 撤到任意一步（指挥官方提的）：点了先把会撤掉的几步划掉给人看，再点一次才发，对方只答一次。
-  // 看着的时候桌面又走了一步，划掉的就不是要撤的那几步了，收起来重点。
-  const points = view.you && undo && !view.undoRequest ? (view.undoPoints ?? []) : [];
-  const [cut, setCut] = useState<{ id: string; at: number } | null>(null);
+  // 看着的时候桌面又走了一步，或者服务器说对不上了：划线跟着最新的清单走，提示一句，看过再确认，不会顺手撤掉没看过的。
+  const points = (undo && view.undoPoints) || [];
+  const canCut = Boolean(view.you && undo && !view.undoRequest);
+  const [cut, setCut] = useState<{ id: string; at: number; refused?: boolean } | null>(null);
   const [cutSending, setCutSending] = useState(false);
-  const cutAt = cut?.at === view.seq ? points.findIndex((t) => t.id === cut.id) : -1;
+  const cutAt = cut && canCut ? points.findIndex((t) => t.id === cut.id) : -1;
+  // 自己这一次撤成了，推送常比回话先到，不算变化。
+  const cutStale = cut !== null && !cutSending && (cut.refused || cut.at !== view.seq);
   const cutFrom = cutAt >= 0 ? points[cutAt].seq : view.undoRequest?.seq;
   const sendCut = async () => {
     setCutSending(true);
-    await undo!({ type: "undo", undoTargetId: cut!.id, seq: view.seq });
+    const r = await undo!({ type: "undo", undoTargetId: cut!.id, seq: cut!.at });
     setCutSending(false);
-    setCut(null);
+    setCut(!r.ok && STALE_UNDO.has(r.code ?? "") ? { ...cut!, refused: true } : null);
   };
   // 日志按批次折叠：默认只看结果，点开看每一步和数值。
   const [open, setOpen] = useState<Set<string>>(() => new Set());
@@ -6166,35 +6192,18 @@ function Log({ view, online, onChat, undo, only }: { view: TableView; online: bo
       return n;
     });
   const log = useMemo<FeedItem[]>(() => {
-    // 一步可能有好几批（它引出的剧情另算一批），钮只放在最前面那批上。
-    const spots = new Map(points.map((t) => [t.seq, t.id]));
-    const spot = (b: LogBatch) => {
-      const id = b.undone ? undefined : spots.get(b.lines[0].seq);
-      spots.delete(b.lines[0].seq);
-      return id;
-    };
-    return (
-      logBatches(view.log, view.rolls)
-        // 整批都是别处说过的，收起时没有字可写。
-        .filter((b) => b.summary.length > 0)
-        .map((b) => {
-          const id = spot(b);
-          const node = (
-            <LogBatchItem
-              key={b.key}
-              batch={b}
-              rolls={view.rolls}
-              open={open.has(b.key)}
-              onToggle={() => toggle(b.key)}
-              cutting={cutFrom !== undefined && !b.undone && b.lines[0].seq >= cutFrom}
-              onCut={id && cut?.id !== id ? () => setCut({ id, at: view.seq }) : undefined}
-            />
-          );
-          return { key: b.key, at: b.at, end: Date.parse(b.lines.at(-1)!.at), mine: b.seat === view.you, node };
-        })
-        .sort((a, b) => a.at - b.at)
-    );
-  }, [view.log, view.rolls, view.you, view.undoPoints, view.undoRequest, view.seq, open, cut]);
+    // 整批都是别处说过的，收起时没有字可写。
+    const batches = logBatches(view.log, view.rolls).filter((b) => b.summary.length > 0);
+    return logRows(batches, points)
+      .map(({ seq, at, cut: id, batch: b }) => {
+        const cutting = cutFrom !== undefined && !b?.undone && seq >= cutFrom;
+        const onCut = canCut && id && cut?.id !== id ? () => setCut({ id, at: view.seq }) : undefined;
+        if (!b) return { key: `step:${seq}`, at, end: at, mine: false, old: true as const, node: <LogStep key={`step:${seq}`} seq={seq} cutting={cutting} onCut={onCut} /> };
+        const node = <LogBatchItem key={b.key} batch={b} rolls={view.rolls} open={open.has(b.key)} onToggle={() => toggle(b.key)} cutting={cutting} onCut={onCut} />;
+        return { key: b.key, at, end: Date.parse(b.lines.at(-1)!.at), mine: b.seat === view.you, node };
+      })
+      .sort((a, b) => a.at - b.at);
+  }, [view.log, view.rolls, view.you, view.undoPoints, view.undoRequest, view.seq, open, cut, cutSending]);
   const chat = useMemo<FeedItem[]>(() => {
     // key 不用下标：视图只带最近 50 条，满了以后下标整体前移。
     const nth = new Map<string, number>();
@@ -6226,11 +6235,17 @@ function Log({ view, online, onChat, undo, only }: { view: TableView; online: bo
       {only !== "chat" && (
         <div className="log-box">
           <Feed className="log" items={log} left={left} tail={[view.log.length, lastLine?.seq, lastLine?.at, lastLine?.text].join("|")} />
-          {cutAt >= 0 && (
+          {cut && canCut && (cutAt >= 0 || cutStale) && (
             <div className="log-cut">
-              <button className="danger" disabled={cutSending} onClick={() => void sendCut()}>
-                撤掉这 {cutAt + 1} 步
-              </button>
+              {cutStale && <p className="undo-changed">{cutAt >= 0 ? "桌面刚有变化，划掉的是现在会撤的几步。" : "桌面刚有变化，这一步撤不了了，重新点一步。"}</p>}
+              {cutAt >= 0 &&
+                (cutStale ? (
+                  <button onClick={() => setCut({ id: cut.id, at: view.seq })}>重新确认</button>
+                ) : (
+                  <button className="danger" disabled={cutSending} onClick={() => void sendCut()}>
+                    撤掉这 {cutAt + 1} 步
+                  </button>
+                ))}
               <button onClick={() => setCut(null)}>算了</button>
             </div>
           )}

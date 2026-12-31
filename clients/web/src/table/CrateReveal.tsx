@@ -85,10 +85,10 @@ export function CrateReveal({ crate, view, pkg, units, seatName, hold, onDone }:
   );
 }
 
-/** 点物资箱的数字：每一箱是谁开的、开出了什么，最下面是结算时换多少钱。 */
+/** 点物资箱的数字：每一箱是谁开的、开出了什么，最下面是还有几箱、结算时换多少钱。 */
 export function CrateList({ opened, count, each, view, pkg, units, onClose }: {
   opened: { heroId: string; cardId: string; used?: boolean }[];
-  /** 一共领了几箱。服务器开始记之前开的只有数，不知道是什么。 */
+  /** 手上还有几箱。比记录多，就是服务器开始记之前还开过；花掉几箱不知道，所以少了几条说不准，不写数。 */
   count: number;
   each: number | null;
   view: TableView;
@@ -104,7 +104,7 @@ export function CrateList({ opened, count, each, view, pkg, units, onClose }: {
   return (
     <div className="modal-backdrop crate-back" onClick={() => performance.now() - first > 200 && onClose()} onKeyDown={(e) => e.key === "Escape" && onClose()}>
       <section className="crate-list" role="dialog" aria-label="开过的物资箱" onClick={(e) => e.stopPropagation()}>
-        {count > opened.length && <p className="crate-lost">前 {count - opened.length} 箱开得早，没有记录</p>}
+        {count > opened.length && <p className="crate-lost">更早开的没有记录</p>}
         <ol>
           {opened.map((o, i) => {
             const card = pkg.cards.find((c) => c.id === o.cardId);
@@ -121,11 +121,15 @@ export function CrateList({ opened, count, each, view, pkg, units, onClose }: {
           })}
         </ol>
         <footer>
-          {each !== null && (
-            <span>
-              结算时每箱 <b>{each}</b> 信用点
-            </span>
-          )}
+          <span>
+            {count ? (
+              <>
+                还有 <b>{count}</b> 箱{each !== null && <>，结算时每箱 <b>{each}</b> 信用点</>}
+              </>
+            ) : (
+              "箱子都花掉了"
+            )}
+          </span>
           <button autoFocus onClick={onClose}>
             关闭
           </button>
