@@ -584,6 +584,21 @@ export type AttackSteps = {
   others: { figureId?: string | null; label: string; damage: number; reason: "blast" | "cleave" | "effect" }[];
   conditions: { figureId: string; conditionId: string; change: "gained" | "removed" }[];
 };
+/**
+ * 战报这一条带来的一项变化，对象写实例编号。amount 是实际点数，疲劳带正负号，别的都是正数。
+ * pathIndex 是走到第几步触发的，离开起点那一步是 1。来源棋子不公开时没有 sourceFigureId。
+ */
+export type LogChange = {
+  kind: "damage" | "heal" | "strain" | "condition.add" | "condition.remove" | "defeat" | "wound" | "deploy" | "reinforce" | "token.remove" | "token.destroy" | "door.open" | "door.destroy" | "interact";
+  figureId?: string;
+  tokenId?: string;
+  doorId?: string;
+  amount?: number;
+  conditionId?: string;
+  sourceFigureId?: string;
+  pathIndex?: number;
+  order?: number;
+};
 /** batchId：一次操作和它引出的剧本连锁共用（契约第 7 节），日志按它折叠成一批。旧日志没有。 */
 export type LogEntry = {
   seq: number;
@@ -599,6 +614,9 @@ export type LogEntry = {
   rollId?: string;
   /** 撤销那一行撤掉的是第几步。被撤的行看 undone。 */
   undoneSeq?: number;
+  /** 同一批里的先后，和 changes 里的 order 合在一起排；每份视图都从 1 重排。带路线、骰卡的行才有，旧记录没有。 */
+  order?: number;
+  changes?: LogChange[];
 };
 /** 移动点花费：cost 是总数，已经含困难地形和穿过敌方占格多花的。 */
 export type MovementCost = { cost: number; difficultExtra: number; enemyExtra: number };

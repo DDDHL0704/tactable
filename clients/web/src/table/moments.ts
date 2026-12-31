@@ -65,10 +65,13 @@ export function undid(v: TableView): boolean {
   return Boolean(last && isKind(last, "undo"));
 }
 
+/** 新的演法里说好了直接摆出来的桌面：重连、切回来、跳过积压的，只差一步也不演（follow.ts 记）。 */
+export const stills = new WeakSet<TableView>();
+
 /** 隔了不止一步（重连后补上来的）、换了地图或是在撤销：直接显示新的样子，还在播的动画也停下。 */
 export function jumped(prev: TableView, next: TableView): boolean {
   const steps = next.seq - prev.seq;
-  return steps < 0 || steps > 1 || prev.map.id !== next.map.id || undid(next);
+  return stills.has(next) || steps < 0 || steps > 1 || prev.map.id !== next.map.id || undid(next);
 }
 
 function lastIndexWhere<T>(list: T[], ok: (v: T) => boolean): number {
@@ -92,7 +95,7 @@ const same = (a: Base, b: { x: number | null; y: number | null; w: number; h: nu
  * 从 was 走到 now 的路。服务器给了路线就一格一格接起来，接不上的一段（没给路线、直接放置）走直线。
  * 中途停下来选过东西的移动，走完时给的是整条路，前面已经播过的那段跳过。
  */
-export function slideOf(id: string, was: Base, now: Base, movements: Movement[] = []): Slide {
+export function slideOf(id: string, was: Base, now: Base, movements: Movement[] = [], pace: Pick<Tempo, "walk" | "step"> = { walk: TRAVEL_MAX, step: STEP_MS }): Slide {
   const stops: Base[] = [was];
   let walked = 0;
   for (const m of movements) {
@@ -106,7 +109,7 @@ export function slideOf(id: string, was: Base, now: Base, movements: Movement[] 
   const trail = stops.map((p): Offset => [p.x + p.w / 2 - now.x - now.w / 2, p.y + p.h / 2 - now.y - now.h / 2]);
   // 直线那种按跨过的格数算，快一点。
   const cells = walked || Math.max(Math.abs(trail[0][0]), Math.abs(trail[0][1])) * 0.6;
-  return { id, trail, ms: Math.round(Math.min(TRAVEL_MAX, Math.max(TRAVEL_MIN, cells * STEP_MS))) };
+  return { id, trail, ms: Math.round(Math.min(pace.walk, Math.max(TRAVEL_MIN, cells * pace.step))) };
 }
 
 /** 上一段还没走完又挪了：从现在看到的位置（offset，相对上一段的终点）接着走，不跳一下。 */
@@ -125,14 +128,18 @@ export function along(trail: Offset[], k: number): Offset {
   return [a[0] + (b[0] - a[0]) * (t - i), a[1] + (b[1] - a[1]) * (t - i)];
 }
 
+/** 新的演法（play.ts）的快慢：最远走多久、每格多久、骰子几毫秒后落定（没掷就是 0）。 */
+export type Tempo = { walk: number; step: number; after: number };
+
 /** 这一步的变化；没有变化，或者 jumped（见上）时返回 null。 */
-export function diffMoments(prev: TableView, next: TableView, at: number): Moments | null {
+export function diffMoments(prev: TableView, next: TableView, at: number, tempo?: Tempo): Moments | null {
   if (jumped(prev, next)) return null;
   const before = new Map(prev.figures.map((f) => [f.id, f]));
   const tokens = new Map(prev.tokens.map((t) => [t.id, t]));
   const rolls = new Map(prev.rolls.map((r) => [r.id, dice(r)]));
   const thrown = next.rolls.filter((r) => r.dice.length > 0 && (!rolls.has(r.id) || (rolls.get(r.id) !== dice(r) && r.dice.some((d) => d.rerolled))));
-  const after = thrown.length ? landTimes(thrown[thrown.length - 1].dice.length).at(-1)! : 0;
+  const after = tempo ? tempo.after : thrown.length ? landTimes(thrown[thrown.length - 1].dice.length).at(-1)! : 0;
+  const roll = tempo ? tempo.after > 0 : thrown.length > 0;
 
   const movements = newMovements(prev, next);
   const moved: Slide[] = [];
@@ -168,7 +175,7 @@ export function diffMoments(prev: TableView, next: TableView, at: number): Momen
       placed.push(f.id);
       mark(f.id, "come", "上场", { x: f.x, y: f.y, w: f.w, h: f.h });
     }
-    else if (!same(was, f)) moved.push(slideOf(f.id, was, { x: f.x, y: f.y, w: f.w, h: f.h }, movements));
+    else if (!same(was, f)) moved.push(slideOf(f.id, was, { x: f.x, y: f.y, w: f.w, h: f.h }, movements, tempo));
   }
   for (const t of next.tokens) {
     const p = tokens.get(t.id);
@@ -177,7 +184,7 @@ export function diffMoments(prev: TableView, next: TableView, at: number): Momen
     changed(t.id, "hurt", (t.damage ?? 0) - (p.damage ?? 0), "", p);
     // 打满伤害后留在原地的（终端、箱子）。
     if (t.incapacitated && !p.incapacitated) mark(t.id, "down", "摧毁", p);
-    if (t.x !== p.x || t.y !== p.y) moved.push(slideOf(t.id, { x: p.x, y: p.y, w: 1, h: 1 }, { x: t.x, y: t.y, w: 1, h: 1 }));
+    if (t.x !== p.x || t.y !== p.y) moved.push(slideOf(t.id, { x: p.x, y: p.y, w: 1, h: 1 }, { x: t.x, y: t.y, w: 1, h: 1 }, [], tempo));
   }
   // 被打掉的标记物直接从桌上拿走，只有打它的那次攻击知道；别的拿走（捡起、剧情收掉）不算。
   const landed = (id: string) => next.rolls.some((r) => r.applied && r.target?.id === id && !prev.rolls.find((x) => x.id === r.id)?.applied);
@@ -199,8 +206,8 @@ export function diffMoments(prev: TableView, next: TableView, at: number): Momen
     .filter((e) => e.kind === "door" && !e.open && now.get(e.id)?.open !== false)
     .map((e) => ({ key: `${e.id}:${next.seq}`, at, edgeId: e.id }));
   const round = next.round > prev.round;
-  if (!moved.length && !placed.length && !marks.length && !doors.length && !thrown.length && !defeat && !round) return null;
-  return { at, moved, placed, marks, doors, roll: thrown.length > 0, defeat, round, after };
+  if (!moved.length && !placed.length && !marks.length && !doors.length && !roll && !defeat && !round) return null;
+  return { at, moved, placed, marks, doors, roll, defeat, round, after };
 }
 
 /** 紧跟着又来一步时，上一步还没播完的门接着播，不被新的一步冲掉。 */

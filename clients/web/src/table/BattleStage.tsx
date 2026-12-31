@@ -1,16 +1,18 @@
-import { useReducer, useRef, useState, type ReactNode } from "react";
+import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import type { ChoiceView, Roll, Seat, TableView } from "../api/types";
 import { IconMelee, IconRanged } from "../ui/icons";
 import { playCue } from "../ui/sound";
 import { Side } from "./AttackConfirm";
 import { combatant, nobody, removedDice, roller, unquoted, type Lookup } from "./attackPlan";
 import { conclusion, currentBattle, damageTerms, fallOf, fateNote, hitLine, isCounted, isStaged, LAST_STEP, lifeChange, pierceOf, suffered, surgeLine, trackSeen, verdict } from "./battle";
-import { Bolts, BRIDGE_PACE, BridgeCard, BridgeFrame, CounterBoard, GoOn, HOLD, Key, StageLip, TrayDice, Verdict } from "./BridgeStage";
+import { Bolts, BRIDGE_PACE, BridgeCard, BridgeFrame, CounterBoard, GoOn, HOLD, Key, QUICK_PACE, StageLip, TrayDice, Verdict } from "./BridgeStage";
 import { CheckStage } from "./CheckStage";
 import { optionParts, surgeCostOf, surgeEnd, surgeResult } from "./choiceText";
 import { counters, idleSurge } from "./counters";
+import type { Follower } from "./follow";
 import { faceText, useRollAnimation, weaponName, type RollAnim } from "./DicePanel";
 import { attributeName, sayFigure, zhName } from "./labels";
+import { landings, type Play } from "./play";
 import type { Skin } from "./skin";
 import { asking, RerollRow, rerollKeys, StageDice, StageShell, usePickedDie, useStage } from "./StageShell";
 import { Extras, LifeBar, StageRow, Sum } from "./stageParts";
@@ -25,6 +27,8 @@ export type Battle = {
   /** 从历史里翻开的旧记录。 */
   review: boolean;
   anim: RollAnim | null;
+  /** 新的演法：骰子和后面几步都快。 */
+  motion: boolean;
   /** 正在演的、和排在后面还没看的：历史里先不列，免得提前露出结果。 */
   unseen: ReadonlySet<string>;
   /** 掷骰前的桌面：目标原来的生命、打掉以前的样子都从这里拿。旧记录没有。 */
@@ -39,8 +43,9 @@ export type Battle = {
  * 现在该摆哪一次攻击或检定。没结算完的一直摆着，结算完的摆到玩家点“继续”；进房、刷新时已经打完的不再翻出来。
  * 撤销以后这次攻击没了就跟着收起，退回没结算完的那一步就照那一步摆。
  */
-export function useBattle(view: TableView): Battle {
-  const anim = useRollAnimation(view.rolls, view.seq);
+export function useBattle(view: TableView, follow: Follower | null = null): Battle {
+  const motion = Boolean(follow?.motion);
+  const slow = useRollAnimation(motion ? NO_ROLLS : view.rolls, view.seq);
   // 在渲染里跟着桌面更新：新的攻击第一次画出来时就知道该摆哪一次，不会先闪一下别的。
   const ref = useRef<{ view: TableView; seen: ReadonlySet<string>; before: Map<string, TableView> } | null>(null);
   ref.current ??= {
@@ -64,7 +69,10 @@ export function useBattle(view: TableView): Battle {
   const old = opened && opened.over === key(now) ? (view.rolls.find((r) => r.id === opened.id) ?? null) : null;
   const folded = !old && now && away === key(now) ? now : null;
   const roll = old ?? (folded ? null : now);
+  const quick = useThrows(follow?.play ?? null, old ? null : roll);
+  const anim = motion ? quick : slow;
   return {
+    motion,
     roll,
     folded,
     review: Boolean(old),
@@ -81,6 +89,32 @@ export function useBattle(view: TableView): Battle {
     unfold: () => setAway(null),
     open: (id) => (id === now?.id ? setAway(null) : setOpened({ id, over: key(now) })),
   };
+}
+
+const NO_ROLLS: Roll[] = [];
+/** 每掷一次加一，同一颗连着重掷也认得出是新的一次。 */
+let throws = 0;
+
+/** 新的演法：这份桌面里掷了哪几张骰卡，轮到摆哪张才滚哪张，滚完就算演过。直接摆出来的桌面没有 play，等着滚的也不要了。 */
+function useThrows(play: Play | null, roll: Roll | null): RollAnim | null {
+  const ref = useRef({ play: null as Play | null, waiting: new Map<string, RollAnim>() });
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const { waiting } = ref.current;
+  if (ref.current.play !== play) {
+    ref.current.play = play;
+    if (!play) waiting.clear();
+    for (const t of play?.thrown ?? []) waiting.set(t.rollId, { rollId: t.rollId, token: ++throws, land: landings(t), own: false });
+  }
+  const anim = (roll && waiting.get(roll.id)) ?? null;
+  useEffect(() => {
+    if (!anim) return;
+    const t = window.setTimeout(() => {
+      if (waiting.get(anim.rollId) === anim) waiting.delete(anim.rollId);
+      redraw();
+    }, Math.max(...anim.land.values()) + 100);
+    return () => window.clearTimeout(t);
+  }, [anim]);
+  return anim;
 }
 
 /** 收起来看地图时留的一条，点了回去。 */
@@ -142,11 +176,11 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
   const life = lifeChange(r, was);
   const fate = r.applied ? (fell ?? (r.steps?.target?.defeated ? (was ?? foe).end : null)) : null;
   const end = conclusion(r, foe.name, fate);
-  const { step, done, settled, rolling, shell } = useStage({
+  const { step, done, settled, played, rolling, shell } = useStage({
     battle, roll: r, still,
     // “指挥舱”里停下来问人时先不抵格挡、不出结果，问完再接着演。
     last: skin && !r.applied ? BRIDGE_PACE.resume : LAST_STEP,
-    pace: skin ? { ...BRIDGE_PACE, hold: r.applied && hit.hit && (r.steps?.damage.block ?? r.tally?.block ?? 0) > pierceOf(r) ? HOLD : 0 } : undefined,
+    pace: battle.motion ? QUICK_PACE : skin ? { ...BRIDGE_PACE, hold: r.applied && hit.hit && (r.steps?.damage.block ?? r.tally?.block ?? 0) > pierceOf(r) ? HOLD : 0 } : undefined,
     onSettled: () => {
       if (fate) playCue("defeat");
       else if (life ? life.after < life.before : damage.net > 0) playCue("hit");
@@ -190,10 +224,10 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
         onClick={() => !done && shell.next()}
         left={<BridgeCard who={me} busy={thinking === me.seat} gear={armed ?? (melee ? "近战攻击" : "远程攻击")} dice={swatch("attack")} />}
         right={
-          <BridgeCard who={life ? { ...foe, left: settled ? life.after : life.before, max: life.max } : foe} was={life?.before} fate={settled ? fate : null} busy={thinking === foe.seat} foe gear={swatch("defense").length ? "防御" : "没有防御骰"} dice={swatch("defense")} />
+          <BridgeCard who={life ? { ...foe, left: settled ? life.after : life.before, max: life.max } : foe} was={life?.before} quick={battle.motion} hit={battle.motion && settled && played && (fate !== null || (life !== null && life.after < life.before))} fate={settled ? fate : null} busy={thinking === foe.seat} foe gear={swatch("defense").length ? "防御" : "没有防御骰"} dice={swatch("defense")} />
         }
         above={
-          <CounterBoard c={board} step={step}>
+          <CounterBoard c={board} step={step} quick={battle.motion}>
             {settled && result && (
               <Verdict big={result.big} word={missed} miss={missed || result.big === 0}>
                 {result.line}

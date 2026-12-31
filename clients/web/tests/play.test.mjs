@@ -1,0 +1,194 @@
+// 新的演法：一份推送里新添了哪些战报、按什么先后演、演多久。写法同 moments.test.mjs。
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { createServer } from "vite";
+
+const vite = await createServer({
+  configFile: false,
+  root: fileURLToPath(new URL("..", import.meta.url)),
+  logLevel: "error",
+  appType: "custom",
+  server: { middlewareMode: true, ws: false },
+  optimizeDeps: { noDiscovery: true, include: [] },
+});
+after(() => vite.close());
+const { cuesOf, landings, newLines, PLAY_MAX, playOf, thrownIn, WALK_MAX } = await vite.ssrLoadModule("/src/table/play.ts");
+const { Follower } = await vite.ssrLoadModule("/src/table/follow.ts");
+const { diffMoments, jumped } = await vite.ssrLoadModule("/src/table/moments.ts");
+const { nextRecap } = await vite.ssrLoadModule("/src/table/recap.ts");
+const { foeTurn, foeView } = await vite.ssrLoadModule("/src/table/foeFixture.ts");
+
+const line = (seq, text, extra) => ({ seq, batchId: `b${seq}`, at: "2026-01-01T00:00:00Z", seat: "p1", text, undone: false, ...extra });
+const cell = (x, y) => ({ x, y, w: 1, h: 1 });
+const move = (path, extra) => ({ figureId: "f1", mode: "move", path: path.map(([x, y]) => cell(x, y)), cost: path.length - 1, difficultExtra: 0, enemyExtra: 0, ...extra });
+const at = (x, y) => ({ figures: [{ id: "f1", ...cell(x, y) }] });
+const brief = (cues) => cues.map((c) => (c.kind === "walk" ? `${c.from}-${c.to}` : c.kind === "change" ? c.changes.map((x) => `${x.kind} ${x.figureId ?? x.tokenId ?? x.doorId}`).join("+") : c.kind));
+
+test("新战报：接在旧的后面，从头上掉了也对得上；重排的编号和撤销标记不影响", () => {
+  const a = line(1, "甲", { order: 1 }), b = line(2, "乙"), c = line(3, "丙");
+  assert.deepEqual(newLines([a, b], [a, b, c]), [c]);
+  assert.deepEqual(newLines([a, b], [{ ...b, order: 1, undone: true }, c]), [c]);
+  assert.deepEqual(newLines([], [a]), [a]);
+  assert.deepEqual(newLines([a], [a]), []);
+  // 两行一模一样时按最长的一段对。
+  assert.deepEqual(newLines([a, b, b], [a, b, b, b]), [b]);
+  // 一行都接不上：不猜，直接摆新的。
+  assert.equal(newLines([a], [c]), null);
+  assert.deepEqual(newLines([a], [a, { ...b, undone: true }]), []);
+});
+
+test("骰子：新骰卡、加骰、重掷才滚，重掷出同一面也滚；花电、结算不滚", () => {
+  const die = (face, extra) => ({ dieId: "red", pool: "attack", face, rerolled: false, ...extra });
+  const roll = (dice, rerolls = []) => ({ id: "r1", dice, steps: { rerolls } });
+  assert.deepEqual(thrownIn([], [roll([die(1), die(2)])]), [{ rollId: "r1", dice: [0, 1], again: false }]);
+  assert.deepEqual(thrownIn([roll([die(1)])], [roll([die(1), die(2)])]), [{ rollId: "r1", dice: [1], again: false }]);
+  const again = { dieIndex: 1, fromFace: 2, toFace: 2 };
+  assert.deepEqual(thrownIn([roll([die(1), die(2)])], [roll([die(1), die(2, { rerolled: true })], [again])]), [{ rollId: "r1", dice: [1], again: true }]);
+  assert.deepEqual(thrownIn([roll([die(1), die(2)], [again])], [{ ...roll([die(1), die(2)], [again]), applied: true }]), []);
+  // 检定没有逐步明细，看骰子自己记的。
+  assert.deepEqual(thrownIn([{ id: "t", dice: [die(1)] }], [{ id: "t", dice: [die(1, { rerolled: true, rerollCount: 1 })] }]), [{ rollId: "t", dice: [0], again: true }]);
+  // 几颗依次落，最后一颗正好在上限。
+  assert.deepEqual([...landings({ rollId: "r1", dice: [0, 1, 2], again: false }).values()], [340, 380, 420]);
+  assert.deepEqual([...landings({ rollId: "r1", dice: [2], again: true })], [[2, 280]]);
+});
+
+test("走到一半触发的先演，再接着走完；同一种变化落在几个人身上一起演", () => {
+  const walk = line(2, "移动", { order: 1, movement: move([[1, 1], [2, 1], [3, 1], [4, 1]]) });
+  const hit = line(2, "埋伏", { batchId: "b2", changes: [{ kind: "damage", figureId: "f1", amount: 1, pathIndex: 2, order: 2 }, { kind: "damage", figureId: "f2", amount: 1, order: 3 }, { kind: "damage", figureId: "f3", amount: 1, order: 4 }] });
+  assert.deepEqual(brief(cuesOf([hit, walk], [], at(1, 1))), ["0-2", "damage f1", "2-3", "damage f2+damage f3"]);
+  // 中途停下来选过东西，前两格已经走过了。
+  assert.deepEqual(brief(cuesOf([walk], [], at(3, 1))), ["2-3"]);
+  assert.deepEqual(brief(cuesOf([line(2, "放到", { order: 1, movement: move([[1, 1], [5, 5]], { mode: "place" }) })], [], at(1, 1))), ["put"]);
+});
+
+test("先受伤再治疗分两下；缺编号的旧记录照战报的顺序", () => {
+  const changes = [{ kind: "heal", figureId: "f1", amount: 1, order: 2 }, { kind: "damage", figureId: "f1", amount: 3, order: 1 }];
+  assert.deepEqual(brief(cuesOf([line(2, "", { changes })], [], at(1, 1))), ["damage f1", "heal f1"]);
+  assert.deepEqual(brief(cuesOf([line(2, "", { changes: changes.map(({ order, ...c }) => c) })], [], at(1, 1))), ["heal f1", "damage f1"]);
+});
+
+test("再远的路、再多的事，一份推送也在 1.2 秒里演完", () => {
+  const far = Array.from({ length: 12 }, (_, i) => [i, 1]);
+  const [walk] = cuesOf([line(2, "", { order: 1, movement: move(far) })], [], at(0, 1));
+  assert.ok(walk.ms <= WALK_MAX + 1);
+  const changes = ["damage", "strain", "condition.add", "defeat", "deploy", "interact"].map((kind, i) => ({ kind, figureId: "f1", order: i + 2 }));
+  const cues = cuesOf([line(2, "", { order: 1, movement: move(far) }), line(2, "", { changes })], [], at(0, 1));
+  assert.equal(cues.length, 7);
+  assert.ok(cues.at(-1).at + cues.at(-1).ms <= PLAY_MAX + 2);
+  cues.slice(1).forEach((c, i) => assert.ok(Math.abs(c.at - cues[i].at - cues[i].ms) <= 2));
+});
+
+/** 新的演法的队列，时间自己拨。 */
+function quick(t, first) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let now = 1000;
+  const f = new Follower(first, () => {}, () => now, true);
+  return { f, wait: (ms) => { for (let i = 0; i < ms; i += 10) { now += 10; t.mock.timers.tick(10); } } };
+}
+/** 接在 v 后面的一步。 */
+const step = (v, seat, text, extra) => ({ ...v, seq: v.seq + 1, log: [...v.log, line(v.seq + 1, text, { seat })], ...extra });
+
+test("对方每一步演完、看清那句话就放下一步，最长 1.2 秒", (t) => {
+  const first = foeView("p2");
+  const steps = foeTurn(first);
+  const { f, wait } = quick(t, first);
+  steps.forEach((s) => f.push(s));
+  assert.equal(f.view.seq, steps[0].seq);
+  assert.ok(f.beat.ms >= 700 && f.beat.ms <= PLAY_MAX);
+  assert.ok(f.play.moments.moved.length);
+  wait(f.beat.ms + 20);
+  assert.equal(f.view.seq, steps[1].seq);
+  wait(6000);
+  assert.equal(f.view.seq, steps.at(-1).seq);
+});
+
+test("回答待选步数不变：添了战报就另算一步，聊天还是并进去", (t) => {
+  const { f, wait } = quick(t, foeView("p2"));
+  const a = step(f.view, "p1", "突击兵 1 移动 3 格");
+  const b = { ...a, log: [...a.log, line(a.seq, "突击兵 1 恢复 2 点生命")] };
+  const said = { ...b, chat: [{ at: "", seat: "p1", nickname: "朋友", text: "等我" }] };
+  f.push(a);
+  f.push(b);
+  assert.equal(f.left, 1);
+  f.push(said);
+  assert.equal(f.left, 1);
+  assert.equal(f.view.log.length, a.log.length);
+  wait(1300);
+  assert.equal(f.view, said);
+  assert.match(f.beat.step.summary[0], /恢复/);
+});
+
+test("断线回来、切回这一页、撤销：直接摆最新的，不演也不攒", (t) => {
+  const first = foeView("p2");
+  const steps = foeTurn(first);
+  const { f, wait } = quick(t, first);
+  // 只差一步也不补演。
+  f.lose("offline", true);
+  f.push(steps[0]);
+  assert.equal(f.view, steps[0]);
+  assert.equal(f.play, null);
+  assert.equal(diffMoments(first, f.view, 0), null);
+  f.lose("offline", false);
+
+  f.push(steps[1]);
+  assert.ok(f.play);
+  f.push(steps[2]);
+  assert.equal(f.left, 1);
+  f.hold("away", true);
+  wait(3000);
+  assert.equal(f.view.seq, steps[1].seq);
+  f.push(steps[3]);
+  assert.equal(f.left, 0);
+  f.hold("away", false);
+  assert.equal(f.view, steps[3]);
+  assert.equal(f.play, null);
+
+  const back = { ...step(steps[3], "p1", "撤销第 6 步"), log: [...steps[3].log.map((l) => (l.seq === steps[3].seq ? { ...l, undone: true } : l)), line(steps[3].seq + 1, "撤销第 6 步", { kind: "undo" })] };
+  f.push(back);
+  assert.equal(f.play, null);
+  assert.ok(jumped(steps[3], f.view));
+});
+
+test("看结果时对方走了很多步：前面的直接到位，停在下一次打完的攻击前面", (t) => {
+  const { f, wait } = quick(t, foeView("p2"));
+  f.hold("stage", true);
+  const walk = (v, i) => step(v, "p1", `突击兵 1 移动到 ${i}`);
+  let v = f.view;
+  for (let i = 0; i < 4; i++) f.push((v = walk(v, i)));
+  const before = v;
+  const hit = step(v, "p1", "突击兵 1 攻击 游击手 1", { rolls: [...v.rolls, { id: "new", seq: v.seq + 1, seat: "p1", kind: "attack", automatic: true, applied: true, dice: [] }] });
+  f.push((v = hit));
+  f.push((v = walk(v, 9)));
+  assert.equal(f.view.seq, before.seq);
+  assert.equal(f.play, null);
+  assert.equal(f.left, 2);
+  f.hold("stage", false);
+  wait(600);
+  assert.equal(f.view.seq, hit.seq);
+  assert.ok(f.play);
+  // 点“跳过”照样到最新。
+  f.skip();
+  assert.equal(f.view, v);
+  assert.equal(f.play, null);
+});
+
+test("我自己动手马上演，不排队", (t) => {
+  const { f } = quick(t, foeView("p2"));
+  const mine = step(f.view, "p2", "游击手 1 开门");
+  f.push(mine);
+  assert.equal(f.view, mine);
+  assert.equal(f.beat, null);
+  f.stop();
+});
+
+test("换轮只报第几回合；进状态阶段、断线补上来的不报", () => {
+  const v = (extra) => ({ seq: 1, round: 1, initiative: "p1", mode: "campaign", map: { id: "m" }, phase: "activation", figures: [], zones: [], trackers: [{ id: "threat", value: 2 }], log: [], groups: [], ...extra });
+  const said = { view: v(), base: v(), recap: null };
+  assert.equal(nextRecap(said, v({ seq: 2, phase: "status", trackers: [{ id: "threat", value: 6 }] }), true).recap, null);
+  const next = nextRecap(said, v({ seq: 2, round: 2 }), true);
+  assert.deepEqual([next.recap.round, next.recap.threat], [2, null]);
+  // 报着的时候来了别的，接着报。
+  assert.equal(nextRecap(next, v({ seq: 3, round: 2 }), true).recap, next.recap);
+  assert.equal(nextRecap(said, v({ seq: 5, round: 2 }), true).recap, null);
+});

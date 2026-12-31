@@ -243,6 +243,36 @@
     background: rgba(229, 68, 47, 0.45);
     animation: bt-lost 0.9s ease-out;
   }
+  /* 新的演法：掉血、盖印、大数字都在三分之一秒里到位，挨打的那张牌红一下、震一下。 */
+  &[data-motion="on"] {
+    .bt-cells i.lost {
+      animation-duration: 0.32s;
+    }
+    .bt-fell {
+      animation: bt-stamp 0.2s 0.1s cubic-bezier(0.3, 0, 0.4, 1) backwards;
+    }
+    .bt-mark {
+      animation-duration: 0.12s;
+      transition-duration: 0.1s;
+    }
+    .bt-chip,
+    .bt-verdict {
+      animation-duration: 0.2s;
+    }
+    .bt-card.hit {
+      animation: bt-hit 0.28s ease-out;
+    }
+    .bt-card.hit::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background: var(--red);
+      opacity: 0;
+      animation: bt-flash 0.32s ease-out;
+    }
+  }
   .bt-cells.whole {
     position: relative;
     background: rgba(255, 255, 255, 0.15);
@@ -1137,6 +1167,19 @@
   40% {
     background: #ff6a50;
     box-shadow: 0 0 12px #ff5a43;
+  }
+}
+@keyframes bt-hit {
+  25% {
+    transform: translateX(9px);
+  }
+  55% {
+    transform: translateX(-6px);
+  }
+}
+@keyframes bt-flash {
+  0% {
+    opacity: 0.75;
   }
 }
 @keyframes bt-beat {

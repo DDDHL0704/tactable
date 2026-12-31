@@ -13,6 +13,14 @@ function tableSkin(): Skin | null {
   return localStorage.getItem("tactable.skin") === "off" ? null : "bridge";
 }
 
+/** 新的演法还在预览：地址带 ?motion=on 打开，?motion=off 回到现在的，记在本机。 */
+export function motionOn(): boolean {
+  const asked = new URLSearchParams(location.search).get("motion");
+  if (asked === "on") localStorage.setItem("tactable.motion", asked);
+  else if (asked) localStorage.removeItem("tactable.motion");
+  return localStorage.getItem("tactable.motion") === "on";
+}
+
 /** 牌桌以外的几屏。 */
 export type Page = "upgrade" | "shop" | "pick" | "loadout" | "settle";
 /** 已经换成默认的；没列在这里的还在预览。 */
@@ -28,20 +36,28 @@ export function pageOn(page: Page): boolean {
 }
 
 /** 标在 html 上，弹到 body 的层也跟着换；离开就摘掉。 */
-function useMark(name: "skin" | "pages", skin: Skin | null) {
+function useMark(name: "skin" | "pages" | "motion", skin: Skin | "on" | null) {
   // 赶在各处挂上、量高度之前就标好：晚一步，顶上那句量到的是没样式的高度，地图一直按它让位（手机上被压到屏幕下半边）。
   useInsertionEffect(() => {
     if (!skin) return;
     document.documentElement.dataset[name] = skin;
     return () => void delete document.documentElement.dataset[name];
   }, [name, skin]);
-  return skin;
 }
 
 /** 只管战役桌面，遭遇战和大厅不换。 */
 export function useSkin(mode: Mode): Skin | null {
   const [picked] = useState(tableSkin);
-  return useMark("skin", mode === "campaign" ? picked : null);
+  const skin = mode === "campaign" ? picked : null;
+  useMark("skin", skin);
+  return skin;
+}
+
+/** 牌桌用不用新的演法：进房时定下，中途不变。 */
+export function useMotion(): boolean {
+  const [on] = useState(motionOn);
+  useMark("motion", on ? "on" : null);
+  return on;
 }
 
 /** 战役页上哪几屏用新画面：打开页面时定下，中途不变。 */

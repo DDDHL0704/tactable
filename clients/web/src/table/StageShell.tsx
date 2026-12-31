@@ -33,6 +33,9 @@ export function useStage({ battle, roll, last, still, pace, onSettled }: {
   const { step, skip } = useSteps(anim, fast || review, last, roll.applied, pace);
   const done = step >= last;
   const settled = roll.applied && done;
+  // 当场演过来的，不是一打开就摆着结论。
+  const played = useRef(false);
+  if (!done) played.current = true;
   const opened = useRef(performance.now());
   const next = () => {
     // 确认面板的主按钮就在同一个位置，双击的第二下不算。
@@ -57,7 +60,7 @@ export function useStage({ battle, roll, last, still, pace, onSettled }: {
     setFast(on);
   };
   // 跳过以后骰子也直接停住。
-  return { step, done, settled, rolling: step === 0 ? anim : null, shell: { battle, applied: roll.applied, joined, fast, pickFast, done, settled, next, box, go } };
+  return { step, done, settled, played: played.current, rolling: step === 0 ? anim : null, shell: { battle, applied: roll.applied, joined, fast, pickFast, done, settled, next, box, go } };
 }
 
 /** 过程面板的外壳：底下一条是结论、快速结算和主按钮。 */
