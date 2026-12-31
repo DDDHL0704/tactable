@@ -29,7 +29,8 @@ internal sealed partial class StoryEngine
         var data = new FigureAdjustmentChoice([.. placementFrames],
             SaveChoiceSignals(timing));
         batch!.Ask(seat, FigureAdjustmentChoiceKind, "选择一枚棋子", options,
-            FigureAdjustmentChoiceKind, JsonSerializer.SerializeToElement(data, Database.Json), source: ChoiceSource.Mission(room));
+            FigureAdjustmentChoiceKind, JsonSerializer.SerializeToElement(data, Database.Json), source: ChoiceSource.Mission(room),
+            hideOptionCount: audience is not (null or "all") || PrivatePlacementEvent());
         return null;
     }
 
@@ -91,7 +92,7 @@ internal sealed partial class StoryEngine
 
         var data = new CarrierChoice([.. placementFrames], SaveChoiceSignals(timing));
         batch!.Ask(seat, CarrierChoiceKind, "消耗哪名携带者的标记？", options, CarrierChoiceKind,
-            JsonSerializer.SerializeToElement(data, Database.Json), source: ChoiceSource.Mission(room));
+            JsonSerializer.SerializeToElement(data, Database.Json), source: ChoiceSource.Mission(room), hideOptionCount: true);
         return null;
     }
 

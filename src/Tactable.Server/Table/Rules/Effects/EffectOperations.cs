@@ -604,7 +604,7 @@ internal sealed partial class EffectExecution
         var options = events.Select(item => new ChoiceOptionView(item.Id, ContentName.Display(item.Name, item.NameZh)))
             .ToArray();
         var selected = Pick("revealStoryEvent", options, ArgText("prompt") ?? "公开哪项任务事件？",
-            always: true, choosingSeat: "p1");
+            always: true, choosingSeat: "p1", hideOptionCount: true);
         if (selected is null)
             return;
 

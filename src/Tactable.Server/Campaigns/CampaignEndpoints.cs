@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Net.Http.Headers;
 using Tactable.Server.Table;
@@ -10,6 +11,11 @@ internal static class CampaignEndpoints
     public static void MapCampaignEndpoints(this WebApplication app)
     {
         var endpoints = app.MapGroup("/api/campaigns");
+        endpoints.MapGet("/{id}/recovery-code", (string id, HttpContext http, CampaignStore store) =>
+            OwnCode(id, http, store, rotate: false));
+        endpoints.MapPost("/{id}/recovery-code/rotate", (string id, HttpContext http, CampaignStore store) =>
+            OwnCode(id, http, store, rotate: true));
+        endpoints.MapPost("/recover", Recover);
         endpoints.MapGet("", (HttpRequest http, CampaignStore store) => store.List(Player(http)));
         endpoints.MapGet("/active-choices", (HttpRequest http, HttpResponse response, RoomService rooms) =>
         {
@@ -108,6 +114,34 @@ internal static class CampaignEndpoints
         {
             return Error(exception);
         }
+    }
+
+    private static IResult InvalidPlayer() =>
+        Results.BadRequest(new { code = "invalid_player", error = "请提供有效的玩家编号" });
+
+    private static IResult OwnCode(string id, HttpContext http, CampaignStore store, bool rotate)
+    {
+        http.Response.Headers.CacheControl = "private, no-store";
+        if (Player(http.Request) is not { } player)
+            return InvalidPlayer();
+        return store.OwnCode(id, player, rotate) is { } code ? Results.Ok(code)
+            : Results.Json(new { code = "seat_required", error = "仅本席可查看或更换恢复码" }, statusCode: 403);
+    }
+
+    private static async Task<IResult> Recover(RecoverSeat request, HttpContext http, RoomService rooms)
+    {
+        http.Response.Headers.CacheControl = "private, no-store";
+        if (Player(http.Request) is not { } player)
+            return InvalidPlayer();
+        var address = http.Connection.RemoteIpAddress?.MapToIPv6() ?? IPAddress.IPv6None;
+        var (seat, retryAfter) = await rooms.RecoverSeat(request, player, address);
+        if (retryAfter > 0)
+        {
+            http.Response.Headers.RetryAfter = retryAfter.ToString(CultureInfo.InvariantCulture);
+            return Results.Json(new { code = "recovery_limited", error = "尝试过多，请稍后再试" }, statusCode: 429);
+        }
+        return seat is not null ? Results.Ok(seat)
+            : Results.Json(new { code = "recovery_failed", error = "无法恢复席位" }, statusCode: 403);
     }
 
     private static async Task<IResult> ResolveBranch(string id, ChooseStoryBranch request, HttpRequest http,

@@ -56,7 +56,7 @@ internal sealed partial class EffectExecution
                 StoryVisibility.CanSeeTokenFace(Board.Story!, crate, Seat)
                     ? TokenFaces.ChoiceLabel(Board, Seat, crate.Id, crate.Label) : "物资箱"))
             .ToArray();
-        if (Pick("supplyCrate", crates, "搜寻哪个物资箱？") is not { } selected)
+        if (Pick("supplyCrate", crates, "搜寻哪个物资箱？", hideOptionCount: true) is not { } selected)
             return;
 
         var drawn = CampaignSupply.Draw(rules.Room, Board, recipient.HeroId);

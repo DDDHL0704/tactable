@@ -215,7 +215,8 @@ internal sealed partial class BoardActions
 
         InteractionBatch.Ask(seat, InteractionChoice, "要做哪项互动？",
             candidates.Select(InteractionOptionView).ToArray(),
-            InteractionChoice, JsonSerializer.SerializeToElement(choices, Database.Json));
+            InteractionChoice, JsonSerializer.SerializeToElement(choices, Database.Json),
+            hideOptionCount: candidates.Any(PrivateInteraction));
     }
 
     private string StartInteraction(FigureView figure, AttackTarget[] targets, bool requested)
@@ -244,7 +245,8 @@ internal sealed partial class BoardActions
 
         InteractionBatch.Ask(seat, InteractionChoice, "要做哪项互动？",
             candidates.Select(InteractionOptionView).ToArray(),
-            InteractionChoice, JsonSerializer.SerializeToElement(choices, Database.Json));
+            InteractionChoice, JsonSerializer.SerializeToElement(choices, Database.Json),
+            hideOptionCount: candidates.Any(PrivateInteraction));
         return "请求选择互动";
     }
 
@@ -267,6 +269,9 @@ internal sealed partial class BoardActions
 
     private string InteractionChoiceLabel(InteractionCandidate candidate) => candidate.Target.Kind == "token"
         ? TokenFaces.ChoiceLabel(board, seat, candidate.Target.Id, candidate.Label) : candidate.Label;
+
+    private bool PrivateInteraction(InteractionCandidate candidate) =>
+        candidate.Target.Kind == "token" && TokenInteractionAudience(candidate.Target.Id) is not (null or "all");
 
     private ChoiceOptionView InteractionOptionView(InteractionCandidate candidate, int index)
     {
@@ -313,6 +318,8 @@ internal sealed partial class BoardActions
                         : InteractionCostReason(figure, candidate);
                 return false;
             }).ToArray();
+        if (ExplainActions)
+            selectableInteractions = candidates;
         var areas = candidates.Select(candidate => candidate.Region).OfType<InteractionRegionView>()
             .GroupBy(region => region.Id)
             .Select(group => group.Count() == 1 ? group.First() : group.First() with { MovementPointCost = null, ActionLabel = null })
@@ -1196,7 +1203,8 @@ internal sealed partial class BoardActions
         var choosingSeat = context.Board.Story is { } story && ids.All(id => !StoryVisibility.CanSeeToken(story, id, owner))
             ? "p1" : owner;
         context.Ask(choosingSeat, DropChoice, "任务标记掉在哪格？", options, DropChoice,
-            JsonSerializer.SerializeToElement(new DropSelection(figureId, ids, cells), Database.Json));
+            JsonSerializer.SerializeToElement(new DropSelection(figureId, ids, cells), Database.Json),
+            hideOptionCount: context.Board.Story is { } state && ids.Any(id => !StoryVisibility.CanSeeToken(state, id, null)));
     }
 
     private static void ResolveDropChoice(RuleBatchContext context, string option, JsonElement? data)

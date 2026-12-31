@@ -146,7 +146,8 @@ public sealed class SkirmishTokenMoveTests
         asked = await game.Choose(lead, asked, "cell:0:0");
 
         // 选到一半，对手的快照里没有标记，也没有待选内容。
-        var peek = await other.View(view => view.Seq >= asked.Seq, game.Token);
+        var peek = await other.View(view => view.Seq >= asked.Seq && view.Action.Choice is not null, game.Token);
+        Assert.Equal(0, peek.Action.Choice!.OptionCount);
         Assert.DoesNotContain("坐标", JsonSerializer.Serialize(peek, Database.Json));
         Assert.DoesNotContain(peek.Tokens, token => token.Owner == leadSeat);
 

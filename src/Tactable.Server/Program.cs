@@ -91,6 +91,7 @@ app.UseWhen(context => HttpMethods.IsGet(context.Request.Method)
 app.MapPackageEndpoints();
 app.MapRoomEndpoints();
 app.Services.GetRequiredService<CampaignStore>().RepairForcedQueues();
+app.Services.GetRequiredService<CampaignStore>().BackfillRecoveryCodes();
 app.Services.GetRequiredService<RoomService>();
 app.MapCampaignEndpoints();
 app.MapPlanEndpoints();
