@@ -1,10 +1,10 @@
 // 常驻的任务目标：双方各自怎么赢、还差多少，加上地图上打得坏的物件各剩多少生命。
 
-import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { otherSeat, type Seat, type TableView, type Token, type TokenDef } from "../api/types";
 import { storyZh } from "../campaign/story";
 import type { GoalLine } from "./deeds";
-import { breakables, countedBy, type guarded, woundedHeroes } from "./goals";
+import { breakables, countedBy, countLimit, countName, goalCounts, type guarded, woundedHeroes } from "./goals";
 import { tokenLook, tokenName } from "./labels";
 import { moving } from "./skin";
 import { iconInk, TOKEN_ICONS, tokenIconKind } from "./tokenIcons";
@@ -67,6 +67,30 @@ function Count({ label, done, total, main, seek }: { label: string; done: number
   );
 }
 
+/** 目标里数得出来的一样：现在几个紧挨着要到几个。够了变绿；几枚还在图上的能点着找。 */
+function Tell({ label, now, limit, met, main, seek }: { label: string; now: number; limit: string; met: boolean; main: boolean; seek?: object }) {
+  const rise = useRise(now);
+  const look = ["goal-count", main && "main", rise.up && "up"].filter(Boolean).join(" ");
+  const line = (
+    <>
+      <span>{label}</span>
+      <b className={met ? "met" : undefined}>
+        {now}
+        {limit && <small>{limit}</small>}
+      </b>
+    </>
+  );
+  return seek ? (
+    <button className={`goal-seek ${look}`} onAnimationEnd={rise.done} {...seek}>
+      {line}
+    </button>
+  ) : (
+    <p className={look} onAnimationEnd={rise.done}>
+      {line}
+    </p>
+  );
+}
+
 /** 比较两句是不是同一句：句尾有没有句号不算。 */
 const plain = (text: string) => text.trim().replace(/。$/, "");
 
@@ -80,7 +104,7 @@ export function GoalBoard({ view, me, name, tokenDefs, isHero, guard, lines = []
   if (!sides.length) return null;
   const things = breakables(view, tokenDefs);
   // 指挥官方的进度服务器给了就以它为准；没给时把“几位英雄负伤”这个大家都看得见的数写出来。
-  const wounded = progress.some((p) => p.seat === "p1") ? null : woundedHeroes(view, isHero);
+  const wounded = progress.some((p) => p.seat === "p1") || objectives.some((o) => o.counts?.some((c) => c.kind === "wounded")) ? null : woundedHeroes(view, isHero);
   const seeking = (ids: string[]) => ({
     onPointerEnter: (e: PointerEvent) => e.pointerType === "mouse" && onSeek(ids),
     onPointerLeave: (e: PointerEvent) => e.pointerType === "mouse" && onSeek(null),
@@ -103,9 +127,20 @@ export function GoalBoard({ view, me, name, tokenDefs, isHero, guard, lines = []
             <div>
               {goals
                 .filter((o) => !same(storyZh(o), counts.map((p) => p.label)))
-                .map((o) => (
-                  <p key={o.id} className={known.current.has(o.id) ? undefined : "goal-new"}>{storyZh(o)}</p>
-                ))}
+                .map((o) => {
+                  const tells = goalCounts(o, counts);
+                  const row = (c: (typeof tells)[number], label: string, main: boolean) => (
+                    <Tell key={`${o.id}:${label}`} label={label} now={c.current} limit={countLimit(c)} met={c.missing === 0} main={main} seek={c.tokenIds?.length || (c.direction === "down" && c.figureIds?.length) ? seeking(c.tokenIds?.length ? c.tokenIds : c.figureIds!) : undefined} />
+                  );
+                  // 只有一样可数的，数就写在目标这一行；好几样的各写一行。
+                  if (tells.length === 1 && known.current.has(o.id)) return row(tells[0], storyZh(o), true);
+                  return (
+                    <Fragment key={o.id}>
+                      <p className={known.current.has(o.id) ? undefined : "goal-new"}>{storyZh(o)}</p>
+                      {tells.map((c) => row(c, countName(c, name), false))}
+                    </Fragment>
+                  );
+                })}
               {counts.map((p, i) => (
                 <Count key={i} label={storyZh(p.label)} done={p.done} total={p.total} main={same(storyZh(p.label), goals)} seek={p.tokenIds?.length ? seeking(p.tokenIds) : undefined} />
               ))}

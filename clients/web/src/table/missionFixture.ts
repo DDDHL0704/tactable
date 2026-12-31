@@ -359,7 +359,7 @@ export function goalView(you: Seat, stage: GoalStage): TableView {
       available: you === "p2" ? [{ id: "move", type: "move", label: "移动", enabled: true }, interact, rest, ...(stage === "near" ? [] : [walk]), { id: "end", type: "endActivation", label: "结束激活", enabled: true }] : [],
     },
     // 顺带看清单：far 手上五箱、只记了三箱，near 三箱都花掉了。
-    story: { ...v.story!, ...(stage === "win" ? {} : { supplyCrates: { ...v.story!.supplyCrates!, total: stage === "far" ? 5 : 0 } }), progress: undefined, objectives: [{ id: "leave", seat: "p2", text: "机库里的敌人不超过 2 名时，登上运输艇撤离。" }, v.story!.objectives.find((o) => o.seat === "p1")!] },
+    story: { ...v.story!, ...(stage === "win" ? {} : { supplyCrates: { ...v.story!.supplyCrates!, total: stage === "far" ? 5 : 0 } }), progress: undefined, objectives: [{ id: "leave", seat: "p2", text: "机库里的敌人不超过 2 名时，登上运输艇撤离。", counts: [{ kind: "inside", label: "区内单位", seat: "p1", regionLabel: "机库", current: stage === "far" ? 3 : 2, target: 2, op: "lte", direction: "down", missing: stage === "far" ? 1 : 0 }] }, v.story!.objectives.find((o) => o.seat === "p1")!] },
   };
 }
 

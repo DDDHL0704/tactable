@@ -18,10 +18,10 @@ const vite = await createServer({
 });
 after(() => vite.close());
 const load = (path) => vite.ssrLoadModule(path);
-const { missionPackage: pkg, missionView, landView } = await load("/src/table/missionFixture.ts");
+const { missionPackage: pkg, missionView, landView, goalView } = await load("/src/table/missionFixture.ts");
 const { GoalBoard } = await load("/src/table/GoalBoard.tsx");
-const { breakables, woundedHeroes } = await load("/src/table/goals.ts");
-const { leadOf } = await load("/src/table/awaiting.ts");
+const { breakables, tallyOf, woundedHeroes } = await load("/src/table/goals.ts");
+const { leadOf, setupSeat } = await load("/src/table/awaiting.ts");
 
 const tokenDefs = new Map(pkg.tokens.map((t) => [t.id, t]));
 const isHero = (id) => pkg.units.find((u) => u.id === id)?.strain != null;
@@ -58,6 +58,41 @@ test("进度的名字就是目标原文时只写一遍，数字跟在后面", ()
   const goal = v.story.objectives.find((o) => o.seat === "p2");
   const progress = v.story.progress.map((p) => (p.seat === "p2" ? { ...p, label: { text: goal.text, textZh: goal.textZh } } : p));
   assert.match(board({ ...v, story: { ...v.story, progress } }), /^英雄方 摧毁四台终端。 1\/4 指挥官方/);
+});
+
+test("目标里数得出来的：现有和上限写在目标那一行；好几样的各写一行，进度已经写了的不重复", () => {
+  assert.match(board(goalView("p2", "far")), /登上运输艇撤离。 3 最多 2 /);
+  const v = missionView("p2");
+  const count = (kind, label, current, target, extra) => ({ kind, label, current, target, op: "gte", direction: "up", missing: target - current, ...extra });
+  const [wreck, hold] = v.story.objectives;
+  const objectives = [
+    { ...wreck, counts: [count("removed", "已摧毁", 1, 4, { tokenIds: ["term0", "term1", "term2"] }), count("inside", "区内英雄", 2, 4, { regionLabel: "出口" }), { ...count("deployed", "在场单位", 3, 0, { seat: "p1" }), op: "eq", direction: "down", missing: 3 }] },
+    { ...hold, counts: [count("wounded", "英雄负伤", 1, 4)] },
+  ];
+  const text = board({ ...v, story: { ...v.story, objectives } });
+  assert.match(text, /摧毁四台终端。 出口英雄 2 \/4 在场指挥官方单位 3 摧毁终端 1\/4/);
+  // 一处是目标原文，一处是进度；目标里的计数不再写第三遍。
+  assert.equal(text.match(/英雄负伤/g).length, 2);
+});
+
+test("目标收成一行：数字前带着短名字；只有整句目标时由它占任务名的位置", () => {
+  const v = missionView("p2");
+  assert.deepEqual(tallyOf(v, "p2", name), { name: "摧毁终端", long: false, now: 1, limit: "/4" });
+  assert.deepEqual(tallyOf(v, "p1", name), { name: "负伤", long: false, now: 1, limit: "/4" });
+  const progress = [{ seat: "p2", label: { text: "从仓库里找出全部四台终端。" }, done: 1, total: 4 }];
+  assert.deepEqual(tallyOf({ ...v, story: { ...v.story, progress } }, "p2", name), { name: "从仓库里找出全部四台终端", long: true, now: 1, limit: "/4" });
+  // 同一样另有短名的用短名。
+  const objectives = v.story.objectives.map((o) => (o.seat === "p2" ? { ...o, counts: [{ kind: "removed", label: "已找出", current: 1, target: 4, op: "gte", direction: "up", missing: 3 }] } : o));
+  assert.equal(tallyOf({ ...v, story: { ...v.story, progress, objectives } }, "p2", name).name, "已找出");
+  assert.deepEqual(tallyOf(goalView("p2", "far"), "p2", name), { name: "机库指挥官方单位", long: true, now: 3, limit: "最多 2" });
+  assert.equal(tallyOf({ ...v, story: null }, "p2", name), null);
+});
+
+test("开打前正等谁布置：待选在谁手里就是谁，都布置完了没有", () => {
+  const v = { ...missionView("p2"), activation: null };
+  const at = (action) => setupSeat({ ...v, action: { ...v.action, ...action } });
+  assert.equal(at({ choice: { optionCount: 3 }, waitingFor: "p1" }), "p1");
+  assert.equal(at({ choice: null }), null);
 });
 
 test("服务器没给进度时，还是看得到剩几台、几位英雄负伤", () => {

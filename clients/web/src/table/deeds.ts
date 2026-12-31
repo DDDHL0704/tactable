@@ -119,7 +119,8 @@ export function goalLines(view: TableView, seatName: (s: Seat) => string, figure
     key: r.objectiveId,
     seat: r.seat,
     label: parts(r.label).name,
-    lacks: r.enabled ? [] : said(r.shortfalls).flatMap((s) => lack(s, seatName, figureName(r.figureId)) ?? []),
+    // 人数已经写在目标那一行的，不再说一遍。
+    lacks: r.enabled ? [] : said(r.shortfalls).filter((s) => s.kind !== "count" || !view.story?.objectives.find((o) => o.id === r.objectiveId)?.counts?.some((c) => c.current === s.current && c.target === s.limit)).flatMap((s) => lack(s, seatName, figureName(r.figureId)) ?? []),
     ready: r.enabled,
     wins: Boolean(r.wins),
     target: r.target,

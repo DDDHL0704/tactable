@@ -7076,7 +7076,7 @@ a.button.primary {
 }
 .goal-count {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 2px 8px;
   color: var(--text-2);
 }
@@ -7089,6 +7089,9 @@ a.button.primary {
 }
 .goals b.hurt {
   color: var(--accent);
+}
+.goals b.met {
+  color: var(--ok);
 }
 .goals b small {
   margin-left: 2px;
