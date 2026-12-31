@@ -1466,6 +1466,9 @@ internal sealed partial class EffectExecution
         if (count > 1)
             state.Steps.Insert(1, Step with { AttacksLeft = count - 1 });
         CompleteStep();
+        // 只预留关联顺序。真正产生子攻击结论后才允许折起本次完成行。
+        if (Definition.Operations.Length == 1 && GenericLog(Definition.LogZh?.Trim().TrimEnd('。', '.')))
+            state.ResultOrder = rules.NextOrder();
         rules.InterruptWithAttack(controllerSeat, state, storeAs);
         CommandPlay.DeclareAttack(rules, attacker, order);
         attackStarted = true;

@@ -415,6 +415,14 @@ internal sealed partial class RuleBatchContext
         string? kind = null, string? rollId = null, LogChange[]? changes = null, int? order = null,
         string? summary = null, int? resultOrder = null)
     {
+        // 结论写入时骰卡已更新。只读这次攻击，撤销或骰卡滚出后不再反查。
+        if (kind == "attack.result" && rollId is not null && Board.Rolls.Find(item => item.Id == rollId) is { } roll)
+        {
+            summary = BattleReport.Attack(roll, HasInterruptedAttack || Board.ActionState.IsInsertedAction, Board.Attack?.DamageReplacement);
+            if (summary is not null && batch.SuspendedAttacks is { Length: > 0 } stack
+                && stack[^1].Continuation.Effect.TryGetProperty("resultOrder", out var key) && key.ValueKind == JsonValueKind.Number)
+                resultOrder = key.GetInt32();
+        }
         var entry = new StoryLog(type, text, audience, movement, kind, rollId, changes, order, summary ?? PlacementSummary(text), resultOrder);
         // 房间入口会合并两种日志。剧本房间统一使用一份列表，保留实际执行顺序。
         if (Story is { } story)

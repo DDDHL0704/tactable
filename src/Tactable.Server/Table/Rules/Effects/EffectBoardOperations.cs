@@ -819,6 +819,10 @@ internal sealed partial class EffectExecution
             RestrictedActions = kind is null ? action.RestrictedActions : [.. action.RestrictedActions, kind]
         };
         Board.Activation = active with { ActionsLeft = checked(active.ActionsLeft + 1) };
+        var summary = BattleReport.Action(GroupDisplay.InSentence(rules.Room, Board, figure), active.ActionsLeft, kind);
+        if (summary is not null)
+            rules.Log("effect.result", $"{EffectLabel}，{summary}。", StoryVisibility.Intersect(Audience, FigureDamage.Audience(Board, figure.Id)),
+                summary: summary, resultOrder: ResultOrder(summary));
         state.Changed = true;
     }
 

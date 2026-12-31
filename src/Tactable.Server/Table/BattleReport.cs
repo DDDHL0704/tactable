@@ -5,6 +5,47 @@ namespace Tactable.Server.Table;
 
 internal static class BattleReport
 {
+    internal static string? Attack(RollView roll, bool inserted, string? replacement)
+    {
+        if (roll is not { Steps: { } steps, Tally: { Hit: bool hit } tally, DamageSuffered: int suffered })
+            return null;
+        var label = (inserted ? "追加攻击，" : "") + roll.Label;
+        var spent = tally.NetSurge + roll.Modifiers.SurgeSpent;
+        var power = roll.Modifiers.SurgeSpent == 0 ? "" : $"，电{spent}→{tally.NetSurge}";
+        if (!hit)
+            return $"{label}，未命中{power}";
+        var raw = Math.Max(0, tally.Damage);
+        var blocked = Math.Min(raw, Math.Max(0, tally.Block - Math.Max(0, steps.Damage.Pierce)));
+        var result = replacement == "strain" ? $"转为疲劳，实际受{suffered}伤害" : $"受{suffered}伤害";
+        return $"{label}，命中{raw}，挡掉{blocked}，{result}{power}";
+    }
+
+    internal static string Die(string action, int index, string from, string to) =>
+        $"{action}第{index + 1}颗骰，{from}→{to}";
+
+    internal static string Pool(bool attack, int before, int after, string? replacement) =>
+        (attack ? "攻击骰" : "防御骰") + (replacement ?? $"{before}→{after}");
+
+    internal static string Conversion(AttackBonus[] changes) =>
+        string.Join("，", changes.Select(change => Icon(change.Field) + change.Amount.ToString("+0;-0;0")));
+
+    private static string Icon(string field) => field switch
+    {
+        "damage" => "伤害", "accuracy" => "距离", "pierce" => "穿透", "block" => "格挡",
+        "evade" => "抗电", "surge" => "电", "dodge" => "大防御", _ => "掷骰结果"
+    };
+
+    internal static string? Action(string name, int before, string? restriction)
+    {
+        var kind = restriction switch
+        {
+            null => "行动", "move" => "移动行动", "attack" => "攻击行动",
+            "interact" => "互动行动", "rest" => "休息行动", _ => null
+        };
+        return kind is null ? null : $"{name}增加1次{kind}，剩余行动{before}→{before + 1}";
+    }
+
+
     internal static string Resource(string label, int before, int after) =>
         before == after ? $"{label}保持{after}" : $"{label}{before}→{after}";
 
