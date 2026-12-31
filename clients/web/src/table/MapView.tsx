@@ -1493,14 +1493,14 @@ function FoeTrailMarks({ trail }: { trail: FoeTrail }) {
   );
 }
 
-/** 从落点连到打得到的人：红线，他脚下一圈。要再用一个特殊行动才够得着的画虚线，行动名写在线中间。 */
+/** 从落点连到打得到的人：红线，他脚下一圈。要再用一个特殊行动才够得着的画虚线，每个行动的名字写一次。 */
 function StrikeLine({ strike }: { strike: Strike }) {
   const t = trimmed(strike);
   return (
     <g className={strike.by ? "strike by" : "strike"} pointerEvents="none">
       {t && <line x1={t.x1 * CELL} y1={t.y1 * CELL} x2={t.x2 * CELL} y2={t.y2 * CELL} />}
       <circle cx={strike.to[0] * CELL} cy={strike.to[1] * CELL} r={(strike.r + 0.04) * CELL} />
-      {strike.by && t && (
+      {strike.named && t && (
         <text x={((t.x1 + t.x2) / 2) * CELL} y={((t.y1 + t.y2) / 2) * CELL}>
           {strike.by}
         </text>

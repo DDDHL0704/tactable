@@ -5,8 +5,8 @@ import { coveredBy, landingAt, type Landing } from "./landing";
 import type { MapCell } from "./MapView";
 import { centerOf, type Line } from "./moments";
 
-/** 从落点连到一个打得到的目标。by 是要再用哪个特殊行动才够得着，画虚线、写在线上；直接能打的没有。 */
-export type Strike = Line & { id: string; by?: string };
+/** 从落点连到一个打得到的目标。by 是要再用哪个特殊行动才够得着，画虚线；直接能打的没有。named：行动名写在这条线上。 */
+export type Strike = Line & { id: string; by?: string; named?: boolean };
 export type WalkSpot = Landing & { cell: MapCell };
 type At = { x: number; y: number };
 
@@ -41,11 +41,20 @@ export function strikesFrom(base: { x: number; y: number; w: number; h: number }
   return [
     ...reply.attackTargetIds.flatMap((id) => line(id)),
     ...reply.effects.flatMap((e) =>
-      e.targetIds.flatMap((id) => {
-        if (seen.has(id)) return [];
-        seen.add(id);
-        return line(id, e.label);
-      }),
+      nameOnce(
+        e.targetIds.flatMap((id) => {
+          if (seen.has(id)) return [];
+          seen.add(id);
+          return line(id, e.label);
+        }),
+      ),
     ),
   ];
+}
+
+/** 一个行动只写一次名字，写在最长的那条线上：目标挤在一起时，每条都写就叠成一团。 */
+function nameOnce(lines: Strike[]): Strike[] {
+  const far = (s: Strike) => Math.hypot(s.to[0] - s.from[0], s.to[1] - s.from[1]);
+  const longest = lines.reduce<Strike | null>((a, b) => (a && far(a) >= far(b) ? a : b), null);
+  return lines.map((s) => (s === longest ? { ...s, named: true } : s));
 }

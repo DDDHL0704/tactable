@@ -2912,7 +2912,7 @@ class Board3D {
   }
   private landKey = "";
 
-  /** 从落点打得到谁，画法和 2D 一样：红线连过去，他脚下一圈；要靠特殊行动的画虚线，行动名写在线中间。 */
+  /** 从落点打得到谁，画法和 2D 一样：红线连过去，他脚下一圈；要靠特殊行动的画虚线，每个行动的名字写一次。 */
   setStrikes(strikes: MapViewProps["strikes"]) {
     clearGroup(this.strikeLayer);
     for (const s of strikes ?? []) {
@@ -2922,7 +2922,7 @@ class Board3D {
       ring.rotation.x = -Math.PI / 2;
       ring.position.set(s.to[0], 0.07, s.to[1]);
       this.strikeLayer.add(ring);
-      if (!s.by || !t) continue;
+      if (!s.by || !s.named || !t) continue;
       const word = textSprite(s.by);
       word.position.set((t.x1 + t.x2) / 2, 0.1, (t.y1 + t.y2) / 2);
       this.strikeLayer.add(word);

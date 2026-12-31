@@ -44,6 +44,18 @@ test("直接打得到的画实线，要靠特殊行动的写上是哪个，不�
   assert.deepEqual(lines[0].from, [9, 5]);
 });
 
+test("一个行动打得到好几个人，名字只写在最长的那条线上", () => {
+  const v = bigView();
+  const foes = v.figures.filter((f) => f.owner === "p2" && f.x !== null).slice(0, 3);
+  const base = { x: 8, y: 4, w: 2, h: 2 };
+  const lines = strikesFrom(base, { viewOrder: 1, attackTargetIds: [], effects: [{ id: "e", label: "践踏", targetIds: foes.map((f) => f.id) }] }, v.figures, v.tokens);
+  assert.equal(lines.length, 3);
+  const long = (l) => Math.hypot(l.to[0] - l.from[0], l.to[1] - l.from[1]);
+  const named = lines.filter((l) => l.named);
+  assert.equal(named.length, 1);
+  assert.equal(long(named[0]), Math.max(...lines.map(long)));
+});
+
 test("看不见的目标不画", () => {
   const v = bigView();
   assert.deepEqual(strikesFrom({ x: 8, y: 4, w: 2, h: 2 }, { viewOrder: 1, attackTargetIds: ["没有这枚"], effects: [] }, v.figures, v.tokens), []);
