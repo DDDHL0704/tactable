@@ -577,6 +577,8 @@ internal sealed class MovementEngine
     private Cell[] Footprint(Cell anchor) =>
         _offsets.Select(offset => new Cell(anchor.X + offset.X, anchor.Y + offset.Y)).ToArray();
 
+    internal bool MustStop(MovementFootprint at) => _blocksExit is not null && at.Cells().Any(_blocksExit);
+
     internal bool CanEnd(Cell anchor) => CanEnd(Footprint(anchor));
 
     internal bool CanEnd(Cell[] cells)

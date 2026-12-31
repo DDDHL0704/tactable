@@ -102,6 +102,7 @@
 | `LeaveSeat()` | `Result` | 让出座位。故事书活动房改为临时旁观，保留绑定和撤销请求 |
 | `Do(op)` | `Result` | 所有状态改动（第 7 节） |
 | `QueryReach(figureId, mp)` | `{cells: [{x, y, cost, canEnd, difficultExtra, enemyExtra, previous?: {x, y}}]}` | 移动辅助，不改状态 |
+| `QueryRoute(request)` | `{viewOrder,ok,steps}` | 只向当前操作席预告一条移动路线，不推送 |
 | `QueryMeasure(from, to)` | `Measure` | 测量。`from` / `to` 是 `{figureId}` 或 `{x, y}` |
 | `QueryInteractionPreview(request)` | `InteractionPreview` | 本席互动前只读查询，无推送 |
 | `QueryLanding({figureId, x, y})` | `{viewOrder, attackTargetIds: string[], effects: {id, label, targetIds: string[]}[]}` | 悬停落点时查询普攻和攻击能力，不推送 |
@@ -123,6 +124,12 @@
 故事书活动房从开房起按存档保留席位。战役页后来加入的席主也立即占位。`seats[seat].playerId` 非空就有主，即使 `nickname` 还为空、`connected` 为假，也不能让别人坐。离座后 `you` 为空，原主可以重新入座或重连。在线只按房间连接判断。
 
 故事书活动房按存档席主决定是否要征得同意。对方尚未进房时也挂起请求，原主首次进房能看到，发起方可先收回。临时旁观、回到原席和改昵称不算换席。
+
+`QueryRoute({figureId,x,y,path?,strain?,choiceId?})` 预览当前可走的路。普通移动的落点、指定路线和主动支付疲劳与 `figure.move` 相同。不传路径按最省点路线，同价保留先找到的前驱，不按危险程度另选。已有 `moveLinks` 或 `previous` 时可直接传画好的完整路径，非法路径不改道。插入移动只传当前 `choiceId` 和所选落点，不指定路径。放置不产生沿途事件。越权或不合法回 `ok=false,steps=[]`。
+
+- `steps` 从起点后的第一步到终点。每项 `{x,y,rotate,cost,difficultExtra,enemyExtra,events}` 按底座左上格定位，给当步花费，已含困难和穿敌加价。按格数移动时每步记 1 格。
+- `events` 每项 `{at:{x,y},kind,sourceId?,sourceLabel?,amount?,possible}`。离格标出发格，入格标到达格。公开响应、伤害、停步分别为 `reaction/damage/stop`。可选或待判定标 `possible=true`。确定的伤害量才给 `amount`。强制中止的 `at` 是实际可停格，后续路线画虚线。每格都带数组，隐藏事件不占位，不预测暗牌、未揭示剧情或选择结果。
+- 点按和拖动共用本查询。切换局面、棋子、路线、疲劳支付或待选就丢弃旧答复，确认时提交所示路径。响应后按实际棋盘逐步复核。
 
 `QueryReach` 对未部署、已击败或本席看不到的棋子返回空列表。多格棋子按当前朝向计算，坐标和 `previous` 均指底座左上格。路线不含转向，转向后重新查询。`QueryMeasure` 的坐标须在地图内。测量端点是未部署或已击败的棋子时，距离和视线线段为 null，`los` 为 false。
 
