@@ -174,8 +174,12 @@ public sealed class OperationTests(TactableApp app) : IClassFixture<TactableApp>
         var figure = created.Figures[0];
         var figureId = figure.Id;
         var logPrefix = $"红方 调整 {figure.Label}";
+        var unchanged = await red.Do(new { type = "figure.adjust", figureId, damage = -1 }, token);
+        Assert.False(unchanged.Ok);
+        Assert.Equal("noChange", unchanged.Code);
 
         var fatigued = await red.Apply(new { type = "figure.adjust", figureId, damage = -1, strain = 1 }, token);
+        Assert.Equal(created.Seq + 1, fatigued.Seq);
         Assert.Equal($"{logPrefix}，疲劳 0 → 1", fatigued.Log[^1].Text);
 
         var wounded = await red.Apply(new { type = "figure.adjust", figureId, flags = new { wounded = true, withdrawn = false } }, token);
@@ -183,6 +187,10 @@ public sealed class OperationTests(TactableApp app) : IClassFixture<TactableApp>
 
         var withdrawn = await red.Apply(new { type = "figure.adjust", figureId, damage = 2,
             flags = new { wounded = true, withdrawn = true, marked = true } }, token);
+        var hurt = Assert.Single(withdrawn.Log[^1].Changes!, change => change.Kind == "damage");
+        Assert.Equal(3, hurt.HpBefore);
+        Assert.Equal(1, hurt.HpAfter);
+        Assert.Contains("生命3→1", withdrawn.Log[^1].Summary);
         Assert.Equal($"{logPrefix}，伤害 0 → 2，退出任务，标记 marked=True", withdrawn.Log[^1].Text);
 
         var restored = await red.Apply(new { type = "figure.adjust", figureId,

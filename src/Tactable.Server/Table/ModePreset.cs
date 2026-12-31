@@ -75,11 +75,15 @@ internal static class ModePreset
         return after.Value >= before.Value ? after.Value - before.Value : null;
     }
 
-    internal static TrackerView SetTracker(RoomState room, BoardState board, int index, long value)
+    internal static TrackerView SetTracker(RoomState room, BoardState board, int index, long value,
+        RuleBatchContext? rules = null, string? sourceLabel = null, string? audience = null)
     {
         var before = board.Trackers[index];
         var updated = NextValue(board, before, value);
         board.Trackers[index] = updated;
+        if (rules is { IsPreview: false } && before.Value != value
+            && LogChange.TrackerBalance(room, before, updated, sourceLabel, audience) is { } change)
+            rules.Note(change);
         if (updated.Value != before.Value)
             MissionValues.RefreshHealth(room, board, updated.Id);
         return updated;
@@ -133,7 +137,7 @@ internal static class ModePreset
             ResourceIncrease.Begin(rules, tracker, 2, "allyStatus", StatusReadyContinuation);
             return true;
         }
-        var updated = SetTracker(room, board, index, (long)tracker.Value + 2);
+        var updated = SetTracker(room, board, index, (long)tracker.Value + 2, rules, "盟友");
         rules?.Log(RuleTiming.RoundStatus,
             $"盟友威胁结算，{ThreatChange(board, tracker.Value, updated.Value)}，剩余 {story.AllyThreatPayments} 次。");
         return false;
@@ -159,7 +163,7 @@ internal static class ModePreset
             var level = EffectRuntime.TrackerValue(board, ThreatLevel);
             var index = board.Trackers.FindIndex(tracker => tracker.Id == Threat);
             var threat = board.Trackers[index];
-            var updated = SetTracker(room, board, index, (long)threat.Value + level);
+            var updated = SetTracker(room, board, index, (long)threat.Value + level, rules, "威胁等级");
             // 原定不增长时，公开文字不能区分剧情是否私下禁止了增长。
             threatLog = level == 0 ? $"威胁保持 {updated.Value} 点"
                 : ThreatChange(board, threat.Value, updated.Value, "按威胁等级");

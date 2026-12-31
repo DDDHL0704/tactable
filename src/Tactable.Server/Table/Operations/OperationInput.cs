@@ -3,6 +3,7 @@ using System.Text.Json;
 namespace Tactable.Server.Table;
 
 internal class OperationError(string message) : Exception(message);
+internal sealed class NoChangeError() : OperationError("修正前后没有变化");
 internal sealed class PreviewRequiresRoll(string message) : OperationError(message);
 
 internal readonly struct OperationInput(JsonElement data)

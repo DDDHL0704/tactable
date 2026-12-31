@@ -1926,11 +1926,21 @@ public sealed class EffectRuntimeTests
         await guard.Apply(new { type = "tracker.set", trackerId = "threat", value = 19 }, token);
         var pending = await guard.Apply(new { type = "tracker.adjust", trackerId = "threat", delta = 3 }, token);
         Assert.False(pending.StatusStarting);
+        Assert.DoesNotContain(pending.Log.Where(line => line.Seq == pending.Seq).SelectMany(line => line.Changes ?? []),
+            change => change.Kind == "balance");
         var full = await guard.Apply(Choose(pending, "activate"), token);
+        var received = Assert.Single(full.Log.Where(line => line.Seq == full.Seq).SelectMany(line => line.Changes ?? []),
+            change => change.Kind == "balance");
+        Assert.Equal(1d, received.Delta);
         Assert.Equal(20, full.Trackers.Single(tracker => tracker.Id == "threat").Value);
         var unchanged = await guard.Apply(new { type = "tracker.adjust", trackerId = "threat", delta = 3 }, token);
         Assert.Null(unchanged.Action.Choice);
         Assert.Equal(20, unchanged.Trackers.Single(tracker => tracker.Id == "threat").Value);
+        var capped = Assert.Single(unchanged.Log.Where(line => line.Seq == unchanged.Seq)
+            .SelectMany(line => line.Changes ?? []), change => change.Kind == "balance");
+        Assert.Equal(20d, capped.Before);
+        Assert.Equal(20d, capped.After);
+        Assert.Equal(0d, capped.Delta);
     }
 
     private static EffectDef ThreatReduction(string source) =>

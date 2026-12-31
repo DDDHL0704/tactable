@@ -10,7 +10,7 @@ internal static class ResourceIncrease
     internal const string Reduction = "reduceResourceIncrease";
 
     private sealed record Increase(string TrackerId, long Amount, string Source,
-        string? After, JsonElement? AfterData);
+        string? After, JsonElement? AfterData, string? Label = null, string? Audience = null);
 
     internal static bool CanRespond(RuleBatchContext? rules, TrackerView tracker, long delta, string source)
     {
@@ -25,9 +25,9 @@ internal static class ResourceIncrease
     }
 
     internal static void Begin(RuleBatchContext rules, TrackerView tracker, long delta, string source,
-        string? after = null, JsonElement? afterData = null) =>
+        string? after = null, JsonElement? afterData = null, string? label = null, string? audience = null) =>
         rules.EnqueueNext(RuleTiming.ResourceBeforeIncrease, RoomState.NewId(),
-            Data(new(tracker.Id, delta, source, after, afterData)), Continuation);
+            Data(new(tracker.Id, delta, source, after, afterData, label, audience)), Continuation);
 
     private static JsonElement Data(Increase increase) =>
         JsonSerializer.SerializeToElement(new { increase }, Database.Json);
@@ -50,7 +50,12 @@ internal static class ResourceIncrease
         var board = rules.Board;
         var index = board.Trackers.FindIndex(tracker => tracker.Id == increase.TrackerId);
         var tracker = board.Trackers[index];
-        var updated = ModePreset.SetTracker(rules.Room, board, index, tracker.Value + amount);
+        var updated = ModePreset.SetTracker(rules.Room, board, index, tracker.Value + amount, rules,
+            increase.Label ?? increase.Source switch
+            {
+                "status" => "威胁等级", "allyStatus" or "openingAlly" => "盟友", "mission" => "剧情调整",
+                "adjust" => "手动修正", _ => null
+            }, increase.Audience);
         var result = ModePreset.ThreatChange(board, tracker.Value, updated.Value, increase.Source == "status" ? "按威胁等级" : "");
         rules.Log("resource.increase", $"原定 {increase.Amount} 点威胁，{result}。", tracker.Owner,
             summary: tracker.Hidden ? null : BattleReport.Resource("威胁", tracker.Value, updated.Value));

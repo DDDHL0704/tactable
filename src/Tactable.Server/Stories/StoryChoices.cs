@@ -194,7 +194,8 @@ internal sealed partial class StoryEngine
             var tracker = board.Trackers.Single(tracker => tracker.Id == choice!.RepeatResourceId);
             var updated = ModePreset.SetTracker(room, board, board.Trackers.IndexOf(tracker), tracker.Value - resourceCost);
             logs.Add(new("tracker.adjust", $"剧情支付 {resourceCost} 点{updated.Name}，剩余 {updated.Value}。",
-                StoryVisibility.PaymentAudience(room, tracker)));
+                StoryVisibility.PaymentAudience(room, tracker),
+                Changes: LogChange.TrackerBalance(room, tracker, updated, "剧情支付") is { } payment ? [payment] : null));
         }
         if (item.MaxUses.HasValue)
             state.ChoiceUses[option] = state.ChoiceUses.GetValueOrDefault(option) + 1;

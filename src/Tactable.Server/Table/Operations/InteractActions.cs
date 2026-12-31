@@ -846,7 +846,7 @@ internal sealed partial class BoardActions
                 if (index < 0)
                     throw new OperationError("没有足够的威胁进行响应");
                 var threat = board.Trackers[index];
-                var updated = ModePreset.SetTracker(room, board, index, threat.Value - response.Cost);
+                var updated = ModePreset.SetTracker(room, board, index, threat.Value - response.Cost, context, "检定响应");
                 context.Log(CheckThreatChoice, $"花费 {response.Cost} 威胁，{threat.Value} → {updated.Value}");
                 var check = candidate.Rule.Check;
                 var penalty = (int)Math.Min(int.MaxValue, (long)check.Penalty + response.Penalty);

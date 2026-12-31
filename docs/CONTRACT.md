@@ -1399,11 +1399,13 @@ type TableView = {
          | "story.trigger" | "agenda.reveal" | "score.tie";
     rollId?: string; undoneSeq?: number; undoneToSeq?: number; order?: number; summary?: string;
     changes?: {
-      kind: "damage" | "heal" | "strain" | "condition.add" | "condition.remove" | "defeat" | "wound"
+      kind: "balance" | "damage" | "heal" | "strain" | "condition.add" | "condition.remove" | "defeat" | "wound"
           | "deploy" | "reinforce" | "token.remove" | "token.destroy" | "door.open" | "door.destroy" | "interact" | "supply";
       cardId?: string; used?: boolean; revealed?: string[];
       figureId?: string; tokenId?: string; doorId?: string;
       amount?: number; conditionId?: string; sourceFigureId?: string; pathIndex?: number; order?: number;
+      seat?: Seat; heroId?: string; trackerId?: string; resource?: "threat" | "credits" | "xp" | "influence" | "score";
+      before?: number; after?: number; delta?: number; sourceLabel?: string; hpBefore?: number; hpAfter?: number;
     }[];
   }[];
   chat: { at: string; seat: Seat | null; nickname: string; text: string }[];             // 最近 50 条
@@ -1508,6 +1510,10 @@ type Roll = {
 同一 `batchId` 内，把每个 `changes[].order` 和带 `movement` 或 `rollId` 的条目自身的 `order` 放在一起，按升序播放。按发生时刻取号，续答沿用同一批，路线从迈出第一步算起。掷骰、主目标扣血和攻击结论可以指向同一张骰卡，按 `rollId` 识别同一次掷骰。每次投影先过滤，再把本席可见的序号从 1 连续排起。序号只用于这份视图内排序，旧记录缺号时沿用战报顺序。
 
 折叠战报时，`summary` 是本席能看到的结果短句。非空时保留原来源，正文显示这句。空串表示本席已看到同一次执行的结果，折叠时略过这条重复说明。缺省时沿用原来的 `text` 显示规则，旧档不补算。展开一律显示原文。摘要不参与播放、排序和撤销判断。
+
+`kind: "balance"` 每次入账一项，含 `seat, resource, before, after, delta, order`。个人经验另带 `heroId`，桌面计数器带 `trackerId`，额外计分与可花的胜利分分开。可见来源用 `sourceLabel`。按实际先后播，净零也保留每笔。封顶只显示实收，`delta = after - before`，可为 0。预览、未领的奖励和私下不可见的账目都不播。缺字段时只看原记录和当前值。
+
+手动修正棋子、门和物件时，`damage`、`heal` 可带 `hpBefore, hpAfter`，表示该面修正前后的剩余生命，最低为 0。不能公开生命时省略。输入的 `damage` 仍是伤害增减量。整次修正无变化（如满血再加）返回 `{ok:false, code:"noChange", error}`，不推进步号、不生成战报和撤销点。疲劳按已受量显示。
 
 生命写结算时剩余的点数，如「步兵受4伤害，生命6→2」「步兵恢复2伤害，生命2→4」。同次修正按顺序连写，如「本次攻击距离+2，伤害+1」。攻击结论如「步兵攻击护卫，命中，伤害3，挡掉1，实受2，生命6→4」「步兵攻击护卫，未命中，距离差1」。双方都能数到的手牌和公开弃牌只报张数，如「红方抽了2张指令牌」。保密转区仍按原受众显示。
 
@@ -2832,6 +2838,7 @@ type OwnedCard = {
 - 整备期间双方的 `story.waitingFor` 都是当前整备座位。英雄方 `p2` 先，指挥官方 `p1` 后。 `preparation.status` 为 `Record<Seat, "waiting" | "inProgress" | "finished">`。`shopOffers: {tier, cardDefIds}[]` 双方可见。`availableCardIds` 仅给出本席当前可选的候选，余额仍以 `sides.*.values` 为准。各方先买职业牌，再买卖物品或买议程。当前席的 `classUpgradePending` 为真时只可买职业牌，先处理强制待选。没有可买的职业牌或经验不足会自动跳过。旧存档已抽好的候选沿用，视为已完成职业升级。职业组可通过 `prerequisites` 为每张可购牌列出必须先持有的同组卡，英雄组按同一英雄检查。旧配置省略该字段时无前置。
 - 英雄方的 `preparation.shopModificationTargets?` 按在售改装的牌定义 ID 给出 `{heroId, weaponOwnedCardIds}[]`。只列同类型、有空槽且与目前已装改装的特性不重复的武器持有实例。改装可暂存，候选为空仍可购买。
 - 轮到 `p1` 时，议程候选进入该席的 `story.choice`，类别为 `campaign.agenda`。每个 `agenda:<cardDefId>` 选项买一张牌，同一候选只能买一次，按余额可买候选中的任意张。完成选项为 `finish`，未购牌洗回。英雄方只收到等待座位，议程候选、选项数和秘密牌流水仅向本人返回。双方都完成后照第 11 节开启下一任务。
+- 整备日志 `preparation.log[].changes?` 沿用战报的 `balance`，按每条日志内的 `order` 播。私有交易仅本席可读。旧记录可能没有此项。
 - `preparation.log` 保留交易流水。买、卖和撤销的 `transaction` 含 `kind, cardDefId, ownedCardId, resource, heroId, delta`。其中 `heroId` 是付款英雄，`delta` 是该笔记入余额的有符号增量。修正条目在本席日志中带 `reason`。
 - 任务型议程买下时公开并登记。议程支线留到支线选关节点，由 `p2` 和普通支线一起选择。选中便按该节点的结果推进，未选继续保留。强制任务成为必须先打的下一关，沿用上一场已结算任务的威胁等级。买入强制任务暂停当前整备，任务结算后用原候选和进度继续。存档的 `story.agendaSideMissionIds?` 列出本次可选的议程支线，已登记且对当前座位可见的持有实例列在 `story.resolvedAgendaCardIds?`。开对应房间时服务器在开局批次发 `mission.start`，把 `mission.id`、`agenda.ownedCardId`、`agenda.cardDefId` 交给效果执行器。用任务或故事书来源的效果读取这些值。依据《规则参考手册》第 4、17–19 页。
 

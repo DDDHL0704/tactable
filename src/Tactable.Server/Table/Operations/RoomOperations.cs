@@ -190,7 +190,7 @@ internal sealed partial class RoomService
                     movement = rules.OperationMovement;
                     order = rules.OperationOrder;
                     changes = rules.TakeChanges();
-                    summary = rules.PlacementSummary(text);
+                    summary = rules.CorrectionSummary ?? rules.PlacementSummary(text);
                     completedSupplies = rules.CompletedSupplies;
                 }
             }
@@ -223,6 +223,10 @@ internal sealed partial class RoomService
             var result = new TableResult(true, Seq: recorded.Seq, UndoStatus: undoneSeq is null ? null : "undone");
             recorded = WithReplay(recorded with { UndoSnapshots = snapshots }, requestId, client.PlayerId, result);
             room = Save(recorded, type, restoredAgendas, storyActions: storyActions, agenda: agenda);
+        }
+        catch (NoChangeError exception)
+        {
+            return Remember(room, client.PlayerId, requestId, new TableResult(false, exception.Message, Code: "noChange"));
         }
         catch (OperationError exception)
         {

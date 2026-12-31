@@ -3,7 +3,7 @@ using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table;
 
-public sealed record LogChange(
+public sealed partial record LogChange(
     string Kind,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FigureId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TokenId = null,
