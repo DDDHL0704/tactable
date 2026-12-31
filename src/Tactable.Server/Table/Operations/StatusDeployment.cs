@@ -246,10 +246,13 @@ internal sealed partial class BoardActions
         if (window is { MaxGroups: not null })
             window.DeployedGroups++;
         var adjustment = delta == 0 ? "" : $"，费用修正 {delta:+0;-0;0}";
-        return payThreat
+        var text = payThreat
             ? $"{(reinforce ? "增援" : "部署")} {group.Label} ×{count}，基础费用 {baseCost}{adjustment}。"
                 + $"花费 {cost} 点威胁，{threat.Value} → {board.Trackers[index].Value}。"
             : $"{(reinforce ? "增援" : "部署")} {group.Label} ×{count}，花 {cost} 点电。";
+        rules?.ReportPlacement(text, BattleReport.Deployment(group.Label, reinforce, count, baseCost, cost,
+            payThreat ? threat.Value : null, board.Trackers[index].Value));
+        return text;
     }
 
     private HashSet<Cell> DeploymentOrigins(string? regionId)

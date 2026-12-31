@@ -127,7 +127,8 @@ internal sealed partial class EffectExecution
             else
                 entry.Zone.Cards[entry.Index] = CardLifecycle.Exhaust(CampaignCards.Lifecycle(Board, entry.Zone, entry.Card)).Card;
             var action = cost.ExhaustForTask ? "耗尽" : "横置";
-            rules.Log("effect.cost", $"使用{EffectLabel}，{action}来源牌。", Audience);
+            rules.Log("effect.cost", $"使用{EffectLabel}，{action}来源牌。", Audience,
+                summary: BattleReport.Readiness("来源牌", true, cost.ExhaustForTask));
         }
         if (payer is not null && cost.Strain is { } paidStrain && !strainAsDamage)
         {
@@ -144,7 +145,8 @@ internal sealed partial class EffectExecution
             var tracker = Board.Trackers[index];
             var updated = ModePreset.SetTracker(rules.Room, Board, index, tracker.Value - amount);
             rules.Log("effect.cost", $"使用{EffectLabel}，支付 {amount} 点{tracker.Name}，{SkirmishTrackers.Label(rules.Room, tracker)} {tracker.Value} → {updated.Value}。",
-                Stories.StoryVisibility.Intersect(Audience, Stories.StoryVisibility.PaymentAudience(rules.Room, tracker)));
+                Stories.StoryVisibility.Intersect(Audience, Stories.StoryVisibility.PaymentAudience(rules.Room, tracker)),
+                summary: BattleReport.Resource(SkirmishTrackers.Label(rules.Room, tracker), tracker.Value, updated.Value));
         }
         if (agenda is not null)
         {

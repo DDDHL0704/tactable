@@ -1,4 +1,5 @@
 using Tactable.Server.Content;
+using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Tests;
@@ -110,6 +111,8 @@ public sealed class AttackResolverTests
         var reason = forceMiss ? AttackMissReason.ForcedMiss
             : dodge == 1 ? AttackMissReason.Dodge : AttackMissReason.InsufficientAccuracy;
         Assert.Equal(reason, outcome.MissReason);
+        Assert.Equal(reason == AttackMissReason.InsufficientAccuracy ? "未命中，距离差2" : "未命中",
+            BattleReport.Miss(outcome));
         Assert.False(outcome.Hit);
         Assert.Equal(0, outcome.Damage);
         Assert.Empty(outcome.Conditions);

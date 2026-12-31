@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Tactable.Server.Content;
+using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table.Rules.Effects;
 
@@ -24,6 +25,29 @@ internal sealed partial class EffectExecution
         return null;
     }
 
+    private void LogReadiness(ZoneState zone, CardView card, bool exhausted, bool task = false)
+    {
+        var first = IsCardIdentityVisible(zone, card, "p1");
+        var second = IsCardIdentityVisible(zone, card, "p2");
+        if (!first && !second)
+            return;
+        var audience = first && second ? null : StoryVisibility.Only(first ? "p1" : "p2");
+        var definition = rules.Room.Package.Cards.FirstOrDefault(item => item.Id == card.DefId);
+        if (definition is null)
+            return;
+        var label = ContentName.Display(definition.Name, definition.NameZh);
+        var summary = BattleReport.Readiness($"「{label}」", exhausted, task);
+        var readers = StoryVisibility.Intersect(Audience, audience);
+        // 单独横置或重置来源牌时，生效行已经点名。只有受众一致才能把结果写回那一行。
+        if (Source.CardId == card.Id && SingleReadiness && readers == Audience)
+        {
+            completionSummary = summary;
+            return;
+        }
+        rules.Log("effect.result", $"{EffectLabel}，{summary}。", readers,
+            summary: summary, resultOrder: ResultOrder(summary));
+    }
+
     private void ExhaustCard()
     {
         if (ArgText("zone") is not null || ArgText("weaponOf") is not null)
@@ -35,12 +59,18 @@ internal sealed partial class EffectExecution
             return;
         if (Arg("forTask").ValueKind == JsonValueKind.True)
         {
-            if (CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(Board, entry.Zone, entry.Card)) is null)
-                state.Changed |= CampaignCards.ExhaustForTask(rules, entry.Card);
+            if (CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(Board, entry.Zone, entry.Card)) is null
+                && CampaignCards.ExhaustForTask(rules, entry.Card))
+            {
+                LogReadiness(entry.Zone, entry.Card, true, task: true);
+                state.Changed = true;
+            }
         }
         else
         {
             entry.Zone.Cards[entry.Index] = entry.Card with { Exhausted = true };
+            if (!entry.Card.Exhausted)
+                LogReadiness(entry.Zone, entry.Card, true);
             state.Changed = true;
         }
     }
@@ -62,6 +92,7 @@ internal sealed partial class EffectExecution
         if (index < 0)
             return;
         zone.Cards[index] = zone.Cards[index] with { Exhausted = false };
+        LogReadiness(zone, zone.Cards[index], false);
         state.Changed = true;
     }
 
@@ -83,6 +114,7 @@ internal sealed partial class EffectExecution
         if (index < 0)
             throw new OperationError("所选牌已不能更改状态");
         zone.Cards[index] = zone.Cards[index] with { Exhausted = exhausted };
+        LogReadiness(zone, zone.Cards[index], exhausted);
         if (ArgText("storeAs") is { } key)
             state.Values[key] = JsonSerializer.SerializeToElement(selected);
         state.Changed = true;
@@ -367,6 +399,21 @@ internal sealed partial class EffectExecution
         MoveSelectedCard(source, destination, selected, shuffle);
     }
 
+    // 与 ZoneState.View 一致，暗手牌可数牌背，保密牌和未公开的组队区连张数也不显示。
+    private bool CountVisible(CardView card) =>
+        Board.SkirmishReadySeats is null && card.SecretOwner is null && !card.SupplyAttachment;
+
+    private void LogCards(string owner, int count, bool draw, bool command, bool visible, bool top = false)
+    {
+        if (count == 0)
+            return;
+        var summary = BattleReport.Cards(rules.Room.Seats[owner].Label, count, draw, command, top);
+        var audience = visible ? null : StoryVisibility.Intersect(Audience, StoryVisibility.Only(owner));
+        // 转区公开不代表来源公开。不能借此把对方的私有能力名带进战报。
+        var text = visible && Audience is not (null or "all") ? summary : $"{EffectLabel}，{summary}";
+        rules.Log("effect.result", text + "。", audience, summary: summary, resultOrder: ResultOrder(summary));
+    }
+
     private void MoveSelectedCard(ZoneState source, ZoneState destination, string selected, bool shuffle)
     {
         var index = source.Cards.FindIndex(card => card.Id == selected);
@@ -383,6 +430,9 @@ internal sealed partial class EffectExecution
         if (shuffle)
             ShuffleDeck(destination);
         EffectRuntime.EnqueueCardMove(rules, source, destination, moved);
+        if (source.Kind == "hand" && source.Owner is "p1" or "p2" && destination.Kind == "discard")
+            LogCards(source.Owner, 1, false, CommandPlay.IsCommand(rules.Room, moved),
+                CountVisible(moving) && CountVisible(moved) && destination.Visibility == "all");
         state.Values.Remove("discardedCommand.cost");
         if ((source.Kind == "hand" || state.Steps[0].Operation.Type == "inspectCommandTop")
             && destination.Kind == "discard" && moved.FaceUp
@@ -489,13 +539,16 @@ internal sealed partial class EffectExecution
             return false;
 
         var choices = hand.Cards.Where(card => UsableCommand(card, owner)).ToList();
+        var before = hand.Cards.Count;
+        var visible = true;
         for (var i = 0; i < count; i++)
         {
             if (choices.Count == 0)
-                return false;
+                break;
             var index = rules.Room.Next(Board, "discard-command", choices.Count);
             var card = choices[index];
             choices.RemoveAt(index);
+            visible &= CountVisible(card);
             Remember(hand, hand.Cards.IndexOf(card), card);
             hand.Cards.Remove(card);
             var moved = card with { FaceUp = true, SecretOwner = null };
@@ -503,7 +556,9 @@ internal sealed partial class EffectExecution
             EffectRuntime.EnqueueCardMove(rules, hand, discard, moved);
             state.Changed = true;
         }
-        return true;
+        var removed = before - hand.Cards.Count;
+        LogCards(owner, removed, false, true, visible);
+        return removed == count;
     }
 
     private void RemoveOpponentCommandDiscard()
@@ -553,6 +608,8 @@ internal sealed partial class EffectExecution
             discard.Cards.Add(moved);
             EffectRuntime.EnqueueCardMove(rules, deck, discard, moved);
         }
+        if (deck.Owner is "p1" or "p2")
+            LogCards(deck.Owner, count, false, true, discard.Visibility == "all" && Board.SkirmishReadySeats is null, top: true);
         state.Changed = true;
     }
 
@@ -1041,6 +1098,7 @@ internal sealed partial class EffectExecution
         for (var i = 0; i < cards.Length; i++)
             Remember(deck, i, cards[i]);
         deck.Cards.RemoveRange(0, number);
+        var visible = destination.Kind == "hand" && destination.Owner == owner;
         for (var i = 0; i < cards.Length; i++)
         {
             var privateHand = destination.Owner == owner && destination.Visibility == "owner" && HiddenOwner(destination, cards[i]) is null;
@@ -1048,10 +1106,12 @@ internal sealed partial class EffectExecution
             if (card.Supply == true && destination.Id.StartsWith(HeroZonePrefix, StringComparison.Ordinal))
                 card = card with { HeroId = destination.Id[HeroZonePrefix.Length..], FaceUp = true, SecretOwner = null };
             destination.Cards.Add(card);
+            visible &= CountVisible(card);
             EffectRuntime.EnqueueCardMove(rules, deck, destination, card);
             var drawEvent = state.Window.DrawEvent ?? $"draw:{state.Trigger.Key}:{Source.Id}:{state.StepsRun}:{i}";
             EffectRuntime.EnqueueDraw(rules, drawEvent, owner, card.Id, deck.Id);
         }
+        LogCards(owner, cards.Length, true, cards.All(card => CommandPlay.IsCommand(rules.Room, card)), visible);
         state.Changed = true;
     }
 

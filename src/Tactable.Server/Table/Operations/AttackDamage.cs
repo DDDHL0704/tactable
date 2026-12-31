@@ -39,6 +39,9 @@ internal sealed partial class BoardActions
         if (attacker is not null && IsAttackFigure(attacker))
             outcome = RecoverFromAttack(rules, attacker.Id, outcome, audience);
         var damagedFigures = new HashSet<string>();
+        // 受伤可能让英雄翻面、物件消失。只在结算主目标时读一次当时的剩余生命。
+        var life = target.Kind == "token" && board.Tokens.Find(item => item.Id == target.Id) is { } token
+            && !CanReportLife(token, audience) ? null : HealthOf(target)?.Left;
         var damageSuffered = 0;
         var summary = AttackResolver.Describe(outcome, resolution.Surges);
         if (outcome.Damage > 0)
@@ -94,7 +97,9 @@ internal sealed partial class BoardActions
         window.Values.Add("attack.damageSuffered", JsonSerializer.SerializeToElement(damageSuffered));
         window.Values.Add("attack.damagedFigures", JsonSerializer.SerializeToElement(damagedFigures));
         board.Attack = CurrentAttack with { Completion = new(damageSuffered, audience,
-            outcome.Conditions.ToArray(), window, summary) };
+            outcome.Conditions.ToArray(), window, summary,
+            BattleReport.Attack(roll, outcome, rules.HasInterruptedAttack || board.ActionState.IsInsertedAction,
+                state.DamageReplacement, damageSuffered, life)) };
     }
 
     // 规则参考手册第 7、8 页。爆破和顺劈都要求主目标实际受到伤害。顺劈先选目标再统一结算，所以按替代后的结果预先算出来。
@@ -155,7 +160,7 @@ internal sealed partial class BoardActions
             DamageSuffered = completion.DamageSuffered
         });
         rules.Log(RuleTiming.AttackAfter, $"{roll.Label}，{completion.Summary} {string.Join(" ", details)}", audience,
-            kind: "attack.result", rollId: roll.Id,
+            kind: "attack.result", rollId: roll.Id, summary: completion.Report,
             changes: state.DamageReplacement == "strain" ? rules.TakeChanges(target.Id) : null);
         var values = new Dictionary<string, JsonElement>(completion.Window.Values!);
         values["attack.target.conditionsApplied"] = JsonSerializer.SerializeToElement(targetConditionsApplied.Distinct().ToArray());
@@ -313,7 +318,9 @@ internal sealed partial class BoardActions
         if (suffered == 0)
             return;
         var targetAudience = StoryVisibility.Intersect(audience, FigureDamage.Audience(board, figure.Id));
-        rules!.Log("attack.damage", $"{GroupDisplay.InSentence(room, board, figure)}受到 {suffered} 点{DamageLabel(kind)}伤害", targetAudience,
+        var name = GroupDisplay.InSentence(room, board, figure);
+        rules!.Log("attack.damage", $"{name}受到 {suffered} 点{DamageLabel(kind)}伤害", targetAudience,
+            summary: name + BattleReport.Damage(BattleReport.Remaining(figure, FigureDamage.Unit(room.Package, figure)), suffered),
             changes: [new("damage", figure.Id, Amount: suffered, SourceFigureId: sourceFigureId)]);
         FigureDamage.ApplyDamage(rules, figure.Id, suffered, targetAudience, sourceFigureId: sourceFigureId,
             attackReason: SecondaryReason(kind), attackId: attackId, reported: true);
@@ -387,8 +394,13 @@ internal sealed partial class BoardActions
         if (outcome.RecoverStrain > 0 && FigureDamage.Endurance(room, board, figure) is not null)
             next = FigureDamage.ChangeStrain(rules, attackerId, StrainMode.Recover, outcome.RecoverStrain);
         if (next.Damage != figure.Damage || next.Strain != figure.Strain)
-            rules.Log("attack.recover", $"{GroupDisplay.InSentence(room, board, figure, audience)}恢复 {figure.Damage - next.Damage} 点伤害和 {figure.Strain - next.Strain} 点疲劳", audience,
-                changes: rules.TakeChanges(figure.Id));
+        {
+            var name = GroupDisplay.InSentence(room, board, figure, audience);
+            var changes = rules.TakeChanges(figure.Id);
+            rules.Log("attack.recover", $"{name}恢复 {figure.Damage - next.Damage} 点伤害和 {figure.Strain - next.Strain} 点疲劳", audience,
+                changes: changes, summary: BattleReport.Figure(name, figure, FigureDamage.Unit(room.Package, figure),
+                    changes, null, id => FigureConditionHooks.ConditionName(room.Package, id)));
+        }
         // 恢复疲劳可以转为恢复伤害，结论只报实际变化。
         return outcome with { RecoverDamage = figure.Damage - next.Damage, RecoverStrain = figure.Strain - next.Strain };
     }
@@ -419,7 +431,9 @@ internal sealed partial class BoardActions
         if (suffered == 0)
             return 0;
 
-        rules.Log("attack.damage", $"{GroupDisplay.InSentence(room, board, figure, audience)}受到 {suffered} 点{DamageLabel(source)}伤害", audience,
+        var name = GroupDisplay.InSentence(room, board, figure, audience);
+        rules.Log("attack.damage", $"{name}受到 {suffered} 点{DamageLabel(source)}伤害", audience,
+            summary: name + BattleReport.Damage(BattleReport.Remaining(figure, FigureDamage.Unit(room.Package, figure)), suffered),
             kind: primaryAttackId is null ? null : "attack.primary", rollId: primaryAttackId,
             changes: [new("damage", figure.Id, Amount: suffered, SourceFigureId: CurrentAttack.AttackerId)]);
         damagedFigures.Add(figure.Id);

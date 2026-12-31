@@ -4302,7 +4302,10 @@ public sealed class AttackPipelineTests
         Assert.True(steps.Target!.Defeated);
         Assert.Equal(0, steps.Target.After);
         Assert.Equal("defeated", steps.TargetOutcome);
-        Assert.Equal(completed.Id, Assert.Single(current.Log, line => line.Kind == "attack.result").RollId);
+        var conclusion = Assert.Single(current.Log, line => line.Kind == "attack.result");
+        Assert.Equal(completed.Id, conclusion.RollId);
+        Assert.NotNull(conclusion.Summary);
+        Assert.Contains("命中", conclusion.Summary);
         var firstRoll = rolled.Log.First(line => line.RollId == completed.Id);
         Assert.NotNull(firstRoll.Order);
         Assert.True(firstRoll.Order < Assert.Single(current.Log, line => line.Kind == "attack.result").Order);
@@ -4334,6 +4337,7 @@ public sealed class AttackPipelineTests
         Assert.Equal(current.Seq, Assert.Single(reopened.Log, line => line.Kind == "undo").UndoneSeq);
         var oldResult = Assert.Single(reopened.Log, line => line.Kind == "attack.result");
         Assert.True(oldResult.Undone);
+        Assert.Equal(conclusion.Summary, oldResult.Summary);
         Assert.Null(oldResult.RollId);
         Assert.Equal(before.Figures.Select(figure => (figure.Id, figure.Damage, figure.Defeated, figure.X, figure.Y)),
             undone.Figures.Select(figure => (figure.Id, figure.Damage, figure.Defeated, figure.X, figure.Y)));

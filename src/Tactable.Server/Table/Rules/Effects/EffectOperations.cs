@@ -706,18 +706,24 @@ internal sealed partial class EffectExecution
         var detail = tracker.Id == ModePreset.Threat && delta > 0
             ? ModePreset.ThreatChange(Board, tracker.Value, updated.Value) + "。"
             : $"{SkirmishTrackers.Label(rules.Room, tracker)} {tracker.Value}{SignedDelta(delta)}，结算后 {updated.Value}。";
+        var summary = tracker.Hidden ? null : BattleReport.Resource(SkirmishTrackers.Label(rules.Room, tracker), tracker.Value, updated.Value);
         // 封顶或被阻止时，固定摘要里的原定增量已经不成立。
         if (tracker.Id == ModePreset.Threat && delta > 0 && updated.Value - tracker.Value != delta && !tracker.Hidden)
         {
+            completionSummary = summary;
             state.UseActualThreat = true;
             state.Details.Add(updated.Value == tracker.Value && tracker.Value < ModePreset.ThreatLimit
                 ? $"威胁保持 {updated.Value} 点。" : detail);
         }
         // 遭遇战的计数器双方都看得到，变动也公开记录。
         else if (!tracker.Hidden && (tracker.Owner is null || tracker.Owner == Audience || rules.Room.Mode == "skirmish"))
+        {
+            completionSummary = summary;
             state.Details.Add(detail);
+        }
         else
-            rules.Log("effect.result", $"{EffectLabel}，{detail}", Stories.StoryVisibility.Intersect(Audience, tracker.Audience));
+            rules.Log("effect.result", $"{EffectLabel}，{detail}", Stories.StoryVisibility.Intersect(Audience, tracker.Audience),
+                summary: summary, resultOrder: ResultOrder(summary));
         state.Changed = true;
     }
 
@@ -788,7 +794,9 @@ internal sealed partial class EffectExecution
         var to = Board.Trackers[toIndex];
         var toUpdated = ModePreset.SetTracker(rules.Room, Board, toIndex, (long)to.Value + transferred);
         rules.Log("effect.result", $"{GroupDisplay.InSentence(rules.Room, Board, figure)}转移 {transferred} 胜利分，{SkirmishTrackers.Label(rules.Room, from)} {from.Value} → {fromUpdated.Value}，{SkirmishTrackers.Label(rules.Room, to)} {to.Value} → {toUpdated.Value}。",
-            Stories.StoryVisibility.Intersect(Audience, figure.Owner));
+            Stories.StoryVisibility.Intersect(Audience, figure.Owner),
+            summary: BattleReport.Resource(SkirmishTrackers.Label(rules.Room, from), from.Value, fromUpdated.Value)
+                + "，" + BattleReport.Resource(SkirmishTrackers.Label(rules.Room, to), to.Value, toUpdated.Value));
         state.Changed = true;
     }
 
@@ -804,6 +812,7 @@ internal sealed partial class EffectExecution
             var groupId = target.Figure?.GroupId ?? (target.Kind == "deploymentGroup" ? target.Id : null);
             if (groupId is not null)
             {
+                completionSummary = BattleReport.Discount(costKind, delta, duration.Type);
                 Board.Effects.CostModifiers.Add(new(groupId, costKind, delta, duration.Type, Period(duration.Type)));
                 state.Changed = true;
             }
@@ -977,12 +986,16 @@ internal sealed partial class EffectExecution
             var isTest = state.Trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve;
             var field = RollFieldLabel(ArgText("field"), isTest);
             var action = isTest ? "检定" : "攻击";
-            AttackDetail($"本次{action}的{field}{SignedDelta(arguments["delta"].GetInt32())}。");
+            var delta = arguments["delta"].GetInt32();
+            AttackDetail($"本次{action}的{field}{SignedDelta(delta)}。", action, field, delta);
         }
         if (operation.Type == "pierce")
-            AttackDetail($"本次攻击增加 {arguments["amount"].GetInt32()} 点穿透。");
+        {
+            var amount = arguments["amount"].GetInt32();
+            AttackDetail($"本次攻击增加 {amount} 点穿透。", "攻击", "穿透", amount);
+        }
 
-        void AttackDetail(string text)
+        void AttackDetail(string text, string scope, string field, int delta)
         {
             // 只公开明置附属牌对公开攻击的修正，其他效果细节仍按原受众记录。
             if (Definition.Source.GroupAttachment == "attached" && !Source.Hidden
@@ -993,7 +1006,11 @@ internal sealed partial class EffectExecution
                 state.LoggedPublicAttackModifier = true;
             }
             else
+            {
                 state.Details.Add(text);
+                if (Definition.Source.GroupAttachment != "attached" && OnlyModifiers)
+                    completionSummary = BattleReport.Modifier(completionSummary, scope, field, delta);
+            }
         }
     }
 
@@ -1457,6 +1474,9 @@ internal sealed partial class EffectExecution
         if (count > 1)
             state.Steps.Insert(1, Step with { AttacksLeft = count - 1 });
         CompleteStep();
+        // 只预留关联顺序。真正产生子攻击结论后才允许折起本次完成行。
+        if (Definition.Operations.Length == 1 && GenericLog(Definition.LogZh?.Trim().TrimEnd('。', '.')))
+            state.ResultOrder = rules.NextOrder();
         rules.InterruptWithAttack(controllerSeat, state, storeAs);
         CommandPlay.DeclareAttack(rules, attacker, order);
         attackStarted = true;

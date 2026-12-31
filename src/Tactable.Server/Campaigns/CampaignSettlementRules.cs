@@ -43,6 +43,8 @@ internal static class CampaignSettlementRules
         {
             BatchId = entry.BatchId,
             Audience = log.Audience,
+            Summary = log.Summary,
+            ResultOrder = log.ResultOrder,
             Kind = log.Kind,
             RollId = log.RollId,
             Order = log.Order,

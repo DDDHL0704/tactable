@@ -188,8 +188,10 @@ internal sealed partial class EffectExecution
     {
         var before = InstanceMarkers.Count(holder.Markers, id);
         var action = type == "effect.cost" ? "花费" : delta > 0 ? "获得" : "移除";
+        var summary = BattleReport.Marker(holder.Label, label, before, before + delta);
         rules.Log(type, $"{EffectLabel}，{holder.Label} {action} {Math.Abs((long)delta)} 枚{label}，{before} → {before + (long)delta}。",
-            StoryVisibility.Intersect(Audience, holder.Audience));
+            StoryVisibility.Intersect(Audience, holder.Audience), summary: summary,
+            resultOrder: type == "effect.cost" ? null : ResultOrder(summary));
     }
 
     private void SpendMarkers(MarkerHolder holder, string id, string label, int amount)
@@ -369,12 +371,10 @@ internal sealed partial class EffectExecution
         StoreMarkers(holder, updated);
         if (delta < 0)
             NotifyMarkerDiscard(holder, id, -delta);
-        var suffix = delta > 0 && holder.IsFigure && InstanceMarkers.IsPower(id)
-            ? PowerSummary(updated) : null;
-        if (suffix is null)
+        if (delta < 0 || !holder.IsFigure || !InstanceMarkers.IsPower(id))
             LogMarkerChange(holder, id, label, delta);
         else
-            LogPowerGain(holder, $"获得 {delta} 枚{label}", suffix);
+            LogPowerGain(holder, $"获得 {delta} 枚{label}", updated);
         state.Changed = true;
     }
 
@@ -415,8 +415,12 @@ internal sealed partial class EffectExecution
         StoreMarkers(to, updated);
         var remaining = InstanceMarkers.Count(updated, id);
         var result = to.IsFigure && InstanceMarkers.IsPower(id) ? PowerSummary(updated) : $"余 {remaining} 枚{label}";
+        var summary = BattleReport.Marker(from.Label, label, InstanceMarkers.Count(from.Markers, id), InstanceMarkers.Count(fromMarkers, id))
+            + "，" + (to.IsFigure && InstanceMarkers.IsPower(id) ? BattleReport.Power(to.Label, to.Markers, updated)
+                : BattleReport.Marker(to.Label, label, InstanceMarkers.Count(to.Markers, id), remaining));
         rules.Log("effect.result", $"{EffectLabel}，从 {from.Label} 给 {to.Label} 转交 {amount} 枚{label}。{to.Label} {result}。",
-            StoryVisibility.Intersect(Audience, StoryVisibility.Intersect(from.Audience, to.Audience)));
+            StoryVisibility.Intersect(Audience, StoryVisibility.Intersect(from.Audience, to.Audience)),
+            summary: summary, resultOrder: ResultOrder(summary));
         state.Changed = true;
         if (all && HasMarkers(fromMarkers))
         {
@@ -469,7 +473,7 @@ internal sealed partial class EffectExecution
         if (rules.IsPaused)
             return;
         StoreMarkers(holder, updated);
-        LogPowerGain(holder, $"获得 {amount} 枚自选强化标记，选了{string.Join("、", chosen)}", PowerSummary(updated));
+        LogPowerGain(holder, $"获得 {amount} 枚自选强化标记，选了{string.Join("、", chosen)}", updated);
         state.Changed = true;
     }
 
@@ -546,7 +550,7 @@ internal sealed partial class EffectExecution
         foreach (var (holder, markers, count) in updates)
         {
             StoreMarkers(holder, markers);
-            LogPowerGain(holder, $"获得 {count} 枚强化标记", PowerSummary(markers));
+            LogPowerGain(holder, $"获得 {count} 枚强化标记", markers);
         }
         state.Changed = true;
     }
@@ -605,9 +609,13 @@ internal sealed partial class EffectExecution
         return [.. kept];
     }
 
-    private void LogPowerGain(MarkerHolder holder, string gain, string result) =>
-        rules.Log("effect.result", $"{EffectLabel}，{holder.Label}{gain}。{holder.Label}{result}。",
-            StoryVisibility.Intersect(Audience, holder.Audience));
+    private void LogPowerGain(MarkerHolder holder, string gain, InstanceMarkerView[] kept)
+    {
+        // 超限时可弃掉刚拿的那枚，按选择完成后的持有量报。
+        var summary = BattleReport.Power(holder.Label, holder.Markers, kept);
+        rules.Log("effect.result", $"{EffectLabel}，{holder.Label}{gain}。{holder.Label}{PowerSummary(kept)}。",
+            StoryVisibility.Intersect(Audience, holder.Audience), summary: summary, resultOrder: ResultOrder(summary));
+    }
 
     private static string PowerSummary(InstanceMarkerView[] markers) =>
         "持有" + string.Join("、", markers.Where(marker => InstanceMarkers.IsPower(marker.Id))

@@ -52,7 +52,8 @@ internal static class ResourceIncrease
         var tracker = board.Trackers[index];
         var updated = ModePreset.SetTracker(rules.Room, board, index, tracker.Value + amount);
         var result = ModePreset.ThreatChange(board, tracker.Value, updated.Value, increase.Source == "status" ? "按威胁等级" : "");
-        rules.Log("resource.increase", $"原定 {increase.Amount} 点威胁，{result}。", tracker.Owner);
+        rules.Log("resource.increase", $"原定 {increase.Amount} 点威胁，{result}。", tracker.Owner,
+            summary: tracker.Hidden ? null : BattleReport.Resource("威胁", tracker.Value, updated.Value));
         if (increase.After is { } after && rules.Story?.IsEnded != true)
         {
             var data = increase.AfterData;

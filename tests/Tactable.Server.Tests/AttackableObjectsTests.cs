@@ -332,6 +332,7 @@ public sealed class AttackableObjectsTests
         Assert.Null(roll.TargetFigureId);
         var rollId = roll.Id;
         view = await hero.Apply(new { type = "attack.apply", rollId }, token);
+        Assert.Contains(view.Log, row => row.Summary?.Contains("生命2→0") == true);
         Assert.Null(Assert.Single(view.Story!.Doors).Health);
         Assert.DoesNotContain(view.Map.Edges, edge => edge.Id == "v:6,4");
         Assert.Equal(new[] { "open", "removed" }, view.Story.Events.Select(item => item.Id));
@@ -481,6 +482,8 @@ public sealed class AttackableObjectsTests
             var roll = Assert.Single(view.Rolls);
             var suffered = neutral || retain ? health - previous : damage;
             Assert.Equal(suffered, roll.DamageSuffered);
+            Assert.Contains($"实受{suffered}，生命{health - previous}→0",
+                Assert.Single(view.Log, row => row.Kind == "attack.result").Summary);
             Assert.Contains($"主目标实际受到 {suffered} 点伤害。", roll.AttackDetails!);
         }
         if (retain)

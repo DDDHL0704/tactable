@@ -331,6 +331,7 @@ public sealed class StatusDeploymentTests
         Assert.Equal(1, Threat(reinforced));
         Assert.Contains(reinforced.Log, entry => entry.Seq == reinforced.Seq &&
             entry.Changes?.Any(c => c.Kind == "reinforce" && c.FigureId == figureId) == true);
+        Assert.Contains(reinforced.Log, entry => entry.Summary?.Contains("威胁3→1") == true);
         Assert.Contains(reinforced.Log, entry => entry.Text.Contains("基础费用 2") && entry.Text.Contains("3 → 1"));
         Assert.Empty(reinforced.StatusDeployment!.ReinforceableGroupIds);
         var returned = Assert.Single(reinforced.Figures, figure => figure.Id == figureId);

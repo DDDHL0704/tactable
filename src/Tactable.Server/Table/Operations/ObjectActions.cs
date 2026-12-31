@@ -159,6 +159,13 @@ internal sealed partial class BoardActions
     private static int NewDamage(int previous, int delta) => checked((int)Math.Max(0, previous + (long)delta));
     private string TokenLabel(TokenView token) => TokenFaces.PublicLabel(room, board, token);
 
+    // 标记可见不代表正面可见。生命可能暴露暗面，须让该条战报的所有读者都能看到。
+    private bool CanReportLife(TokenView token, string? audience) =>
+        TokenFaces.CanSee(room, board, token, null)
+        || !StoryVisibility.Allows(audience, null)
+            && (!StoryVisibility.Allows(audience, "p1") || TokenFaces.CanSee(room, board, token, "p1"))
+            && (!StoryVisibility.Allows(audience, "p2") || TokenFaces.CanSee(room, board, token, "p2"));
+
     // 只在目标已确定或确实要结算正伤害时调用。预览候选和手动修正不能探明暗面。
     private TokenView RevealObject(TokenView token, RuleBatchContext? context)
     {
@@ -202,6 +209,8 @@ internal sealed partial class BoardActions
             damage = actual;
         rules.Log("attack.damage", $"{label} 受到 {damage} 点{DamageLabel(source)}伤害", audience,
             kind: primaryAttackId is null ? null : "attack.primary", rollId: primaryAttackId,
+            summary: token is null || CanReportLife(token, audience)
+                ? label + BattleReport.Damage(health - previous, damage) : null,
             changes: actual > 0 ? [new("damage", TokenId: token?.Id, DoorId: door?.Id, Amount: actual,
                 SourceFigureId: sourceFigureId)] : null);
         NoteObjectDamage(target, token, label, damage, SecondaryReason(source), audience, attackId);
