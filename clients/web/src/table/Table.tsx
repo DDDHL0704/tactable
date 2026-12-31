@@ -4136,9 +4136,9 @@ function Notices({ view }: { view: TableView }) {
   );
 }
 
-/** 点一下变成确认问句，再点一次才执行；过几秒没点，或者桌面变了，就复原。 */
+/** 点一下变成确认问句，再点一次才执行；点了别处，或者桌面变了，就复原。 */
 function ArmButton({ label, confirm, seq, onConfirm }: { label: string; confirm: string; seq: number; onConfirm: () => void }) {
-  const { armed, press } = useArm(seq, 4000);
+  const { armed, press } = useArm(seq);
   return (
     <button className={armed ? "hud-end danger" : "hud-end"} onClick={() => press("go", onConfirm)}>
       {armed ? confirm : label}
@@ -5607,7 +5607,7 @@ function Inspector(p: {
   const used = group ? usedOf(group) : 0;
   const setUsed = (activated: boolean) =>
     group && p.askReason(`${groupName(group, unit)}${activated ? "用掉" : "恢复"}一个激活标记`, { type: "group.setActivated", groupId: group.id, activated });
-  const { armed, press } = useArm(view.seq, 4000);
+  const { armed, press } = useArm(view.seq);
   // 有耐力的是英雄：疲劳从 0 累积到耐力（术语照 ia 术语表），另能登记负伤、退出任务（剧本条件读这两个标记）。
   const endurance = maxStrain(figure, unit);
   const hero = campaignHero(view, figure, unit);

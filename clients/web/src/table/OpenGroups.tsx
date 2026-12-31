@@ -12,6 +12,14 @@ type Candidate = OpenGroupChoice["candidates"][number];
 export const stockText = ({ remaining, total }: Pick<Candidate, "remaining" | "total">) =>
   !total || (total === 1 && remaining === 1) ? null : remaining < total ? `剩 ${remaining} 张，共 ${total} 张` : `共 ${total} 张`;
 
+/** 合占一个名额的牌要说清楚：不说的话，加了几份还显示“还差 1 组”，像是没算上（审计二 146～152）。 */
+export function sharedText(c: Candidate, candidates: readonly Candidate[], nameOf: (id: string) => string) {
+  if (!c.shared) return null;
+  if (c.remaining > 1) return "带几份都只占 1 组";
+  const mates = candidates.filter((x) => x.shared && x !== c).map((x) => nameOf(x.unitDefId));
+  return mates.length ? `和${mates.join("、")}合占 1 组` : null;
+}
+
 /** 名单占掉几个名额：共用的几份合起来算一个，其余一份一个。 */
 export function slotsUsed(picked: readonly string[], candidates: readonly Candidate[]) {
   const shared = new Set(candidates.filter((c) => c.shared).map((c) => c.unitDefId));
@@ -41,7 +49,7 @@ export function trayOf(picked: readonly string[], ask: OpenGroupChoice): (string
 export function OpenGroups({ ask, units, pkg, sending, onConfirm }: { ask: OpenGroupChoice; units: Map<string, UnitDef>; pkg: ContentPackage; sending: boolean; onConfirm: (unitDefIds: string[]) => void }) {
   const [picked, setPicked] = useState<string[]>([]);
   const [folded, setFolded] = useState(false);
-  // 触屏没有悬停：第一下放大看牌，再点同一张才带上。
+  // 触屏没有悬停：第一下放大看牌，牌角上出来“带上”，点它或再点这张牌才算带。
   const [seen, setSeen] = useState<string | null>(null);
   const { bind, layer } = useUnitPeek(pkg);
   const list = useMemo(
@@ -83,6 +91,7 @@ export function OpenGroups({ ask, units, pkg, sending, onConfirm }: { ask: OpenG
             const n = picked.filter((id) => id === c.unitDefId).length;
             const more = canAdd(c.unitDefId, picked, ask);
             const stock = c.gone ?? stockText(c);
+            const joint = c.gone === null && sharedText(c, ask.candidates, (id) => (units.has(id) ? zhName(units.get(id)!) : id));
             const face = (
               <>
                 <span className="og-art">{c.unit.image ? <img src={assetUrl(c.unit.image)} alt="" loading="lazy" /> : zhName(c.unit).slice(0, 1)}</span>
@@ -92,6 +101,7 @@ export function OpenGroups({ ask, units, pkg, sending, onConfirm }: { ask: OpenG
                   {c.unit.figures > 1 && <small>{c.unit.figures} 枚</small>}
                 </strong>
                 {stock && <span className="og-stock">{stock}</span>}
+                {joint && <span className="og-stock">{joint}</span>}
                 <UnitBasics face={c.unit} pkg={pkg} />
               </>
             );
@@ -105,9 +115,9 @@ export function OpenGroups({ ask, units, pkg, sending, onConfirm }: { ask: OpenG
                     {face}
                   </button>
                 )}
-                {n > 0 && c.remaining > 1 && (
-                  <button className="og-more" disabled={!more} aria-label={`再带一份${zhName(c.unit)}`} onClick={() => add(c.unitDefId)}>
-                    {n} 份{more && " +"}
+                {(n ? c.remaining > 1 : more && seen === c.unitDefId) && (
+                  <button className="og-more" disabled={!more} aria-label={`${n ? "再带一份" : "带上"}${zhName(c.unit)}`} onClick={() => add(c.unitDefId)}>
+                    {n ? `${n} 份${more ? " +" : ""}` : "带上"}
                   </button>
                 )}
               </li>

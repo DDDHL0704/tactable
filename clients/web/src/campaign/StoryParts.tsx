@@ -344,16 +344,19 @@ export function RewardMath({ items, className }: { items?: RewardCalculation[] |
 }
 
 /**
- * 两下确认：第一下变成“确认…”，几秒内再点才生效。
+ * 两下确认：第一下变成“确认…”，再点才生效，点别处就算了。不计时：后果写在问句里，要让人看完（审计二 107～109）。
  * 问句跟着桌面变的（交给谁、结束哪个阶段）把桌面序号传进来：序号一变，第一下就不算数，要从头再点。
  */
-export function useArm(seq?: number, ms = 3000) {
+export function useArm(seq?: number) {
   const [first, setFirst] = useState<{ id: string; seq?: number } | null>(null);
   useEffect(() => {
     if (!first) return;
-    const t = setTimeout(() => setFirst(null), ms);
-    return () => clearTimeout(t);
-  }, [first, ms]);
+    // 在捕获阶段听：点第一下的那次点击已经过了这里，不会当场把自己取消。
+    // 等这次点击派发完再清：点的就是这个键，press 已经执行；点的是另一个要确认的键，first 已经换成它，都不用管。
+    const away = () => setTimeout(() => setFirst((now) => (now === first ? null : now)));
+    document.addEventListener("click", away, true);
+    return () => document.removeEventListener("click", away, true);
+  }, [first]);
   const armed = first && first.seq === seq ? first.id : null;
   const press = (id: string, go: () => void) => {
     if (armed !== id) return setFirst({ id, seq });
