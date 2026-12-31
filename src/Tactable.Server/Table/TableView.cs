@@ -49,6 +49,7 @@ public sealed record TableView(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public UndoTargetView? UndoTarget { get; init; }
+    public UndoPointView[] UndoPoints { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public UndoRequestView? UndoRequest { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -65,7 +66,10 @@ public sealed record TableView(
 // 暗面只给枚数，不给编号和次序，翻回去后也认不出是哪一枚。
 public sealed record TokenPoolView(string Id, string Name, string[] FaceUp, int FaceDown);
 
-public sealed record UndoRequestView(string RequestId, string Requester, string TargetId, string Summary);
+public sealed record UndoRequestView(string RequestId, string Requester, string TargetId, string Summary,
+    int Steps = 1, long Seq = 0);
+public sealed record UndoPointView(string Id, long Seq,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Seat);
 public sealed record UndoResultView(string RequestId, string Status);
 public sealed record UndoTargetView(string Id,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Seat = null,
@@ -151,6 +155,8 @@ public sealed record ActionOptionView(
     string Id, string Type, string Label, bool Enabled, string? Reason = null,
     string[]? TargetIds = null, int[][]? CellOptions = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Reselect { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CardId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -453,6 +459,8 @@ public sealed record LogEntry(long Seq, DateTimeOffset At, string? Seat, string 
     public string? RollId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? UndoneSeq { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? UndoneToSeq { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Order { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

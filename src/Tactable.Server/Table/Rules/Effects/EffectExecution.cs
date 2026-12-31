@@ -235,6 +235,8 @@ internal static partial class EffectRuntime
         var state = Prepare(rules, hook, onlyRecordDefeat);
         if (state is null)
             return;
+        // 只在条件命中后记录。仅扫描到响应牌不能影响换人资格。
+        rules.ActivationInterrupted = true;
         var source = state.Source;
         var effect = source.Definition;
         if (effect.Fallback == "manual")

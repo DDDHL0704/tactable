@@ -418,7 +418,9 @@ public sealed class EffectRuntimeTests
         else
             await red.Apply(new { type = "group.setActivationTokens", groupId, tokens = 2 }, token);
         var start = new { type = "activation.start", groupId, figureId = group.FigureIds[0] };
-        Assert.Equal(1, (await red.Apply(start, token)).Action.MovementPoints);
+        var started = await red.Apply(start, token);
+        Assert.Equal(1, started.Action.MovementPoints);
+        Assert.DoesNotContain(started.Action.Available, o => o.Reselect);
         await red.Apply(new { type = "activation.end" }, token);
         var next = multi
             ? await red.Apply(new { type = "activation.figure", figureId = second }, token)
@@ -6167,7 +6169,7 @@ public sealed class EffectRuntimeTests
         await red.Join(room, "甲", "p1", token);
         await blue.Join(room, "乙", "p2", token);
         var actor = await Place(red, "p1", 1, 1, token);
-        await Place(red, "p1", 2, 2, token);
+        var other = await Place(red, "p1", 2, 2, token);
         await Place(blue, "p2", 5, 1, token);
         var ready = await Place(blue, "p2", mode == "far" ? 4 : 2, 1, token);
         var user = ready.FigureIds[0];
@@ -6189,6 +6191,11 @@ public sealed class EffectRuntimeTests
             view = await red.View(v => v.Seq == chosen.Seq && (mode != "play" || v.Action.Choice is null), token);
             if (mode == "cancel")
                 view = await red.Apply(Choose(view, view.Action.Choice!.Options!.Single(o => o.Id != "@skip").Id), token);
+        }
+        if (mode == "skip")
+        {
+            Assert.DoesNotContain(view.Action.Available, o => o.Reselect);
+            Assert.False((await red.Do(new { type = "activation.start", groupId = other.Id }, token)).Ok);
         }
         Assert.Null(view.Action.Choice);
         Assert.Equal(2, view.Action.ActionsLeft);

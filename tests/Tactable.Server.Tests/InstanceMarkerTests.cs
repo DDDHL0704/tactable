@@ -356,6 +356,7 @@ public sealed class InstanceMarkerTests
         await blue.Apply(new { type = "activation.end" }, token);
 
         await red.Apply(new { type = "activation.start", groupId = host.Id, figureId = host.FigureIds[0] }, token);
+        await red.Apply(new { type = "action.move" }, token);
         var choice = await red.Apply(new { type = "activation.figure", figureId = second }, token);
         Assert.NotNull(choice.Action.Choice);
         var inserted = await Resolve(red, choice, "activate", token);

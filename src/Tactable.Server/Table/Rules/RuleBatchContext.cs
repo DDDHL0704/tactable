@@ -32,6 +32,7 @@ internal sealed partial class RuleBatchContext
     // 只用来拦住互相触发的死循环。回合末几个单位各走几格，“进入一格”的效果正常就会触发二十多次。
     internal const int MaxPerEffectAndTiming = 64;
     internal int SavedAgendaEffectCount { get; }
+    internal bool ActivationInterrupted { get; set; }
     private const int MaxHooksPerBatch = 256;
     private readonly List<StoryLog> logs = [];
     private readonly HashSet<string> recordedTokenRemovals = [];
@@ -376,6 +377,7 @@ internal sealed partial class RuleBatchContext
         if (seat is not ("p1" or "p2") || options.Length == 0 ||
             options.Select(option => option.Id).Distinct(StringComparer.Ordinal).Count() != options.Length)
             throw new OperationError("规则待选的座位或选项无效");
+        ActivationInterrupted = true;
         hooks.ChoiceHandler(handlerId);
         if (placement is not null)
             prompt = $"{prompt}（{placement.FigureLabel}，第 {placement.Index}/{placement.Total} 枚）";
