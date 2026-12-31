@@ -18,7 +18,6 @@ import type {
   DieDef,
   Figure,
   Group,
-  MapDef,
   Measure,
   MeasureTarget,
   Op,
