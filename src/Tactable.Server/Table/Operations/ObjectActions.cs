@@ -196,10 +196,10 @@ internal sealed partial class BoardActions
         var label = token is not null ? TokenLabel(token) : DoorLabel.ForLog(room, board, door!);
         var previous = token?.Damage ?? state?.Damage ?? 0;
         var retain = (token?.AttackRules ?? state?.AttackRules)?.RetainOnDefeat == true;
-        if (retain)
-            damage = Math.Min(damage, health - previous);
-
         var actual = Math.Min(damage, health - previous);
+        // 代表棋子的标记按剩余生命记实伤。普通可摧毁物件仍报告全部伤害。
+        if (retain || token is not null && room.Package.Tokens.Any(def => def.Id == token.DefId && def.CountsAsFigure))
+            damage = actual;
         rules.Log("attack.damage", $"{label} 受到 {damage} 点{DamageLabel(source)}伤害", audience,
             kind: primaryAttackId is null ? null : "attack.primary", rollId: primaryAttackId,
             changes: actual > 0 ? [new("damage", TokenId: token?.Id, DoorId: door?.Id, Amount: actual,

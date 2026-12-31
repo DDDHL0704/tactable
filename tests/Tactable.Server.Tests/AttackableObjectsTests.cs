@@ -344,11 +344,10 @@ public sealed class AttackableObjectsTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public async Task LethalAttackRemovesOrIncapacitatesTokenAccordingToRules(bool automatic, bool retain)
+    [InlineData(6, 1)]
+    [InlineData(5, 1)]
+    [InlineData(5, 6)]
+    public async Task ObjectAttackGrantsAttackerKeywordOnlyAfterDamage(int distance, int accuracy)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -360,7 +359,77 @@ public sealed class AttackableObjectsTests
         scenario["tokens"]!.AsArray()[0]!["ref"] = null;
         targetSetup["ref"] = "crate";
         targetSetup["faceUp"] = true;
-        targetSetup["attackable"] = JsonNode.Parse("""{"health":2}""");
+        targetSetup["y"] = 0;
+        targetSetup["attackable"] = JsonNode.Parse("""{"health":6}""");
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"training","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+              "mode":"activated","timing":["attack.surgeResolve"],"nameZh":"演习","textZh":"演习",
+              "cost":{"type":"surge","amount":1},"operations":[
+                {"type":"applyCondition","conditionId":"stalled","target":{"kind":"self"},"requiresAttackDamage":true},
+                {"type":"applyCondition","conditionId":"stalled","target":{"kind":"target"}}]}]
+            """);
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-1")!;
+        unit["attack"] = JsonNode.Parse("""{"type":"ranged","dice":["strike"],"rerolls":0}""");
+        var die = package["dice"]!.AsArray().First(die => (string?)die!["id"] == "strike")!;
+        foreach (var face in die["faces"]!.AsArray())
+        {
+            face!["damage"] = 1;
+            face["accuracy"] = accuracy;
+            face["surge"] = 2;
+        }
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+
+        await using var hero = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var view = await hero.Connect(roomId, "英雄", token);
+        view = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
+        var attacker = view.Figures.First(figure => figure.UnitDefId == "p2-unit-1");
+        var crate = Assert.Single(view.Tokens, item => item.DefId == "crate" && item.Health == 6);
+        await hero.Apply(new { type = "figure.move", figureId = attacker.Id, x = crate.X - distance, y = crate.Y }, token);
+
+        var target = new { kind = "token", id = crate.Id };
+        await hero.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        view = await hero.Apply(new { type = "attack.declare", attackerFigureId = attacker.Id, target }, token);
+        var first = Assert.IsType<ChoiceView>(view.Action.Choice);
+        var option = Assert.Single(first.Options!, item => item.Label.Contains("演习"));
+        view = await hero.Apply(new { type = "choice.resolve", choiceId = first.Id, optionId = option.Id,
+            seq = view.Seq, requestId = "pay" }, token);
+        Assert.DoesNotContain("stalled", view.Figures.Single(f => f.Id == attacker.Id).Conditions);
+        view = await hero.Apply(new { type = "choice.resolve", choiceId = view.Action.Choice!.Id,
+            optionId = "finish", seq = view.Seq, requestId = "finish" }, token);
+        var hit = accuracy >= distance;
+        Assert.Equal(hit ? 1 : 0, Assert.Single(view.Rolls).DamageSuffered);
+        Assert.Equal(hit, view.Figures.Single(f => f.Id == attacker.Id).Conditions.Contains("stalled"));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false, 6, 5, 3)]
+    [InlineData(true, false, 6, 2, 5)]
+    [InlineData(true, false, 8, 7, 3)]
+    [InlineData(true, false, 8, 7, 4)]
+    public async Task LethalAttackRemovesOrIncapacitatesTokenAccordingToRules(
+        bool automatic, bool retain, int health = 2, int previous = 0, int damage = 3)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        var targetSetup = scenario["tokens"]!.AsArray()[1]!;
+        scenario["tokens"]!.AsArray()[0]!["ref"] = null;
+        targetSetup["ref"] = "crate";
+        targetSetup["faceUp"] = true;
+        var neutral = previous > 0;
+        var block = neutral ? 2 : 0;
+        if (neutral)
+            package["tokens"]!.AsArray().Single(t => (string?)t!["id"] == "crate")!["neutralFigure"] = true;
+        targetSetup["attackable"] = new JsonObject { ["health"] = health, ["defense"] = new JsonObject { ["block"] = block } };
         if (retain)
             targetSetup["attackable"]!["retainOnDefeat"] = true;
         scenario["script"]!["events"] = JsonNode.Parse("""
@@ -372,7 +441,7 @@ public sealed class AttackableObjectsTests
         var die = package["dice"]!.AsArray().First(die => (string?)die!["id"] == "strike")!;
         foreach (var face in die["faces"]!.AsArray())
         {
-            face!["damage"] = 3;
+            face!["damage"] = damage + block;
             face["accuracy"] = 8;
             face["surge"] = 0;
         }
@@ -384,10 +453,16 @@ public sealed class AttackableObjectsTests
         var view = await hero.Connect(roomId, "英雄", token);
         view = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
         var attacker = view.Figures.First(figure => figure.UnitDefId == "p2-unit-1");
-        var crate = Assert.Single(view.Tokens, item => item.DefId == "crate" && item.Health == 2);
+        var crate = Assert.Single(view.Tokens, item => item.DefId == "crate" && item.Health == health);
         await hero.Apply(new { type = "figure.move", figureId = attacker.Id, x = crate.X - 1, y = crate.Y }, token);
 
         var target = new { kind = "token", id = crate.Id };
+        if (neutral)
+        {
+            await using var commander = new TableSession(app);
+            await commander.Join(roomId, "指挥官", "p1", token);
+            await commander.Apply(new { type = "object.adjust", target, damage = previous }, token);
+        }
         var manualAttack = new { type = "attack.roll", attackerFigureId = attacker.Id,
             target, attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>() };
         if (automatic)
@@ -401,6 +476,13 @@ public sealed class AttackableObjectsTests
             view = await hero.Apply(new { type = "attack.apply", rollId = Assert.Single(view.Rolls).Id }, token);
         }
 
+        if (automatic)
+        {
+            var roll = Assert.Single(view.Rolls);
+            var suffered = neutral || retain ? health - previous : damage;
+            Assert.Equal(suffered, roll.DamageSuffered);
+            Assert.Contains($"主目标实际受到 {suffered} 点伤害。", roll.AttackDetails!);
+        }
         if (retain)
         {
             var disabled = Assert.Single(view.Tokens, item => item.Id == crate.Id);
@@ -409,9 +491,7 @@ public sealed class AttackableObjectsTests
             Assert.Equal(2, disabled.Damage);
             Assert.True(disabled.Incapacitated);
             Assert.Equal("disabled", Assert.Single(view.Story!.Events).Id);
-            if (automatic)
-                Assert.Equal(2, Assert.Single(view.Rolls).DamageSuffered);
-            else
+            if (!automatic)
                 Assert.Equal("物件已失去行动能力", (await hero.Do(manualAttack, token)).Error);
         }
         else
@@ -422,7 +502,7 @@ public sealed class AttackableObjectsTests
 
         view = await hero.Apply(new { type = "undo" }, token);
         var restored = Assert.Single(view.Tokens, item => item.Id == crate.Id);
-        Assert.Equal(0, restored.Damage);
+        Assert.Equal(previous, restored.Damage);
         Assert.False(restored.Incapacitated);
         Assert.Empty(view.Story!.Events);
     }

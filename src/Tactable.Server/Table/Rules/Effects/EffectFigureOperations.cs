@@ -332,10 +332,11 @@ internal sealed partial class EffectExecution
         var id = ArgText("conditionId")!;
         var requiresAttackDamage = Read<bool?>("requiresAttackDamage");
         var targetIsDefender = figure.Id == Reference("attack.target") && Reference("attack.targetKind") == "figure";
-        if (requiresAttackDamage == true && !targetIsDefender)
+        if (requiresAttackDamage == true && !targetIsDefender && figure.Id != Reference("attack.attacker"))
             return;
-        if (targetIsDefender && (requiresAttackDamage == true || requiresAttackDamage is null
-                && state.Trigger.Timing is RuleTiming.AttackSurgeSpend or RuleTiming.AttackSurgeResolve))
+        // 防守方的花电关键词默认等实伤。攻击方只有明确标记的关键词才等，直接获得状态的效果照常结算。
+        if (requiresAttackDamage == true || targetIsDefender && requiresAttackDamage is null
+                && state.Trigger.Timing is RuleTiming.AttackSurgeSpend or RuleTiming.AttackSurgeResolve)
         {
             var attackDuration = Read<DurationSpec>("duration");
             Output("attackCondition", ("targetId", figure.Id), ("conditionId", id),

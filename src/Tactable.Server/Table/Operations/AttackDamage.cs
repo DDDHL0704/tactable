@@ -129,17 +129,22 @@ internal sealed partial class BoardActions
         var target = state.Position!.Target;
         var audience = completion.Audience;
         var targetConditionsApplied = new List<string>();
+        // 同一次花电可以同时给双方状态，取一次，再按实际接收者分开结算。
+        var deferred = TakeAttackOutputs(rules, "attackCondition");
         if (completion.DamageSuffered > 0)
         {
             if (target.Kind == "figure" && board.Figures.Find(figure => figure.Id == target.Id) is { } defender
                 && CanBeAttacked(defender) && FigureRules.CanBeTargeted(board, defender))
             {
-                targetConditionsApplied.AddRange(ApplyDeferredAttackConditions(rules, defender, audience));
+                targetConditionsApplied.AddRange(ApplyDeferredAttackConditions(rules, defender, audience, deferred));
                 targetConditionsApplied.AddRange(AddAttackConditions(FigureDamage.RequireFigure(board, defender.Id),
                     AttackConditionTarget.Defender));
             }
             if (board.Figures.Find(figure => figure.Id == state.AttackerId) is { } attacker && CanBeAttacked(attacker))
-                AddAttackConditions(attacker, AttackConditionTarget.Attacker);
+            {
+                ApplyDeferredAttackConditions(rules, attacker, audience, deferred);
+                AddAttackConditions(FigureDamage.RequireFigure(board, attacker.Id), AttackConditionTarget.Attacker);
+            }
         }
 
         var actual = $"主目标实际受到 {completion.DamageSuffered} 点伤害。";
@@ -344,10 +349,11 @@ internal sealed partial class BoardActions
         }
     }
 
-    private string[] ApplyDeferredAttackConditions(RuleBatchContext rules, FigureView figure, string? audience)
+    private string[] ApplyDeferredAttackConditions(RuleBatchContext rules, FigureView figure, string? audience,
+        EffectOutput[] deferred)
     {
         var applied = new List<string>();
-        foreach (var output in TakeAttackOutputs(rules, "attackCondition"))
+        foreach (var output in deferred)
         {
             var args = output.Arguments;
             if (args["targetId"].GetString() != figure.Id)
