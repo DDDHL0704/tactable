@@ -1632,7 +1632,7 @@ public sealed class AttackPipelineTests
             await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
             var offered = await player.Apply(Attack(attacker.Id, target.Id), token);
             Assert.Equal(accuracyAndPierce ? 0 : 1, Assert.Single(offered.Rolls).Tally!.NetDamage);
-            var option = Assert.Single(offered.Action.Choice!.Options!, item => item.Label == "花1电，+1【伤害】");
+            var option = Assert.Single(offered.Action.Choice!.Options!, item => item.Label == "花 1 点：+1【伤害】");
             resolved = await player.Apply(Choose(offered, option.Id), token);
             Assert.Contains(resolved.Rolls.Single().AttackDetails!, line => line.Contains($"结算 {netDamage} 点伤害"));
             Assert.Contains($"命中，造成 {netDamage} 点伤害", option.Preview);
@@ -4149,7 +4149,7 @@ public sealed class AttackPipelineTests
         var surges = await attacker.Apply(Choose(selecting, "0"), token);
         Assert.Equal("surge", surges.Action.Choice?.Kind);
         var surgeOption = Assert.Single(surges.Action.Choice!.Options!, option => option.Id == "0");
-        Assert.Equal("花1电，穿透并眩晕", surgeOption.Label);
+        Assert.Equal("花 1 点：穿透并眩晕", surgeOption.Label);
         Assert.Contains("使用 1，剩余", surgeOption.Preview);
         Assert.DoesNotContain("。，", surgeOption.Preview);
         Assert.Null(Assert.Single(surges.Action.Choice.Options!, option => option.Id == "finish").Preview);
@@ -4265,7 +4265,7 @@ public sealed class AttackPipelineTests
         Assert.Equal("surge", current.Action.Choice!.Kind);
         Assert.DoesNotContain(RuleTiming.AfterAction, stages);
         var restoredSurge = Assert.Single(current.Action.Choice.Options!, option => option.Id == "0");
-        Assert.Equal("花1电，穿透并眩晕", restoredSurge.Label);
+        Assert.Equal("花 1 点：穿透并眩晕", restoredSurge.Label);
         Assert.Contains("使用 1，剩余 1。", restoredSurge.Preview);
         current = await restored.Apply(Choose(current, "0"), token);
         Assert.DoesNotContain(current.Action.Choice!.Options!, option => option.Id == "0");

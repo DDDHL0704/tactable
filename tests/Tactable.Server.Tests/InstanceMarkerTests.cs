@@ -1617,7 +1617,7 @@ public sealed class InstanceMarkerTests
         var offers = pending.Action.Choice!.Options!;
         Assert.Equal(3, offers.Length);
         Assert.All(offers.Where(option => option.Id != "finish"),
-            option => Assert.Contains("借用巡线员", option.Label));
+            option => Assert.Contains("花掉巡线员", option.Label));
         var converted = Assert.Single(offers, option => option.Label.EndsWith("+1【伤害】"));
         await using var restarted = new TactableApp(app.DataPath);
         await using var restoredRed = new TableSession(restarted, red.PlayerId);
@@ -1634,7 +1634,7 @@ public sealed class InstanceMarkerTests
             var defense = await Resolve(restoredBlue, response, "activate", token);
             Assert.Equal("attack.powerMarker", defense.Action.Choice?.Kind);
             var block = Assert.Single(defense.Action.Choice!.Options!, option => option.Id != "finish");
-            Assert.Contains("借用测绘员", block.Label);
+            Assert.Contains("花掉测绘员", block.Label);
             Assert.EndsWith("+1【格挡】", block.Label);
             var paid = await Resolve(restoredBlue, defense, block.Id, token);
             settled = await restoredRed.View(view => view.Seq == paid.Seq && view.Rolls.Count == 1, token);

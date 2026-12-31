@@ -1428,7 +1428,7 @@ internal sealed partial class EffectExecution
         }
 
         if (Arg("optional").ValueKind == JsonValueKind.True
-            && Pick("confirmAttack", [new("attack", "攻击")], "要不要再攻击一次？", optional: true,
+            && Pick("confirmAttack", [new("attack", "攻击")], "要不要进行这次攻击？", optional: true,
                 choosingSeat: controllerSeat) is null)
         {
             if (!rules.IsPaused)

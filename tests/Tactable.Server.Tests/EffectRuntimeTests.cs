@@ -6670,7 +6670,7 @@ public sealed class EffectRuntimeTests
                 return;
             }
             Assert.Equal(3, options.Length);
-            Assert.Contains(options, o => o.Id == "@skip" && o.Label == "跳过");
+            Assert.Contains(options, o => o.Id == "@skip" && o.Label == "所列效果都不用");
             if (scenario == "both")
                 return;
             if (scenario == "skip")
@@ -7979,7 +7979,7 @@ public sealed class EffectRuntimeTests
             target = new { kind = "figure", id = defender.FigureIds[0] }
         }, token);
         var first = Assert.IsType<ChoiceView>(offered.Action.Choice);
-        var option = Assert.Single(first.Options!, item => item.Label == "花1电，演习爆破");
+        var option = Assert.Single(first.Options!, item => item.Label == "花 1 点：演习爆破");
         Assert.Null(option.Preview);
         var purchased = await blue.Apply(new { type = "choice.resolve", choiceId = first.Id,
             optionId = option.Id, seq = offered.Seq, requestId = "purchase-blast" }, token);
@@ -8077,11 +8077,11 @@ public sealed class EffectRuntimeTests
 
         if (!addCandidate)
         {
-            Assert.DoesNotContain(attack.Action.Choice!.Options!, option => option.Label == "花1电，演习效果");
+            Assert.DoesNotContain(attack.Action.Choice!.Options!, option => option.Label == "花 1 点：演习效果");
             return;
         }
 
-        var surge = Assert.Single(attack.Action.Choice!.Options!, option => option.Label == "花1电，演习效果");
+        var surge = Assert.Single(attack.Action.Choice!.Options!, option => option.Label == "花 1 点：演习效果");
         var purchased = await red.Apply(new { type = "choice.resolve", choiceId = attack.Action.Choice.Id,
             optionId = surge.Id, seq = attack.Seq, requestId = "purchase-training-effect" }, token);
         Assert.Equal("effect", purchased.Action.Choice!.Kind);
@@ -8779,7 +8779,7 @@ public sealed class EffectRuntimeTests
 
         var attack = await commander.Apply(new { type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
             target = new { kind = "figure", id = target.FigureIds[0] } }, token);
-        var surge = Assert.Single(attack.Action.Choice!.Options!, option => option.Label == "花1电，演习增援");
+        var surge = Assert.Single(attack.Action.Choice!.Options!, option => option.Label == "花 1 点：演习增援");
         var choice = await commander.Apply(Choose(attack, surge.Id), token);
         Assert.Equal(eligible.Id, Assert.Single(choice.Action.Choice!.Options!).Id);
         var finished = await commander.Apply(Choose(choice, eligible.Id), token);
@@ -8807,7 +8807,7 @@ public sealed class EffectRuntimeTests
         if (repeatDeployment)
         {
             Assert.DoesNotContain(finished.Action.Choice?.Options ?? [],
-                option => option.Label == "花1电，演习增援");
+                option => option.Label == "花 1 点：演习增援");
             await commander.Apply(new { type = "activation.end" }, token);
             await hero.Apply(new { type = "activation.start", groupId = otherTarget!.Id }, token);
             await hero.Apply(new { type = "activation.end" }, token);
@@ -8818,7 +8818,7 @@ public sealed class EffectRuntimeTests
                 target = new { kind = "figure", id = target.FigureIds[0] }
             }, token);
             Assert.DoesNotContain(repeatedAttack.Action.Choice?.Options ?? [],
-                option => option.Label == "花1电，演习增援");
+                option => option.Label == "花 1 点：演习增援");
         }
 
         async Task<GroupView> AddCrew(string unitDefId, int x)
@@ -10046,7 +10046,7 @@ public sealed class EffectRuntimeTests
         Assert.Equal("choiceSeat", (await red.Do(Choose(order, "友军先攻"), token)).Code);
         order = await blue.Apply(Choose(order, "友军先攻"), token);
         view = await red.View(item => item.Seq == order.Seq
-            && item.Action.Choice?.Prompt == "要不要再攻击一次？", token);
+            && item.Action.Choice?.Prompt == "要不要进行这次攻击？", token);
         view = await red.Apply(Choose(view, skipFirst ? "@skip" : "attack"), token);
         view = await red.Apply(Choose(view, "attack"), token);
         Assert.Null(view.Action.Choice);

@@ -291,7 +291,7 @@ internal sealed partial class BoardActions
                 var next = previewRoll is null ? null : ResolveAttack(previewRoll, abilities,
                     [.. CurrentAttack.Purchases, ability.Id], resolution.Surges with { Spent = 0 });
                 var label = SurgeLabel(CurrentAttack, ChoiceIndex(ability.Id), publicOnly: false);
-                return new ChoiceOptionView(ability.Id, $"花{ability.Cost}电，{label}")
+                return new ChoiceOptionView(ability.Id, $"花 {ability.Cost} 点：{label}")
                 {
                     SurgeCost = ability.Cost,
                     Preview = next?.SummaryZh,

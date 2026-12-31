@@ -25,5 +25,5 @@ internal sealed record CommandOffer(CardView Card, string Label, ChoiceOptionVie
 
     internal static ChoiceOptionView[] List(IEnumerable<CommandOffer> offers) =>
         [.. offers.Select(offer => new ChoiceOptionView(offer.Id, offer.NamesUser && offer.Users is [{ } user]
-            ? $"{user.Label} · {offer.Label}" : offer.Label) { CardId = offer.Card.Id, Source = offer.Source }), new(EffectRuntime.Skip, "跳过")];
+            ? $"{user.Label} · {offer.Label}" : offer.Label) { CardId = offer.Card.Id, Source = offer.Source }), new(EffectRuntime.Skip, "本时点都不打")];
 }

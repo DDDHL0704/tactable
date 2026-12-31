@@ -12,8 +12,8 @@ internal sealed partial class EffectExecution
         // 被携带的标记跟着棋子走，不参与换位。
         bool Free(EffectTarget item) => item.Kind == "token" && !Board.Interaction.Carriers.ContainsKey(item.Id);
         var partnerSpec = TargetSpecFor("with");
-        var firstLimit = TargetSpecFor("target")?.WithoutMark is null ? "" : "尚未移动的";
-        var secondLimit = partnerSpec?.WithoutMark is null ? "" : "尚未移动的";
+        var firstLimit = TargetSpecFor("target")?.WithoutMark is null ? "" : "本轮尚未移动的";
+        var secondLimit = partnerSpec?.WithoutMark is null ? "" : "本轮尚未移动的";
         var optional = Read<bool>("optional");
         var skip = optional ? "可跳过" : "";
         var partners = TargetCandidates(partnerSpec, Free);
@@ -39,7 +39,7 @@ internal sealed partial class EffectExecution
             .Select(id => rules.Room.Package.Tokens.Single(token => token.Id == id)).ToArray();
         var candidates = TargetCandidates(Read<TargetSpec>("destination")!).DistinctBy(item => item.Point.Cell).ToArray();
         var apart = Number("apart", 0, 0);
-        var spacing = apart > 0 && definitions.Length > 1 ? $"与其他暗放格须相距超过{apart}格" : "";
+        var spacing = apart > 0 && definitions.Length > 1 ? $"与己方其他暗放格须相距超过{apart}格" : "";
         var geometry = Geometry(null);
         var cells = new List<Cell>();
         for (var i = 0; i < definitions.Length; i++)

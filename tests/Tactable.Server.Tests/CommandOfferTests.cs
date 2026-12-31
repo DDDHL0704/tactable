@@ -36,7 +36,7 @@ public sealed class CommandOfferTests
         Assert.Equal([cards["p1-card-01"], cards["p1-card-02"], cards["p1-card-03"], null], list.Options!.Select(o => o.CardId));
         Assert.Equal(["p1-card-01", "p1-card-02", "p1-card-03", null], list.Options!.Select(o => o.Source?.Id));
         Assert.Null(list.Source);
-        Assert.Equal("跳过", list.Options![^1].Label);
+        Assert.Equal("本时点都不打", list.Options![^1].Label);
         var hidden = await game.Blue.View(v => v.Seq == view.Seq && v.Action.Choice is not null, game.Token);
         Assert.Equal(new ChoiceView(0), hidden.Action.Choice);
 

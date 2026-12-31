@@ -184,7 +184,7 @@ internal sealed partial class EffectExecution
         var label = ContentName.Display(entry.Definition.Name, entry.Definition.NameZh);
         var target = GroupDisplay.InSentence(rules.Room, Board, figure);
         if (Pick("replaceStrain", [new("exhaust", $"横置「{label}」")],
-            $"{target}将受{amount}疲劳，要不要少受1点并让对方随机弃一张手牌？无法弃牌时改受1伤害",
+            $"{target}将受{amount}疲劳，要不要横置此牌，少受1疲劳并让对方随机弃一张指令手牌？无法弃牌时该单位改受1伤害",
             optional: true, choosingSeat: actor.Owner) is null)
             return amount;
 

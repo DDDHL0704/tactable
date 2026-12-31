@@ -77,7 +77,7 @@ internal sealed partial class BoardActions
                 {
                     var result = InstanceMarkers.Power.Single(item => item.Id == resultId);
                     var optionId = own && resultId == marker.Id ? marker.Id : $"payment:{payments.Count}";
-                    var label = own ? $"花{marker.Label}" : $"借用{GroupDisplay.InSentence(room, board, source, defending ? figure.Owner : seat)}的{marker.Label}";
+                    var label = own ? $"花{marker.Label}" : $"花掉{GroupDisplay.InSentence(room, board, source, defending ? figure.Owner : seat)}的{marker.Label}";
                     payments.Add(new(optionId, source.Id, marker.Id, resultId));
                     options.Add(new(optionId, $"{label}，+1【{result.ResultLabel}】"));
                 }

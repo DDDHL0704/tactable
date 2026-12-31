@@ -62,7 +62,7 @@ internal sealed partial class RuleBatchContext
             return false;
 
         if (optional)
-            options.Add(new(EffectRuntime.Skip, "跳过"));
+            options.Add(new(EffectRuntime.Skip, "所列效果都不用"));
         Ask(chooser, "effect", interrupts ? "先处理哪项攻击中断？" : "先结算哪项效果？",
             [.. options], EffectOrder, JsonSerializer.SerializeToElement(positions), resumeSeat: Seat);
         return true;

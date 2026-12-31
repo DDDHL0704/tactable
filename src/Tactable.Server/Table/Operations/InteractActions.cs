@@ -1405,7 +1405,7 @@ internal sealed partial class BoardActions
                 ? $"最多 {limit} 颗骰" : "任意数量的骰";
             context.Ask(state.Seat ?? context.Seat, CheckStrainRerollChoice,
                 $"要不要受{state.RerollCost}疲劳重掷{diceCount}？",
-                [new("skip", "跳过"), new("pay", $"受{state.RerollCost}疲劳重掷")],
+                [new("skip", "不重掷"), new("pay", $"受{state.RerollCost}疲劳重掷")],
                 CheckStrainRerollChoice, JsonSerializer.SerializeToElement(reroll, Database.Json), resumeSeat: state.Seat,
                 rollId: state.AttackId);
             return;

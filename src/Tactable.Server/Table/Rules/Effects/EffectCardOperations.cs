@@ -469,7 +469,17 @@ internal sealed partial class EffectExecution
                 var definition = rules.Room.Package.Cards.Single(def => def.Id == card.DefId);
                 return new ChoiceOptionView(card.Id, ContentName.Display(definition.Name, definition.NameZh));
             }).ToArray();
-        if (Pick("inspectCommandTop", options, "弃掉对方牌堆顶哪张指令牌？") is { } selected)
+        var prompt = $"从对方牌堆顶{options.Length}张指令牌中弃掉哪张？";
+        // 同样的弃牌动作可以接不同奖励，只描述按弃牌费用抽牌的分支。
+        if (Read<EffectOp[]>("onSuccess") is [{ Type: "if", Arguments: { } args }]
+            && args.TryGetValue("condition", out var condition) && condition.ValueKind == JsonValueKind.Object
+            && condition.TryGetProperty("value", out var limit) && limit.ValueKind == JsonValueKind.Number
+            && JsonElement.DeepEquals(condition, JsonSerializer.SerializeToElement(new
+                { type = "compare", @ref = "discardedCommand.cost", @operator = "lte", value = limit }))
+            && args.TryGetValue("then", out var success)
+            && JsonElement.DeepEquals(success, JsonSerializer.SerializeToElement(new[] { new { type = "drawCommands", count = 1 } })))
+            prompt += $"费用不超过{limit}，你就抽一张指令牌";
+        if (Pick("inspectCommandTop", options, prompt) is { } selected)
             MoveSelectedCard(deck, discard, selected, shuffle: false);
     }
 
@@ -1197,7 +1207,7 @@ internal sealed partial class EffectExecution
         {
             var options = remaining.Where(card => !ordered.Any(item => item.Id == card.Id))
                 .Select(CardOption).ToArray();
-            var selected = Pick($"arrange.order.{ordered.Count}", options, "下一张放在牌堆顶的是哪张？",
+            var selected = Pick($"arrange.order.{ordered.Count}", options, $"从牌堆顶往下排，第{ordered.Count + 1}张放哪张？",
                 always: !orderOnly, choosingSeat: ArgText("chooser") is "p1" or "p2" ? ArgText("chooser") : Seat);
             if (selected is null || rules.IsPaused)
                 return;

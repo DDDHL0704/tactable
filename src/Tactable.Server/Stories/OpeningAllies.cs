@@ -103,7 +103,10 @@ internal static class OpeningAllies
             throw new OperationError("本任务必须部署盟友，但没有符合条件且能落位的小组");
         if (options.Length == 0)
             return false;
-        rules.Ask(Seat, ChooseAlly, "带哪名盟友？费用会加到对方威胁上",
+        var prompt = rule?.SplitCost == true
+            ? "带哪名盟友？对方先加一半费用的威胁（向上取整），余下每点追加一次，每个状态阶段加2威胁，盟友组全灭后停止"
+            : "带哪名盟友？费用会加到对方威胁上";
+        rules.Ask(Seat, ChooseAlly, prompt,
             rule?.RequiredUnitDefIds is null ? [.. options, new(Skip, "跳过")] : options, ChooseAlly);
         return true;
     }
