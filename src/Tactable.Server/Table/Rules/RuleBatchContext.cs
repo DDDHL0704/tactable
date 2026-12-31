@@ -238,6 +238,8 @@ internal sealed partial class RuleBatchContext
         return true;
     }
 
+    internal bool HasExtraAttackHooks => hooks.HasExtraAttackHooks;
+
     internal bool HasHooks(RuleTrigger trigger) => hooks.Effects(this, trigger).Any();
 
     internal void EnqueueNext(string timing, string triggerKey, JsonElement data, string continuation)

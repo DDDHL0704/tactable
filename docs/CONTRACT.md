@@ -1117,7 +1117,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `skirmish.setupComplete` | 无 | 遭遇战首轮首次激活前由先手方确认双方完成开场布置。操作项由 `action.available` 提供。 |
 | `round.statusDone` | `askConfirmation?: boolean` | 战役由 p1 完成部署和增援，处理轮末剧本条件。传 `askConfirmation: true` 时先生成 `status.confirmFinish` 待选。遭遇战由本轮先手方确认进入下一轮 |
 | `effect.activate` | `effectId, targetId?, requestId?, seq?` | `effectId` 取行动选项的 `id`。仅当前方可使用。可选部署期间，指挥官方可使用已列出的同伴部署效果。有 `targetIds` 时在本地选一枚棋子，随发动提交 `targetId`。服务端按当前棋盘验目标，再付费、执行，合为一步。不传时沿用先付费再选。 |
-| `choice.resolve` | `choiceId, optionId, requestId, seq, targetId?, combined?` | 完成当前待选。只能由待选绑定的座位提交。仅 `action.inserted` 中带 `targetIds` 的能力选项可附带 `targetId`。成功后继续同一批次的剩余队列 |
+| `choice.resolve` | `choiceId, optionId, requestId, seq, targetId?, combined?, nextSurgeIds?` | 完成当前待选。只能由待选绑定的座位提交。仅 `action.inserted` 中带 `targetIds` 的能力选项可附带 `targetId`。成功后继续同一批次的剩余队列 |
 | `undo` | `undoTargetId?` | 任一席可发起。传 `undoPoints` 中的任一编号，省略时只撤最后一步。编号失效返回 `staleUndoTarget`。两席都有人时返回 `undoStatus: "requested"`，只发请求。对席空缺或本席独自准备保密阵容时直接撤，返回 `"undone"` |
 | `undo.answer` | `undoRequestId, accept: boolean` | 只有另一席可答。一次同意撤销目标和之后的所有步骤，返回 `undoStatus: "undone"`。拒绝返回 `"declined"` |
 | `undo.cancel` | `undoRequestId` | 只有发起席可收回，返回 `undoStatus: "cancelled"` |
@@ -1246,6 +1246,9 @@ type AttackSteps = {
 以下信息只给回答席。字段缺省时仍可显示原文。
 
 - `kind: "surge"` 的 `surgeCost` 单位是电。`surgeLabel` 是不含费用前缀的能力名，保留同名项的区分文字。仅加距离、仅加穿透、只加这两项时，`surgeOnly` 分别为 `accuracy`、`pierce`、`accuracyPierce`。不确定或另有收益时省略，不能据此判断白花。
+- 花电时 `surgeUsesLeft` 是这项本次攻击还可购买几次，仍受剩余电限制。旧待选可能没有该字段，按原来逐项问。想一次交一组，用 `choice.resolve` 的 `optionId` 交首项，`nextSurgeIds: string[]` 顺序交后面的选项 ID。传 `[]` 表示只花首项，余电不用。省略或传 null 按原来买一项再问。`finish` 表示结束，不能夹在订单中间或后面。
+- 仅花电可带 `nextSurgeIds`，不能与 `combined: true` 合用。服务端先校验整单的选项、必选对象、次数和总费用，再逐项执行。途中选对象、响应或重掷时暂停，答完重验下一项。失效且还有可选项时，只向原席重问未花部分，`choice.nextSurgeIds` 从失效那一项起供改选，须重新提交。没有可选项就结束。重连和读档保留进度。对席只按 `steps.surgesSpent` 看已经支付的项。每次答复重试沿用原 requestId，撤销仍按整次攻击。
+- 只剩数值加成，且按公开信息能证明所有可付组合都不影响命中、实伤和后续效果时，自动结束花电，`attackDetails` 写“剩 N 电，花了也不改变结果”。恢复、状态、范围、脚本花费、可能改骰或无法判断的仍问。
 - 掷前移骰、换出、换入分别用 `purpose: "removeDie" | "replaceFrom" | "replaceTo"`。选已掷骰时用 `rollId` 和 `dieIndex` 找到原骰及其 `pool`。换骰重掷时 `dieId` 指换入的骰种。指定骰面时 `face` 是从 0 起的目标面号，含横置牌改面。重掷的 `finish` 表示结束。
 - `campaign.reward` 的 `grantId` 对应本次结算 `rewardPreview.cardGrants` 或 `resourceGrants` 中的 `id`，包括选牌和决定领取方式。
 - 互动、剧情选项唯一指向本席可见的一扇门时，用 `target.kind = "door"` 和 `target.id` 定位，无需按格子猜门名。
@@ -1296,7 +1299,7 @@ type AttackSteps = {
 
 用 `removeDie.choose` 让效果所属座位逐颗选择要移除的骰，最多选择 `count` 颗。防御骰可在 `attack.declare`、`attack.powerMarker` 或 `attack.dicePool` 选，攻击骰在 `attack.dicePool` 选。`selector` 可按骰子编号筛选。`optional` 可以提前结束并保留已经选中的移除。`required` 会继续选到指定颗数或候选耗尽。候选已应用前序骰池改动。对应时点可用 `compare` 读取 `attack.dicePool.attack` 或 `attack.dicePool.defense` 判断当前颗数。在引用末尾加 `.<骰子编号>` 可只统计该编号的骰子，例如 `attack.dicePool.attack.strike`。统计包含之前已经结算的加骰、移骰和换骰，池中没有该编号时返回 0。需要自愿付费移骰时，可先检查骰池非空，再用 `cost.optional` 和 `choose: "required"`。
 
-每次确认花费都会触发 `attack.surgeSpend`，接着触发 `attack.surgeResolve`。电待选会列出费用为 `surge` 的当前攻击者效果。效果首层操作包含必需的牌区横置或重置待选时，没有合法牌就不列该效果。每项每击可买一次，结构化效果和单位旧的 `surges` 共用一次攻击的电预算。用 `attack.surgeCost` 读取本次花费。`attack.cleaveCandidates` 提供主目标以外、按该攻击类型可合法指定的棋子候选。副目标依顺劈规则承受指定伤害，不再以本次攻击的精度值检查射程。
+每次确认花费都会触发 `attack.surgeSpend`，接着触发 `attack.surgeResolve`。电待选会列出费用为 `surge` 的当前攻击者效果。必选对象没有合法候选时不列出该项，包括先横置再选棋子、选组部署、必选牌区横置或重置等。首项、余单和旧待选续答都要复核。逐项续问或余单失效重问时，新满足条件的能力接在已有编号后，原编号保留。传空数组或余单全部执行完毕时不追加问题。每项每击可买一次，结构化效果和单位旧的 `surges` 共用一次攻击的电预算。用 `attack.surgeCost` 读取本次花费。`attack.cleaveCandidates` 提供主目标以外、按该攻击类型可合法指定的棋子候选。副目标依顺劈规则承受指定伤害，不再以本次攻击的精度值检查射程。
 
 只花电的主动效果可单独设置 `timing: ["attack.surgeAfter"]`。在这个时点可填 `cost.repeatable: true`，同一次攻击中只要电足够就能反复购买该项，每次都要付费。其他能力的购买上限不变。按普通电规则选择并一次支付。攻击伤害、状态和 `attack.after` 响应结算后，按购买顺序执行，每次购买各执行一次。继续使用 `attack.surgeCost` 和攻击结果引用。效果的 `conditions` 用于购买和执行资格，依赖结算结果的分支写在操作的 `if` 中。需要在激活外当场花掉移动点时，用 `extraMovement` 的 `immediateOutsideActivation: true`。
 
@@ -1503,12 +1506,13 @@ type ChoiceView = {
   purpose?: "reroll" | "setFace" | "defense" | "removeDie" | "replaceFrom" | "replaceTo";
   waitText?: string; rollId?: string; grantId?: string;
   movingTokenId?: string;
+  nextSurgeIds?: string[];
   figureId?: string;   // 这次选择是替哪枚棋子做的，可在图上标出来
   optionCount: number; id?: string; kind?: string; prompt?: string;
   options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number }; w?: number; h?: number; cardId?: string;
               tokenId?: string; dieIndex?: number; dieId?: string; face?: number;
               deployment?: DeploymentOption;
-              surgeCost?: number; surgeLabel?: string; surgeOnly?: "accuracy" | "pierce" | "accuracyPierce";
+              surgeCost?: number; surgeUsesLeft?: number; surgeLabel?: string; surgeOnly?: "accuracy" | "pierce" | "accuracyPierce";
               target?: {kind: string; id: string};
               targetIds?: string[]; // 插入行动里的能力可选棋子
               region?: {id: string; label: string; cells: {x: number; y: number}[]; actionLabel?: string; movementPointCost?: number};

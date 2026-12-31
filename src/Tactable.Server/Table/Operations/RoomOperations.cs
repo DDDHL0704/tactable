@@ -354,6 +354,11 @@ internal sealed partial class RoomService
         var rules = CreateRules(room, board, seat, seq, batch);
         if (choice.OpenGroups is { } menu)
             rules.Story!.SelectOpeningGroups(menu, input.TextArray("unitDefIds") ?? []);
+        var nextSurges = input.TextArray("nextSurgeIds");
+        if (choice.HandlerId == BoardActions.SurgeChoice)
+            BoardActions.ResumeAttack(rules).SetSurgeOrder(rules, choice, optionId!, nextSurges);
+        else if (nextSurges is not null)
+            throw new OperationError("只有花电时能提交电能力");
         var targetId = input.OptionalText("targetId");
         if (combined)
         {

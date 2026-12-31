@@ -752,9 +752,10 @@ public sealed class SkirmishOpeningTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ExclusiveAttachmentReplacesOnlyTheAttachedUnitsSurges(bool attach)
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task ExclusiveAttachmentReplacesOnlyTheAttachedUnitsSurges(bool attach, bool block)
     {
         await using var game = new Game();
         var demo = await game.Demo();
@@ -763,11 +764,13 @@ public sealed class SkirmishOpeningTests
         {
             Cards = [.. demo.Cards, kit],
             Dice = demo.Dice.Select(d => d.Id == "strike" ? d with
-                { Faces = Enumerable.Repeat(new DieFace(1, 1, 0, 0, 0, 0, null), 6).ToArray() } : d).ToArray(),
+                { Faces = Enumerable.Repeat(new DieFace(1, 1, 0, 0, 0, 0, null), 6).ToArray() }
+                : d.Id == "guard" ? d with
+                { Faces = Enumerable.Repeat(new DieFace(0, 0, 0, 1, 0, 0, null), 6).ToArray() } : d).ToArray(),
             Units = demo.Units.Select(u => u with
             {
                 Size = new(1, 1), Figures = 1, Unique = true, Health = 10, Attack = new("melee", ["strike"]),
-                Defense = [], Surges = [new(1, 2, 0, "加伤")]
+                Defense = block ? ["guard"] : [], Surges = [new(1, 2, 0, "加伤")]
             }).ToArray()
         });
         var actor = await game.Group("p1", 1);
@@ -780,9 +783,18 @@ public sealed class SkirmishOpeningTests
         await game.Red.Apply(new { type = "activation.start", groupId = actor.Id }, game.Token);
         var attack = await game.Red.Apply(new { type = "attack.declare", attackerFigureId = actor.FigureIds[0],
             target = new { kind = "figure", id = target.FigureIds[0] } }, game.Token);
-        var option = Assert.Single(attack.Action.Choice!.Options!, o => o.Id != "finish");
-        Assert.Contains(attach ? "穿透" : "加伤", option.Label);
-        var done = await game.Choose(game.Red, attack, option.Id);
+        var done = attack;
+        if (attach && !block)
+        {
+            Assert.Null(attack.Action.Choice);
+            Assert.Contains("剩 1 电，花了也不改变结果", Assert.Single(attack.Rolls).AttackDetails!);
+        }
+        else
+        {
+            var option = Assert.Single(attack.Action.Choice!.Options!, o => o.Id != "finish");
+            Assert.Contains(attach ? "穿透" : "加伤", option.Label);
+            done = await game.Choose(game.Red, attack, option.Id);
+        }
         Assert.Equal(attach ? 1 : 3, done.Figures.Single(f => f.Id == target.FigureIds[0]).Damage);
         var undo = await game.Red.Apply(new { type = "undo" }, game.Token);
         Assert.Empty(undo.Rolls);
