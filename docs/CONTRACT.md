@@ -98,7 +98,7 @@
 |---|---|---|
 | `JoinRoom(roomId, playerId, nickname)` | `TableView` | 进房间。这个 playerId 之前坐过的座位自动恢复 |
 | `TakeSeat(seat)` | `Result` | `seat` 是 `p1` 或 `p2`；已被别人占的座位返回错误 |
-| `LeaveSeat()` | `Result` | 让出座位 |
+| `LeaveSeat()` | `Result` | 让出座位。故事书活动房改为临时旁观，保留绑定和撤销请求 |
 | `Do(op)` | `Result` | 所有状态改动（第 7 节） |
 | `QueryReach(figureId, mp)` | `{cells: [{x, y, cost, canEnd, difficultExtra, enemyExtra, previous?: {x, y}}]}` | 移动辅助，不改状态 |
 | `QueryMeasure(from, to)` | `Measure` | 测量。`from` / `to` 是 `{figureId}` 或 `{x, y}` |
@@ -117,6 +117,10 @@
 同一连接的 `JoinRoom` 响应和 `View` 推送都有递增整数 `viewOrder`，按服务端生成完整视图的顺序分配。同一房间只应用本连接中更新的视图，包括 `seq` 没变的待选、聊天和座位更新。重新连接后从头比较，忽略旧连接的迟到消息。提交操作仍用 `seq`。
 
 断线会保留座位，`connected` 表示这个玩家当前在该房间有连接。用相同的 `playerId` 再次调用 `JoinRoom` 会恢复座位。一个玩家在同一房间只能坐一个座位，换到空位会释放原位。
+
+故事书活动房从开房起按存档保留席位。战役页后来加入的席主也立即占位。`seats[seat].playerId` 非空就有主，即使 `nickname` 还为空、`connected` 为假，也不能让别人坐。离座后 `you` 为空，原主可以重新入座或重连。在线只按房间连接判断。
+
+故事书活动房按存档席主决定是否要征得同意。对方尚未进房时也挂起请求，原主首次进房能看到，发起方可先收回。临时旁观、回到原席和改昵称不算换席。
 
 `QueryReach` 对未部署、已击败或本席看不到的棋子返回空列表。多格棋子按当前朝向计算，坐标和 `previous` 均指底座左上格。路线不含转向，转向后重新查询。`QueryMeasure` 的坐标须在地图内。测量端点是未部署或已击败的棋子时，距离和视线线段为 null，`los` 为 false。
 
@@ -212,9 +216,12 @@ type AttackPreview = {
 
 ### 对方的播放进度
 
-`Watching(info)` 的 `info` 与推送同形。`kind` 为 `attack`、`check`、`move`、`story`、`round` 或 `null`。`batchId` 是非空白字符串，最长 64 个字符。`index` 从 1 开始，和 `total` 都是可选的正整数，同时传时不能超过总数。传 `null` 或 `{kind: null}` 都结束播放。服务端不核对播放顺序、行动席或当前步，旁观者不收不发。
+`Watching(info)` 的 `info` 与推送同形。`kind` 为 `attack`、`check`、`move`、`story`、`briefing`、`round` 或 `null`。`batchId` 是非空白字符串，最长 64 个字符。`index` 从 1 开始，和 `total` 都是可选的正整数，同时传时不能超过总数。传 `null` 或 `{kind: null}` 都结束播放。旁观者不收不发。
 
-例如 `Watching({kind: "attack", batchId, index: 2, total: 3})` 可显示“对方在看第 2 次攻击”。有批次时带上战报的 `batchId`。如果对席当前战报里没有这一批，服务器只推 `{kind: "attack"}`，不带批次、序号或总数。此时只显示“对方在看攻击”。
+- 无批次只放行公开简报和换轮 `Watching({kind: "round"})`。公开简报单独报 `Watching({kind: "briefing"})`，不带批次、序号和总数。只用于故事书房间的公开简报。
+- 公开剧情报 `Watching({kind: "story", batchId})`，用事件 `seq` 对应战报的批次。没有批次、无法核对事件或同批有任何一条剧情不对双方可见时，按没在看处理。私密剧情或无法确认时直接报 `Watching(null)`。
+- 检定、攻击、移动都要带上战报的 `batchId`，例如 `Watching({kind: "attack", batchId, index: 2, total: 3})`。缺批次或接收方看不到这批、相关明细、骰卡或移动时按没在看处理。检定还要有可见的检定结果行和骰卡，停在重掷待选时先报 `Watching(null)`。已撤销的记录不作依据。
+- 按没在看处理时，只清空之前的提示。已经空闲时不发消息，不保留种类和次数。限流后再发和重连补发时按当前可见范围重新核对。
 
 每席任意 1 秒内最多转发 5 次，超出时只保留最后一份，到时自动补发。刷新、断线、离座或换房清空本席进度。新连接恢复座位或刚入座时，若对方正在看，服务器向该连接补发当前进度。请在 `JoinRoom` 前注册监听，进房响应返回前也可能收到。换房、离座或掉线时清掉本地提示。
 
@@ -1490,6 +1497,8 @@ type Roll = {
 
 战报的 `changes` 列出本条的变化。有对应明细的挂在明细上，其余挂在操作摘要上。摘要仍排在明细前。对象用棋子、标记或门的实例编号。伤害、治疗的 `amount` 是实际点数（正数），疲劳增减带正负号。状态得失给 `conditionId`。先受伤后治疗分两项。仅在有公开来源棋子时给 `sourceFigureId`。途中触发的变化用 `pathIndex` 指明走到第几步，离开起点的第一步为 1。路径仍读 `movement`，骰卡仍读 `rollId`。
 
+流血实际增加的 `strain` 和转成的 `damage` 也可带 `conditionId`，用内容包原编号。只有触发来源唯一且公开才带。行动费用、其他伤害和恢复不借用身上的状态。完全抵消时没有这笔变化。先按 `kind` 判断，只有 `condition.remove` 表示解除。
+
 每席先按战报可见范围过滤，再去掉当时看不到的对象，离场看离场前。没有可见变化就省略数组。旧记录可以缺省。撤销沿用原条目的 `undone`，重连不重复播放。显示最终数值以桌面视图为准。
 
 战报只给部分记录标 `kind`。攻击结论、主目标受伤、检定结论分别是 `attack.result`、`attack.primary`、`check.result`。本席仍能看到对应骰卡时，`rollId` 指向那张卡。插入攻击与原攻击各用自己的编号。`undo` 的 `undoneSeq` 是被撤销的最新步号。多步时另带 `undoneToSeq`，表示往回撤到哪一步，含该步。旧记录和单步只带前者。`activation.reselect` 用 `undoneSeq` 标明被替换的选人步骤。进入新轮、进入状态阶段、剧情触发、议程公开和同分裁决依次是 `round.start`、`round.status`、`story.trigger`、`agenda.reveal`、`score.tie`。
@@ -1991,7 +2000,7 @@ type Roll = {
 
 | 方法 | 路径或调用 | 请求与结果 |
 |---|---|---|
-| GET | `/api/campaigns` | 返回存档列表，每项含 `id, name, packageId, activeRoomId, updatedAt`，可带 `storybookId`、`missionId`、`preparationTurn` |
+| GET | `/api/campaigns` | 返回存档列表，每项含 `id, name, packageId, activeRoomId, updatedAt`，可带 `storybookId`、`missionId`、`preparationTurn` 和下文的进度字段 |
 | GET | `/api/campaigns/active-choices` | 返回当前等本人选择的故事书任务，每项含 `campaignId, roomId` |
 | POST | `/api/campaigns` | 提交 `{name, packageId, sides}`，返回新存档，初始 `tasks: []` |
 | GET | `/api/campaigns/{id}` | 返回存档详情，包括历次任务记录 |
@@ -2009,6 +2018,18 @@ type Roll = {
 存档资料供同一服务器上的双方查看，房间暗区沿用第 8 节的过滤。方案接口用 `X-Player-Id` 传浏览器已有的 UUID。方案只对创建它的玩家可读写，载入时用当前 SignalR 连接的玩家身份查找方案。其他连接的桌面只收到载入后的公开部署组以及按座位过滤的卡区。
 
 故事书存档在列表里带 `storybookId` 和 `missionId`，写明打到哪一关：正在打的任务，没有就是最近打过的，还没开打就是第一关。大厅不用再为这个读整份存档。示例：`{"id": "campaign-1", "name": "货运站行动", "packageId": "demo", "activeRoomId": null, "updatedAt": "2026-12-07T12:00:00Z", "storybookId": "depot", "missionId": "supplies"}`。
+
+故事书列表只向本存档的参与者返回进度。新字段在保存时写入轻量索引。旧索引缺项就省略，沿用原入口，不按缺项推算开局或完结。
+
+- `settledCount` 只数已结算的任务。最近一次结算的任务和该场胜方分别是 `lastSettledMissionId`、`lastWinner`（`p1` 或 `p2`）。放弃任务不覆盖它们。没有记录时省略。胜方只指这一场。
+- `phase` 表示进度，`nextAction` 只给本席下一步。轮到另一席时为 `wait`，不附候选、奖励或对方的操作内容。普通任务按流程的 `chooseBy`，议程支线只归英雄方。只有双方各有可选项（含允许跳过）时，双方才都收到 `chooseMission`。
+
+| phase | 进度 | 本席可做的 nextAction |
+| --- | --- | --- |
+| `playing` | 正在打 | `enterRoom` 回房，仍优先看 `active-choices` |
+| `preparation` | 待整备 | `prepare` 开局设置或整备，`claimReward` 先领终局延后奖励 |
+| `missionSelection` | 待选任务 | `chooseMission` 选关或处理关末选择，`startMission` 开始已定任务 |
+| `finished` | 已打完 | `review` 回顾战役 |
 
 故事书存档正在整备且没有活跃任务时，列表向已入席的玩家返回 `preparationTurn`。值为 `"you"` 表示轮到本人，为 `"opponent"` 表示轮到对方。终局仍有延后奖励待领取时，也标明当前领取方，并向本人返回 `preparation.choiceRequired: true`。强制任务暂停整备或整备和领奖都结束时省略字段。
 

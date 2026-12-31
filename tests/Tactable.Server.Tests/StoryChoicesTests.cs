@@ -146,6 +146,16 @@ public sealed class StoryChoicesTests
             Assert.DoesNotContain("任务尾声", view.ToJsonString());
         }
 
+        foreach (var (client, action) in new[] { (http, "chooseMission"), (otherHttp, "wait") })
+        {
+            var summary = Assert.Single((await client.GetFromJsonAsync<JsonArray>("/api/campaigns", token))!)!;
+            Assert.Equal(0, (int)summary["settledCount"]!);
+            Assert.Null(summary["lastWinner"]);
+            Assert.Null(summary["lastSettledMissionId"]);
+            Assert.Equal("missionSelection", (string?)summary["phase"]);
+            Assert.Equal(action, (string?)summary["nextAction"]);
+            Assert.DoesNotContain("main-a", summary.ToJsonString());
+        }
         using var wrongSeat = await Open(otherHttp, id, "main-b", token);
         Assert.Equal(HttpStatusCode.Forbidden, wrongSeat.StatusCode);
         using var mainRoom = await Open(http, id, "main-b", token);

@@ -518,6 +518,10 @@ public sealed class StrainTests
         var converted = text.FindIndex(line => line.Contains("疲劳已满，1 点改扣生命"));
         var wound = text.FindIndex(line => line.Contains("负伤"));
         Assert.True(bleed >= 0 && bleed < converted && converted < wound, string.Join(" / ", text));
+        var damage = Assert.Single(result.Log.Where(l => l.Seq == result.Seq).SelectMany(l => l.Changes ?? []),
+            c => c.FigureId == figureId && c.Kind == "damage");
+        Assert.Equal("bleed", damage.ConditionId);
+        Assert.Equal(1, damage.Amount);
     }
 
     [Fact]

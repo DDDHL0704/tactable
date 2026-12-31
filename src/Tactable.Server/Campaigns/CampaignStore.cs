@@ -714,7 +714,8 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         return campaign;
     }
 
-    private static List<CampaignIndex> ReadIndex(SqliteConnection connection, string? id = null)
+    internal static List<CampaignIndex> ReadIndex(SqliteConnection connection, string? id = null,
+        string[]? activeIds = null)
     {
         var rows = new List<(string Id, CampaignIndex? Index)>();
         using (var command = connection.CreateCommand())
@@ -724,10 +725,13 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
                 SELECT campaigns.id, campaign_index.document
                 FROM campaigns LEFT JOIN campaign_index
                     ON campaign_index.id = campaigns.id AND campaign_index.updated_at = campaigns.updated_at
-                {(id is null ? "" : "WHERE campaigns.id = $id")}
+                {(activeIds is not null ? "WHERE campaigns.id IN (SELECT value FROM json_each($ids))"
+                    : id is null ? "" : "WHERE campaigns.id = $id")}
                 ORDER BY campaigns.updated_at DESC, campaigns.id
                 """;
-            if (id is not null)
+            if (activeIds is not null)
+                command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(activeIds));
+            else if (id is not null)
                 command.Parameters.AddWithValue("$id", id);
             using var reader = command.ExecuteReader();
             while (reader.Read())

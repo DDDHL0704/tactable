@@ -1,6 +1,8 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Tactable.Server.Storage;
 using Tactable.Server.Campaigns;
@@ -13,8 +15,38 @@ namespace Tactable.Server.Table;
 
 internal sealed class RoomStore(Database database, PackageStore packages, RuleHooks hooks)
 {
+    // 相邻撤销点的棋盘大部分相同。只在存库时一起压缩，当前局面仍可用 SQLite 直接查。
+    private sealed class UndoHistoryConverter : JsonConverter<List<UndoSnapshot>>
+    {
+        public override List<UndoSnapshot> Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+        {
+            if (reader.TokenType == JsonTokenType.StartArray)
+                return [.. JsonSerializer.Deserialize<UndoSnapshot[]>(ref reader, options)!];
+
+            using var buffer = new MemoryStream(reader.GetBytesFromBase64());
+            using var history = new BrotliStream(buffer, CompressionMode.Decompress);
+            return [.. JsonSerializer.Deserialize<UndoSnapshot[]>(history, options)!];
+        }
+
+        public override void Write(Utf8JsonWriter writer, List<UndoSnapshot> value, JsonSerializerOptions options)
+        {
+            // 没有重复棋盘时沿用旧数组。按数组序列化，避免递归进入此转换器。
+            if (value.Count < 2)
+            {
+                JsonSerializer.Serialize(writer, value.ToArray(), options);
+                return;
+            }
+
+            using var buffer = new MemoryStream();
+            using (var history = new BrotliStream(buffer, new BrotliCompressionOptions { Quality = 2 }, leaveOpen: true))
+                JsonSerializer.Serialize(history, value.ToArray(), options);
+            writer.WriteBase64StringValue(buffer.GetBuffer().AsSpan(0, (int)buffer.Length));
+        }
+    }
+
     private static readonly JsonSerializerOptions SnapshotJson = new(Database.Json)
     {
+        Converters = { new UndoHistoryConverter() },
         // 只写入库内 JSON，不嵌入网页。撤销历史里的中文直接存 UTF-8。
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         TypeInfoResolver = new DefaultJsonTypeInfoResolver
@@ -45,7 +77,26 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
         return package;
     }
 
-    public List<RoomState> LoadActive() => LoadRooms(null);
+    public List<RoomState> LoadActive()
+    {
+        var rooms = LoadRooms(null);
+        var ids = rooms.Where(r => r.MissionId is not null && r.CampaignTaskStatus == RoomState.ActiveTask)
+            .Select(r => r.CampaignId!).ToArray();
+        if (ids.Length == 0)
+            return rooms;
+
+        // 一次查本批活动房的轻量索引。只修内存，随正常存房落盘，不推进步骤或存档版本。
+        using var connection = database.Open();
+        var stories = CampaignStore.ReadIndex(connection, activeIds: ids).ToDictionary(item => item.Id);
+        for (var i = 0; i < rooms.Count; i++)
+        {
+            var room = rooms[i];
+            if (room.CampaignId is { } id && stories.GetValueOrDefault(id) is { Players: { } players } story
+                && story.ActiveRoomId == room.RoomId)
+                rooms[i] = room.WithOwners(players);
+        }
+        return rooms;
+    }
 
     public RoomState? LoadSettled(string id) => LoadRooms(id).SingleOrDefault();
 
