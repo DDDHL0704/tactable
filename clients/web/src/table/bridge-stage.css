@@ -536,6 +536,12 @@
     animation: bt-beat 1.2s ease-in-out infinite;
     cursor: pointer;
   }
+  /* 手机上骰子只有三十几高：点得着的地方往外放到 44。 */
+  .bt-spot.duel-reroll::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, (100% - 44px) / 2);
+  }
   .bt-spot.duel-reroll:hover:not(:disabled) {
     background: rgba(243, 166, 59, 0.18);
     animation: none;
