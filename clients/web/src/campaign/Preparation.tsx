@@ -177,9 +177,30 @@ export function PrepSetup(props: { book: Storybook; prep: PreparationState; card
  * 台上的一张牌：能买（出售行里是能卖）、已有，或买不了（写一句原因）。
  * 出售的牌一张持有实例一张（key 是持有实例 ID），cost 是卖了拿回多少。
  * group 是牌所在的一组（商店的档位、出售时谁拿着），每组第一张上面写一次。
+ * gone 是这次已经买走、卖掉的，只占着位置。
  * wait 是这一整行还差一步（选给谁、先撤销买的物品）：按钮灰着，原因只在行里写一次，牌上只留悬停提示。
  */
-type Tile = { id: string; key?: string; cost: number; was?: number; owned?: boolean; reason?: string; wait?: string; buy?: () => void; sell?: boolean; group?: string; note?: string };
+type Tile = { id: string; key?: string; cost: number; was?: number; owned?: boolean; reason?: string; wait?: string; buy?: () => void; sell?: boolean; group?: string; note?: string; gone?: boolean };
+/** 等着在底栏确认的那一笔：哪一行哪张牌、给谁、多少钱。 */
+export type Asking = { row: string; id: string; to: string | null; cost: number };
+/** 问的还是不是这一笔：换了给谁、价钱变了、牌不在了都作废，得重新点。 */
+export const askedTile = <T extends Pick<Tile, "id" | "key" | "cost" | "buy">>(asking: Asking | null, tiles: T[], to: string | null): T | undefined =>
+  asking && asking.to === to ? tiles.find((t) => (t.key ?? t.id) === asking.id && t.cost === asking.cost && t.buy) : undefined;
+
+/**
+ * 刚买走、卖掉的留在原来的位置灰着。服务器马上把它从货架上拿掉，后面的牌往前挪，在同一个地方接着点就会买错下一张。
+ * was 是上一次摆的样子，gone 认得出是成交了的；别的原因没了的（换了一批货）不留。撤销回来的照常摆。
+ */
+export function keptPlaces<T extends Pick<Tile, "id" | "key" | "buy" | "gone">>(was: T[], now: T[], gone: (t: T) => boolean): T[] {
+  const idOf = (t: T) => t.key ?? t.id;
+  const here = new Set(now.map(idOf));
+  const out = [...now];
+  was.forEach((t, i) => {
+    if (!here.has(idOf(t)) && gone(t)) out.splice(i, 0, { ...t, buy: undefined, gone: true });
+  });
+  return out;
+}
+
 /** 一行：左边是付钱（出售时是进账）的钱包（谁的、什么资源、现在多少），右边一排牌。stage 是它在整备顺序里的哪一步。 */
 type Row = { key: string; title: string; resource: Resource; heroId: string | null; stage: "upgrade" | "sell" | "buy"; tiles: Tile[]; extra?: ReactNode };
 
@@ -230,12 +251,13 @@ export function PrepRound(props: {
   const { book, prep, side, owned, heroes, cards, units, you, busy, agenda, effect, discounted, sellBlock, mounts, onMount, onEffect, onBuy, onSell, onAgenda, onUndo, onFinishClass, onFinish } = props;
   const { armed, press } = useArm();
   // 会关掉出售的那一笔：点了先选中，在底栏确认。底栏钉在窗口底边，滚到哪儿都看得见，也不会自己变回去。
-  const [asking, setAsking] = useState<{ row: string; id: string } | null>(null);
+  const [asking, setAsking] = useState<Asking | null>(null);
   const [receiver, setReceiver] = useState<string | null>(heroes.length === 1 ? heroes[0].id : null);
   // 指着（或用键盘选中）的那张牌；买下后牌变成“已有”，预览自然不再显示。
   const [hover, setHover] = useState<{ row: string; id: string } | null>(null);
   const { look, layer } = useCardLook(you);
   const root = useRef<HTMLElement>(null);
+  const placed = useRef(new Map<string, Tile[]>());
   const config = book.preparation!;
   const foe: Seat = you === "p1" ? "p2" : "p1";
   const status = prep.status!;
@@ -359,7 +381,7 @@ export function PrepRound(props: {
             <p className={receiver ? "prep-to" : "prep-to ask"}>
               {receiver ? "给" : "先选给谁，再买"}
               {heroes.map((h) => (
-                <button key={h.id} className="prep-hero" aria-pressed={receiver === h.id} onClick={() => setReceiver(h.id)}>
+                <button key={h.id} className="prep-hero" aria-pressed={receiver === h.id} onClick={() => (setReceiver(h.id), setAsking(null))}>
                   {heroName(h)}
                 </button>
               ))}
@@ -370,10 +392,16 @@ export function PrepRound(props: {
     });
   }
 
+  for (const r of rows) {
+    if (r.stage === "upgrade") continue;
+    r.tiles = keptPlaces(placed.current.get(r.key) ?? [], r.tiles, (t) => (t.sell ? prep.log?.some((e) => e.transaction?.kind === "sell" && e.transaction.ownedCardId === t.key) === true : owned.some((o) => o.seat === you && o.cardDefId === t.id)));
+    placed.current.set(r.key, r.tiles);
+  }
+
   // 头一笔购买会关掉出售：还有能卖的才提醒。
   const sellOpen = rows.some((r) => r.stage === "sell" && r.tiles.some((t) => t.buy));
   const askRow = sellOpen ? rows.find((r) => r.key === asking?.row) : undefined;
-  const ask = askRow?.tiles.find((t) => (t.key ?? t.id) === asking!.id && t.buy);
+  const ask = askedTile(asking, askRow?.tiles ?? [], receiver);
   const settle = () => {
     setAsking(null);
     ask!.buy!();
@@ -449,7 +477,7 @@ export function PrepRound(props: {
                 算了
               </button>
               <button className="primary" disabled={busy} onClick={settle}>
-                买下「{cardName(cards, ask.id)}」
+                买下「{cardName(cards, ask.id)}」{askRow!.key === "credits:" && heroes.length > 1 && `给${heroName(heroes.find((h) => h.id === receiver)!)}`}
               </button>
             </>
           ) : (
@@ -499,7 +527,7 @@ export function PrepRound(props: {
               const id = t.key ?? t.id;
               const arm = `${r.key}/${id}`;
               const image = cards.get(t.id)?.image;
-              const state = t.owned ? "owned" : t.buy ? "open" : t.reason ? "blocked" : "view";
+              const state = t.owned || t.gone ? "owned" : t.buy ? "open" : t.reason ? "blocked" : "view";
               const left = now !== null ? now - t.cost : null;
               const verb = t.sell ? "卖" : "买";
               return (
@@ -520,15 +548,15 @@ export function PrepRound(props: {
                     </b>
                   </figure>
                   <span className="prep-name">{cardName(cards, t.id)}</span>
-                  {t.note && <small className="prep-fit">{t.note}</small>}
-                  {t.owned ? (
-                    <span className="prep-note">已有</span>
+                  {t.note && !t.gone && <small className="prep-fit">{t.note}</small>}
+                  {t.owned || t.gone ? (
+                    <span className="prep-note">{t.owned ? "已有" : t.sell ? "已经卖了" : "已经买了"}</span>
                   ) : t.buy ? (
                     <button
                       disabled={busy}
                       onFocus={() => setHover({ row: r.key, id })}
                       onBlur={() => setHover(null)}
-                      onClick={t === ask ? settle : lose ? () => setAsking({ row: r.key, id }) : t.buy}
+                      onClick={t === ask ? settle : lose ? () => setAsking({ row: r.key, id, to: receiver, cost: t.cost }) : t.buy}
                     >
                       {verb}
                       {!t.sell && (

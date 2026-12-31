@@ -44,6 +44,12 @@ test("电：被抗电抵掉的靠右，花掉的变暗，剩下的在左边", ()
   assert.deepEqual(marks(out.guard.filter((m) => m.kind === "evade")), ["evade1 gone"]);
 });
 
+test("正在排的单子要花几点，就先暗几个电；拿掉又亮回来", () => {
+  const r = roll({ applied: false, steps: steps({ surge: { dice: 1, modifiers: 2, evaded: 0, spent: 0, left: 3 } }) });
+  const lit = (planned) => c.counters(r, faceOf, 2, planned).surge.filter((m) => m.state === "on").length;
+  assert.deepEqual([lit(0), lit(1), lit(3)], [3, 2, 0]);
+});
+
 test("电买来的伤害接在后面；穿透掉的格挡变暗，不抵伤害", () => {
   const s = steps({ damage: { dice: 3, modifiers: 0, surge: 1, block: 2, pierce: 1, net: 3 } });
   const out = c.counters(roll({ steps: s }), faceOf, 3);

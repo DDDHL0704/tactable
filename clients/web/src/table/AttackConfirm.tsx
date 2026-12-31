@@ -34,6 +34,10 @@ export type AttackConfirmProps = {
   /** 不打了，回到选目标；没有退路（效果规定必须打）时不给。 */
   onBack?: () => void;
   backLabel?: string;
+  /** 效果问的话：“某能力：反击当前攻击者？” */
+  ask?: string;
+  /** 退一步就收不回来（跳过反击）：只认那个键，点旁边、按 Esc 不算。 */
+  firm?: boolean;
   /** 瞄准的那一格看过去的线，换了格跟着换；看不见、量不出来是 null。 */
   onRay: (lines: Measure["losLines"]) => void;
   /** 指着给格挡的守卫：地图上哪几枚亮起来。 */
@@ -87,7 +91,7 @@ export function AttackConfirm(p: AttackConfirmProps) {
   };
   // 先不带骰子问一次：要不要自己挑、按什么上限挑，都听这一份的。桌面变了会重问，规则跟着换。
   const first = usePreview(p.queryPreview, base, order);
-  const rule = diceRule(first.same ? first.preview : null, printed?.diceChoice ?? null);
+  const rule = diceRule(first.preview, printed?.diceChoice ?? null);
   // 挑过的只对这件武器、这一格算数，换了就从头挑。
   const asking = JSON.stringify(base);
   const [mine, setMine] = useState<{ asking: string; dice: string[] }>({ asking, dice: [] });
@@ -111,7 +115,8 @@ export function AttackConfirm(p: AttackConfirmProps) {
   const defenseDice = defenseIds(known, printed);
   const odds = ready ? preview?.odds : null;
   const refused = reply && !stale && !reply.canSubmit ? (reply.reason ?? "现在不能这样攻击") : null;
-  const blocked = Boolean(refused) || !ready;
+  // 数字还没跟上就先不让打：看着旧的那格点下去，打的却是新的这格。
+  const blocked = Boolean(refused) || !ready || stale;
 
   const opened = useRef(performance.now());
   const [sending, setSending] = useState(false);
@@ -130,12 +135,18 @@ export function AttackConfirm(p: AttackConfirmProps) {
   const go = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const before = document.activeElement;
-    if (!covered(panel.current)) go.current?.focus({ preventScroll: true });
+    if (!covered(panel.current)) panel.current?.focus({ preventScroll: true });
     return () => {
       if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
     };
   }, []);
-  useDuelKeys(panel, go, { enter: () => void attack(), escape: back });
+  // 主按钮等数字来了才按得动，按得动了再把焦点给它；正在别处挑骰子、换武器时不抢。
+  useEffect(() => {
+    const at = document.activeElement;
+    if (!blocked && (at === panel.current || at === document.body)) go.current?.focus({ preventScroll: true });
+  }, [blocked]);
+  const leave = () => !p.firm && back();
+  useDuelKeys(panel, go, { enter: () => void attack(), escape: leave });
 
   if (!attacker || !me || !foe) return null;
   const only = p.weapons.length > 1 ? null : (known?.weapon.name ?? p.weapons[0]?.label ?? null);
@@ -223,7 +234,7 @@ export function AttackConfirm(p: AttackConfirmProps) {
       <BridgeFrame
         label={`${me.name}攻击${foe.name}`}
         box={panel}
-        onLeave={back}
+        onLeave={leave}
         left={
           <BridgeCard who={me} gear={p.weapons.length > 1 ? null : (only ?? (melee ? "近战攻击" : "远程攻击"))} dice={(rule ? picked : attackDice).map(die)}>
             {p.weapons.length > 1 && (
@@ -278,9 +289,12 @@ export function AttackConfirm(p: AttackConfirmProps) {
           </>
         }
         say={
-          <p role="status" className={say ? "bad" : undefined}>
-            {say ?? (!ready ? `先在左边挑 ${rule!.count - picked.length} 颗骰子` : preview ? [reachText(preview), guess].filter(Boolean).join("；") : melee ? "近战" : distance !== null && `相距 ${distance} 格`)}
-          </p>
+          <>
+            {p.ask && <p>{p.ask}</p>}
+            <p role="status" className={say ? "bad" : undefined}>
+              {say ?? (!ready ? `先在左边挑 ${rule!.count - picked.length} 颗骰子` : preview ? [reachText(preview), guess].filter(Boolean).join("；") : melee ? "近战" : distance !== null && `相距 ${distance} 格`)}
+            </p>
+          </>
         }
         keys={
           <>
@@ -299,9 +313,10 @@ export function AttackConfirm(p: AttackConfirmProps) {
   }
 
   return (
-    <div className="modal-backdrop duel-backdrop" onClick={(e) => e.target === e.currentTarget && back()}>
-      <section className="duel" role="dialog" aria-modal="true" aria-label={`${me.name}攻击${foe.name}`} ref={panel}>
+    <div className="modal-backdrop duel-backdrop" onClick={(e) => e.target === e.currentTarget && leave()}>
+      <section className="duel" role="dialog" aria-modal="true" aria-label={`${me.name}攻击${foe.name}`} tabIndex={-1} ref={panel}>
         <div className="duel-body">
+          {p.ask && <p>{p.ask}</p>}
           <div className="duel-sides">
             <Side who={me}>
               {p.weapons.length > 1 ? (
@@ -471,9 +486,9 @@ function useCells(cells: Cell[], from: string, query: AttackConfirmProps["queryM
 }
 
 /**
- * 问服务器这一下打得怎么样。桌面变了、换了武器或瞄准的格就重问，等的时候旧数字压暗留着，免得整块闪。
+ * 问服务器这一下打得怎么样。换了武器、骰子或瞄准的格，旧数字说的是另一下，马上收起来；只是桌面变了就压暗留着，免得整块闪。
  * 问不到（旧服务器没有这个接口、断线）时 preview 是 null，面板照样能攻击。
- * request 是 null 就先不问。same 是手上这份问的还是同一件事，只是桌面可能变过。
+ * request 是 null 就先不问。stale 是这一问的回话还没到。
  */
 function usePreview(query: AttackConfirmProps["queryPreview"], request: AttackPreviewRequest | null, order: number) {
   const asking = JSON.stringify(request);
@@ -494,5 +509,5 @@ function usePreview(query: AttackConfirmProps["queryPreview"], request: AttackPr
     };
     // key 就是这次提问的全部内容。
   }, [key]);
-  return { preview: got?.preview ?? null, same: got?.asking === asking, stale: got?.key !== key };
+  return { preview: got?.asking === asking ? got.preview : null, stale: got?.key !== key };
 }

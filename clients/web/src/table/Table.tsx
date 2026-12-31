@@ -434,16 +434,23 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
     setInteracting(null);
   }, [view.map.id]);
 
+  /** 插入攻击选中了打谁、还没点“攻击”。 */
+  const [insertedAt, setInsertedAt] = useState<{ choice: string; option: string } | null>(null);
   /**
    * 提交待选：每次新提交生成新的 requestId，带当前 seq；断线补发用同一个操作对象，requestId 不变（服务器按它去重）。
    * 待选区的按钮和地图上的准星格都走这里。
    */
-  const resolveChoice = async (optionId: string, more: { unitDefIds?: string[] } = {}) => {
+  const resolveChoice = async (optionId: string, more: { unitDefIds?: string[]; nextSurgeIds?: string[]; combined?: true } = {}) => {
     const c = view.action?.choice;
     if (!c?.id || choiceSending === c.id) return false;
-    setChoiceSending(c.id);
     setHoverOption(null);
     setArmedOption(null);
+    // 插入攻击点了目标：能一起答的先摆出确认面板，点“攻击”才交。
+    if (!more.combined && c.combined?.kind === "attackTarget" && c.combined.options.some((o) => o.id === optionId)) {
+      setInsertedAt({ choice: c.id, option: optionId });
+      return true;
+    }
+    setChoiceSending(c.id);
     return run({ type: "choice.resolve", choiceId: c.id, optionId, ...more, requestId: newId(), seq: view.seq }).finally(() => setChoiceSending(null));
   };
 
@@ -1088,24 +1095,40 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
   }, [weapon, liveWeapon, attackOption]);
   // 攻击确认面板：自己点了目标的，或者效果引出的攻击停在掷骰前等确认的（待选 attack.confirm，谁打谁由服务器说）。
   const confirming = ((): { key: string; props: Omit<AttackConfirmProps, "look" | "queryPreview" | "queryMeasure" | "error" | "onRay" | "onGuard"> } | null => {
-    const asked = myChoice?.kind === "attack.confirm" ? myChoice.attack : null;
-    if (asked?.target) {
-      const back = myChoice!.options?.find((o) => o.id === "back");
+    const both = myChoice?.combined;
+    const asked = myChoice?.kind === "attack.confirm" ? myChoice.attack : both?.attack;
+    // 谁打谁服务器已经定下，这里只差点头。answer 是点“攻击”交什么。
+    const agreed = (target: AttackTarget, cell: { x: number; y: number } | null | undefined, answer: () => Promise<boolean>) => ({
+      attackerId: asked!.attackerFigureId, target, settled: cell ?? null,
+      weapons: [], weaponId: asked!.weaponCardId ?? null, onWeapon: () => {},
+      onAttack: (order: AttackOrder) => {
+        // 挑好的骰子服务器确认后才逐颗问，和自己宣告的攻击一样照着答，不让人再挑一遍。
+        pickedDice.current = [...(order.attackDice ?? [])];
+        struckAt.current = performance.now();
+        return answer();
+      },
+    });
+    if (myChoice?.kind === "attack.confirm" && asked?.target) {
+      const back = myChoice.options?.find((o) => o.id === "back");
+      return { key: myChoice.id!, props: { ...agreed(asked.target, asked.cell, () => resolveChoice("attack")), onBack: back && (() => void resolveChoice(back.id)), backLabel: back?.label } };
+    }
+    // 反击：要不要打、打得怎么样一屏答完。
+    if (both?.kind === "counterattack" && asked?.target) {
+      const [go, skip] = both.options;
       return {
         key: myChoice!.id!,
         props: {
-          attackerId: asked.attackerFigureId, target: asked.target, settled: asked.cell ?? null,
-          weapons: [], weaponId: asked.weaponCardId ?? null, onWeapon: () => {},
-          onAttack: (order) => {
-            // 挑好的骰子服务器确认后才逐颗问，和自己宣告的攻击一样照着答，不让人再挑一遍。
-            pickedDice.current = [...(order.attackDice ?? [])];
-            struckAt.current = performance.now();
-            return resolveChoice("attack");
-          },
-          onBack: back && (() => void resolveChoice(back.id)), backLabel: back?.label,
+          ...agreed(asked.target, asked.cell, () => resolveChoice(go.id, { combined: true })),
+          ask: [sourceBefore(myChoice!.source, both.prompt), both.prompt].filter(Boolean).join("："), onBack: () => void resolveChoice(skip.id), backLabel: skip.label, firm: true,
         },
       };
     }
+    const inserted = both?.kind === "attackTarget" && insertedAt?.choice === myChoice!.id ? both.options.find((o) => o.id === insertedAt!.option) : undefined;
+    if (asked && inserted?.target)
+      return {
+        key: `${myChoice!.id} ${inserted.id}`,
+        props: { ...agreed(inserted.target as AttackTarget, inserted.cell, () => resolveChoice(inserted.id, { combined: true })), onBack: () => setInsertedAt(null), backLabel: "重新选择" },
+      };
     if (!aim || targeting !== aim.attackerId || view.action?.choice) return null;
     const list = aim.attackerId === view.action?.figureId
       ? weapons.map((w) => ({ id: w.cardId, label: weaponLabel(w.label, view.zones, pkg.cards, w.cardId), reach: w.targetIds.includes(aim.target.id) }))
@@ -1124,7 +1147,7 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
   })();
   // 过程面板：打到一半要在地图上选的（推到哪格、波及谁），或者正在给插进来的攻击选目标，就先让出地图。
   const pendingChoice = live.action?.choice;
-  const mapChoice = Boolean(myChoice && (choiceCells.length || choiceMarks.length || choiceDoorIds.size)) || Boolean(pendingChoice?.attack);
+  const mapChoice = Boolean(myChoice && (choiceCells.length || choiceMarks.length || choiceDoorIds.size)) || Boolean(pendingChoice?.attack ?? pendingChoice?.combined?.attack);
   const stageOn = battle.roll !== null && (battle.review || battle.roll.applied || !mapChoice);
   // 选中了打谁：把看过去的那条线画出来，和按住 Shift 测距画的一样。瞄准哪一格由确认面板说。
   const [ray, setRay] = useState<Measure["losLines"]>(null);

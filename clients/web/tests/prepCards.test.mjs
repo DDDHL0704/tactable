@@ -15,7 +15,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { EffectChoice, PrepRound, PrepSetup } = await vite.ssrLoadModule("/src/campaign/Preparation.tsx");
+const { askedTile, EffectChoice, keptPlaces, PrepRound, PrepSetup } = await vite.ssrLoadModule("/src/campaign/Preparation.tsx");
 const { prepRound, prepSetup } = await vite.ssrLoadModule("/src/campaign/prepFixture.ts");
 const page = (step, you) => renderToStaticMarkup(createElement(PrepRound, prepRound(step, you)));
 /** 标题下面那一行：名字和点不点得动。 */
@@ -43,6 +43,34 @@ test("整备的每张牌都能点开看，买不起的、已有的也能", () =>
   const art = html.match(/class="prep-zoom"[^>]*data-pin=""/g) ?? [];
   assert.equal(art.length, (html.match(/<figure/g) ?? []).length);
   assert.ok(art.length >= 8);
+});
+
+test("商店：点了买再换给谁，确认就作废，不会买给后来选的人", () => {
+  const goods = [{ id: "a", cost: 300, buy() {} }, { id: "b", cost: 500, buy() {} }];
+  const asking = { row: "credits:", id: "a", to: "h1", cost: 300 };
+  assert.equal(askedTile(asking, goods, "h1"), goods[0]);
+  assert.equal(askedTile(asking, goods, "h2"), undefined);
+  // 价钱变了、这会儿买不了、牌没了，也得重新点。
+  assert.equal(askedTile(asking, [{ ...goods[0], cost: 200 }], "h1"), undefined);
+  assert.equal(askedTile(asking, [{ id: "a", cost: 300 }], "h1"), undefined);
+  assert.equal(askedTile(asking, [goods[1]], "h1"), undefined);
+  assert.equal(askedTile(null, goods, "h1"), undefined);
+});
+
+test("商店：买走的留在原来的位置灰着，后面的牌不往前挪", () => {
+  const goods = ["a", "b", "c"].map((id) => ({ id, cost: 300, buy() {} }));
+  const owned = new Set(["b"]);
+  const gone = (t) => owned.has(t.id);
+  const brief = (list) => list.map((t) => `${t.id}${t.gone ? " 没了" : ""}${t.buy ? " 能买" : ""}`);
+  const first = keptPlaces(goods, [goods[0], goods[2]], gone);
+  assert.deepEqual(brief(first), ["a 能买", "b 没了", "c 能买"]);
+  // 接着买头一张，两张都留着。
+  owned.add("a");
+  const second = keptPlaces(first, [goods[2]], gone);
+  assert.deepEqual(brief(second), ["a 没了", "b 没了", "c 能买"]);
+  // 撤销了，牌回到货架上照常能买；不是买走的（换了一批货）不留。
+  assert.deepEqual(brief(keptPlaces(second, goods, gone)), ["a 能买", "b 能买", "c 能买"]);
+  assert.deepEqual(brief(keptPlaces(goods, [goods[0]], () => false)), ["a 能买"]);
 });
 
 test("开局设置：点牌名是看牌，不是选；每一套另有选的按钮", () => {

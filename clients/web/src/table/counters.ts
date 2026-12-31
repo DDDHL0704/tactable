@@ -2,7 +2,7 @@
 // 数都来自服务器的逐步明细，没有明细的旧记录用骰卡汇总，再没有就数骰面。这里只决定每个标记从哪颗骰出来、现在亮不亮。
 
 import type { DieFace, Roll, RollDie } from "../api/types";
-import { needOf, pierceOf } from "./battle";
+import { needOf, pierceOf, reckoned } from "./battle";
 import { unquoted } from "./attackPlan";
 import type { ChoiceOption } from "./choiceDice";
 
@@ -22,9 +22,10 @@ type Field = "damage" | "surge" | "accuracy" | "block" | "evade" | "dodge";
  * step 是演到哪了：1 标记刚飞出来，2 抗电抵掉电、穿透抵掉格挡，3 剩下的格挡抵掉伤害（没打中就全灭）。
  * 抵掉的一个对一个：最左边的格挡挡最右边的伤害，依次往里，抗电对电也是。
  * 停下来问人的时候最多到 2：伤害还会变，先不抵。
+ * planned 是正在排的单子要花几点：排一项暗几个，拿掉又亮回来。
  */
-export function counters(r: Roll, faceOf: (d: RollDie) => DieFace | undefined, step: number): Counters {
-  const [s, t] = [r.steps, r.tally];
+export function counters(r: Roll, faceOf: (d: RollDie) => DieFace | undefined, step: number, planned = 0): Counters {
+  const [s, t] = [r.steps, reckoned(r)];
   const rolled = (k: Field) => r.dice.reduce((n, d) => n + (d.resultRemoved ? 0 : (faceOf(d)?.[k] ?? 0)), 0);
   const added = (k: Field) => (s?.modifiers ?? []).reduce((n, m) => n + (m.field === k ? m.amount : 0), 0);
   const need = needOf(r);
@@ -34,7 +35,7 @@ export function counters(r: Roll, faceOf: (d: RollDie) => DieFace | undefined, s
 
   const surge = Math.max(0, s ? s.surge.dice + s.surge.modifiers : (t?.surge ?? rolled("surge")));
   const evaded = Math.min(surge, s?.surge.evaded ?? evades);
-  const spent = Math.min(surge - evaded, s?.surge.spent ?? r.modifiers.surgeSpent);
+  const spent = Math.min(surge - evaded, (s?.surge.spent ?? r.modifiers.surgeSpent) + planned);
 
   const damage = Math.max(0, s ? s.damage.dice + s.damage.modifiers + s.damage.surge : (t?.damage ?? rolled("damage")));
   const block = Math.max(0, s?.damage.block ?? t?.block ?? rolled("block"));

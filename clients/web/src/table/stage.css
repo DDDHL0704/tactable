@@ -604,6 +604,45 @@ button.duel-die.empty {
 .duel-options i {
   display: inline-flex;
 }
+/* 花电排好的单子：从左到右就是先后，点一项拿掉。 */
+.duel-order {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.duel-order li {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+.duel-order button {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  white-space: normal;
+  text-align: left;
+}
+.duel-order .swap {
+  justify-content: center;
+  width: 36px;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+}
+.duel-order i {
+  display: inline-flex;
+  color: var(--accent);
+}
+.duel-order svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
 /* 伤害算式：数字大、说明小，一项一项排。 */
 .duel-sum {
   display: flex;

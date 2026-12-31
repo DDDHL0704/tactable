@@ -5,7 +5,7 @@ import { Key } from "../table/BridgeStage";
 import { zhName } from "../table/labels";
 import { reducedMotion } from "../table/moments";
 import { useCardLook } from "./cardLook";
-import { extraNotes, tellsMore, type PayRow, type Prize } from "./payout";
+import { extraNotes, summed, tellsMore, type PayPart, type PayRow, type Prize } from "./payout";
 import { sideName, storyZh, type MissionResult, type RewardCalculation, type Storybook } from "./story";
 import { Emblem, Paras, sidesFor, toBody, useConfirm, useEsc, type RewardLines } from "./StoryParts";
 import "./bridge-settle.css";
@@ -81,8 +81,23 @@ function Seen({ id, at, look }: { id: string; at: string; look: Look }) {
   );
 }
 
+/** 这个数怎么来的。只有一笔时写它的叫法，几笔合成的每笔写上多少。 */
+function From({ row: r }: { row: PayRow & { parts?: PayPart[] } }) {
+  const crates = (p: PayPart) => p.crates && `${p.from ?? "物资箱"} ${p.crates.count} 个${p.crates.each ? `，每个 ${p.crates.each}` : ""}`;
+  if (!r.parts) return (r.crates || r.from) && <small>{crates(r) ?? r.from}</small>;
+  return (
+    <small className="fin-from">
+      {r.parts.map((p, i) => (
+        <span key={i}>
+          {p.amount} {crates(p) ?? p.from ?? "任务奖励"}
+        </span>
+      ))}
+    </small>
+  );
+}
+
 /** 一笔所得：数目、牌或者单位，下面写是什么、给谁。 */
-function Pay({ row: r, look, waitingFor }: { row: PayRow; look: Look; waitingFor?: string | null }) {
+function Pay({ row: r, look, waitingFor }: { row: PayRow & { parts?: PayPart[] }; look: Look; waitingFor?: string | null }) {
   const cls = ["fin-pay", r.state, r.was !== undefined && "hand"].filter(Boolean).join(" ");
   const later = r.state === "later" && <small>延后到下次任务</small>;
   const asking = r.state === "asking" && <small>{waitingFor ? `等${waitingFor}定` : "还没定给谁"}</small>;
@@ -134,13 +149,7 @@ function Pay({ row: r, look, waitingFor }: { row: PayRow; look: Look; waitingFor
     <li className={cls}>
       <Tally text={r.amount ?? ""} />
       <span>{r.label}</span>
-      {r.crates ? (
-        <small>
-          {r.from ?? "物资箱"} {r.crates.count} 个{r.crates.each ? `，每个 ${r.crates.each}` : ""}
-        </small>
-      ) : (
-        r.from && <small>{r.from}</small>
-      )}
+      <From row={r} />
       {r.was !== undefined && <small className="fin-hand">{r.was ? `手动改过，原来 ${r.was}` : "手动修正"}</small>}
       {later || asking || <To ids={r.heroIds} heroes={look.heroes} />}
     </li>
@@ -152,7 +161,7 @@ function Team({ rows, look }: { rows: PayRow[]; look: Look }) {
   return (
     <ul className="fin-heroes">
       {look.heroes.map((h) => {
-        const mine = rows.filter((r) => r.heroIds.includes(h.id));
+        const mine = summed(rows.filter((r) => r.heroIds.includes(h.id)).map((r) => ({ ...r, heroIds: [h.id] })));
         return (
           mine.length > 0 && (
             <li key={h.id}>
@@ -164,7 +173,7 @@ function Team({ rows, look }: { rows: PayRow[]; look: Look }) {
                 <span key={r.id}>
                   <Tally text={r.amount!} />
                   {r.label}
-                  {r.from && <small>{r.from}</small>}
+                  <From row={r} />
                 </span>
               ))}
             </li>
@@ -180,7 +189,7 @@ function Pays({ rows, look, waitingFor }: { rows: PayRow[]; look: Look; waitingF
   const goods = rows.filter((r) => r.cardIds || r.draws || r.unitId);
   // 还没定的、手动改过的单独摆，旁边那句话不能丢。
   const own = rows.filter((r) => !goods.includes(r) && !r.state && r.was === undefined && r.heroIds.some((id) => look.heroes.some((h) => h.id === id)));
-  const money = rows.filter((r) => !goods.includes(r) && !own.includes(r));
+  const money = summed(rows.filter((r) => !goods.includes(r) && !own.includes(r)));
   const line = (list: PayRow[], name?: string) =>
     list.length > 0 && (
       <ul className={name}>

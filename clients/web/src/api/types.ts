@@ -555,6 +555,8 @@ export type Roll = {
     netDamage: number;
     hit: boolean | null;
   } | null;
+  /** 还停在重掷、花电的攻击：保留现在的骰子、不再花电会怎样（#1590），数都由服务器算。打完了看 tally；核实不了就没有，不能当成打不中。 */
+  estimate?: Roll["tally"];
   test?: RollTest | null;
   /** 自动攻击的中文结算明细，一句一行（#259）。没结算完是按当前骰面的估算，结算完最后一行是主目标实际受到的伤害。 */
   attackDetails?: string[] | null;
@@ -592,7 +594,8 @@ export type AttackSteps = {
  * pathIndex 是走到第几步触发的，离开起点那一步是 1。来源棋子不公开时没有 sourceFigureId。
  */
 export type LogChange = {
-  kind: "damage" | "heal" | "strain" | "condition.add" | "condition.remove" | "defeat" | "wound" | "deploy" | "reinforce" | "token.remove" | "token.destroy" | "door.open" | "door.destroy" | "interact";
+  kind: "damage" | "heal" | "strain" | "condition.add" | "condition.remove" | "defeat" | "wound" | "deploy" | "reinforce" | "token.remove" | "token.destroy" | "door.open" | "door.destroy" | "interact"
+    | "supply" | "balance" | "reveal" | "actionTurn" | "ruling";
   figureId?: string;
   tokenId?: string;
   doorId?: string;
@@ -964,10 +967,11 @@ export type ChoiceView = {
   /** region：选项对应一块区域（#1147 区域互动的多项待选），地图上整块标出来，点任一格都回这个选项编号。 */
   /** source：这一项自己的来源（#1169），先结算哪个效果、打哪张牌这类逐项不同的待选才有。 */
   /** dieIndex：rollId 那张骰卡里的第几颗，从 0 数；同一颗可能有几种重掷法。dieId：骰子种类，骰子还没掷、选的是骰面、要换成别的骰时给。face：改成第几面，从 0 数。旧待选没有。 */
+  /** surgeUsesLeft：这次攻击里这一项还能买几次，买不买得起另看余电。旧待选没有，只能一项一项问。 */
   /** surgeCost：花几点电，0 是免费；结束花费那一项没有。surgeLabel：得到什么，不带费用。surgeOnly：只加距离、只穿透或只有这两样时才有，别的不能当成白花。旧待选没有。 */
   /** target：说的是哪扇门。 */
   /** 攻击里问要不要用能力（#1476）：maxDamage 是照现在的骰面花完电最多几点净伤害，blastTargets、cleaveTargets 是现在会波及、能顺劈到的。空数组是没有目标，缺字段是说不上，不写。 */
-  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null; w?: number; h?: number; moveCost?: MovementCost | null; tokenId?: string | null; cardId?: string | null; region?: TargetRegion | null; source?: ChoiceSource | null; dieIndex?: number | null; dieId?: string | null; face?: number | null; surgeCost?: number | null; surgeLabel?: string | null; surgeOnly?: "accuracy" | "pierce" | "accuracyPierce" | null; target?: { kind: string; id: string } | null; maxDamage?: number | null; blastTargets?: AttackTarget[] | null; cleaveTargets?: AttackTarget[] | null }[];
+  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null; w?: number; h?: number; moveCost?: MovementCost | null; tokenId?: string | null; cardId?: string | null; region?: TargetRegion | null; source?: ChoiceSource | null; dieIndex?: number | null; dieId?: string | null; face?: number | null; surgeCost?: number | null; surgeUsesLeft?: number | null; surgeLabel?: string | null; surgeOnly?: "accuracy" | "pierce" | "accuracyPierce" | null; target?: { kind: string; id: string } | null; maxDamage?: number | null; blastTargets?: AttackTarget[] | null; cleaveTargets?: AttackTarget[] | null }[];
   /** 整个待选的来源（#1169）。等待方只在来源公开时收到；规则本身的询问（选武器、选攻击格）和旧存档没有。 */
   source?: ChoiceSource | null;
   placement?: { figureId: string; figureLabel: string; index: number; total: number; selectedCells: { x: number; y: number }[] } | null;
@@ -979,6 +983,10 @@ export type ChoiceView = {
   figureId?: string | null;
   /** 掷骰前的待选（攻击确认、选武器、选目标这些）说的是哪一次攻击。 */
   attack?: PendingAttack | null;
+  /** 花电排了一组、买到一半有一项不能用了才重问（#1598）：从那一项起还没买的，按原来的先后。 */
+  nextSurgeIds?: string[] | null;
+  /** 这一问和紧跟着的那一问能一次答完（#1599），交的时候带 combined。只发给选择方，旧存档没有，照原来的问。 */
+  combined?: { kind: "giveMovement" | "moveNow" | "counterattack" | "attackTarget"; prompt: string; options: NonNullable<ChoiceView["options"]>; figureId?: string | null; attack?: PendingAttack | null } | null;
   /** 开局选开放组时才有，只发给指挥官方；选项里只有一个“确认”，不能替玩家点。 */
   openGroups?: OpenGroupChoice | null;
 };

@@ -14,6 +14,18 @@ export const isStaged = (r: Roll) => isBattle(r) || isCheck(r);
 /** 有没有合计可写。逐步明细随时按当前骰面给；没有明细的服务器等人重掷时还没算，合计是空的。 */
 export const isCounted = (r: Roll) => r.tally?.hit != null || Boolean(r.steps?.accuracy);
 
+/**
+ * 这一下现在算成什么样。打完了看 tally；还停在重掷、花电时看服务器的预计（留着这些骰子、不再花电）。
+ * 旧待选没有预计，花电那一步还有 tally，别的是 null：不知道就不写，不自己算。
+ */
+export const reckoned = (r: Roll): Roll["tally"] => (!r.applied && r.estimate) || (r.tally?.hit != null ? r.tally : null);
+
+/** 重掷、花电之前先说一句：就这么打会怎样。 */
+export function outlook(r: Roll): string | null {
+  const now = r.applied ? null : r.estimate;
+  return !now ? null : now.hit === false ? (hitLine(r).why ?? null) : `现在打得中，伤害 ${now.netDamage} 点`;
+}
+
 /** 命中要掷出的距离。近战没有额外门槛时是 null。 */
 export function needOf(r: Roll): number | null {
   if (r.steps) return r.steps.accuracy.need;
@@ -29,24 +41,23 @@ function gains(r: Roll, field: string, sum: number): string[] {
   return [...listed.map((m) => `${m.source ?? "加成"} ${signed(m.amount)}`), ...(rest !== 0 ? [`加成 ${signed(rest)}`] : [])];
 }
 
-/**
- * 命中那一行。还能重掷的时候服务器不下结论（hit 是 null），这时按现在的骰面写打不打得中，让人决定值不值得重掷。
- * dodged 是防御骰现在有没有大防御面，骰面在内容包里，由画面传进来。
- */
-export function hitLine(r: Roll, dodged = false): { text: string; hit: boolean | null; why?: string } {
+/** 命中那一行。还没打完时 hit 是现在打不打得中，让人决定值不值得重掷、花电；服务器没给预计就是 null。 */
+export function hitLine(r: Roll): { text: string; hit: boolean | null; why?: string } {
   const need = needOf(r);
   if (!isCounted(r)) return { text: need === null ? "近战，不用比距离" : `要掷出距离 ${need}`, hit: null };
-  const total = r.steps?.accuracy.total ?? r.tally?.accuracy ?? 0;
-  const hit = r.tally?.hit ?? null;
+  const now = reckoned(r);
+  const total = now?.accuracy ?? r.steps?.accuracy.total ?? 0;
+  const hit = now?.hit ?? null;
+  const short = need === null ? 0 : need - total;
   const a = r.steps?.accuracy;
   const added = a ? [...gains(r, "accuracy", a.modifiers), ...(a.surge ? [`电 +${a.surge}`] : [])] : [];
   const rolled = need === null ? "近战，不用比距离" : `掷出距离 ${[a?.dice ?? total, ...added].join("，")}${added.length ? `，共 ${total}` : ""}，要 ${need}`;
   const why =
-    hit === null ? (dodged ? "对方掷出大防御，现在打不中" : need !== null && need > total ? `距离还差 ${need - total}，现在打不中` : undefined)
-    : hit ? undefined
+    hit !== false ? undefined
+    : !r.applied ? (now!.dodge > 0 ? "对方掷出大防御，现在打不中" : short > 0 ? `距离还差 ${short}，现在打不中` : "现在打不中")
     : r.missReason === "effect" ? "效果让这一下打空了"
-    : (r.tally?.dodge ?? 0) > 0 ? "对方掷出大防御，完全避开"
-    : need !== null && need > total ? `距离差 ${need - total}，够不到`
+    : now!.dodge > 0 ? "对方掷出大防御，完全避开"
+    : short > 0 ? `距离差 ${short}，够不到`
     : undefined;
   return { text: rolled, hit, why };
 }
@@ -71,13 +82,14 @@ export function pierceOf(r: Roll): number {
   return Math.max(r.modifiers.pierce, net > 0 ? Math.max(0, r.tally?.block ?? 0) - ((r.tally?.damage ?? 0) - net) : 0);
 }
 
-/** 伤害那一行的算式；未命中时没有算式。off 是还没定命中、按现在的骰面打不中。 */
-export function damageTerms(r: Roll, off = false): { terms: Term[]; net: number } {
-  if (r.tally?.hit === false || off) return { terms: [], net: 0 };
+/** 伤害那一行的算式；打不中时没有算式。net 是得数，没打完又没有预计时不知道，是 null。 */
+export function damageTerms(r: Roll): { terms: Term[]; net: number | null } {
+  const now = reckoned(r);
+  if (now?.hit === false) return { terms: [], net: 0 };
   const d = r.steps?.damage;
   const rolled = d?.dice ?? r.tally?.damage ?? 0;
   const block = Math.max(0, d?.block ?? r.tally?.block ?? 0);
-  const net = d?.net ?? r.tally?.netDamage ?? 0;
+  const net = r.applied ? (d?.net ?? now?.netDamage ?? 0) : (now?.netDamage ?? null);
   const pierce = pierceOf(r);
   const stopped = Math.max(0, block - pierce);
   const listed = d ? (r.steps!.modifiers.filter((m) => m.field === "damage" && m.amount !== 0)) : [];
@@ -87,8 +99,6 @@ export function damageTerms(r: Roll, off = false): { terms: Term[]; net: number 
   if (rest !== 0) terms.push(term(rest, "加成"));
   if (d?.surge) terms.push(term(d.surge, "电"));
   if (block > 0) terms.push({ sign: "−", n: stopped, text: pierce > 0 ? `格挡 ${block}，被穿透 ${Math.min(block, pierce)}` : "格挡" });
-  // 还没定命中时服务器的净伤害一直是 0，写出来和前面的算式对不上：这时就写算式自己的得数。
-  if (d && r.tally?.hit == null) return { terms, net: Math.max(0, terms.reduce((n, t) => n + (t.sign === "−" ? -t.n : t.n), 0)) };
   return { terms, net };
 }
 
