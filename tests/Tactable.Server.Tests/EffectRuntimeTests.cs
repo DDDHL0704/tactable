@@ -5712,10 +5712,11 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(3)]
-    public async Task InspectCommandTopKeepsUnchosenCardsPrivateAndOrdered(int count)
+    [InlineData(0, null)]
+    [InlineData(1, null)]
+    [InlineData(3, null)]
+    [InlineData(3, "弃掉哪张指令牌？按费用得分")]
+    public async Task InspectCommandTopKeepsUnchosenCardsPrivateAndOrdered(int count, string? prompt)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -5726,6 +5727,8 @@ public sealed class EffectRuntimeTests
              "onSuccess":[{"type":"resource","target":"owner","resourceId":"vp-p1",
              "delta":{"ref":"discardedCommand.cost"}}]}
             """);
+        if (prompt is not null)
+            effect.Operations[0].Arguments!["prompt"] = JsonSerializer.SerializeToElement(prompt);
         var room = await Create(http, token, [effect]);
         await using var red = new TableSession(app);
         await using var blue = new TableSession(app);
@@ -5739,7 +5742,10 @@ public sealed class EffectRuntimeTests
         {
             var options = result.Action.Choice!.Options!;
             Assert.Equal(2, options.Length);
-            Assert.Null((await blue.View(v => v.Seq == result.Seq, token)).Action.Choice!.Options);
+            Assert.Equal(prompt ?? "从对方牌堆顶2张指令牌中弃掉哪张？", result.Action.Choice.Prompt);
+            var hidden = (await blue.View(v => v.Seq == result.Seq, token)).Action.Choice!;
+            Assert.Null(hidden.Options);
+            Assert.Null(hidden.Prompt);
             result = await red.Apply(Choose(result, options[0].Id), token);
         }
         Assert.Null(result.Action.Choice);

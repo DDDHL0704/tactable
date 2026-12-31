@@ -469,16 +469,7 @@ internal sealed partial class EffectExecution
                 var definition = rules.Room.Package.Cards.Single(def => def.Id == card.DefId);
                 return new ChoiceOptionView(card.Id, ContentName.Display(definition.Name, definition.NameZh));
             }).ToArray();
-        var prompt = $"从对方牌堆顶{options.Length}张指令牌中弃掉哪张？";
-        // 同样的弃牌动作可以接不同奖励，只描述按弃牌费用抽牌的分支。
-        if (Read<EffectOp[]>("onSuccess") is [{ Type: "if", Arguments: { } args }]
-            && args.TryGetValue("condition", out var condition) && condition.ValueKind == JsonValueKind.Object
-            && condition.TryGetProperty("value", out var limit) && limit.ValueKind == JsonValueKind.Number
-            && JsonElement.DeepEquals(condition, JsonSerializer.SerializeToElement(new
-                { type = "compare", @ref = "discardedCommand.cost", @operator = "lte", value = limit }))
-            && args.TryGetValue("then", out var success)
-            && JsonElement.DeepEquals(success, JsonSerializer.SerializeToElement(new[] { new { type = "drawCommands", count = 1 } })))
-            prompt = $"弃掉对方牌堆顶哪张指令牌？费用不超过{limit}的你就抽一张";
+        var prompt = ArgText("prompt") ?? $"从对方牌堆顶{options.Length}张指令牌中弃掉哪张？";
         if (Pick("inspectCommandTop", options, prompt) is { } selected)
             MoveSelectedCard(deck, discard, selected, shuffle: false);
     }

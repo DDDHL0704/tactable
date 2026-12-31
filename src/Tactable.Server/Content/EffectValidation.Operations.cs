@@ -1073,9 +1073,11 @@ internal sealed partial class EffectValidation
                 case "returnRandomCommand":
                     break;
                 case "discardRandomCommands":
-                    args.Check("side", value => String(value) is "owner" or "opponent");
-                    goto case "inspectCommandTop";
                 case "inspectCommandTop":
+                    if (operation.Type == "inspectCommandTop")
+                        args.String("prompt", optional: true);
+                    else
+                        args.Check("side", value => String(value) is "owner" or "opponent");
                     ValidateBranch(args, "onSuccess", scope, depth, optional: true);
                     goto case "discardCommandTop";
                 case "discardCommandTop":
