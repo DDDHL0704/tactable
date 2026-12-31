@@ -563,6 +563,17 @@
     display: flex;
     gap: 4px;
   }
+  /* 机壳边上的小键：看着还是 28 高，点得到的有 44，多出来的主要往下伸，不盖住上面的屏幕。 */
+  @media (min-width: 641px) {
+    .fin .bt-switch {
+      height: 44px;
+      margin: -2px 0 -8px;
+      border: 0 solid transparent;
+      border-width: 5px 0 11px;
+      border-radius: 4px / 9px 9px 15px 15px;
+      background-clip: padding-box;
+    }
+  }
   .fin .fin-more {
     height: auto;
     min-height: 236px;
@@ -684,8 +695,8 @@
     text-decoration: none;
   }
   .fin-retry {
-    min-height: 32px;
-    margin-left: 10px;
+    min-height: 44px;
+    margin: -8px 0 -8px 10px;
     padding: 0 14px;
     font-size: 15px;
   }
@@ -912,6 +923,11 @@
       .fin-face {
         height: 62px;
       }
+      /* 牌缩到 40 宽，两边各多让出几像素能点。 */
+      .fin-card {
+        padding-inline: 4px;
+        margin-inline: -4px;
+      }
       .fin-face.back {
         padding: 0;
         font-size: 13px;
@@ -1076,9 +1092,6 @@
     }
     .fin .bt-key.go {
       flex: 1;
-    }
-    .fin-retry {
-      min-height: 44px;
     }
   }
 }

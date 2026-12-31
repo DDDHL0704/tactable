@@ -1091,8 +1091,8 @@
     display: flex;
     align-items: baseline;
     gap: 8px;
-    padding: 7px 0; /* 点得到的地方上下各多 7px，看着还在原处 */
-    margin: -7px 0 3px;
+    padding: 10px 0 9px; /* 点得到的地方上下各多一截，够 44，看着还在原处 */
+    margin: -10px 0 1px;
     border: 0;
     font-size: 17px;
     font-weight: 600;
@@ -1308,6 +1308,7 @@
     }
     .up-team {
       gap: 10px;
+      margin-inline: -10px; /* 和上面立绘的外框一样宽，四个人每格正好 44 */
     }
     .up-team button {
       height: 44px;

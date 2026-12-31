@@ -186,7 +186,7 @@ const sampleNotes = ["选一名英雄获得这张奖励牌。", "下一关结束
 export type SamplePay = "hero" | "card" | "later" | "wait" | "full" | "hand" | "settled" | "none" | "failed" | "manual";
 /**
  * 结束页的几种账（样例页 pay=…）：hero 选给谁、card 几张选一张、later 现在领还是延后、wait 等对方选、full 分完等确认、
- * hand 结算时手动改过、settled 已结算、none 两边都没有、failed 读不到存档、manual 手动结束还没分。
+ * hand 结算时手动改过、settled 已结算、none 两边都没有、failed 读不到存档、manual 手动宣布的结局：一张牌、两点经验都要自己定给谁。
  */
 export function samplePay(kind: SamplePay, cards: string[], heroes: HeroEnd[], units: UnitDef[]) {
   const [first, second, third] = cards;
@@ -202,6 +202,7 @@ export function samplePay(kind: SamplePay, cards: string[], heroes: HeroEnd[], u
       ...heroes.map((h) => ({ id: `xp-${h.id}`, resource: "xp" as const, amount: 1, seat: "p2" as const, heroId: h.id })),
       { id: "g2", resource: "influence" as const, amount: 1, seat: "p1" as const, label: "提前打开通道" },
       { id: "g3", resource: "xp" as const, amount: 1, seat: "p1" as const },
+      ...(kind === "manual" ? [{ id: "g4", resource: "xp" as const, amount: 2, seat: "p2" as const, label: "额外奖励", chooseHero: true }] : []),
     ],
     cardGrants: [
       { id: "c1", cardDefId: first, count: 1, seat: "p2" as const, ...(kind === "full" ? { note: sampleNotes[0] } : {}), ...(open ? { chooseHero: true } : { heroId: heroes[0]?.id }) },

@@ -1752,7 +1752,7 @@ select {
   padding: 0 6px 0 4px;
   border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
   border-radius: 4px;
-  font: 600 11px/18px var(--font-ui);
+  font: 600 12px/18px var(--font-ui);
   color: var(--accent);
   white-space: nowrap;
 }
@@ -1763,7 +1763,7 @@ select {
   clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
 }
 .group-mark b {
-  font: 700 11px/18px var(--font-num);
+  font: 700 12px/18px var(--font-num);
 }
 .group-mark.secret {
   border-style: dashed;
@@ -1841,7 +1841,7 @@ select {
 .chip {
   min-width: 26px;
   padding: 1px 6px 2px;
-  font: 600 11px/15px var(--font-num);
+  font: 600 12px/15px var(--font-num);
   display: inline-flex;
   flex-direction: column;
   align-items: stretch;
@@ -1931,7 +1931,7 @@ select {
   margin-left: 6px;
   padding: 1px 6px;
   border-radius: 4px;
-  font: 600 11px/1.4 var(--font-ui);
+  font: 600 12px/1.3 var(--font-ui);
   color: var(--danger);
   border: 1px solid currentColor;
   vertical-align: 2px;
@@ -1964,7 +1964,7 @@ select {
   margin-left: 4px;
 }
 .act-dots small {
-  font: 600 10.5px/1 var(--font-num);
+  font: 600 12px/1 var(--font-num);
   color: var(--muted);
 }
 .activate {
@@ -2213,6 +2213,70 @@ select {
   }
   .table:has(.seat-strip.heroes) > .board {
     height: max(360px, 50vh);
+  }
+  /*
+   * 遭遇战：名字、点数和加组的键并成上面一行，部署组一屏两张，不用滑就看得到，数字键够手指按。
+   * 自己这边组多了往下排，手牌另起一行。对方在地图上面，两组以上往左滑，牌堆挨着名字放，不把地图顶下去。
+   */
+  .seat-strip:not(.campaign) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 6px 12px;
+    padding: 6px 10px 8px;
+  }
+  .seat-strip:not(.campaign) > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .seat-strip:not(.campaign) > .seat-head {
+    width: auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+  }
+  .seat-strip:not(.campaign) > .card-zone {
+    overflow-x: auto;
+  }
+  .seat-area.far .seat-strip:not(.campaign) > .seat-head {
+    grid-column: 1;
+  }
+  .seat-area.far .seat-strip:not(.campaign) > .card-zone {
+    grid-area: 1 / 2;
+    justify-self: end;
+    max-width: 100%;
+  }
+  .seat-area:is(.near, .far) .seat-strip:not(.campaign) > .unit-cards {
+    display: flex;
+    gap: 6px;
+    min-width: 0;
+  }
+  .seat-area.near .seat-strip:not(.campaign) > .unit-cards {
+    flex-wrap: wrap;
+  }
+  /* 名字写得全就两张一排，长名字的自己占宽一点。 */
+  .seat-area:is(.near, .far) .seat-strip:not(.campaign) .unit-card {
+    flex: 1 0 auto;
+    grid-template-columns: 34px 1fr;
+    gap: 6px;
+    width: auto;
+    min-width: calc(50% - 3px);
+    max-width: 100%;
+    padding: 4px 6px 5px 4px;
+  }
+  .seat-area:is(.near, .far) .seat-strip:not(.campaign) .unit-title strong {
+    font-size: 13px;
+  }
+  .seat-strip:not(.campaign) .chip {
+    min-width: 44px;
+    height: 44px;
+    justify-content: center;
+    gap: 4px;
+    font-size: 16px;
+  }
+  .seat-strip:not(.campaign) .chip-hp {
+    height: 4px;
   }
 }
 /* 本轮借来的对手指令牌（#1034）：紧跟手牌，虚线框是对手的颜色，一眼看出不是自己的手牌。 */
@@ -2797,7 +2861,7 @@ select {
 }
 .tracker small {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .tracker b {
   min-width: 18px;
@@ -5578,7 +5642,7 @@ a.button.primary {
   white-space: normal;
 }
 .prep-cards li > button small {
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.3;
   color: var(--text-2);
 }
@@ -5607,7 +5671,7 @@ a.button.primary {
   grid-template-rows: auto auto auto 1fr;
 }
 .prep-fit {
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.35;
   color: var(--text-2);
 }

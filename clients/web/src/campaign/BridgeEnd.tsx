@@ -5,7 +5,7 @@ import { Key } from "../table/BridgeStage";
 import { zhName } from "../table/labels";
 import { reducedMotion } from "../table/moments";
 import { useCardLook } from "./cardLook";
-import { extraNotes, tellsMore, type PayRow } from "./payout";
+import { extraNotes, tellsMore, type PayRow, type Prize } from "./payout";
 import { sideName, storyZh, type MissionResult, type RewardCalculation, type Storybook } from "./story";
 import { Emblem, Paras, sidesFor, toBody, useConfirm, useEsc, type RewardLines } from "./StoryParts";
 import "./bridge-settle.css";
@@ -15,8 +15,8 @@ import "./bridge-settle.css";
 
 /** 一名英雄打完是什么样子：负伤翻面后伤害会清掉，也算负伤。 */
 export type HeroEnd = { id: string; name: string; image?: string | null; fate: string | null };
-/** 轮到自己定的奖励待选：问句、候选，和正在分的是什么。 */
-export type RewardPick = { prompt: string; options: { id: string; label: string }[]; prize: { cardId: string } | { amount: string; label: string } | null; sending: boolean; onPick: (id: string) => void };
+/** 轮到自己定的奖励待选：问句、候选，和正在分的是什么。id 每一问不一样。 */
+export type RewardPick = { id: string; prompt: string; options: { id: string; label: string }[]; prize: Prize | null; sending: boolean; onPick: (id: string) => void };
 
 type Look = { cards: Map<string, CardDef>; units: Map<string, UnitDef>; heroes: HeroEnd[]; book?: Storybook | null; peek: ReturnType<typeof useCardLook>["look"] };
 
@@ -294,6 +294,8 @@ export function BridgeEnd(props: {
   cards: Map<string, CardDef>;
   units: Map<string, UnitDef>;
   pick: RewardPick | null;
+  /** 手动宣布的结局：选过的还没交，可以从头再分。 */
+  onRedo?: () => void;
   waitingFor?: string | null;
   onSettle: () => void;
   onClose: () => void;
@@ -327,7 +329,7 @@ export function BridgeEnd(props: {
   const { look: peek, layer } = useCardLook(seat ?? "p2");
   const look: Look = { cards, units, heroes, book, peek };
   // 选中的跟着这一问走，换了下一问就作废。
-  const asked = pick ? pick.prompt + pick.options.map((o) => o.id).join() : "";
+  const asked = pick?.id ?? "";
   const [chosen, setChosen] = useState<{ asked: string; id: string } | null>(null);
   const taken = pick?.options.find((o) => chosen?.asked === asked && o.id === chosen.id);
 
@@ -479,6 +481,11 @@ export function BridgeEnd(props: {
               <span className="fin-folds">
                 {!telling && calculations && calculations.length > 0 && fold("math", "怎么算的")}
                 {!telling && tale.length > 0 && fold("tale", "剧情与终场")}
+                {!telling && !settled && props.onRedo && (
+                  <button type="button" className="bt-switch" disabled={busy} onClick={props.onRedo}>
+                    重新分
+                  </button>
+                )}
                 {!telling && !settled && !pick && !waitingFor && props.onConfirm && (
                   <button type="button" className="bt-switch" disabled={busy || waiting} onClick={onSettle}>
                     手动修正
