@@ -210,13 +210,11 @@ internal sealed record RoomState(
                     && (Board.Story is null || StoryVisibility.CanSeeToken(Board.Story, id, seat))) ? id : null
         }).ToArray();
         var hasUnrevealedReserves = seat != "p1" && Board.Story?.UnrevealedReserveGroups.Count > 0;
+        var displayBoard = EffectRuntime.PreviewHeroBonuses(this);
         IReadOnlyList<GroupView> groups = hasUnrevealedReserves
-            ? Board.Groups.Where(group => StoryVisibility.CanSeeGroup(Board, group.Id, seat)).ToArray() : Board.Groups;
+            ? displayBoard.Groups.Where(group => StoryVisibility.CanSeeGroup(Board, group.Id, seat)).ToArray() : displayBoard.Groups;
         IReadOnlyList<FigureView> figures = hasUnrevealedReserves
-            ? Board.Figures.Where(figure => StoryVisibility.CanSeeGroup(Board, figure.GroupId, seat)).ToArray() : Board.Figures;
-        if (Board.Story is not null && (PendingBatch?.PendingMissionStart?.Timing == RuleTiming.MissionStart
-            || Board.Story.StartAfterHeroPlacement is not null))
-            new StoryEngine(this, Board, Seq).PreviewHeroBonuses(ref groups, ref figures);
+            ? displayBoard.Figures.Where(figure => StoryVisibility.CanSeeGroup(Board, figure.GroupId, seat)).ToArray() : displayBoard.Figures;
         if (Board.Story is { TokenGroupAttachments.Count: > 0 } story)
         {
             var counts = story.TokenGroupAttachments.Where(item => StoryVisibility.CanSeeToken(story, item.Key, seat))
@@ -282,9 +280,9 @@ internal sealed record RoomState(
                 Evacuated = Board.Story?.EvacuatedFigures.Contains(figure.Id) == true,
                 Mobile = EffectRuntime.IsMobile(Board, figure),
                 // 旧存档可能留有缺少单位定义的在场棋子。
-                Endurance = unit is null ? null : ActionEngine.Endurance(this, Board, figure),
+                Endurance = unit is null ? null : ActionEngine.Endurance(this, displayBoard, figure),
                 Speed = MissionInteractions.IsOnBoard(figure) && unit is not null
-                    ? ActionEngine.Speed(this, Board, figure, unit) : null
+                    ? ActionEngine.Speed(this, displayBoard, figure, unit) : null
             };
         }).ToArray();
         return new(RoomId, Code, Name, Mode, Package.Id, ScenarioId, Seq, Board.Round, Board.Initiative,
