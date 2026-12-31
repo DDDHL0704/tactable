@@ -3419,24 +3419,28 @@ button.initiative:hover {
 .log-batch > span:last-of-type {
   display: inline;
 }
-/* 够高好点，上下各收回去一截，不把那一行撑开。 */
+/* 框只有一行字高，不压上下行；够高好点的是外面看不见的一圈。 */
 .log-more {
-  min-height: 32px;
-  margin: -6px 0 -6px 6px;
-  padding: 0 10px;
+  position: relative;
+  margin-left: 6px;
+  padding: 0 8px;
   border: 1px solid var(--line-2);
   border-radius: 3px;
   background: none;
   color: var(--muted);
   font: inherit;
   font-size: 13px;
-  vertical-align: middle;
+  line-height: 16px;
   cursor: pointer;
 }
+.log-more::after {
+  content: "";
+  position: absolute;
+  inset: -8px -4px;
+}
 @media (max-width: 700px) {
-  .log-more {
-    min-height: 44px;
-    margin-block: -11px;
+  .log-more::after {
+    inset: -14px -6px;
   }
 }
 .log-more:hover,
