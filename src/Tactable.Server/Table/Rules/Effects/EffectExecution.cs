@@ -274,7 +274,8 @@ internal static partial class EffectRuntime
     }
 
     // 排序只预检来源、条件和费用，实际执行仍重新检查，前一个效果可能让余项失效。
-    internal static EffectContinuation? Prepare(RuleBatchContext rules, QueuedRuleHook hook, bool onlyRecordDefeat = false)
+    internal static EffectContinuation? Prepare(RuleBatchContext rules, QueuedRuleHook hook, bool onlyRecordDefeat = false,
+        ActiveEffect? source = null)
     {
         if (hook.Trigger.Timing == RuleTiming.ActivationTurn && rules.Board.PendingGroupActivation?.ChoosingTurn != true)
             return null;
@@ -287,7 +288,7 @@ internal static partial class EffectRuntime
         var activationStart = hook.Trigger.Timing == RuleTiming.ActivationStart;
         var otherResponse = hook.Trigger.Timing == RuleTiming.DiceRoll || RuleTiming.IsInteractionResponse(hook.Trigger.Timing)
             || RuleTiming.IsResourceResponse(hook.Trigger.Timing) || hook.Trigger.Timing == RuleTiming.ConditionApplied;
-        var source = Discover(rules, hook.Trigger, offerActivated: attackWindow || testWindow || otherResponse,
+        source ??= Discover(rules, hook.Trigger, offerActivated: attackWindow || testWindow || otherResponse,
                 offerActivationChoices: activationStart)
             .FirstOrDefault(item => item.Id == hook.EffectId
                 && (!onlyRecordDefeat || item.Definition.RecordDefeatAtMissionEnd));

@@ -302,9 +302,17 @@ internal sealed partial class EffectExecution
     {
         if (ResolveChoiceSeat() is not { } choosingSeat)
             return;
+        var key = "choice." + ArgText("choiceId");
+        // 新页面把已选目标随发动一起提交，入队前已按当前棋盘校验。旧页面仍在付费后提问。
+        if (HasOpeningTarget && state.Window.Values?.GetValueOrDefault("activation.target")
+            is { ValueKind: JsonValueKind.String } selectedTarget)
+        {
+            state.Values[key] = selectedTarget;
+            state.Changed = true;
+            return;
+        }
         var value = Arg("source");
         var excluded = ExcludedChoiceOption();
-        var key = "choice." + ArgText("choiceId");
         var oncePerOption = Arg("oncePerOption").ValueKind == JsonValueKind.True;
         var used = oncePerOption ? state.UsedChoiceOptions.GetValueOrDefault(key) : null;
         bool IsAvailable(string id) => id != excluded && used?.Contains(id) != true;
@@ -484,6 +492,8 @@ internal sealed partial class EffectExecution
     {
         var candidates = Candidates(source, limit: false, targetable: true).Where(item => isAvailable(item.Id)
             && (item.Figure is null || Stories.StoryVisibility.CanSeeFigure(Board, item.Id, choosingSeat)));
+        if (HasOpeningTarget && RecoveryOnly())
+            candidates = candidates.Where(item => item.Figure is { } figure && CanRepair(figure));
         if (Arg("maxCost").ValueKind != JsonValueKind.Undefined)
         {
             var limit = Number("maxCost");
@@ -1662,6 +1672,8 @@ internal sealed partial class EffectExecution
     {
         rules.EffectOutputs.Add(new(state.Trigger.Key, type, arguments, state.Window.AttackId, Seat)
         {
+            PublicRollValue = state.Window.AttackId is not null && EffectOutput.IsRollValue(type)
+                ? Revealed || Source.PublicRollValue(Board) : null,
             RerollFlag = rerollFlag,
             Source = type is "rerollDie" or "replaceDefeat" || state.Window.AttackId is not null ? ChoiceSource : null,
             PublicReroll = type == "rerollDie" && PublicEffectStarted

@@ -5,6 +5,8 @@ import type { CampaignSummary, ContentPackage, Mode, PackageSummary, ScenarioDef
 import { emptySides } from "../campaign/SideEditor";
 import { BookPicker, BookSetup, missionMap } from "../campaign/StoryCampaign";
 import { choosingIn, useActiveChoices } from "../campaign/activeChoices";
+import { goSeat } from "../campaign/recovery";
+import { CodeEntry } from "../campaign/SeatCode";
 import { toBody, useEsc } from "../campaign/StoryParts";
 import { bookName, type CampaignHero, type Storybook } from "../campaign/story";
 import { getIdentity, setNickname } from "../identity";
@@ -159,6 +161,8 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
           ))}
         </ul>
       )}
+      {/* 换了浏览器、换了地址，上面是空的，这一行就在最前面。 */}
+      <CodeEntry action="坐回原来的席位" onSeated={goSeat} />
       {/* 新开一局接在“继续”下面，不用再点开；上面什么都没有时不写标题。不等战役列表回来就摆。 */}
       {packages.length > 0 && (
         <section className="lobby-new">

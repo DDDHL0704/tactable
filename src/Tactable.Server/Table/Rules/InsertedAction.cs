@@ -112,7 +112,10 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             HandlerId, JsonSerializer.SerializeToElement(this, Database.Json), source: Source, figureId: figure.Id);
     }
 
-    internal static void Resolve(RuleBatchContext rules, string option, JsonElement? data)
+    internal static void Resolve(RuleBatchContext rules, string option, JsonElement? data) =>
+        Resolve(rules, option, data, null);
+
+    internal static void Resolve(RuleBatchContext rules, string option, JsonElement? data, string? targetId)
     {
         if (option == Pass)
             return;
@@ -123,6 +126,12 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             if (figure.Defeated)
                 throw new OperationError("插入行动的棋子已被击败");
             rules.BeginGeneralAction(figure, order);
+            // 选项已在待选中核过。能力发动会重查资格和目标，不再为它枚举移动格和所有能力。
+            if (option.StartsWith(EffectPrefix, StringComparison.Ordinal))
+            {
+                EffectRuntime.Activate(rules, option[EffectPrefix.Length..], inserted: true, targetId: targetId);
+                return;
+            }
             if (!order.GeneralOptions(rules, figure).Any(candidate => candidate.Id == option))
                 throw new OperationError("这项插入行动已不可用");
             if (ResolveGeneral(rules, figure, option))
@@ -247,18 +256,16 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         if (CanDo("special"))
             foreach (var id in FigureConditionHooks.Discardable(board, room.Package, figure))
                 yield return new(ConditionPrefix + id, $"弃置{FigureConditionHooks.ConditionName(room.Package, id)}");
-        foreach (var effect in EffectRuntime.AvailableInsertedActivations(rules, figure.Owner))
-            yield return new(EffectPrefix + effect.Id, effect.PromptLabel) { Source = ChoiceSource.Of(rules, effect, ChooseSeat ?? figure.Owner) };
+        foreach (var (effect, targets) in EffectRuntime.AvailableInsertedActivations(rules, figure.Owner))
+            yield return new(EffectPrefix + effect.Id, effect.PromptLabel)
+            {
+                Source = ChoiceSource.Of(rules, effect, ChooseSeat ?? figure.Owner),
+                TargetIds = ChooseSeat is null || ChooseSeat == figure.Owner ? targets : null
+            };
     }
 
     private static bool ResolveGeneral(RuleBatchContext rules, FigureView figure, string option)
     {
-        if (option.StartsWith(EffectPrefix, StringComparison.Ordinal))
-        {
-            EffectRuntime.Activate(rules, option[EffectPrefix.Length..], inserted: true);
-            return true;
-        }
-
         var operation = option switch
         {
             "interact" => "interact",

@@ -128,15 +128,17 @@ internal sealed class RuleHooks
                     .Where(effect => effect.Definition.Mode == "activated") : [])
                 .DistinctBy(item => item.Id)
                 .Select(item => (item.Scope, item.Order, EffectId: item.Id, item.Definition.OrderBy)))
-            .OrderBy(item => p2First ? item.Scope switch
-            {
-                RuleHookScope.P1 => RuleHookScope.P2,
-                RuleHookScope.P2 => RuleHookScope.P1,
-                _ => item.Scope
-            } : item.Scope)
+            .OrderBy(item => Priority(item.Scope, p2First))
             .ThenBy(item => item.Order)
             .ThenBy(item => item.EffectId, StringComparer.Ordinal).Select(item => (item.EffectId, item.Scope, item.OrderBy));
     }
+
+    internal static RuleHookScope Priority(RuleHookScope scope, bool p2First) => p2First ? scope switch
+    {
+        RuleHookScope.P1 => RuleHookScope.P2,
+        RuleHookScope.P2 => RuleHookScope.P1,
+        _ => scope
+    } : scope;
 
     public void Run(RuleBatchContext context, QueuedRuleHook hook)
     {

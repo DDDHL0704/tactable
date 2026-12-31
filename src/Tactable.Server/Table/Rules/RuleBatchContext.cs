@@ -50,6 +50,7 @@ internal sealed partial class RuleBatchContext
         set => batch.OpeningDeploymentBalance = value;
     }
 
+    internal RuleBatch PendingRules => batch;
     internal List<EffectOutput> EffectOutputs => batch.EffectOutputs;
     internal List<EffectMark> SharedAttackMarks => batch.SharedAttackMarks ??= [];
     internal List<PendingGroupAttachment> PendingGroupAttachments => batch.PendingGroupAttachments;
@@ -440,7 +441,7 @@ internal sealed partial class RuleBatchContext
 
     internal void ResumeAs(string? seat) => Seat = seat ?? Seat;
 
-    public void Resolve(string optionId)
+    public void Resolve(string optionId, string? targetId = null)
     {
         var choice = batch.Choice!;
         batch.Choice = null;
@@ -449,7 +450,13 @@ internal sealed partial class RuleBatchContext
         // 另一方只代为作出响应，后续规则仍按原行动方执行。
         Seat = choice.ResumeSeat ?? Seat;
         var previous = Story?.CaptureHookState();
-        hooks.ChoiceHandler(choice.HandlerId)(this, optionId, choice.Data);
+        if (targetId is null)
+            hooks.ChoiceHandler(choice.HandlerId)(this, optionId, choice.Data);
+        else if (choice.HandlerId == InsertedAction.HandlerId
+            && choice.Options.Any(o => o.Id == optionId && o.TargetIds is not null))
+            InsertedAction.Resolve(this, optionId, choice.Data, targetId);
+        else
+            throw new OperationError("这个选项不能指定目标");
         SyncCarriedTokens();
         if (previous is not null && Story!.AfterHook(BeforeUnrecordedChanges(previous), timing: null, canRunEvents: batch.Choice is null))
             batch.Choice = null;
@@ -617,12 +624,23 @@ internal sealed partial class RuleBatchContext
         return queued;
     }
 
+    internal string[] DeployingHeroes()
+    {
+        // 规则参考手册第 18 页。只提前确定谁要摆位，开场效果仍在原窗口执行。
+        var start = batch.PendingMissionStart!;
+        var story = Board.Story!;
+        var window = EffectRuntime.ReadWindow(this, start);
+        var returns = EffectRuntime.Discover(this, start).SelectMany(source =>
+            new EffectExecution(this, new(source, start, window)).OpeningReturns(story));
+        return [.. story.HeroGroups.Except(returns)];
+    }
+
     internal void DeferMissionStart()
     {
         var start = batch.PendingMissionStart!;
         // 部署后换批次也要记得已处理的开场效果，否则会再选一次组。
         Board.Story!.StartAfterHeroPlacement = new(start,
-            [.. batch.Scheduled.Where(h => h.Timing == start.Timing && h.TriggerKey == start.Key)]);
+            [.. batch.Scheduled.Where(h => h.Timing == start.Timing && h.TriggerKey == start.Key)], DeployingHeroes());
         batch.PendingMissionStart = null;
     }
 
@@ -635,7 +653,7 @@ internal sealed partial class RuleBatchContext
             opening.StartAfterHeroPlacement = null;
             batch.PendingMissionStart = pending.Start;
             batch.Scheduled.AddRange(pending.Scheduled.Except(batch.Scheduled).ToArray());
-            Story!.BeginOpeningHeroes(this);
+            Story!.BeginOpeningHeroes(this, pending.DeployingHeroes);
             return true;
         }
 
