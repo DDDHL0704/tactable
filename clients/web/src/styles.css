@@ -3061,6 +3061,7 @@ button.initiative:hover {
   color: var(--accent);
 }
 .crate-got > :not(.crate-card),
+.crate-shown h3,
 .crate-reveal > .primary {
   animation: crate-in 0.25s 0.4s ease-out backwards;
 }
