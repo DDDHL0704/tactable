@@ -3852,10 +3852,11 @@ public sealed partial class EffectRuntimeTests
         Assert.Equal(mode == "play", view.Figures.Single(f => f.Id == near.FigureIds[0]).Markers?.Any(m => m.Id == "watch") == true);
     }
 
-    private static EffectDef ExitResponse(string card) =>
+    private static EffectDef ExitResponse(string card, bool stopMover = false) =>
         Effect("exit", "card", card, RuleTiming.FigureBeforeLeaveSpace,
             """{"type":"extraAttack","attacker":{"kind":"self"},"target":{"kind":"context","selector":"movement.figure"},"requireCandidate":true}""",
-            """{"type":"applyCondition","target":{"kind":"self"},"conditionId":"stun"}""") with
+            stopMover ? """{"type":"applyCondition","target":{"kind":"context","selector":"movement.figure"},"conditionId":"stun"}"""
+                : """{"type":"applyCondition","target":{"kind":"self"},"conditionId":"stun"}""") with
         {
             Source = new("card", card) { CommandResponse = "support" },
             Conditions = new("hasTargets")
@@ -3974,6 +3975,7 @@ public sealed partial class EffectRuntimeTests
     [InlineData("friendly")]
     [InlineData("distant")]
     [InlineData("pushLater")]
+    [InlineData("blocked")]
     public async Task ExitCommandAttacksFromThePreviousStepBeforeSpendingPoints(string mode)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -3982,13 +3984,18 @@ public sealed partial class EffectRuntimeTests
         using var http = app.CreateClient();
         var friendly = mode == "friendly";
         var card = friendly ? "p1-card-01" : "p2-card-01";
-        var effect = ExitResponse(card);
+        var effect = ExitResponse(card, stopMover: mode == "blocked");
+        var inserted = mode is "inserted" or "blocked";
         var effects = new List<EffectDef> { effect };
-        var free = mode is "inserted" or "push" or "pushLater";
+        var free = inserted || mode is "push" or "pushLater";
         if (free)
-            effects.Add(Effect("advance", "unit", Unit, RuleTiming.ActivationStart, mode == "inserted"
+            effects.Add(Effect("advance", "unit", Unit, RuleTiming.ActivationStart, inserted
                 ? """{"type":"insertAction","target":{"kind":"self"},"actionKind":"move","points":2}"""
-                : """{"type":"move","target":{"kind":"self"},"mode":"push","points":2,"destination":{"x":3,"y":1}}"""));
+                : """{"type":"move","target":{"kind":"self"},"mode":"push","points":2,"destination":{"x":3,"y":1}}""") with
+            {
+                Conditions = new("compare") { Ref = "activation.figure", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" }) }
+            });
         var room = await Create(http, token, [.. effects], demo =>
         {
             var configured = NestedAttackPackage(demo, redHealth: mode == "lethal" ? 1 : 20);
@@ -3997,7 +4004,8 @@ public sealed partial class EffectRuntimeTests
                 Conditions = [.. demo.Conditions, new("stun", "眩晕", "#8866aa")],
                 Maps = demo.Maps.Select(map => map with { Edges = [],
                     Terrain = Enumerable.Range(0, map.Height)
-                        .Select(y => new string(mode == "pushLater" && y == 0 ? '_' : '.', map.Width)).ToArray() }).ToArray(),
+                        .Select(y => mode == "blocked" && y == 2 ? ".._" + new string('.', map.Width - 3)
+                            : new string(mode is "pushLater" or "blocked" && y == 0 ? '_' : '.', map.Width)).ToArray() }).ToArray(),
                 Cards = demo.Cards.Select(c => c.Id == card ? c with
                     { CommandUser = new(null, null, null) { AnyFigure = true } } : c).ToArray(),
                 Units = configured.Units.Select(u => u with { Size = new(1, 1), Figures = 1,
@@ -4010,28 +4018,30 @@ public sealed partial class EffectRuntimeTests
         await blue.Join(room, "乙", "p2", token);
         var actor = await Place(red, "p1", 1, 1, token);
         var figureId = actor.FigureIds[0];
+        if (mode == "blocked")
+            await Place(red, "p1", 2, 1, token);
         var owner = friendly ? "p1" : "p2";
-        var watcher = (await Place(red, owner, mode switch { "later" or "pushLater" => 3, "distant" => 6, _ => 0 }, 2, token)).FigureIds[0];
+        var watcher = (await Place(red, owner, mode switch { "later" or "pushLater" or "blocked" => 3, "distant" => 6, _ => 0 }, 2, token)).FigureIds[0];
         await Place(red, "p2", 6, 3, token);
         await (friendly ? red : blue).Apply(new { type = "card.add", defId = card, zoneId = owner + "-hand" }, token);
         await red.Apply(new { type = "skirmish.setupComplete" }, token);
         var activation = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
         var start = free ? activation : await red.Apply(new { type = "action.move" }, token);
-        var view = mode == "inserted" ? await red.Apply(Choose(start, "cell:3:1"), token)
+        var view = inserted ? await red.Apply(Choose(start, "cell:3:1"), token)
             : free ? start : await red.Apply(new { type = "figure.move", figureId, x = 3, y = 1,
             path = new[] { new { x = 2, y = 1 }, new { x = 3, y = 1 } } }, token);
         if (mode is not ("friendly" or "distant"))
         {
             Assert.Null(view.Action.Choice!.Options);
             Assert.Null(view.Action.Choice.Prompt);
-            var walked = mode is "later" or "pushLater" ? 1 : 0;
+            var walked = mode is "later" or "pushLater" or "blocked" ? 1 : 0;
             if (walked == 0)
                 Assert.Null(view.Action.PendingMovement);
             else
             {
                 var route = Assert.IsType<MovementView>(view.Action.PendingMovement);
-                Assert.Equal(free ? "push" : "move", route.Mode);
-                Assert.Equal(free ? 0 : 1, route.Cost);
+                Assert.Equal(free && !inserted ? "push" : "move", route.Mode);
+                Assert.Equal(free && !inserted ? 0 : 1, route.Cost);
                 Assert.Equal(2, route.Path.Length);
                 Assert.Equal(2, route.Path[^1].X);
             }
@@ -4041,9 +4051,17 @@ public sealed partial class EffectRuntimeTests
             Assert.Equal(new[] { "@skip", watcher }.Order(), prompt.Action.Choice!.Options!.Select(o => o.Id).Order());
             view = await blue.Apply(Choose(prompt, mode == "skip" ? "@skip" : watcher), token);
         }
+        if (mode == "blocked")
+        {
+            Assert.Null(view.Action.Choice!.Options);
+            var placement = await red.View(v => v.Seq == view.Seq && v.Action.Choice?.Options is not null, token);
+            Assert.Contains("最近", placement.Action.Choice!.Prompt);
+            Assert.Contains("stun", placement.Figures.Single(f => f.Id == figureId).Conditions!);
+            view = await red.Apply(Choose(placement, "3,1"), token);
+        }
         var played = free || mode is "first" or "later" or "lethal";
         Assert.Null(view.Action.Choice);
-        Assert.Equal(played, view.Figures.Single(f => f.Id == watcher).Conditions?.Contains("stun") == true);
+        Assert.Equal(played && mode != "blocked", view.Figures.Single(f => f.Id == watcher).Conditions?.Contains("stun") == true);
         Assert.Equal(played ? 1 : 0, view.Rolls.Count);
         var mover = view.Figures.Single(f => f.Id == figureId);
         Assert.Equal(mode == "lethal", mover.Defeated);
