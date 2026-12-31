@@ -113,9 +113,11 @@ internal sealed partial class RoomService
         var movement = ActionEngine.Movement(room, b, actor, seat);
         var points = b.ActionState.MovementPoints;
         var index = b.Figures.IndexOf(actor);
+        var inRange = request.Action == "attack"
+            ? new BoardActions(room, b, seat, default).MeleeFilter(actor, target, request.WeaponId) : null;
         var left = 32;
         // 先试已有点数。买一次移动行动后，仍要在扣过行动和路费的局面验证出手。
-        var free = Search(b, false);
+        var free = points > 0 || TokenEntryCosts.CanMoveFree(b) ? Search(b, false) : null;
         if (free is not null || left == 0 || ActionEngine.ActionReason(room, b, active, actor, "move") is not null
             || !ActionEngine.CanGainMovementPoints(b, actor, moveAction: true))
             return free;
@@ -152,6 +154,8 @@ internal sealed partial class RoomService
                 left--;
                 var moved = actor with { X = step.Cell.X, Y = step.Cell.Y,
                     W = step.Rotate ? actor.H : actor.W, H = step.Rotate ? actor.W : actor.H };
+                if (inRange is not null && !inRange(moved))
+                    continue;
                 var copy = budget with { Figures = [.. b.Figures],
                     ActionState = budget.ActionState with { MovementPoints = mp - step.Cost } };
                 copy.Figures[index] = moved;

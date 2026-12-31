@@ -41,6 +41,25 @@ internal sealed partial class BoardActions
             ? TargetReason.Short("action", 0, 1) : TargetReason.Ineligible;
     }
 
+    // 沿用实战的底座间距初筛。武器可选时取最大范围，有延伸效果则交给完整判定。
+    internal Func<FigureView, bool>? MeleeFilter(FigureView actor, AttackTarget target, string? weaponId)
+    {
+        if (target.Kind != "figure"
+            || EffectRuntime.HasTargetPreview(room, board, RuleTiming.AttackTargeting)
+            || EffectRuntime.HasTargetPreview(room, board, RuleTiming.AttackTargetCheck, "extendAttackReach"))
+            return null;
+        var other = board.Figures.Single(f => f.Id == target.Id);
+        var scenario = ScenarioAttack(actor);
+        AttackDef[] attacks = scenario is null ? CarriedWeapons(actor).Where(w => weaponId is null || w.CardId == weaponId)
+            .Select(w => w.Profile.Attack).ToArray() : [];
+        if (attacks.Length == 0)
+            attacks = [scenario?.Attack ?? AttackFace(actor).Attack];
+        if (attacks.Any(a => a.Type != "melee"))
+            return null;
+        var reach = attacks.Max(a => a.Reach ?? 1);
+        return moved => !BeyondReach(moved, other, reach);
+    }
+
     private TargetReason? AttackReason(FigureView actor, AttackTarget target, string? weaponId)
     {
         if (target.Kind == "region" || FigureConditionHooks.AttackBlocked(room.Package, board, actor) is not null)
@@ -104,6 +123,9 @@ internal sealed partial class BoardActions
             var token = target.Kind == "token" ? board.Tokens.Find(t => t.Id == target.Id) : null;
             var to = token is null ? MeasureTarget.ForFigure(target.Id) : TableGeometry.ObjectSightEndpoint(room, board, token);
             var geometry = token is null ? map : TokenGeometry(map, actor, token);
+            if (candidate.Reason != Targeting.OutOfSight && token is null
+                && BeyondReach(actor, board.Figures.Single(f => f.Id == target.Id), reach))
+                return DistanceIssue(geometry.Distance(from, to), reach, null);
             var obstacle = geometry.SightBlocker(from, to, sight.Origin, sight.IgnoreFigures, token is not null,
                 sight.IgnoredFigureIds?.ToHashSet());
             var blocker = DescribeBlock(obstacle);
