@@ -302,10 +302,12 @@ public sealed partial class EffectRuntimeTests
         var preview = await red.Invoke<RouteView>("QueryRoute", [new { figureId, x = 3, y = 1,
             path = new[] { new { x = 1, y = 1 }, new { x = 2, y = 1 }, new { x = 3, y = 1 } } }], token);
         Assert.Equal(ready.ViewOrder, preview.ViewOrder);
-        var stop = Assert.Single(preview.Steps[1].Events);
-        Assert.Equal("stop", stop.Kind);
-        Assert.Equal(1, stop.At.X);
-        Assert.Empty(preview.Steps[2].Events);
+        var warning = Assert.Single(preview.Steps[1].Events);
+        Assert.Equal(stun ? "stop" : "reaction", warning.Kind);
+        Assert.True(warning.Possible);
+        Assert.Equal(new Cell(2, 1), warning.At);
+        Assert.False(preview.Steps[2].Skipped);
+        Assert.Equal(1L, preview.Steps[2].Cost);
         var moved = await red.Apply(new { type = "figure.move", figureId, x = 3, y = 1,
             path = new[] { new { x = 1, y = 1 }, new { x = 2, y = 1 }, new { x = 3, y = 1 } } }, token);
         Assert.Equal(2, moved.Figures.Single(f => f.Id == figureId).X);

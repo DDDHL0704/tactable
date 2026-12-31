@@ -101,10 +101,12 @@ internal static class MovementPreview
             }
             rules.Story?.RouteEvents(actor, previous, next, seen, events);
             // 一旦要问人，只画原路和可能事件，不能沿其中一种选择继续扣血或截断。
+            var canEnd = engine.CanEnd(to);
             var resolved = new List<RouteEvent>();
             foreach (var e in events)
             {
-                if (e.Possible || e.Kind == "reaction" && !e.Applied)
+                // 在过路格受阻还要选改道或放置。不能替玩家退到上一个空格。
+                if (e.Possible || e.Kind == "reaction" && !e.Applied || e.Kind == "stop" && !canEnd)
                     certain = false;
                 if (!certain || e.Kind != "damage" || e.Amount is not { } amount)
                 {
@@ -137,12 +139,12 @@ internal static class MovementPreview
             }
             if (engine.MustStop(next) && !resolved.Any(e => e.Kind == "stop" && !e.Possible))
                 resolved.Add(new(next.Cell, "stop", Possible: !certain));
-            if (engine.CanEnd(to))
+            if (canEnd)
                 legal = next;
             for (var j = 0; j < resolved.Count; j++)
                 if (resolved[j] is { Kind: "stop", Possible: false } stop)
                 {
-                    // 中断时还在场的棋子退回最近可停格。退场的棋子只标出事地点。
+                    // 负伤翻面结束激活时仍退回可停格，退场只标出事地点。
                     resolved[j] = stop with { At = StatusDeployment.IsOnMap(actor) ? legal.Cell : next.Cell };
                     stopped = true;
                 }
