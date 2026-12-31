@@ -98,6 +98,115 @@ public sealed class RoutePreviewTests
         };
 
     [Fact]
+    public void DamageHitsTheNewTerrainCellForTranslationAndRotation()
+    {
+        var room = RoughGround(2);
+        var step = Assert.Single(Ask(room, 1, 1, new[] { new Cell(1, 1) }).Steps);
+        Assert.Equal(1, step.X);
+        Assert.Equal(new Cell(2, 1), Assert.Single(step.Events).At);
+        room.Board.Map = room.Board.Map with { Terrain = ["......", "......", ".~...."] };
+        var turn = Assert.Single(Ask(room, 1, 1, new[] { new { x = 1, y = 1, rotate = true } }).Steps);
+        Assert.True(turn.Rotate);
+        Assert.Equal(new Cell(1, 2), Assert.Single(turn.Events).At);
+    }
+
+    private static RoomState RoughGround(int width)
+    {
+        var room = Room(width);
+        var hit = Hazard("危险地形", "all", RuleTiming.FigureEnterSpace, "unused") with
+        {
+            Conditions = new("hasTargets")
+            {
+                Target = new("context") { ObjectKind = "space", Selector = "movement.enteredSpaces", Terrain = "~" }
+            },
+            Operations = [JsonSerializer.Deserialize<EffectOp>(
+                """{"type":"damage","target":{"kind":"context","selector":"movement.figure"},"amount":1}""", Database.Json)!]
+        };
+        return room with { Package = room.Package with { Effects = [hit] } };
+    }
+
+    [Theory]
+    [InlineData(true, 9, "wounded", 0)]
+    [InlineData(false, 9, "defeated", 0)]
+    [InlineData(false, 8, "defeated", 1)]
+    public void LethalStepsStopChargingAndReporting(bool hero, int damage, string outcome, int last)
+    {
+        var room = RoughGround(1);
+        var b = room.Board;
+        b.Map = b.Map with { Terrain = ["......", ".~~~..", "......"] };
+        b.Figures[0] = b.Figures[0] with { Damage = damage };
+        if (hero)
+        {
+            room = room with { Board = b with { Story = new("yard", "training", 1) } };
+            room.Board.Story!.HeroGroups.Add(b.Figures[0].GroupId);
+        }
+        var before = JsonSerializer.Serialize(room.Board, Database.Json);
+        var path = new[] { new Cell(1, 1), new Cell(2, 1), new Cell(3, 1) };
+        var route = Ask(room, 3, 1, path);
+        Assert.True(route.Ok);
+        Assert.Equal(path.Length, route.Steps.Length);
+        var hit = Assert.Single(route.Steps[last].Events, e => e.Kind == "damage");
+        Assert.Equal(outcome, hit.Outcome);
+        Assert.Equal(1, hit.Amount);
+        Assert.Equal(path[last], hit.At);
+        Assert.Contains(route.Steps[last].Events, e => e.Kind == "stop" && e.At == path[last]);
+        Assert.Equal(2L * (last + 1), route.Steps.Sum(s => s.Cost));
+        Assert.All(route.Steps.Skip(last + 1), s =>
+        {
+            Assert.True(s.Skipped);
+            Assert.Equal(0, s.DifficultExtra);
+            Assert.Empty(s.Events);
+        });
+        Assert.Equal(before, JsonSerializer.Serialize(room.Board, Database.Json));
+    }
+
+    [Fact]
+    public void MassiveLastStepDamagesEachOverlappingEnemyOnItsOwnSquare()
+    {
+        var room = Room(2);
+        var mover = room.Package.Units[0] with { Massive = true };
+        var small = mover with { Id = "scout", Size = new(1, 1), Massive = false };
+        var effect = new EffectDef("sweep", 1, new("unit", mover.Id), "triggered", [RuleTiming.FigureBeforeDisplacement],
+            [JsonSerializer.Deserialize<EffectOp>(
+                """
+                {"type":"forEachTarget","target":{"kind":"context","selector":"movement.overlappingFigures",
+                 "relation":"enemy","objectKind":"figure"},"limit":8,"operations":[{"type":"damage","amount":1}]}
+                """, Database.Json)!]) { Visibility = "all" };
+        room = room with { Package = room.Package with { Units = [mover, small], Effects = [effect] } };
+        var b = room.Board;
+        foreach (var x in new[] { 2, 3 })
+        {
+            BoardActions.AddGroup(b, small, "p1", "侦察员");
+            b.Figures[^1] = b.Figures[^1] with { X = x, Y = 1 };
+        }
+        var path = new[] { new Cell(1, 1), new Cell(2, 1) };
+        var before = JsonSerializer.Serialize(b, Database.Json);
+        var answer = Ask(room, 2, 1, path);
+        Assert.True(answer.Ok);
+        Assert.Empty(answer.Steps[0].Events);
+        var hits = answer.Steps[1].Events.Where(e => e.Kind == "damage").ToArray();
+        Assert.Equal(2, hits.Length);
+        foreach (var figure in b.Figures.Skip(1))
+            Assert.Contains(hits, e => e.TargetId == figure.Id && e.Amount == 1 && e.At.X == figure.X && e.At.Y == 1);
+        Assert.Equal(before, JsonSerializer.Serialize(b, Database.Json));
+        b.Figures[1] = b.Figures[1] with { Owner = "p2" };
+        Assert.Equal(b.Figures[2].Id, Assert.Single(Ask(room, 2, 1, path).Steps[1].Events).TargetId);
+    }
+
+    [Fact]
+    public void DamageImmunityLeavesTheRestOfThePathIntact()
+    {
+        var room = RoughGround(1);
+        var actor = room.Board.Figures[0] = room.Board.Figures[0] with { Damage = 9 };
+        room.Board.FigureConditions.DamageImmuneFigureIds.Add(actor.Id);
+        var path = new[] { new Cell(1, 1), new Cell(2, 1), new Cell(3, 1) };
+        var answer = Ask(room, 3, 1, path);
+        Assert.True(answer.Ok);
+        Assert.Equal(4L, answer.Steps.Sum(s => s.Cost));
+        Assert.All(answer.Steps, s => Assert.Empty(s.Events));
+    }
+
+    [Fact]
     public void HiddenTriggersAndOccupantsLeaveTheWholeReplyByteIdentical()
     {
         var room = Room();

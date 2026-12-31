@@ -3535,6 +3535,10 @@ public sealed partial class EffectRuntimeTests
         await red.Apply(new { type = "action.move" }, token);
 
         // 最终停在 4:1。第一个响应仍以实际进入的 2:1 查相邻棋子。
+        var empty = await red.Invoke<RouteView>("QueryRoute", [new { figureId, x = 1, y = 0 }], token);
+        Assert.Empty(Assert.Single(empty.Steps).Events);
+        var canPush = await red.Invoke<RouteView>("QueryRoute", [new { figureId, x = 2, y = 1 }], token);
+        Assert.Contains(Assert.Single(canPush.Steps).Events, e => e.Kind == "reaction" && e.Possible);
         var table = await red.Apply(new { type = "figure.move", figureId, x = 4, y = 1,
             path = new[] { new { x = 2, y = 1 }, new { x = 3, y = 1 }, new { x = 4, y = 1 } } }, token);
         Assert.Contains(table.Action.Choice!.Options!, option => option.Id == "cell:2:3");
@@ -12955,6 +12959,12 @@ public sealed partial class EffectRuntimeTests
         var occupant = (await Place(blue, "p2", 2, 1, token)).FigureIds[0];
         await red.Apply(new { type = "activation.start", groupId = mover.Id }, token);
         var ready = await red.Apply(new { type = "action.move" }, token);
+        var preview = await red.Invoke<RouteView>("QueryRoute", [new { figureId, x = 2, y = 1 }], token);
+        var hit = Assert.Single(Assert.Single(preview.Steps).Events, e => e.Kind == "damage");
+        Assert.Equal(occupant, hit.TargetId);
+        Assert.Equal((2, 1), (hit.At.X, hit.At.Y));
+        Assert.Equal(1, hit.Amount);
+        Assert.Equal(lethal ? "defeated" : null, hit.Outcome);
         var moved = await red.Apply(new { type = "figure.move", figureId, x = 2, y = 1 }, token);
         if (!lethal)
         {

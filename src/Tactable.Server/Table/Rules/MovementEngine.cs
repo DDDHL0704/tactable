@@ -169,9 +169,13 @@ internal sealed class MovementEngine
 
     // 路径从起点之后的第一步开始。可路过的占用格也返回，调用方用 CanEnd 区分落点。
     public IReadOnlyList<MovementReach> Reach(int movementPoints, bool countSpaces = false, Cell? destination = null)
+        => ReachByCost(movementPoints, countSpaces, destination).OrderBy(c => c.Cell.Y).ThenBy(c => c.Cell.X).ToArray();
+
+    // 每个格子出队时费用和前驱都已确定。最近格只消费需要的费用层，单点选路只读到终点。
+    internal IEnumerable<MovementReach> ReachByCost(int movementPoints, bool countSpaces = false, Cell? destination = null)
     {
         if (_start is not { } start || movementPoints < 0)
-            return [];
+            yield break;
 
         var reached = new Dictionary<Cell, PathNode> { [start] = new(0, null, CanEnd(start)) };
         var queue = new PriorityQueue<Cell, int>();
@@ -180,15 +184,19 @@ internal sealed class MovementEngine
         {
             if (cost != reached[from].Cost)
                 continue;
-            // 单点预览沿用同一队列和同价前驱。出队才确定最低费用，不在第一次遇到时停。
+            if (destination is null || from == destination)
+                yield return Result(from, reached[from]);
             if (from == destination)
-                return [Result(from, reached[from])];
+                yield break;
             // 没有特殊进格费用时，每步至少花一点。点数花完的边界格无需再展开。
-            if (destination is not null && cost == movementPoints && _entryCosts is null)
+            if (cost == movementPoints && _entryCosts is null)
                 continue;
 
             foreach (var to in MovementNeighbors(from, Footprint(from)))
             {
+                // 同价不换前驱。已知不能更省时免去整块底座的逐边检查。
+                if (reached.TryGetValue(to, out var best) && best.Cost <= cost + (_entryCosts is null ? 1L : 0L))
+                    continue;
                 if (StepCost(from, to, countSpaces) is not { } stepCost)
                     continue;
 
@@ -197,7 +205,7 @@ internal sealed class MovementEngine
                 if (total > movementPoints || (total == movementPoints && !canEnd && _entryCosts is null))
                     continue;
 
-                if (!reached.TryGetValue(to, out var best) || total < best.Cost)
+                if (!reached.TryGetValue(to, out best) || total < best.Cost)
                 {
                     reached[to] = new((int)total, from, canEnd,
                         reached[from].DifficultExtra + stepCost.DifficultExtra,
@@ -206,11 +214,6 @@ internal sealed class MovementEngine
                 }
             }
         }
-
-        if (destination is not null)
-            return [];
-        return reached.OrderBy(item => item.Key.Y).ThenBy(item => item.Key.X)
-            .Select(item => Result(item.Key, item.Value)).ToArray();
 
         MovementReach Result(Cell cell, PathNode node) => new(cell, node.Cost, node.CanEnd, BuildPath(cell, reached))
         {
