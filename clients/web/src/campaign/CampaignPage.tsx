@@ -3,6 +3,7 @@ import { api, ApiError, conflictCampaign, type PrepAction } from "../api/rest";
 import type { Campaign, CampaignSides, CampaignTask, ContentPackage, RecoveredSeat, RoomSummary, Seat } from "../api/types";
 import { origName, zhName } from "../table/labels";
 import { usePages } from "../table/skin";
+import { Statuses } from "../table/Words";
 import { useAttention } from "../ui/attention";
 import { MuteButton } from "../ui/sound";
 import { campaignSeatLabel, cleanSides, SideEditor, sideChanges } from "./SideEditor";
@@ -741,13 +742,14 @@ function SavedCampaign({ campaignId, invite, onMoved }: { campaignId: string; in
       }}
     />
   );
+  const statuses = pkg?.conditions ?? [];
   if (stage && aside !== round!.prep.status![you!]) {
     const shell = { ...round!, error: notice, tools: <MuteButton />, onAside: () => setAside(round!.prep.status![you!]) };
     return (
-      <>
+      <Statuses.Provider value={statuses}>
         {stage === "upgrade" ? <Upgrade {...shell} /> : <Shop {...shell} pkg={pkg ?? null} />}
         {tale}
-      </>
+      </Statuses.Provider>
     );
   }
   if (opened) {
@@ -755,16 +757,16 @@ function SavedCampaign({ campaignId, invite, onMoved }: { campaignId: string; in
     const then = after && `接着${after.seat ? seatName(after.seat) : ""}${after.text}`;
     const shell = { cards, busy, then, error: notice, tools: <MuteButton />, picks, onPicks: setPicks, onAside: () => setAside(joined ? opening : null) };
     return (
-      <>
+      <Statuses.Provider value={statuses}>
         {opening === "setup" ? <CommanderOpening {...shell} book={book!} prep={prep!} onSetup={setup} /> : <SideDeckOpening {...shell} deck={deck!} config={config?.sideDeck ?? null} onChoose={chooseSide} />}
         {tale}
-      </>
+      </Statuses.Provider>
     );
   }
 
   if (gear && !effectChoice && gearing)
     return (
-      <>
+      <Statuses.Provider value={statuses}>
         <Loadout
           edit={loadout!}
           heroes={heroes}
@@ -787,7 +789,7 @@ function SavedCampaign({ campaignId, invite, onMoved }: { campaignId: string; in
           onAside={() => setGearing(false)}
         />
         {tale}
-      </>
+      </Statuses.Provider>
     );
 
   if (picking && aside !== picking)

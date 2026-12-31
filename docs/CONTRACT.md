@@ -1117,7 +1117,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `skirmish.setupComplete` | 无 | 遭遇战首轮首次激活前由先手方确认双方完成开场布置。操作项由 `action.available` 提供。 |
 | `round.statusDone` | `askConfirmation?: boolean` | 战役由 p1 完成部署和增援，处理轮末剧本条件。传 `askConfirmation: true` 时先生成 `status.confirmFinish` 待选。遭遇战由本轮先手方确认进入下一轮 |
 | `effect.activate` | `effectId, targetId?, requestId?, seq?` | `effectId` 取行动选项的 `id`。仅当前方可使用。可选部署期间，指挥官方可使用已列出的同伴部署效果。有 `targetIds` 时在本地选一枚棋子，随发动提交 `targetId`。服务端按当前棋盘验目标，再付费、执行，合为一步。不传时沿用先付费再选。 |
-| `choice.resolve` | `choiceId, optionId, requestId, seq, targetId?` | 完成当前待选。只能由待选绑定的座位提交。仅 `action.inserted` 中带 `targetIds` 的能力选项可附带 `targetId`。成功后继续同一批次的剩余队列 |
+| `choice.resolve` | `choiceId, optionId, requestId, seq, targetId?, combined?, nextSurgeIds?` | 完成当前待选。只能由待选绑定的座位提交。仅 `action.inserted` 中带 `targetIds` 的能力选项可附带 `targetId`。成功后继续同一批次的剩余队列 |
 | `undo` | `undoTargetId?` | 任一席可发起。传 `undoPoints` 中的任一编号，省略时只撤最后一步。编号失效返回 `staleUndoTarget`。两席都有人时返回 `undoStatus: "requested"`，只发请求。对席空缺或本席独自准备保密阵容时直接撤，返回 `"undone"` |
 | `undo.answer` | `undoRequestId, accept: boolean` | 只有另一席可答。一次同意撤销目标和之后的所有步骤，返回 `undoStatus: "undone"`。拒绝返回 `"declined"` |
 | `undo.cancel` | `undoRequestId` | 只有发起席可收回，返回 `undoStatus: "cancelled"` |
@@ -1151,6 +1151,12 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 待选、剩余队列和去重记录随房间保存。重连或重启后仍使用同一个待选 ID 和选项。暂停期间接受 `choice.resolve`、`undo`、`undo.answer` 和 `undo.cancel`，其他写操作返回 `choicePending`。一般撤销恢复批次开始前的桌面并清除待选。指挥官方逐枚部署时恢复到上一次选格前。没有待选的旧房间照常运行，旧客户端可继续直接调用 `round.statusDone`。
 
 `choice.resolve` 提交 `action.choice.id`、选项 ID、当前视图的 `seq` 和新请求的 `requestId`。网络重试沿用原 ID 和参数。对手继续操作后也用原请求取回结果，不能按本席日志有无新增序号判断待选是否生效。续跑和原操作共用 `seq`、`batchId` 和撤销快照，同一个 `seq` 可以收到多份桌面更新。下一次待选有新的待选 ID。状态确认样板的 `finish` 完成本轮部署，`continue` 返回部署窗口。
+
+只有回答席可能收到 `action.choice.combined?: {kind,prompt,options,figureId?,attack?}`。它与原问共用 `choiceId`，提供另一种答法。原 `kind,prompt,options,optionCount` 以及等待席能看见的信息不变。新页面在提交前可返回重选。确认后发一次 `choice.resolve`，带 `combined:true` 和新选项的 `optionId`，不另传 `targetId`。没有合并问时不能这样提交。缺省或 `false` 仍按原列表逐问。旧存档停在选人、选格、确认攻击时直接答原问，不再付费。不另起撤销点。
+
+- `giveMovement` 的 `figureId` 是给点者。问句写横置代价和点数。选项给人名和 `target` 或“跳过”，只剩自己也要决定用不用。无人能收点不问。选中他人后照旧单独选落点。
+- `moveNow` 的 `figureId` 是移动者。问句写横置和疲劳，选项带 `cell,moveCost`，也可“付费不走”或“跳过”。前者照付，后者不付。沿路打断及中断后的新选择仍按原移动流程处理。
+- `counterattack` 的 `attack` 给完整攻击信息，先用它调用 `QueryAttackPreview`。选攻击即确认，跳过仍可用。`attackTarget` 的 `attack` 给攻击者和武器。目标列表仍展示原 `options` 全集，只有编号在 `combined.options` 里的目标能合并。补所选项的 `target,cell` 查预览，最后一问保留“重选”，确认后才提交选中的目标。需要另选武器、占格或测距方式时仍按原待选答完。两种都不代答后续响应、选骰或重掷。
 
 供应附牌沿用 `action.choice.kind: "effect"`，在所属小组旁显示。牌带 `supplyAttachment: true` 时，`card.draw`、`card.move`、`card.removeInstance` 不接受该实例。归还时该实例从场上区移除。
 
@@ -1233,9 +1239,16 @@ type AttackSteps = {
 
 只有回答席收到选项和 `purpose`。通用待选可用它区分重掷、改骰和防御骰处理。指向格子的选项给本席可见的 `cell`。互动选项指向在地标记时另带 `tokenId`，被携带的标记和棋子目标不带这个字段。选已掷出的骰时，`dieIndex` 从 0 起，对应关联骰卡的 dice，横置牌改面也带这个序号。挑骰种或骰面时 `dieId` 指骰种。掷前移骰、选换出或换入的骰子时，能确定单一骰种的只给 `dieId`，不给 `dieIndex`。选面时数字 id 为从 0 起的面号。付款、放弃、跳过、结束不带骰子字段。电能力给出实际 `surgeCost`，免费也给 0，结束项省略。仍按原选项 id 作答。旧待选可缺这些字段。
 
+攻击掷骰时，同一席免费选攻防骰池再必选一颗，且选池没有其他作用时，合成一问“免费重掷哪一颗？”。复用 `kind: "effect"`、`purpose: "reroll"`、`rollId` 和 `options[].dieIndex`。按关联骰卡 `dice[dieIndex]` 读攻防、骰种和骰面，同色同面也按序号分开。原骰直接重掷只给序号，换骰或指定面继续用原来的 `dieId`、`face` 区分做法。跳过没有序号。只有回答席拿到选项，另一席看不到数量。
+
+仍用 `choice.resolve` 提交所选的 `optionId`，不上传骰面或池名。旧待选缺字段按原选项显示和作答。已经选了池的只在原池续选。付费、跨席、重掷整池或选池另有作用的仍分开问。
+
 以下信息只给回答席。字段缺省时仍可显示原文。
 
 - `kind: "surge"` 的 `surgeCost` 单位是电。`surgeLabel` 是不含费用前缀的能力名，保留同名项的区分文字。仅加距离、仅加穿透、只加这两项时，`surgeOnly` 分别为 `accuracy`、`pierce`、`accuracyPierce`。不确定或另有收益时省略，不能据此判断白花。
+- 花电时 `surgeUsesLeft` 是这项本次攻击还可购买几次，仍受剩余电限制。旧待选可能没有该字段，按原来逐项问。想一次交一组，用 `choice.resolve` 的 `optionId` 交首项，`nextSurgeIds: string[]` 顺序交后面的选项 ID。传 `[]` 表示只花首项，余电不用。省略或传 null 按原来买一项再问。`finish` 表示结束，不能夹在订单中间或后面。
+- 仅花电可带 `nextSurgeIds`，不能与 `combined: true` 合用。服务端先校验整单的选项、必选对象、次数和总费用，再逐项执行。途中选对象、响应或重掷时暂停，答完重验下一项。失效且还有可选项时，只向原席重问未花部分，`choice.nextSurgeIds` 从失效那一项起供改选，须重新提交。没有可选项就结束。重连和读档保留进度。对席只按 `steps.surgesSpent` 看已经支付的项。每次答复重试沿用原 requestId，撤销仍按整次攻击。
+- 只剩数值加成，且按公开信息能证明所有可付组合都不影响命中、实伤和后续效果时，自动结束花电，`attackDetails` 写“剩 N 电，花了也不改变结果”。恢复、状态、范围、脚本花费、可能改骰或无法判断的仍问。
 - 掷前移骰、换出、换入分别用 `purpose: "removeDie" | "replaceFrom" | "replaceTo"`。选已掷骰时用 `rollId` 和 `dieIndex` 找到原骰及其 `pool`。换骰重掷时 `dieId` 指换入的骰种。指定骰面时 `face` 是从 0 起的目标面号，含横置牌改面。重掷的 `finish` 表示结束。
 - `campaign.reward` 的 `grantId` 对应本次结算 `rewardPreview.cardGrants` 或 `resourceGrants` 中的 `id`，包括选牌和决定领取方式。
 - 互动、剧情选项唯一指向本席可见的一扇门时，用 `target.kind = "door"` 和 `target.id` 定位，无需按格子猜门名。
@@ -1286,7 +1299,7 @@ type AttackSteps = {
 
 用 `removeDie.choose` 让效果所属座位逐颗选择要移除的骰，最多选择 `count` 颗。防御骰可在 `attack.declare`、`attack.powerMarker` 或 `attack.dicePool` 选，攻击骰在 `attack.dicePool` 选。`selector` 可按骰子编号筛选。`optional` 可以提前结束并保留已经选中的移除。`required` 会继续选到指定颗数或候选耗尽。候选已应用前序骰池改动。对应时点可用 `compare` 读取 `attack.dicePool.attack` 或 `attack.dicePool.defense` 判断当前颗数。在引用末尾加 `.<骰子编号>` 可只统计该编号的骰子，例如 `attack.dicePool.attack.strike`。统计包含之前已经结算的加骰、移骰和换骰，池中没有该编号时返回 0。需要自愿付费移骰时，可先检查骰池非空，再用 `cost.optional` 和 `choose: "required"`。
 
-每次确认花费都会触发 `attack.surgeSpend`，接着触发 `attack.surgeResolve`。电待选会列出费用为 `surge` 的当前攻击者效果。效果首层操作包含必需的牌区横置或重置待选时，没有合法牌就不列该效果。每项每击可买一次，结构化效果和单位旧的 `surges` 共用一次攻击的电预算。用 `attack.surgeCost` 读取本次花费。`attack.cleaveCandidates` 提供主目标以外、按该攻击类型可合法指定的棋子候选。副目标依顺劈规则承受指定伤害，不再以本次攻击的精度值检查射程。
+每次确认花费都会触发 `attack.surgeSpend`，接着触发 `attack.surgeResolve`。电待选会列出费用为 `surge` 的当前攻击者效果。必选对象没有合法候选时不列出该项，包括先横置再选棋子、选组部署、必选牌区横置或重置等。首项、余单和旧待选续答都要复核。逐项续问或余单失效重问时，新满足条件的能力接在已有编号后，原编号保留。传空数组或余单全部执行完毕时不追加问题。每项每击可买一次，结构化效果和单位旧的 `surges` 共用一次攻击的电预算。用 `attack.surgeCost` 读取本次花费。`attack.cleaveCandidates` 提供主目标以外、按该攻击类型可合法指定的棋子候选。副目标依顺劈规则承受指定伤害，不再以本次攻击的精度值检查射程。
 
 只花电的主动效果可单独设置 `timing: ["attack.surgeAfter"]`。在这个时点可填 `cost.repeatable: true`，同一次攻击中只要电足够就能反复购买该项，每次都要付费。其他能力的购买上限不变。按普通电规则选择并一次支付。攻击伤害、状态和 `attack.after` 响应结算后，按购买顺序执行，每次购买各执行一次。继续使用 `attack.surgeCost` 和攻击结果引用。效果的 `conditions` 用于购买和执行资格，依赖结算结果的分支写在操作的 `if` 中。需要在激活外当场花掉移动点时，用 `extraMovement` 的 `immediateOutsideActivation: true`。
 
@@ -1493,12 +1506,13 @@ type ChoiceView = {
   purpose?: "reroll" | "setFace" | "defense" | "removeDie" | "replaceFrom" | "replaceTo";
   waitText?: string; rollId?: string; grantId?: string;
   movingTokenId?: string;
+  nextSurgeIds?: string[];
   figureId?: string;   // 这次选择是替哪枚棋子做的，可在图上标出来
   optionCount: number; id?: string; kind?: string; prompt?: string;
   options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number }; w?: number; h?: number; cardId?: string;
               tokenId?: string; dieIndex?: number; dieId?: string; face?: number;
               deployment?: DeploymentOption;
-              surgeCost?: number; surgeLabel?: string; surgeOnly?: "accuracy" | "pierce" | "accuracyPierce";
+              surgeCost?: number; surgeUsesLeft?: number; surgeLabel?: string; surgeOnly?: "accuracy" | "pierce" | "accuracyPierce";
               target?: {kind: string; id: string};
               targetIds?: string[]; // 插入行动里的能力可选棋子
               region?: {id: string; label: string; cells: {x: number; y: number}[]; actionLabel?: string; movementPointCost?: number};
@@ -1583,7 +1597,7 @@ type Roll = {
 
 `Roll.steps.targetOutcome` 只在本次攻击的主目标实际负伤、退出或被击败后给能看到这次结果的席位。物件被摧毁也用 `defeated`。只波及别处、取消击败或结果尚未确定时省略。撤销和重连按对应快照显示。旧记录不补字段，缺字段时仍可显示原文。
 
-新战报文字用公开区域名描述位置，没有公开名称时省略。多扇无名门按从上到下、从左到右的顺序指认。剧情调整写实际变化，未公开的互动不展开细节。旧战报不重写。
+可见的移动和部署可报实际行列，坐标从 1 开始。指挥方专属的起点名只给指挥方。其他位置用公开区域名描述，没有公开名称时省略。多扇无名门按从上到下、从左到右的顺序指认。剧情调整写实际变化，未公开的互动不展开细节。旧战报不重写。
 
 移动战报的 `movement.path` 从起点开始，按实际顺序列出每步底座左上角和宽高，原地转向也占一步。逐格移动在结束时给完整路线，未走的部分不计。普通、插入和效果移动用 `move`，推动用 `push`，直接放置和手动摆放用 `place`，只列起终点，备战区坐标为空。路径跟随战报可见性，看不到棋子时不发。旧记录可无此字段，撤销后按 `undone` 忽略。
 
@@ -2642,7 +2656,7 @@ type StoryResultDef = {
 - 可用时，英雄方收到 `TableView.story.doorPlacement: {edgeCount, strainCost, edgeIds, doorIds}`。`edgeIds` 是每个合法放置位置的起始边，`doorIds` 是可打开的已放置门编号。放上地图后由双方通过 `story.doors` 看到，并沿用现有门的攻击入口。
 
 - `TableView.story.revealedRegions?: string[]` 向双方公开当前地图阶段已揭示的隐藏区域编号。含隐藏区域的剧本中才发送。桌面地图本身只包含已揭示的格子、贴图和门边。
-- 剧情部署战报按任务指定或实际选中的部署点、标记或门记名。只限制落格的区域不算起点。英雄返场写实际落格。`summary` 每组写“部署 步兵 ×3，从入口进场”，本席看不到点名时只写“部署 步兵 ×3”。多组用句号连接。`text` 保留实际落格的行列，从 1 开始计数。指挥官方专属点名仅出现在本席的摘要和明细中。
+- 剧情部署战报按任务指定或实际选中的部署点、标记或门记名。只限制落格的区域不算起点。英雄返场写实际落格。`summary` 每组写“部署 步兵 ×3，从入口进场”，本席看不到点名时只写“部署 步兵 ×3”。多组用句号连接。可见的移动和部署可报实际行列，从 1 开始计数。部署的 `text` 保留实际落格，指挥方专属的起点名只出现在指挥方的摘要和明细中。
 - `TableView.story.deployRegions?: StoryRegion[]` 按座位列出当前地图阶段已揭示且启用的部署区。指挥官方部署区仅发给 p1，英雄入口仍公开。公开战报不引用指挥官方部署区名称。仅用作剧情落点的区域也可设置 `privateName: true`，对其他座位隐藏区域名称。可见区域，保留区域的名称、格子和部署定义。窗口指定部署区时，p1 视图里的本方部署区只列该区。换图后按新阶段重新计算。非部署区和 `activeRegions` 仍只随指挥官方的视图发送。
 - 只有绑定在本存档 `p1` 的连接收到当前任务的完整 `script` 和 `pending: [{id, title, hint}]`。英雄方收到公开或已向自己揭示的事件、剧本文字、目标、结果和候选任务。未部署的预备组、暗面朝上标记物的正面也只发给指挥官方。未入座连接只获公开信息。桌面、日志、错误和推送都按同一可见范围处理。
 - 公开包保存时，若提交的地图与当前公开地图完全相同，服务器用原地图校验和保存，保留未揭示的区域。改动过的地图仍按提交内容校验。

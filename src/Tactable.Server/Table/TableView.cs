@@ -245,6 +245,14 @@ public sealed record OpenGroupSelection(int Count, OpenGroupCandidate[] Candidat
     public UnavailableOpenGroup[] Unavailable { get; init; } = [];
 }
 
+public sealed record CombinedChoiceView(string Kind, string Prompt, ChoiceOptionView[] Options)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FigureId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ChoiceAttack? Attack { get; init; }
+}
+
 public sealed record ChoiceView(int OptionCount,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Id = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Kind = null,
@@ -252,11 +260,15 @@ public sealed record ChoiceView(int OptionCount,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ChoiceOptionView[]? Options = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CombinedChoiceView? Combined { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PlacementChoiceView? Placement { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? WaitText { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public OpenGroupSelection? OpenGroups { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? NextSurgeIds { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Purpose { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -315,6 +327,8 @@ public sealed record ChoiceOptionView(string Id, string Label)
     public int? Face { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? SurgeCost { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? SurgeUsesLeft { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DeploymentOptionView? Deployment { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -496,10 +510,16 @@ public sealed record TrackerView(string Id, string Name, string? Owner, int Valu
 
     internal string? Audience => Hidden ? "none" : Owner;
 }
+internal sealed record ReportPrompt(string Type, string? FigureId = null);
+
 public sealed record LogEntry(long Seq, DateTimeOffset At, string? Seat, string Text, bool Undone)
 {
     [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     internal string? CommanderText { get; init; }
+
+    // 待选可能跨存档。只在服务端用来对应同批结果，旧记录没有标记就保留原文。
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal ReportPrompt? Prompt { get; init; }
 
     [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     internal string? CommanderSummary { get; init; }

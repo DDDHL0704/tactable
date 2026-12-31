@@ -351,7 +351,7 @@
     flex-wrap: wrap;
     gap: 4px;
   }
-  .desk-ails i {
+  .desk-ails :is(i, .term) {
     padding: 0 6px;
     border-radius: 3px;
     font: 600 12px/18px var(--font-ui);
@@ -585,20 +585,20 @@
     outline-offset: 3px;
   }
   .desk-key.end,
-  .desk-key.next {
+  .desk-key:is(.next, .stay) {
     --key-face: var(--plain-key);
     box-shadow: var(--bezel), inset 0 1px 0 #ecebe3, inset 0 -4px 6px rgba(80, 75, 60, 0.25);
   }
   .desk-key.end b,
-  .desk-key.next b {
+  .desk-key:is(.next, .stay) b {
     font-size: 16px;
   }
   .desk-key.end .desk-glyph,
-  .desk-key.next .desk-glyph {
+  .desk-key:is(.next, .stay) .desk-glyph {
     width: 26px;
     height: 26px;
   }
-  /* 换下一个和结束叠在一格里：四个大键不跟着挪。 */
+  /* 其余留守和结束叠在一格里：四个大键不跟着挪。 */
   .desk-fin > :nth-last-child(n + 2),
   .desk-fin > :nth-last-child(n + 2) ~ * {
     grid-template-columns: auto auto;
@@ -614,6 +614,22 @@
   .desk-fin > :nth-last-child(n + 2) b,
   .desk-fin > :nth-last-child(n + 2) ~ * b {
     font-size: 14px;
+  }
+  /* 点过一下、等着再点一次的。 */
+  .desk-key.sure {
+    --key-face: linear-gradient(#e2705f, #c63526 60%, #97200f);
+    color: #fff;
+  }
+  .desk-key.sure .desk-glyph {
+    display: none;
+  }
+  .desk-key.sure small {
+    color: #fff;
+  }
+  .desk-fin > .desk-key.sure {
+    grid-template-columns: 1fr;
+    gap: 1px;
+    text-align: center;
   }
   .desk-key.ready:not(:disabled, [aria-disabled]) {
     --key-face: linear-gradient(#ffd48b, #f3a63b 60%, #d98a1d);
@@ -1768,9 +1784,6 @@
     .desk-drawer {
       padding-top: 52px;
     }
-    .open-groups .ghost {
-      min-height: 44px;
-    }
     .desk-more {
       flex: none;
       width: 44px;
@@ -1891,7 +1904,7 @@
     }
     .desk-key b,
     .desk-key.end b,
-    .desk-key.next b {
+    .desk-key:is(.next, .stay) b {
       font-size: 14px;
     }
     .desk-key small {
@@ -1914,9 +1927,24 @@
       grid-template-columns: 1fr;
       gap: 1px;
     }
-    .desk-fin > .desk-key.next b {
+    .desk-fin > .desk-key:is(.next, .stay) b,
+    .desk-fin > .stay ~ * b {
       font-size: 12px;
       white-space: nowrap;
+      word-spacing: -2px;
+    }
+    /* 再点就放弃几点要看得见：问的时候占掉两个键的位置，“结束”先让开，点别处就回来。 */
+    .desk-fin > .desk-key.sure {
+      width: 117px;
+    }
+    .desk-fin > .desk-key.sure ~ * {
+      display: none;
+    }
+    .desk-fin > .desk-key.sure :is(b, small) {
+      display: block;
+      font-size: 13px;
+      white-space: normal;
+      text-wrap: balance;
     }
     .desk-body.pick {
       height: 158px;

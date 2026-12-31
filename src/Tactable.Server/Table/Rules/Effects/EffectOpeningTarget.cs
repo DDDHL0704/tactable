@@ -48,8 +48,9 @@ internal sealed partial class EffectExecution
 
     private bool RecoveryOnly()
     {
-        if (Definition.Operations is not [_, var next])
+        if (state.Steps is not [{ Operation.Type: "choose" }, var following])
             return false;
+        var next = following.Operation;
         // 任务可以替换恢复量，兑现的仍须是同一名对象的伤害恢复。
         bool Recovers(EffectOp op) => op.Type == "recover" && op.Arguments is { } args
             && EffectRuntime.Text(args.GetValueOrDefault("resource")) == "damage"

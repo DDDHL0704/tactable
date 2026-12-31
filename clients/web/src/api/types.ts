@@ -11,8 +11,11 @@ export type Mode = "skirmish" | "campaign";
 
 /** impassable 是不可通行边（#329）：只挡移动和推动，数格、相邻和视线照常跨过。 */
 export type EdgeKind = "wall" | "door" | "blocking" | "impassable";
-/** 可攻击的物件（CONTRACT 第 12 节）：内容里写生命值，桌面上另发当前的 health、damage。 */
-export type Attackable = { health: number };
+/**
+ * 可攻击的物件（CONTRACT 第 12 节）：内容里写生命值，桌面上另发当前的 health、damage。
+ * defense.block 是自带的格挡；adjacentBlock 是 seat 那一方有棋子挨着时再加几点，perFigure 时挨着几枚加几份，includeSameSpace 时同一格的也算。
+ */
+export type Attackable = { health: number; defense?: { block?: number; adjacentBlock?: { seat: Seat; block: number; perFigure?: boolean; includeSameSpace?: boolean } | null } | null };
 /**
  * 按单位的地形和通行例外（第 2 节）：seat、unitDefIds 限定发起的棋子，两者都省略就是所有棋子；
  * trackerId 加 minValue 是公开计数器到了阈值才启用。判定全在服务器，前端只拿来在地图上提示。
@@ -255,7 +258,7 @@ export type ScenarioDef = {
   name: string;
   nameZh?: string | null;
   mapId: string;
-  tokens?: { defId: string; x: number; y: number }[];
+  tokens?: { defId: string; x: number; y: number; attackable?: Attackable | null }[];
   /** deployCells（#1101）是开局可摆放的格子，比部署区大时才有；部署区本身仍是 cells，计分、控制都按它。 */
   zones?: { seat: Seat; name: string; cells: [number, number][]; deployCells?: [number, number][] | null }[];
   notes?: string;
@@ -620,6 +623,8 @@ export type LogEntry = {
   order?: number;
   changes?: LogChange[];
 };
+/** 正在看的一段演出（#1571）：自己的用 Watching 报，对方的从 WatchingChanged 来。index 是第几次攻击。除了简报和换轮都要带批次，不带服务器当没在看。 */
+export type Watching = { kind: "attack" | "check" | "move" | "story" | "briefing" | "round"; batchId?: string; index?: number };
 /** 移动点花费：cost 是总数，已经含困难地形和穿过敌方占格多花的。 */
 export type MovementCost = { cost: number; difficultExtra: number; enemyExtra: number };
 /** 一次位移的路线：从起点开始每步一项，坐标是底座左上格。place（直接放置）只有起点和终点，备战区坐标为 null。 */
@@ -902,6 +907,8 @@ export type ActionOption = {
   /** 开始激活项按组编号给的按钮名（#249），同一单位的几组带“第 N 组”；互动项按目标编号给的互动名和费用（#1202）。 */
   targetLabels?: Record<string, string> | null;
   cellOptions?: [number, number][] | null;
+  /** 刚选了人、还什么都没做：点一下直接换，不作废什么。换到别的组是 activation.start，组内是 activation.figure，两项都带。 */
+  reselect?: true;
   /** 走到上面每个格子的花费，下标一一对应。旧服务器没有。 */
   moveCosts?: MovementCost[] | null;
   /** 走到每一格的上一步 [x, y, 上一步x, 上一步y]，含只能路过的格子；大型棋子按底座左上格。旧服务器没有。 */

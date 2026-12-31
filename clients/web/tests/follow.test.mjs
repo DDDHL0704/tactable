@@ -15,7 +15,7 @@ const vite = await createServer({
 after(() => vite.close());
 const { beatOf, Follower } = await vite.ssrLoadModule("/src/table/follow.ts");
 const { foeTurn, foeView } = await vite.ssrLoadModule("/src/table/foeFixture.ts");
-const { beatLines, actorOf } = await vite.ssrLoadModule("/src/table/FoeBeat.tsx");
+const { beatLines, actorOf, lastLine } = await vite.ssrLoadModule("/src/table/FoeBeat.tsx");
 const { attackPackage } = await vite.ssrLoadModule("/src/table/attackFixture.ts");
 const units = new Map(attackPackage.units.map((u) => [u.id, u]));
 
@@ -128,6 +128,19 @@ test("触发了剧情的一步，播报只说引出它的那一句", () => {
   const { step } = beatOf(steps[0], steps[1], "p1");
   assert.ok(step.summary.length > 3);
   assert.deepEqual(beatLines(step, { view: steps[1], units }), ["巡逻兵 打开门"]);
+});
+
+test("一步里有谁倒下、什么被毁，提到最前面；只留一句时也先说它", () => {
+  const view = foeView("p1");
+  const step = (...rows) => ({ key: "s", at: 0, seat: "p2", lines: rows, from: rows, summary: rows.map((r) => r.text), folded: false, undone: false });
+  const row = (text, kind) => ({ seq: 9, at: "2026-12-31T00:00:00Z", seat: "p2", text, undone: false, ...(kind && { changes: [{ kind }] }) });
+  const hit = step(row("巡逻兵攻击终端"), row("巡逻兵获得专注"), row("终端：生命 1→0", "token.destroy"), row("北门打开"));
+  assert.deepEqual(beatLines(hit, { view, units }), ["终端：生命 1→0", "巡逻兵攻击终端", "巡逻兵获得专注", "北门打开"]);
+  assert.equal(lastLine(hit, { view, units }), "终端：生命 1→0");
+  // 带着变化的行照变化说话，字面上有“击败”也不算；没有倒下的，说最后那句。
+  const kept = step(row("巡逻兵攻击步兵，差一点击败", "damage"), row("北门打开"));
+  assert.deepEqual(beatLines(kept, { view, units }), ["巡逻兵攻击步兵，差一点击败", "北门打开"]);
+  assert.equal(lastLine(kept, { view, units }), "北门打开");
 });
 
 test("走路说走了几格，不写坐标；说得出是谁", () => {

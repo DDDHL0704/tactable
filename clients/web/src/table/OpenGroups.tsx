@@ -53,27 +53,22 @@ export function OpenGroups({ ask, units, pkg, sending, onConfirm }: { ask: OpenG
     if (picked.includes(id)) setPicked(picked.filter((x) => x !== id));
     else add(id);
   };
-  const confirm = (
-    <button className="primary" disabled={!full || sending} onClick={() => onConfirm(picked)}>
-      {full ? "就带这些" : `还差 ${ask.count - used} 组`}
-    </button>
+  // 看地图和确认并排、一样大，收起来以后还在原处。
+  const acts = (
+    <div className={folded ? "og-acts folded" : "og-acts"}>
+      <button onClick={() => setFolded(!folded)}>{folded ? "回去选开放组" : "先看地图"}</button>
+      <button className="primary" disabled={!full || sending} onClick={() => onConfirm(picked)}>
+        {full ? "就带这些" : `还差 ${ask.count - used} 组`}
+      </button>
+    </div>
   );
-  if (folded)
-    return (
-      <div className="open-groups-tab">
-        <button onClick={() => setFolded(false)}>回去选开放组</button>
-        {confirm}
-      </div>
-    );
+  if (folded) return acts;
   return (
     <div className="modal-backdrop">
       <section className="open-groups" role="dialog" aria-label="选开放组">
         <header>
           <h2>暗中带上 {ask.count} 组</h2>
           <p>开打后花威胁部署，上场前对方看不到</p>
-          <button className="ghost" onClick={() => setFolded(true)}>
-            先看地图
-          </button>
         </header>
         <ul>
           {list.map((c) => {
@@ -115,7 +110,7 @@ export function OpenGroups({ ask, units, pkg, sending, onConfirm }: { ask: OpenG
               <span key={i} className="og-seat empty" />
             ),
           )}
-          {confirm}
+          {acts}
         </footer>
         {layer}
       </section>

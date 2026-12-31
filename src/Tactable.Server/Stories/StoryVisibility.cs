@@ -118,6 +118,7 @@ internal static class StoryVisibility
                 Changes = changes,
                 Summary = summary,
                 ResultOrder = null,
+                Prompt = null,
                 RollId = roll,
                 Movement = movement,
                 Order = roll is null && movement is null ? null : entry.Order

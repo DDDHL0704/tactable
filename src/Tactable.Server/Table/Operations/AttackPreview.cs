@@ -100,6 +100,12 @@ internal sealed partial class BoardActions
                 && (!StoryVisibility.CanSeeToken(story, target.Id, seat)
                     || board.Tokens.Find(t => t.Id == target.Id) is { } token && !StoryVisibility.CanSeeTokenFace(story, token, seat)))
             throw new OperationError("找不到攻击棋子或目标");
+        if (batch.Choice is { Combined: { Kind: "counterattack", Attack: { } counter } } ask)
+        {
+            if (ask.Seat != seat || counter.AttackerFigureId != id || counter.Target != target)
+                throw new OperationError("请先完成当前选择");
+            context.Resolve(ask.Options[0].Id);
+        }
         if (batch.Choice is null)
         {
             if (board.SkirmishResult is not null || board.Story?.ResultId is not null
@@ -244,7 +250,7 @@ internal sealed partial class BoardActions
     {
         var m = roll.Modifiers;
         var modifiers = new AttackModifiers(m.Damage, m.Surge, m.Accuracy, m.Block, m.Evade, EffectivePierce(m), m.Dodge);
-        var sources = FindContentSurges(context, limit, []);
+        var sources = FindContentSurges(context, limit);
         RegisterContentSurges(sources.Values.Where(s => !publicOnly || !s.Hidden && s.Definition.Visibility is null or "all"), limit);
         abilities = prevented ? [] : SurgeAbilities(roll.Target!.Kind == "figure");
         for (var i = 0; i < abilities.Length; i++)

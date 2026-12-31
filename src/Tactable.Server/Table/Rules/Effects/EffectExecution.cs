@@ -267,7 +267,7 @@ internal static partial class EffectRuntime
             rules.Ask(source.Seat, "effect", execution.BlastPrompt(source.PromptLabel, option),
                 [option, new(Skip, "跳过")], ChoiceHandlerId,
                 JsonSerializer.SerializeToElement(state, Database.Json), rollId: state.Window.AttackId,
-                source: execution.ChoiceSourceFor(source.Seat));
+                source: execution.ChoiceSourceFor(source.Seat), combined: execution.GiftChoice());
             return;
         }
         new EffectExecution(rules, state).Continue();
@@ -350,7 +350,11 @@ internal static partial class EffectRuntime
                 return null;
             // 可选费用本身就是一次带价格的发动确认。
             if (effect.Cost?.Optional != true)
+            {
                 state.Awaiting = "$response";
+                if (execution.GiftOptions() is { Length: 0 })
+                    return null;
+            }
         }
         return state;
     }
@@ -429,7 +433,7 @@ internal static partial class EffectRuntime
         new EffectExecution(rules, state).Continue();
     }
 
-    internal static IEnumerable<(ActiveEffect Source, bool Available)> AttackSurgeOptions(
+    internal static IEnumerable<ActiveEffect> AttackSurgeOptions(
         RuleBatchContext rules, RuleTrigger trigger, int remainingSurges)
     {
         var window = ReadWindow(rules, trigger);
@@ -443,8 +447,8 @@ internal static partial class EffectRuntime
 
             var execution = new EffectExecution(rules, new(source, trigger, window));
             if (execution.Matches(source.Definition.Conditions) && !execution.OnlyChangesLockedAttackResults()
-                && execution.HasRequiredCardChoiceCandidates())
-                yield return (source, execution.HasRequiredSurgeCandidate(remainingSurges));
+                && execution.HasRequiredCardChoiceCandidates() && execution.HasRequiredSurgeCandidate(remainingSurges))
+                yield return source;
         }
     }
 
@@ -542,32 +546,60 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
 
     internal bool HasRequiredSurgeCandidate(int remainingSurges)
     {
-        var operation = Definition.Choices is { Length: > 0 } ? null : Definition.Operations.FirstOrDefault();
-        if (operation is { Type: "extraAttack" })
-            return new EffectExecution(rules, state with { Steps = [new(operation, null)] }).HasRequiredAttackCandidate();
-        if (operation is not { Type: "choose", Arguments: { } arguments }
-            || !arguments.TryGetValue("required", out var required) || required.ValueKind != JsonValueKind.True
-            || !arguments.TryGetValue("source", out var source) || source.ValueKind != JsonValueKind.Object)
-            return true;
-
-        var target = source.Deserialize<TargetSpec>(Database.Json);
-        if (target is not { Kind: "playerChoice", ObjectKind: "deploymentGroup", SurgeDeployment: not null })
-            return true;
-
         var cost = Definition.Cost!.Amount;
         if (remainingSurges < cost)
             return false;
+        if (!Definition.Operations.Any(op => op.Type is "choose" or "extraAttack" or "sequence" or "if"))
+            return true;
 
+        // 不执行横置、扣费等操作。部署按已付首笔后的余额选组，其他必选对象复用正式待选的过滤。
         var values = new Dictionary<string, JsonElement>(state.Window.Values!)
         {
             ["attack.surgeCost"] = JsonSerializer.SerializeToElement(cost)
         };
-        var previewState = state with { Window = state.Window with { Values = values }, Steps = [new(operation, null)] };
-        // 落位校验只看购入后的余额，已付费用继续抵扣部署费用。
-        var preview = new EffectExecution(rules, previewState, surgeDeploymentBudget: remainingSurges - cost);
-        var excluded = preview.ExcludedChoiceOption();
-        return preview.ResolveChoiceSeat() is { } choosingSeat
-            && preview.ChooseTargetOptions(target, id => id != excluded, choosingSeat).Length > 0;
+        var pending = state with
+        {
+            Window = state.Window with { Values = values },
+            Steps = [.. Definition.Operations.Select(op => new EffectStep(op, null))]
+        };
+        return HasTargets(pending);
+
+        bool HasTargets(EffectContinuation pending)
+        {
+            var preview = new EffectExecution(rules, pending, surgeDeploymentBudget: remainingSurges - cost);
+            while (pending.Steps.Count > 0)
+            {
+                var op = pending.Steps[0].Operation;
+                if (op.Type == "sequence")
+                    preview.Insert(preview.Read<EffectOp[]>("operations")!);
+                else if (op.Type == "if")
+                    preview.Branch();
+                else if (op.Type == "extraAttack" && !preview.HasRequiredAttackCandidate())
+                    return false;
+                else if (op.Type == "choose" && preview.Arg("required").ValueKind == JsonValueKind.True
+                    && preview.Arg("source").ValueKind == JsonValueKind.Object)
+                {
+                    if (preview.ResolveChoiceSeat() is not { } chooser)
+                        return false;
+                    var excluded = preview.ExcludedChoiceOption();
+                    var target = preview.Read<TargetSpec>("source")!;
+                    var options = preview.ChooseTargetOptions(target, id => id != excluded, chooser);
+                    if (options.Length == 0)
+                        return false;
+                    // 后面的必选对象可能以前一项的选择为中心，或必须排除它。
+                    if (!pending.Steps.Skip(1).Any(s => s.Operation.Type is "choose" or "extraAttack" or "sequence" or "if"))
+                        return true;
+                    var key = "choice." + preview.ArgText("choiceId");
+                    return options.Any(option => HasTargets(pending with
+                    {
+                        Values = new(pending.Values) { [key] = JsonSerializer.SerializeToElement(option.Id) },
+                        Steps = [.. pending.Steps.Skip(1)]
+                    }));
+                }
+                pending.Steps.RemoveAt(0);
+            }
+            return true;
+        }
     }
 
     private bool Revealed => state.CostPaid && (Definition.Source.SecretAgenda || Definition.Source.CommandResponse is not null);
@@ -717,11 +749,16 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     private bool OnlyModifiers => Definition.Operations.All(step => step.Type is "modifyRoll" or "pierce");
 
     private bool GenericLog(string? text) => BattleReport.Generic(text, Definition.NameZh)
-        || BattleReport.Generic(text, Source.AbilityName) || BattleReport.Generic(text, Source.Label);
+        || BattleReport.Generic(text, Source.AbilityName) || BattleReport.Generic(text, Source.Label)
+        || Definition.Operations is [{ Type: "grantMobile" }] && text is "此组单位拥有机动" or "此单位拥有机动";
+
+    // 选一个目标再移动仍只有一个结果。没有走或该席看不到路线时保留原文。
+    private bool SingleResult => Definition.Operations.Length == 1
+        || Definition.Operations is [{ Type: "choose" }, { Type: "extraMovement" }];
 
     private int? ResultOrder(string? summary)
     {
-        if (summary is null || Definition.Operations.Length != 1 || !GenericLog(Definition.LogZh?.Trim().TrimEnd('。', '.')))
+        if (summary is null || !SingleResult || !GenericLog(Definition.LogZh?.Trim().TrimEnd('。', '.')))
             return null;
         return state.ResultOrder ??= rules.NextOrder();
     }
@@ -754,10 +791,24 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         // 只有每项都实际记下修正，才用合并短句替代占位。忽略减值等例外仍展示原说明。
         var complete = OnlyModifiers
             ? state.Details.Count == Definition.Operations.Length && state.Details.All(detail => detail.StartsWith("本次", StringComparison.Ordinal))
-            : Definition.Operations.Length == 1;
+            : SingleResult || Definition.Operations is [{ Type: "modifyStat" }, { Type: "extraActivation" }];
         var brief = (generic || SingleReadiness || state.UseActualThreat) && complete ? completionSummary : null;
         if (generic && state.Details.Count == 0 && state.ResultOrder.HasValue)
             brief = "";
+        // 剧本房把动作写在剧情流水里。只收起紧跟公开结果的占位，未选落点或尚未附上时保留。
+        if (generic && SingleResult && state.Details.Count == 0
+            && (rules.Story?.Logs ?? rules.Logs).LastOrDefault() is { Audience: null } last)
+        {
+            if (state.LoggedAttachment && last.Type == "group.attached" && Definition.Operations is [{ Type: "attachToGroup" }]
+                || last is { Type: InsertedAction.HandlerId, Movement: not null, Summary.Length: > 0 }
+                    && Definition.Operations[^1].Type == "extraMovement")
+                brief = "";
+        }
+        if (generic && addedBlast > 0)
+            brief = $"本次攻击爆炸+{addedBlast}";
+        if (generic && (addedBlast > 0 || Definition.Operations is [{ Type: "if" }])
+            && state.Details.Count > 0 && state.Details.All(line => line.StartsWith("本次攻击", StringComparison.Ordinal)))
+            brief = (brief is null ? "" : brief + "，") + string.Join("，", state.Details.Select(line => line.TrimEnd('。')));
         var description = string.IsNullOrEmpty(summary) ? $"{EffectLabel}生效。" : $"{EffectLabel}生效，{summary}。";
         // 私有结算只公开用过哪张补给，不公开其候选或效果细节。
         if (Source.CardId is { } id && Board.Zones.SelectMany(zone => zone.Cards)
@@ -1327,7 +1378,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             if (options.Length == 1 && (choosingSeat ?? Seat) == Seat)
                 prompt = BlastPrompt(prompt, options[0]);
         }
-        else if (optional && key == "choose"
+        else if (optional && key is "choose" or "poolDie"
             && BoardActions.ChoiceMaxDamage(rules, state, choosingSeat ?? Seat) is { } maxDamage)
             options = options.Select(o => o with { MaxDamage = maxDamage }).ToArray();
         if (optional)
@@ -1342,7 +1393,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         rules.Ask(choosingSeat ?? Seat, "effect", prompt, options, EffectRuntime.ChoiceHandlerId,
             JsonSerializer.SerializeToElement(state, Database.Json), placement, rollId: state.Window.AttackId, movingTokenId: movingTokenId,
             source: ChoiceSourceFor(choosingSeat ?? Seat), figureId: figureId, hideOptionCount: hideOptionCount, purpose: purpose,
-            deploymentCell: deploymentCell);
+            deploymentCell: deploymentCell, combined: key == "pay" ? ImmediateMoveChoice() : null);
         return null;
     }
 
