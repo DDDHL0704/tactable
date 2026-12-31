@@ -195,6 +195,89 @@ public sealed class GoalInteractionTests
         Assert.True(Assert.Single(ready.Action.ObjectiveInteractions!).Wins);
     }
 
+    private static async Task<JsonObject> CountedPackage(HttpClient http)
+    {
+        var package = await Package(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["trackers"] = JsonNode.Parse("""[{"id":"sent","name":"已发送","value":0}]""");
+        script["objectives"]![0]!["finishes"] = JsonNode.Parse("""
+            [{"interactionId":"signal","when":{"type":"tracker","id":"sent","op":"eq","value":1}}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"emit","name":"发送","when":{"type":"token","state":"interacted","refs":["radio"],"seat":"p2"},
+              "repeat":"eachMatch","actions":[{"type":"tracker.adjust","id":"sent","delta":1}]}]
+            """);
+        script["results"]![0]!["when"] = JsonNode.Parse("""{"type":"tracker","id":"sent","op":"gte","value":2}""");
+        return package;
+    }
+
+    [Theory]
+    [InlineData("eachMatch", true)]
+    [InlineData("once", false)]
+    public async Task OnlyTheInteractionThatReachesTheRealThresholdWins(string repeat, bool canWin)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        await using var hero = new TableSession(app);
+        var package = await CountedPackage(http);
+        package["scenarios"]![0]!["script"]!["events"]![0]!["repeat"] = repeat;
+        var active = await Start(app, hero, package, token);
+        var first = Assert.Single(active.Action.ObjectiveInteractions!);
+        Assert.True(first.Enabled);
+        Assert.False(first.Wins);
+        var send = new { type = "interact", figureId = first.FigureId, target = first.Target };
+        var second = await hero.Apply(send, token);
+        Assert.Null(second.Story!.Result);
+        Assert.Equal(1, second.Trackers.Single(t => t.Id == "sent").Value);
+        var next = Assert.Single(second.Action.ObjectiveInteractions!);
+        Assert.True(next.Enabled);
+        Assert.Equal(canWin, next.Wins);
+        Assert.Equal(canWin, second.Action.Available.Any(a => a.Wins));
+        var result = (await hero.Apply(send, token)).Story!.Result;
+        Assert.Equal(canWin ? "p2" : null, result?.Winner);
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("wrongValue")]
+    [InlineData("otherTarget")]
+    [InlineData("otherInteraction")]
+    [InlineData("otherResult")]
+    [InlineData("secret")]
+    [InlineData("manual")]
+    [InlineData("unprovenDamage")]
+    public async Task RejectFinishWithoutACausalPath(string problem)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await CountedPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        var entry = script["events"]![0]!;
+        var finish = script["objectives"]![0]!["finishes"]![0]!;
+        switch (problem)
+        {
+            case "missing": finish.AsObject().Remove("when"); break;
+            case "wrongValue": finish["when"]!["value"] = 0; break;
+            case "otherTarget": entry["when"]!["refs"]![0] = "switch"; break;
+            case "otherInteraction": entry["when"]!["interactionId"] = "inspect"; break;
+            case "otherResult": script["results"]![0]!["when"]!["value"] = 3; break;
+            case "secret": entry["audience"] = "p1"; break;
+            case "manual":
+                entry["mode"] = "manual";
+                entry["hint"] = JsonNode.Parse("""{"text":"等候发送"}""");
+                break;
+            case "unprovenDamage":
+                finish.AsObject().Remove("when");
+                finish["damage"] = 5;
+                break;
+        }
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.False(imported.IsSuccessStatusCode);
+        Assert.Contains("signal", await imported.Content.ReadAsStringAsync());
+    }
+
     [Fact]
     public async Task UnknownLinksAreRejectedEvenInsideEvents()
     {

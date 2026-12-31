@@ -2169,7 +2169,7 @@ type StoryRoute = {
 - `movementPointCost` 可设为非负整数。省略时花一次互动行动，填 0 时免费。配置该字段的场景在选中互动方式时扣费，只列出当前激活棋子付得起的选项。移动点互动不耗行动，也不触发行动后时点。行动用完后，只要当前棋子还有付得起的互动，`action.available` 仍启用互动并列出对应目标。行动和移动点用尽时，若仍有免费互动，可先互动再结束激活。
 - `firstFreePerActivation: true` 写在互动规则上。当前棋子每次激活首次使用该规则不花行动，同次激活再用花一个行动。开始互动即记次，检定失败也算。整条规则的目标和属性共用这一次免费机会，服务端只列当次适用的费用。激活外不享受这次减免。不能同时指定 `movementPointCost` 或在规则、检定上设 `oncePerActivation: true`。
 - 互动名后面由服务端补上费用。`movementPointCost` 大于 0 补“（N 移动点）”，等于 0 补“（不花行动）”，`label` 里已经写了“移动点”的不重复补。例如 `{"id":"leave","label":"撤离","movementPointCost":1}` 显示为“撤离（1 移动点）”。
-- 剧本里的 `action.available` 仍只有一个普通 `interact` 入口。有可做的目标互动才带 `objective: true` 和 `objectiveTargetIds`，其中一步即胜的再带 `wins: true` 和 `winningTargetIds`。不要给同一按钮下的其他物件加标。检定、待选、轮末结算和暗面结果不预报胜利。字段缺省表示没有相应提示。
+- 剧本里的 `action.available` 仍只有一个普通 `interact` 入口。有可做的目标互动才带 `objective: true` 和 `objectiveTargetIds`，其中一步即胜的再带 `wins: true` 和 `winningTargetIds`。不要给同一按钮下的其他物件加标。检定、待选、轮末结算和暗面结果不预报胜利。互动前只要还可能询问响应，双方均不带 `wins`，也不在缺口里透露响应或牌名。响应不再可用后，按当前局面重新判断。字段缺省表示没有相应提示。
 - 常驻目标用 `action.objectiveInteractions`。用 `objectiveId` 对应当前目标，按 `figureId` 和 `target.kind/id` 区分棋子和物件。显示 `label`，按 `wins` 突出一步即胜。双方公开的机会可在对方页面提示，行内 `enabled` 指该棋子此时能做。实际提交仍要求本席的 `available` 可用且目标在其名单里。用原 `interact` 提交该目标，不自动代选。同一物件有多项可选时沿用选择流程。
 - 不可用时逐项读 `shortfalls`。距离、行动、移动点分别是 `distance/action/movement`，`current/limit/missing` 分别给现值、要求和缺口。人数 `count` 给区域编号、名字、阵营、现值、上限和超出数。一枚棋子只算一次。`nearby/adjacentEnemy` 给阻拦人数和范围，`adjacent` 要求相邻。`activate` 需先激活，`activationSpent` 表示本轮激活已用尽，`waiting` 表示当前流程未结束，`unreachable` 表示无法量到，其他情况为 `blocked`。有指定行动者时，结束激活仍可显示其缺口。
 - 详情用 `action.targetDistances[token.id]`，目标条目用该行的 `distance`。按可见占格的最近距离量，多格物件包括共同受击的各部分，以及由完整矩形外围界定的机身。相邻为 1，同格为 0。格距不代表移动费用，缺值时不自行按图标补算。
@@ -2192,7 +2192,8 @@ type StoryRoute = {
 - 标记物检定可填 `check.targetAdjacentModifiers`，例如 `[{"figure":{"hero":true},"delta":1},{"figure":{"groupRef":"guard"},"delta":-2}]`。以标记物为中心检查相邻，排除发起棋子。单项加 `includeSameSpace: true` 时也计入底座覆盖标记物所在格的棋子。每项只要有一枚符合条件的在场棋子就生效一次。先合并各项，正数加入本次成功修正，负数计入本次扣分，不扣以前保留的进度。
 - 剧本场景的暗面标记可填 `tokens[].publicKind?: string`。只填双方已知的种类，同类统一，不含正面、颜色或编号。可见实例带同名字段，看不到正面的席位以它作 `label`，未填仍为“暗面标记”。正面权限不变。
 - 初始目标和 `objective.set` 的 `objective` 可填 `interactionIds`（脚本互动编号数组）、`doorIds`（普通门）、`tokenRefs`（无专用规则的普通标记）。只写本阶段已公开的动作。缺少 `interactionIds` 时，可由未换过目标的同名互动，或由已触发的公开换目标事件和同名自动胜利结果共同指向的唯一互动推导。指挥官私有目标不标。目标改写、移除后不沿用旧关联。
-- 明确的一步互动、最后一次公开翻面或移除，由服务端对照结局条件判断。经专用效果直接获胜而脚本关系不足时，目标可补 `finishes: [{ interactionId, when?, damage? }]`。只允许已关联且无检定的互动。`when` 限公开计数器条件，按行动前的值判断。`damage` 是该次公开固定伤害，仅剩余生命大于零且不超过它时提示。两字段互斥。作者仅可声明公开且确定的结局，不可写暗线、后续选择或尚需等待的结果。关联字段不发到目标正文，也不改变互动和结局规则。
+- 明确的一步互动、最后一次公开翻面或移除，由服务端对照结局条件判断。经事件获胜时可补 `finishes: [{ interactionId, when? }]`。导入时须能从无检定的关联互动追到自动公开事件，再追到本方自动结局。支持互动直接触发，或区域互动经场景效果发出对应信号。结局须由该事件、行动者撤离或固定增量达到公开计数器阈值来证明。计数须写 `when`，限制为同一计数器在互动前等于目标值减增量。
+- 提示时再核对现场的触发条件、可触发次数、撤离人和位置、计数及实际结局顺序。不执行剧情。无法证明的关联只写 `interactionIds`。仅凭固定伤害 `damage` 无法证明受伤对象，导入拒绝此类声明。旧房间里的无效声明只保留目标提示。关联字段不发到目标正文，也不改变互动和结局规则。
 - 只有简报已经写明的互动才可在 `script.interactions[]` 填 `publicWhileHidden: true`。必须用 `target.kind="token"` 和 `ref` 指定，另填公开的 `label`，不能把正面、结果或只对特定正面成立的条件写进去。多项中有一项未公开时，预览仍只写互动。
 - 标记物的检定可用 `byTokenDef: { [defId]: {attribute, requiredSuccesses} }` 代替 `attributes, requiredSuccesses`。须列出该标记可能使用的定义。服务器用实际定义选骰池。暗面未揭示时，棋子须具备各候选属性，待选只显示暗面标记。
 - 标记物检定可写 `reveal: "before"`，发起座位开始检定时可见正面。`reveal: "beforePublic"` 在掷骰前翻到正面并产生 `flipped` 信号，检定失败也保持正面。标记物原有可见范围仍生效。`reveal: "passed"` 会在通过时公开翻面并产生 `flipped` 信号，标记物原有可见范围仍生效。通过后仍产生常规互动信号。

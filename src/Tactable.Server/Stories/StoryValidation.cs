@@ -86,8 +86,17 @@ internal static class StoryValidation
         }
         var validators = scenarios.ToDictionary(pair => pair.Key, pair =>
             new ScriptValidation(pair.Value, maps[pair.Value.MapId], units, tokens, objectives, conditions, cards, books, dice));
-        foreach (var validator in validators.Values)
+        foreach (var (id, validator) in validators)
+        {
             validator.Validate();
+            var scenario = scenarios[id];
+            var script = scenario.Script!;
+            var actions = (script.Setup?.Actions ?? []).Concat(script.Events.SelectMany(e => e.Actions ?? []));
+            foreach (var goal in script.Objectives.Concat(actions.Select(a => a.Objective).OfType<Objective>()))
+                foreach (var finish in goal.Finishes ?? [])
+                    Require(StoryEngine.HasFinishPath(package, scenario, goal, finish),
+                        $"场景 {id} 的目标 {goal.Id} 无法证明互动 {finish.InteractionId} 当场达成结局，请只保留目标关联");
+        }
         foreach (var book in package.Storybooks)
         {
             PreparationValidation.Validate(book, package);
@@ -332,8 +341,8 @@ internal static class StoryValidation
                         && (goal.Finishes is not { } finishes || finishes.All(f => f is not null
                             && (interactionIds ?? [goal.Id]).Contains(f.InteractionId)
                             && script.Interactions?.Any(rule => rule.Id == f.InteractionId && rule.Check is null) == true
-                            && (f.Damage is null || f.Damage > 0 && f.When is null)
-                            && (f.When is null || f.When.Type == "tracker" && ValidCondition(f.When)))),
+                            && (f.When is null || f.When.Type == "tracker" && ValidCondition(f.When)))
+                            && finishes.DistinctBy(f => f.InteractionId).Count() == finishes.Length),
                     $"场景 {scenario.Id} 的目标 {goal.Id} 互动或完成条件无效");
             }
             ValidateActions(script.Setup?.Actions, [initial], "开局设置", setup: true);

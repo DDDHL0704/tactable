@@ -94,6 +94,8 @@ internal sealed partial class BoardActions
                     : rule?.Label ?? (token is not null && open ? TokenLabel(token) : goal.TextZh ?? goal.Text);
                 var wins = enabled && open && rule?.Check is null && selected!.Rule.Check is null && options.Length == 1
                     && (observer ?? this).InteractionCostReason(actor, selected!) is null
+                    // 和真正提交时用同一个响应窗口。只收起胜利提示，不泄露谁能响应或用哪张牌。
+                    && !(observer ?? this).CanRespondBeforeInteraction(actor, selected!)
                     && StoryEngine.FinishesObjective(room, board, goal, actor, target, rule);
                 var missing = enabled ? [] : Shortfalls(engine, geometry, actor, target, rule, distance, acting, open);
                 hints.Add(new(goal.Id, goal.Seat, actor.Id, target, label, distance, enabled, missing, wins));

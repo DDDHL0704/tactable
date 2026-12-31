@@ -34,7 +34,7 @@ internal sealed partial class StoryEngine
     internal static bool FinishesObjective(RoomState room, BoardState board, Objective goal,
         FigureView actor, AttackTarget target, StoryInteraction? rule)
     {
-        var read = new StoryEngine(room, board, room.Seq)
+        var read = new StoryEngine(room, board, room.Seq + 1)
         {
             interacted = target.Kind is "token" or "figure" ? target.Id : null,
             interactionSeat = goal.Seat,
@@ -42,10 +42,7 @@ internal sealed partial class StoryEngine
             TokenInteractionId = rule?.Id
         };
         if (rule is not null && goal.Finishes?.FirstOrDefault(f => f.InteractionId == rule.Id) is { } finish)
-            return read.script.Results.Any(r => r.Mode != "manual" && r.Winner == goal.Seat)
-                && (finish.Damage is null || read.DestroysTarget(target, finish.Damage.Value))
-                && (finish.When is null || board.Trackers.Any(t => t.Id == finish.When.Id
-                    && StoryVisibility.CanSeeTracker(room, t, null)) && read.Matches(finish.When, null, includeSignals: false));
+            return read.ProvesFinish(goal, actor, rule, finish);
 
         // 只认正向、当场命中的互动。其他胜因、未来事件、手动裁决都不能点亮胜利。
         bool Direct(StoryCondition c) => c is { Type: "token" or "figure", State: "interacted", Nearby: null }
@@ -94,17 +91,6 @@ internal sealed partial class StoryEngine
         return script.Results.Where(r => r.Mode != "manual" && r.Winner == goal.Seat)
             .SelectMany(r => Alternatives(r.When)).Any(c => PublicChange(c)
                 && !Matches(c, null, includeSignals: false) && after.Matches(c, null, includeSignals: false));
-    }
-
-    private bool DestroysTarget(AttackTarget target, int damage)
-    {
-        if (target.Kind != "token" || board.Tokens.Find(t => t.Id == target.Id) is not { } part)
-            return false;
-        var main = part.AttackTargetId is null ? part : board.Tokens.Find(t => t.Id == part.AttackTargetId);
-        if (main is not { FaceUp: true, Health: { } health } || !StoryVisibility.CanSeeToken(state, main.Id, null))
-            return false;
-        var left = health - (main.Damage ?? 0);
-        return left > 0 && left <= damage;
     }
 
     internal ObjectiveShortfall? CountShortfall(StoryCondition? condition)
