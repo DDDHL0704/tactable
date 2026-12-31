@@ -7241,16 +7241,28 @@ a.button.primary {
   font-family: var(--font-num);
   color: var(--accent);
 }
-/* 减费前的原价：划掉放在前面，比真要付的小一号、淡一些。 */
+/* 减费前的原价：划掉放在前面，比真要付的小一号、淡一些。斜着划、伸到数字外：平划正好压着 8 和 6 中间那一横，看不出划了，“8 0”会读成 80。 */
 .deploy-cost s,
 .deploy-cost small {
-  margin-right: 4px;
   font-size: 13px;
   font-weight: 500;
   color: var(--muted);
 }
+.deploy-cost s {
+  position: relative;
+  margin: 0 8px 0 3px;
+  text-decoration: none;
+}
+.deploy-cost s::after {
+  content: "";
+  position: absolute;
+  inset: calc(50% - 1px) -4px auto;
+  height: 2px;
+  background: currentColor;
+  transform: rotate(-24deg);
+}
 .deploy-cost small {
-  margin: 0 0 0 4px;
+  margin-left: 4px;
 }
 button:disabled .deploy-cost {
   color: var(--muted);
