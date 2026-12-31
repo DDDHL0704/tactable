@@ -154,16 +154,16 @@ export function Shop({ book, prep, side, owned, heroes, cards, units, you, busy,
               撤销
             </PageKey>
             {me?.heroId && ownList}
-            {/* 装在哪和卖掉排在一起，占成交键原来的地方；刚买到手的不提卖。 */}
+            {/* 装在哪和卖掉排在一起，占成交键原来的地方；刚买到手的、现在卖不了的不提卖。名字里的连字符不许折行。 */}
             {toMount.length > 0 ? (
               <div className="up-learn up-mounts">
                 {toMount.map((w) => (
                   <PageKey key={w.id} go onClick={() => onMount(held!.id, w.id)}>
-                    装在{nameOf(w.cardDefId)}
+                    装在{nameOf(w.cardDefId).replaceAll("-", "\u2011")}
                   </PageKey>
                 ))}
-                {mine && (
-                  <PageKey disabled={busy || !deal.go} note={deal.note} onClick={deal.go}>
+                {mine && deal.go && (
+                  <PageKey disabled={busy} note={deal.note} onClick={deal.go}>
                     {deal.label}
                   </PageKey>
                 )}
