@@ -570,6 +570,7 @@ internal sealed partial class BoardActions
         var needsAdjacent = false;
         var publicRange = false;
         var nothingToRecover = false;
+        var usedThisRound = false;
         foreach (var definition in definitions)
         {
             if (definition.CarriedByActor != carried)
@@ -577,6 +578,15 @@ internal sealed partial class BoardActions
             if (definition.CarryLimit is { } limit && (result != PickUp || board.Tokens.Count(t =>
                     t.DefId == definition.Target.DefId && board.Interaction.Carriers.GetValueOrDefault(t.Id) == actor.Id) >= limit))
                 continue;
+            // 只有明确以公开事件作本轮开关，且其余条件都满足时，才说明用过了。
+            if (target.Kind == "token" && definition.When is { Type: "not", Condition: { Type: "event", Timing: "thisRound" } priorEvent } when
+                && !StoryEngine.MatchesBoard(room, board, when))
+            {
+                usedThisRound |= MissionInteractions.Allows(room, board, geometry, actor, position.Cells, definition with { When = null })
+                    && room.Package.Scenarios.Single(scene => scene.Id == room.ScenarioId).Script!.Events
+                        .Any(item => item.Id == priorEvent.EventId && item.Audience is null or "all");
+                continue;
+            }
             var normallyAllowed = MissionInteractions.Allows(room, board, geometry, actor, position.Cells, definition);
             if (!normallyAllowed && !MissionInteractions.Allows(room, board, geometry, actor, position.Cells, definition, allowHero: true))
                 continue;
@@ -687,6 +697,15 @@ internal sealed partial class BoardActions
                 choices.Add((rule with { Id = $"{ruleId}:{attribute}", Check = Test(attribute, required), ProgressId = ruleId },
                     $"{actionLabel}（{AttributeNames.Display(attribute)}检定）"));
             }
+        }
+        if (usedThisRound && choices.Count == 0 && SeesFace(target.Id))
+        {
+            const string reason = "这一轮已经用过";
+            if (strict)
+                throw new OperationError(reason);
+            if (ExplainActions)
+                ExplainInteraction(geometry, actor, target, position, reason);
+            return [];
         }
         var options = LegalOptions(geometry, actor, target, position, choices.ToArray(), needsAdjacent);
         if (strict && options.Length == 0 && target.Kind == "token"
