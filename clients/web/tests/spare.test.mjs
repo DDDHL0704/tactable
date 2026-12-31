@@ -19,7 +19,7 @@ const vite = await createServer({
 after(() => vite.close());
 const load = (path) => vite.ssrLoadModule(path);
 const { missionPackage: pkg, missionView } = await load("/src/table/missionFixture.ts");
-const { EndAsk, leftBehind, onStep, untouched } = await load("/src/table/Spare.tsx");
+const { EndAsk, leftBehind, onStep, untouched, WinAsk, winOther } = await load("/src/table/Spare.tsx");
 const { ThreatValue } = await load("/src/table/Threat.tsx");
 const { UnitBasics } = await load("/src/table/HeroVitals.tsx");
 
@@ -35,6 +35,13 @@ test("还剩行动就结束，记下剩几个；行动用完了不提", () => {
   assert.equal(leftBehind({ ...v, action: { ...v.action, actionsLeft: 0 } }), null);
   assert.equal(leftBehind({ ...v, activation: { ...v.activation, figureId: null } }), null);
   assert.equal(leftBehind({ ...v, activation: null }), null);
+});
+
+test("快赢时问一句，第二个键写的就是点下去会做的事", () => {
+  assert.equal(winOther("activation.end", true), "仍要结束");
+  assert.equal(winOther("activation.figure", true), "仍要换人");
+  assert.equal(winOther("action.move", false), "做别的");
+  assert.equal(text(WinAsk, { label: "登上运输艇", other: "仍要结束", onWin() {}, onOther() {} }), "登上运输艇 就能赢 登上运输艇 仍要结束");
 });
 
 test("什么都没做就结束才先问一句；动过、拿过移动点、用过疲劳都不问", () => {
