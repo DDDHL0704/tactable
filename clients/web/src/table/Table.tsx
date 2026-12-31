@@ -70,7 +70,7 @@ import { armyPoints, rosterStage, sealedArmy, type RosterStage } from "./roster"
 import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, HeroCards, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { deedAnswer, sentDeed } from "./checkPlan";
 import { choiceRoll, dieIndexOf, optionDie, optionDieKind, type ChoiceOption } from "./choiceDice";
-import { attackHints, optionFace, optionParts, placed, SURGE_END, surgeEnd } from "./choiceText";
+import { attackHints, optionFace, optionParts, placed, regionLabel, SURGE_END, surgeEnd, tileCellsOf, tileName } from "./choiceText";
 import { sourceBefore, sourceName } from "./choiceSource";
 import { errorText } from "./errorText";
 import { DicePanel, DieChip } from "./DicePanel";
@@ -3521,18 +3521,6 @@ const targetCell = (kind: string | undefined, id: string) => {
   return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
 };
 
-/**
- * 待选项对应的地图板块格子，不是板块就是空的。
- * #1018 的选项编号就是地图 tileCells 的键；#1019 写成 "tile:编号"，编号先按剧本区域找（服务器同名时只用剧本的），再找 tileCells。
- */
-function tileCellsOf(optionId: string, map: MapDef, regions: StoryRegion[]): [number, number][] {
-  if (optionId.startsWith("tile:")) {
-    const id = optionId.slice(5);
-    return regions.find((r) => r.id === id)?.cells ?? map.tileCells?.[id] ?? [];
-  }
-  return map.tileCells?.[optionId] ?? [];
-}
-
 /** 几个选项指着同一处时只画一个框，指着其中哪个都算亮；亮着的画在最后，不被旁边的框压住。 */
 function onePerPlace<T extends { x: number; y: number; hot?: boolean; tokenId?: string; edges?: string[] }>(marks: T[]): T[] {
   const kept = new Map<string, T>();
@@ -3635,10 +3623,10 @@ function ChoicePanel({
     const hotPreview = choice.options.find((o) => o.id === focus)?.preview;
     // 选地图板块（#1018）：选项编号就是板块名，指着哪项地图上就描出哪块。按钮只写板块名，一屏摆得下二十多块。
     // 选武器（选项编号是武器牌实例）：武器名后面带上它的改装，两把枪分得清哪把装了什么。
-    const label = (o: { id: string; label: string }) =>
+    const label = (o: ChoiceOption) =>
       choice.kind === "attack.weapon"
         ? weaponLabel(o.label, view.zones, cards, o.id)
-        : view.map.tileCells?.[o.id] ? o.id : o.label;
+        : (tileName(o.id, view.map, view.story ? stageRegions(view.story) : []) ?? regionLabel(o));
     // 要打的指令牌（#1125）：选项带手牌实例编号，在本方手牌区找牌面；借来的牌在对手公开弃牌区里，一起找。
     // 带牌面的选项画成一排小牌，太多时横着滚，不往下撑，免得盖住地图；指着放大，触屏第一下放大、再点才选。
     const cardOf = (cardId?: string | null) => {

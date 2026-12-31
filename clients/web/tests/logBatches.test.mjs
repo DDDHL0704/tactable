@@ -111,6 +111,15 @@ test("服务器写了短句就用整句，原文有别的话的能展开；空�
   assert.deepEqual(logBatches(marked({ text: "步兵 1 宣告攻击" }, { text: "「甲」生效。", summary: "" }))[0].summary, ["步兵 1 宣告攻击"]);
 });
 
+test("收起时写清是谁的哪个能力：接连几句只写一次，短句里有的名字不重复", () => {
+  const said = (...lines) => logBatches(marked(...lines))[0].summary;
+  const plus = { text: "「步兵 1」的「瞄准」生效，本次攻击距离 +2、伤害 +1。", summary: "本次攻击距离+2，伤害+1" };
+  assert.deepEqual(said(plus, { text: "「红方」的「急令」生效，本次攻击伤害 +1。", summary: "本次攻击伤害+1" }), ["「步兵 1」的「瞄准」，本次攻击距离+2，伤害+1", "「红方」的「急令」，本次攻击伤害+1"]);
+  assert.deepEqual(said(plus, { text: "「步兵 1」的「瞄准」，步兵 2 受到 1 点伤害。", summary: "步兵 2受1伤害，生命3→2" }), ["「步兵 1」的「瞄准」，本次攻击距离+2，伤害+1", "步兵 2受1伤害，生命3→2"]);
+  assert.deepEqual(said({ text: "「红方」的「急令」，红方 抽了 2 张指令牌。", summary: "红方抽了2张指令牌" }), ["「急令」，红方抽了2张指令牌"]);
+  assert.deepEqual(said({ text: "「浓烟」，步兵 1 获得状态。", summary: "步兵 1获得「浓烟」" }), ["步兵 1获得「浓烟」"]);
+});
+
 test("部署选完了只说部署了谁；还在选的时候说正在选", () => {
   assert.deepEqual(batch("正在选部署位置", "部署 步兵 ×2，花费 7，威胁 8 → 1").summary, ["部署 步兵 ×2，花费 7，威胁 8 → 1"]);
   assert.deepEqual(batch("正在选部署位置").summary, ["正在选部署位置"]);
