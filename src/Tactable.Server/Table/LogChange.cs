@@ -35,6 +35,13 @@ public sealed partial record LogChange(
         };
     }
 
+    private LogChange ForViewer(string? seat) => this with
+    {
+        Audience = null,
+        SourceLabel = StoryVisibility.Allows(SourceAudience, seat) ? SourceLabel : null,
+        SourceAudience = null
+    };
+
     internal static LogChange[]? ForSeat(LogChange[]? changes, string? seat)
     {
         var visible = changes?.Where(item => StoryVisibility.Allows(item.Audience, seat))

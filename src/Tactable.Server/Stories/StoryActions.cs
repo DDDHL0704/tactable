@@ -225,6 +225,10 @@ internal sealed partial class StoryEngine
         // 免费增援也占用名额。只有一次都没落位才领取放弃部署的威胁。
         var gain = window is { DeployedGroups: 0, WindowCosts.UnusedThreat: { } amount }
             ? SetTracker(ModePreset.Threat, amount, true) : null;
+        // 直接入账时在关窗前记序。等响应的收入由 ResourceIncrease.Complete 记一次。
+        if (gain?.Changes is { } changes)
+            foreach (var change in changes)
+                batch!.Note(change);
         batch!.Enqueue(RuleTiming.DeployWindowClosed, "deploy-window-closed");
         var text = gain?.Text ?? "完成剧本部署";
         if (state.QueuedDeploymentWindows is not [var next, ..])
@@ -835,11 +839,12 @@ internal sealed partial class StoryEngine
             return new("tracker.adjust", $"剧情待结算，原定 {amount} 点威胁。", tracker.Audience);
         }
         var updated = ModePreset.SetTracker(room, board, board.Trackers.IndexOf(tracker), adjust ? tracker.Value + amount : amount);
+        LogChange[]? changes = LogChange.TrackerBalance(room, tracker, updated, "剧情调整") is { } change ? [change] : null;
         if (adjust && tracker.Id == ModePreset.Threat && amount > 0)
-            return new("tracker.adjust", ModePreset.ThreatChange(board, tracker.Value, updated.Value, "剧情调整，") + "。", tracker.Audience);
+            return new("tracker.adjust", ModePreset.ThreatChange(board, tracker.Value, updated.Value, "剧情调整，") + "。", tracker.Audience, Changes: changes);
         var instruction = adjust ? $"计划调整 {amount:+0;-0;0}" : $"计划设为 {amount}";
         return new(adjust ? "tracker.adjust" : "tracker.set",
-            $"剧情调整 {tracker.Name}，{instruction}，{tracker.Value} → {updated.Value}。", tracker.Audience);
+            $"剧情调整 {tracker.Name}，{instruction}，{tracker.Value} → {updated.Value}。", tracker.Audience, Changes: changes);
     }
 
     private StoryLog EvacuateFigures(StoryAction action)

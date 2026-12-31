@@ -30,7 +30,9 @@ public sealed class OnlineRobustnessAuditTests
         Assert.Equal(paused.Seq, restored.Seq);
         Assert.Equal(paused.Action.Choice?.Id, restored.Action.Choice?.Id);
         Assert.Equal(paused.Action.Choice?.Options, restored.Action.Choice?.Options);
-        Assert.Equal(paused.Log, restored.Log);
+        // 变化数组在重连时重新反序列化，按内容核对完整战报。
+        Assert.True(JsonNode.DeepEquals(System.Text.Json.JsonSerializer.SerializeToNode(paused.Log),
+            System.Text.Json.JsonSerializer.SerializeToNode(restored.Log)));
         Assert.Equal("p1", restored.You);
     }
 

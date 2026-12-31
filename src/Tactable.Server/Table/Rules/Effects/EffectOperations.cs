@@ -710,7 +710,7 @@ internal sealed partial class EffectExecution
             state.Changed = true;
             CompleteStep();
             ResourceIncrease.Begin(rules, tracker, delta, "effect", ResourceContinuation,
-                JsonSerializer.SerializeToElement(state, Database.Json));
+                JsonSerializer.SerializeToElement(state, Database.Json), BalanceLabel, BalanceAudience, BalanceSourceAudience);
             resourceStarted = true;
             return;
         }
@@ -718,7 +718,7 @@ internal sealed partial class EffectExecution
         // 胜利分扣到 0 为止，不会欠分。
         if (delta < 0 && rules.Room.Mode == "skirmish" && tracker.Id is ("vp-p1" or "vp-p2"))
             value = Math.Max(0, value);
-        var updated = ModePreset.SetTracker(rules.Room, Board, index, value);
+        var updated = ModePreset.SetTracker(rules.Room, Board, index, value, rules, BalanceLabel, BalanceAudience, BalanceSourceAudience);
         var detail = tracker.Id == ModePreset.Threat && delta > 0
             ? ModePreset.ThreatChange(Board, tracker.Value, updated.Value) + "。"
             : $"{SkirmishTrackers.Label(rules.Room, tracker)} {tracker.Value}{SignedDelta(delta)}，结算后 {updated.Value}。";
@@ -782,8 +782,8 @@ internal sealed partial class EffectExecution
         var amount = int.Parse(selected, CultureInfo.InvariantCulture);
         var from = Board.Trackers.FindIndex(t => t.Id == $"vp-{Seat}");
         var to = Board.Trackers.FindIndex(t => t.Id == (Seat == "p1" ? "vp-p2" : "vp-p1"));
-        ModePreset.SetTracker(rules.Room, Board, from, (long)Board.Trackers[from].Value - amount);
-        ModePreset.SetTracker(rules.Room, Board, to, (long)Board.Trackers[to].Value + amount);
+        ModePreset.SetTracker(rules.Room, Board, from, (long)Board.Trackers[from].Value - amount, rules, BalanceLabel, BalanceAudience, BalanceSourceAudience);
+        ModePreset.SetTracker(rules.Room, Board, to, (long)Board.Trackers[to].Value + amount, rules, BalanceLabel, BalanceAudience, BalanceSourceAudience);
         state.Values[ArgText("storeAs")!] = JsonSerializer.SerializeToElement(amount);
         state.Details.Add($"{rules.Room.Seats[Seat].Label} 向对方支付 {amount} 胜利分。");
         state.Changed = true;
@@ -806,9 +806,11 @@ internal sealed partial class EffectExecution
         var transferred = Math.Min(amount, Math.Max(0, from.Value));
         if (transferred == 0)
             return;
-        var fromUpdated = ModePreset.SetTracker(rules.Room, Board, fromIndex, (long)from.Value - transferred);
+        var fromUpdated = ModePreset.SetTracker(rules.Room, Board, fromIndex, (long)from.Value - transferred, rules, BalanceLabel,
+            BalanceAudience, Stories.StoryVisibility.Intersect(BalanceSourceAudience, figure.Owner));
         var to = Board.Trackers[toIndex];
-        var toUpdated = ModePreset.SetTracker(rules.Room, Board, toIndex, (long)to.Value + transferred);
+        var toUpdated = ModePreset.SetTracker(rules.Room, Board, toIndex, (long)to.Value + transferred, rules, BalanceLabel,
+            BalanceAudience, Stories.StoryVisibility.Intersect(BalanceSourceAudience, figure.Owner));
         rules.Log("effect.result", $"{GroupDisplay.InSentence(rules.Room, Board, figure)}转移 {transferred} 胜利分，{SkirmishTrackers.Label(rules.Room, from)} {from.Value} → {fromUpdated.Value}，{SkirmishTrackers.Label(rules.Room, to)} {to.Value} → {toUpdated.Value}。",
             Stories.StoryVisibility.Intersect(Audience, figure.Owner),
             summary: BattleReport.Resource(SkirmishTrackers.Label(rules.Room, from), from.Value, fromUpdated.Value)

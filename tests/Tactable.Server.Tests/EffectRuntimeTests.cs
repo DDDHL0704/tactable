@@ -2017,11 +2017,21 @@ public sealed partial class EffectRuntimeTests
         await guard.Apply(new { type = "tracker.set", trackerId = "threat", value = 19 }, token);
         var pending = await guard.Apply(new { type = "tracker.adjust", trackerId = "threat", delta = 3 }, token);
         Assert.False(pending.StatusStarting);
+        Assert.DoesNotContain(pending.Log.Where(line => line.Seq == pending.Seq).SelectMany(line => line.Changes ?? []),
+            change => change.Kind == "balance");
         var full = await guard.Apply(Choose(pending, "activate"), token);
+        var received = Assert.Single(full.Log.Where(line => line.Seq == full.Seq).SelectMany(line => line.Changes ?? []),
+            change => change.Kind == "balance");
+        Assert.Equal(1d, received.Delta);
         Assert.Equal(20, full.Trackers.Single(tracker => tracker.Id == "threat").Value);
         var unchanged = await guard.Apply(new { type = "tracker.adjust", trackerId = "threat", delta = 3 }, token);
         Assert.Null(unchanged.Action.Choice);
         Assert.Equal(20, unchanged.Trackers.Single(tracker => tracker.Id == "threat").Value);
+        var capped = Assert.Single(unchanged.Log.Where(line => line.Seq == unchanged.Seq)
+            .SelectMany(line => line.Changes ?? []), change => change.Kind == "balance");
+        Assert.Equal(20d, capped.Before);
+        Assert.Equal(20d, capped.After);
+        Assert.Equal(0d, capped.Delta);
     }
 
     private static EffectDef ThreatReduction(string source) =>
@@ -7926,10 +7936,11 @@ public sealed partial class EffectRuntimeTests
     }
 
     [Theory]
-    [InlineData(2, "pay", true)]
-    [InlineData(2, "@skip", false)]
-    [InlineData(1, null, false)]
-    public async Task DefenderMayPayForBlockOnDeclaration(int balance, string? option, bool paid)
+    [InlineData(2, "pay", true, false)]
+    [InlineData(2, "pay", true, true)]
+    [InlineData(2, "@skip", false, false)]
+    [InlineData(1, null, false, false)]
+    public async Task DefenderMayPayForBlockOnDeclaration(int balance, string? option, bool paid, bool privateSource)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -7938,7 +7949,7 @@ public sealed partial class EffectRuntimeTests
         var room = await Create(http, token, [
             Effect("guard", "unit", Unit, RuleTiming.AttackDeclare,
                 """{"type":"modifyRoll","roll":"current","field":"block","delta":3}""") with
-                { Mode = "replacement", Cost = new("vp-p1", 2) }
+                { Mode = "replacement", Cost = new("vp-p1", 2), NameZh = "防护", Visibility = privateSource ? "owner" : null }
         ]);
         await using var red = new TableSession(app);
         await using var blue = new TableSession(app);
@@ -7963,7 +7974,21 @@ public sealed partial class EffectRuntimeTests
             Assert.Equal(new[] { "pay", "@skip" }, pending.Action.Choice!.Options!.Select(item => item.Id));
             view = await red.Apply(new { type = "choice.resolve", choiceId = pending.Action.Choice.Id, optionId = option,
                 seq = pending.Seq, requestId = "guard-decision" }, token);
+            static LogChange Payment(TableView table) => Assert.Single(
+                table.Log.Where(line => line.Seq == table.Seq).SelectMany(line => line.Changes ?? []),
+                change => change.Kind == "balance" && change.TrackerId == "vp-p1");
+            if (paid)
+                Assert.Equal("防护", Payment(view).SourceLabel);
             view = await blue.View(item => item.Seq == view.Seq, token);
+            if (paid)
+            {
+                var other = Payment(view);
+                Assert.Equal(2d, other.Before);
+                Assert.Equal(0d, other.After);
+                Assert.Equal(-2d, other.Delta);
+                Assert.True(other.Order > 0);
+                Assert.Equal(privateSource ? null : "防护", other.SourceLabel);
+            }
         }
 
         if (view.Action.Choice is { Kind: "surge" } choice)
@@ -13801,11 +13826,11 @@ public sealed partial class EffectRuntimeTests
         }, token);
         Assert.Contains("unbalanced", wounded.Figures.Single(figure => figure.Id == figureId).Conditions);
         await player.Apply(new { type = "undo" }, token);
-        await player.Apply(new { type = "undo" }, token);
-        var healthy = await player.Apply(new
+        var healthy = await player.Apply(new { type = "undo" }, token);
+        Assert.Equal("noChange", (await player.Do(new
         {
             type = "figure.adjust", figureId, conditionsAdd = new[] { "unbalanced" }
-        }, token);
+        }, token)).Code);
         Assert.DoesNotContain("unbalanced", healthy.Figures.Single(figure => figure.Id == figureId).Conditions);
     }
 

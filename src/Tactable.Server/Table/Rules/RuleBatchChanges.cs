@@ -12,6 +12,8 @@ internal sealed partial class RuleBatchContext
         : RegionMovement is { Steps.Length: > 0 } region && StoryVisibility.CanSeeFigure(Board, region.FigureId, null)
             ? region.Steps.Length : null;
 
+    internal string? CorrectionSummary { get; set; }
+
     internal int NextOrder() => ++batch.LastOrder;
 
     // 取走的变化可能晚几条明细才写入战报，保留实际发生时的序号。
@@ -57,12 +59,13 @@ internal sealed partial class RuleBatchContext
     internal void Note(LogChange change) => pendingChanges.Add(Stamp(change, null));
 
     internal void NoteFigure(FigureView before, FigureView after, string? audience = null,
-        string? source = null, string? conditionId = null)
+        string? source = null, string? conditionId = null, int? hpBefore = null, int? hpAfter = null)
     {
         var damage = after.Damage - before.Damage;
         if (damage != 0)
             Note(new(damage > 0 ? "damage" : "heal", before.Id, Amount: Math.Abs(damage),
-                ConditionId: damage > 0 ? conditionId : null, SourceFigureId: source, Audience: audience));
+                ConditionId: damage > 0 ? conditionId : null, SourceFigureId: source, Audience: audience)
+                { HpBefore = hpBefore, HpAfter = hpAfter });
         if (after.Strain != before.Strain)
             Note(new("strain", before.Id, Amount: after.Strain - before.Strain,
                 ConditionId: after.Strain > before.Strain ? conditionId : null, SourceFigureId: source, Audience: audience));
@@ -71,6 +74,8 @@ internal sealed partial class RuleBatchContext
         foreach (var id in before.Conditions.Except(after.Conditions))
             Note(new("condition.remove", before.Id, ConditionId: id, SourceFigureId: source, Audience: audience));
     }
+
+    internal LogChange[]? TakeBalances() => Take(item => item.Kind == "balance");
 
     internal LogChange[]? TakePlacements() => Take(item => item.Kind is "deploy" or "reinforce");
 
