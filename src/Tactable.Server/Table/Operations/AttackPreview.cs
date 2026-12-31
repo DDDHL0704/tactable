@@ -41,6 +41,8 @@ internal sealed class PreviewRun(string seat, long order)
 {
     internal string Seat => seat;
     internal long Order => order;
+    internal AttackPreview? Declared { get; set; }
+    internal List<PreviewAssumption> Assumed { get; } = [];
     internal AttackPreview? Result { get; set; }
 }
 
@@ -55,6 +57,8 @@ internal sealed partial class RoomService
             return (current, current.SeatOf(client.PlayerId) ?? throw Error("请先入座"), client.Push.ViewOrder);
         });
 
+        var run = new PreviewRun(seat, order);
+        AttackPreview preview;
         try
         {
             var board = CopyBoard(room.Board);
@@ -62,13 +66,19 @@ internal sealed partial class RoomService
             var pending = room.PendingBatch;
             var batch = pending?.Copy() ?? new RuleBatch("attack-preview");
             var rules = CreateRules(room, board, seat, pending is null ? room.Seq + 1 : room.Seq, batch, preview: true);
-            rules.PreviewAttack = new(seat, order);
-            return new BoardActions(room, board, seat, input, rules).Preview(rules, batch);
+            rules.PreviewAttack = run;
+            preview = new BoardActions(room, board, seat, input, rules).Preview(rules, batch);
+        }
+        catch (PreviewRequiresRoll) when (run.Declared is not null)
+        {
+            // 攻击已经合法声明。后续检定要真的掷骰才能继续，预览只给出已知信息。
+            preview = run.Declared;
         }
         catch (OperationError error)
         {
             return AttackPreview.Denied(order, error.Message);
         }
+        return run.Assumed.Count == 0 ? preview : preview with { Assumed = run.Assumed.ToArray() };
     }
 }
 
@@ -106,17 +116,12 @@ internal sealed partial class BoardActions
                 or AttackPowerChoice or AttackRedirectChoice or "attack.confirm"))
             throw new OperationError("请先完成当前选择");
 
-        var assumed = new List<PreviewAssumption>();
-        AttackPreview Finish(AttackPreview preview) =>
-            assumed.Count == 0 ? preview : preview with { Assumed = assumed.ToArray() };
-
-        AttackPreview? declared = null;
         for (var step = 0; step < 128; step++)
         {
             // 声明后的响应可能让攻击者或目标离场，先保留合法声明时的资料。
-            if (declared is null && board.Attack is { NeedsConfirmation: false, Position: { } selected }
+            if (run.Declared is null && board.Attack is { NeedsConfirmation: false, Position: { } selected }
                 && selected.Target == target && (cell is null || selected.Cell == cell))
-                declared = PreviewBase(run);
+                run.Declared = PreviewBase(run);
             if (run.Result is null)
                 context.Drain();
             if (board.Attack is { } attack && (attack.Position is { } position &&
@@ -140,7 +145,7 @@ internal sealed partial class BoardActions
                     if (index != chosen.Length)
                         throw new OperationError($"本次需要选 {chosen.Length} 颗攻击骰");
                 }
-                return Finish(result);
+                return result;
             }
             if (batch.Choice is not { } choice || board.Attack is not { } state || state.AttackerId != id)
                 break;
@@ -161,7 +166,7 @@ internal sealed partial class BoardActions
                     if (dice.ValueKind != JsonValueKind.Array || index >= dice.GetArrayLength())
                     {
                         var selection = CurrentAttackDefinition(RequireAttacker(id, true)).DiceChoice!;
-                        return Finish(PreviewBase(run)) with
+                        return PreviewBase(run) with
                         {
                             NeedsDiceChoice = new(selection.Count, choice.Options.Select(o => o.Id).ToArray(),
                                 selection.Limits, selection.MaxPerColor)
@@ -183,7 +188,7 @@ internal sealed partial class BoardActions
                         // 等待席能看见公开来源，但不一定能看见另一席的选项。
                         var view = choice.View(run.Seat);
                         if (view.Source is { } source)
-                            assumed.Add(new(source.Ability ?? source.Label, choice.Seat, view.Options?[0].Label));
+                            run.Assumed.Add(new(source.Ability ?? source.Label, choice.Seat, view.Options?[0].Label));
                     }
                     break;
             }
@@ -192,8 +197,8 @@ internal sealed partial class BoardActions
                     ? InvalidAttackDie(option) : "请先完成武器、目标、占格或骰子的选择");
             context.Resolve(option);
         }
-        if (declared is not null)
-            return Finish(declared);
+        if (run.Declared is not null)
+            return run.Declared;
         throw new OperationError("当前不能预览这次攻击");
     }
 
