@@ -17,19 +17,19 @@ internal sealed record WatchingInfo(
     public WatchingInfo ForSeat(RoomState room, string seat)
     {
         if (Kind == "briefing")
-            return BatchId is null && room.Board.Story is not null ? new("briefing") : new(null);
+            return BatchId is null && room.Board.Story is not null ? new("briefing") : new(Kind: null);
         if (BatchId is null)
-            return Kind == "story" ? new(null) : this;
+            return Kind == "story" ? new(Kind: null) : this;
 
         var batch = room.Log.Where(line => line.BatchId == BatchId && !line.Undone).ToArray();
         if (!batch.Any(line => StoryVisibility.Allows(line.Audience, seat)))
-            return new(null);
+            return new(Kind: null);
 
         // 同一批可能既有公开摘要也有私密明细。没有单项编号时，混合批次不报这一类进度。
         if (Kind == "story")
         {
             if (room.Board.Story is not { } story)
-                return new(null);
+                return new(Kind: null);
             var script = room.Package.Scenarios.Single(s => s.Id == room.ScenarioId).Script!;
             var steps = batch.Select(line => line.Seq).ToHashSet();
             var events = story.Events.Where(e => steps.Contains(e.Seq)).ToArray();
@@ -37,12 +37,12 @@ internal sealed record WatchingInfo(
                 script.Events.FirstOrDefault(item => item.Id == e.Id) is not { } definition
                 || !StoryVisibility.CanSeeEvent(definition, e.Actions, "p1")
                 || !StoryVisibility.CanSeeEvent(definition, e.Actions, "p2")))
-                return new(null);
+                return new(Kind: null);
         }
         else if (batch.Any(line => !StoryVisibility.Allows(line.Audience, seat)
             || line.Movement is { } move && !StoryVisibility.CanSeeFigure(room.Board, move.FigureId, seat)
             || line.RollId is { } id && !room.Board.Rolls.Any(r => r.Id == id && StoryVisibility.CanSeeRoll(room.Board, r, seat))))
-            return new(null);
+            return new(Kind: null);
         return this;
     }
 }
@@ -55,7 +55,7 @@ internal sealed partial class RoomService
     private sealed class WatchingSlot
     {
         public string? Sender;
-        public WatchingInfo Latest = new(null);
+        public WatchingInfo Latest = new(Kind: null);
         public readonly Queue<long> Sent = new();
         public bool Scheduled;
     }
@@ -87,7 +87,7 @@ internal sealed partial class RoomService
             || slot.Sender is null || connectionId is not null && slot.Sender != connectionId)
             return;
         slot.Sender = null;
-        slot.Latest = new(null);
+        slot.Latest = new(Kind: null);
         ForwardWatching(room, seat, slot);
     }
 
