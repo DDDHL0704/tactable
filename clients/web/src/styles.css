@@ -1037,6 +1037,12 @@ select {
 .seat-area.near .seat-strip:not(.campaign) .unit-title strong {
   font-size: 12px;
 }
+/* 1024 宽时整条只多出几像素，缝收一点就不用滑。 */
+@media (max-width: 1100px) {
+  .seat-strip:not(.campaign) {
+    gap: 12px;
+  }
+}
 /*
  * 战役：左边部署卡一排、牌堆在它下面，右边整块留给牌。四名英雄加盟友在 1440 宽时都看得见名字、血量和能不能选；
  * 部署卡一起收窄（最窄 144），剩下的宽度都给牌，职业牌按英雄叠起来，指着哪位英雄就展开他那一叠。
@@ -2246,6 +2252,11 @@ select {
     grid-area: 1 / 2;
     justify-self: end;
     max-width: 100%;
+  }
+  /* 对方有场上的牌时，牌堆和牌一起另起一行，挨着名字放不下。 */
+  .seat-area.far .seat-strip:not(.campaign) > .card-zone:has(.play) {
+    grid-area: 2 / 1 / auto / -1;
+    justify-self: start;
   }
   .seat-area:is(.near, .far) .seat-strip:not(.campaign) > .unit-cards {
     display: flex;
