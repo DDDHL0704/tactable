@@ -49,23 +49,25 @@ test("后果取战报里紧跟着这次检定的几条，不串到别的步子�
   const line = (seq, text, more = {}) => ({ seq, batchId: `b${seq}`, at: "2026-12-28T00:00:00Z", seat: "p2", text, undone: false, ...more });
   const passed = roll(t({ rolled: 3, total: 3, retained: 0, passed: true }));
   const log = [line(4, "巡逻兵 1 检定「力量」掷出 3 点，累计 3/3，成功"), line(4, "别的门开了"), line(5, "巡逻兵 1 检定「力量」掷出 3 点，累计 3/3，成功"), line(5, "打开闸门"), line(6, "结束激活")];
-  assert.deepEqual(c.checkResults(passed, { log }), { lines: ["打开闸门"], more: 0 });
+  assert.deepEqual(c.checkResults(passed, { log }), ["打开闸门"]);
   // 单枚的单位不带编号，名字后面也就没有空格。
-  assert.deepEqual(c.checkResults(passed, { log: [log[2], line(5, "突击兵与 闸门 互动"), line(5, "打开闸门")] }).lines, ["打开闸门"]);
+  assert.deepEqual(c.checkResults(passed, { log: [log[2], line(5, "突击兵与 闸门 互动"), line(5, "打开闸门")] }), ["打开闸门"]);
   // 重掷过的检定，结算比掷骰晚几步。
-  assert.deepEqual(c.checkResults(passed, { log: log.map((l) => (l.seq >= 5 ? { ...l, seq: l.seq + 2 } : l)) }).lines, ["打开闸门"]);
+  assert.deepEqual(c.checkResults(passed, { log: log.map((l) => (l.seq >= 5 ? { ...l, seq: l.seq + 2 } : l)) }), ["打开闸门"]);
   // 效果检定的措辞；同一步里后面那次检定不算进来。
   const forced = [line(5, "「力量」检定取得 0 点，所需 1 点。"), line(5, "重装兵 1 受到 2 点伤害"), line(5, "「力量」检定取得 1 点，所需 1 点。"), line(5, "突击兵 1 获得专注")];
   const one = (total, id) => roll(t({ required: 1, rolled: total, total, retained: 0, passed: total >= 1 }), { id });
-  assert.deepEqual(c.checkResults(one(0, "x"), { log: forced }).lines, ["重装兵 1 受到 2 点伤害"]);
-  assert.deepEqual(c.checkResults(one(1, "y"), { log: forced }).lines, ["突击兵 1 获得专注"]);
+  assert.deepEqual(c.checkResults(one(0, "x"), { log: forced }), ["重装兵 1 受到 2 点伤害"]);
+  assert.deepEqual(c.checkResults(one(1, "y"), { log: forced }), ["突击兵 1 获得专注"]);
   // 触发剧情的只写哪一段，后面的变化由剧情自己说。
-  assert.deepEqual(c.checkResults(passed, { log: [log[2], line(5, "打开北门"), line(5, "门的状态满足条件，触发剧情「北门开启」。"), line(5, "放置信标")] }).lines, ["打开北门", "触发剧情「北门开启」"]);
-  // 太多的只列四条；没结算完、战报里找不到的不写。
+  assert.deepEqual(c.checkResults(passed, { log: [log[2], line(5, "打开北门"), line(5, "门的状态满足条件，触发剧情「北门开启」。"), line(5, "放置信标")] }), ["打开北门", "触发剧情「北门开启」"]);
+  // 有谁倒下的提到最前面，别的照原来的先后。
+  assert.deepEqual(c.checkResults(passed, { log: [log[2], line(5, "打开北门"), line(5, "放置信标"), line(5, "重装兵 1 被击败")] }), ["重装兵 1 被击败", "打开北门", "放置信标"]);
+  // 没结算完、战报里找不到的不写。
   const many = [log[2], ...["甲", "乙", "丙", "丁", "戊", "己"].map((x) => line(5, `${x}门打开`))];
-  assert.deepEqual(c.checkResults(passed, { log: many }), { lines: ["甲门打开", "乙门打开", "丙门打开", "丁门打开"], more: 2 });
-  assert.deepEqual(c.checkResults({ ...passed, applied: false }, { log }).lines, []);
-  assert.deepEqual(c.checkResults(passed, { log: [] }).lines, []);
+  assert.deepEqual(c.checkResults(passed, { log: many }), many.slice(1).map((l) => l.text));
+  assert.deepEqual(c.checkResults({ ...passed, applied: false }, { log }), []);
+  assert.deepEqual(c.checkResults(passed, { log: [] }), []);
 });
 
 test("后果按骰卡编号对，同名同点数的两次检定各归各的", () => {
@@ -73,12 +75,12 @@ test("后果按骰卡编号对，同名同点数的两次检定各归各的", ()
   const done = (rollId) => line("巡逻兵 1 检定「力量」掷出 3 点，累计 3/3，成功", { kind: "check.result", rollId });
   const passed = (id) => roll(t({ rolled: 3, total: 3, retained: 0, passed: true }), { id });
   const log = [done("a"), line("打开闸门"), done("b"), line("门的状态满足条件，触发剧情「北门开启」。", { kind: "story.trigger" }), line("放置信标")];
-  assert.deepEqual(c.checkResults(passed("a"), { log }).lines, ["打开闸门"]);
-  assert.deepEqual(c.checkResults(passed("b"), { log }).lines, ["触发剧情「北门开启」"]);
+  assert.deepEqual(c.checkResults(passed("a"), { log }), ["打开闸门"]);
+  assert.deepEqual(c.checkResults(passed("b"), { log }), ["触发剧情「北门开启」"]);
   // 标着别的骰卡，点数一样也不认。
-  assert.deepEqual(c.checkResults(passed("c"), { log }).lines, []);
+  assert.deepEqual(c.checkResults(passed("c"), { log }), []);
   // 撤销过的不算。
-  assert.deepEqual(c.checkResults(passed("a"), { log: log.map((l) => ({ ...l, undone: true })) }).lines, []);
+  assert.deepEqual(c.checkResults(passed("a"), { log: log.map((l) => ({ ...l, undone: true })) }), []);
 });
 
 test("互动选项去掉属性后缀，柱子补齐空档", () => {

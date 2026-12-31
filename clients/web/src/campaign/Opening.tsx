@@ -36,7 +36,7 @@ function deckStep(key: "commander" | "agenda", ids: string[] | null | undefined,
                   {name(c)}
                   {d.startingCardIds?.includes(c) ? <span>起始</span> : <b>{cards.get(c)?.cost ?? "?"}</b>}
                 </h4>
-                <CardText card={cards.get(c)} />
+                <CardText words card={cards.get(c)} />
               </li>
             ))}
           </ul>

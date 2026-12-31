@@ -28,7 +28,7 @@ export type MapViewProps = {
   conditions: Map<string, ConditionDef>;
   groupsActivated: Set<string>;
   selectedId: string | null;
-  /** 正在行动的棋子现在就打得到的敌人：脚下描一圈断开的白圈，点了直接看攻击预估。 */
+  /** 正在行动的棋子现在就打得到的敌人、物件和门：描一圈断开的白边，点了直接看攻击预估。 */
   inRange?: string[];
   reach: MapCell[] | null;
   /**
@@ -271,7 +271,6 @@ export function routeOpen(
   });
 }
 
-/** 把 [lo, hi] 挪进 [min, max] 要挪的距离；本来就在里面或放不下时不挪。3D 桌面挪镜头也用它。 */
 /**
  * 按住 Alt 标点，或有选中棋子时按住 Shift 测距：这是在看，不能开门、转向，那两样会花行动或移动点（审计 TAU-026）。
  * 这时门和转向钮都当普通格子，交给 onCellClick 按按键处理。没选中棋子时按 Shift 测不了距，照常开门、转向。
@@ -286,10 +285,50 @@ const TAPPABLE = "[data-figure],[data-token],[data-door],[data-rotate],[data-slo
 /** W、A、S、D 各往哪边挪镜头（x 向右、y 向下为正）。按物理键位认，换了键盘布局也是左手那四个键。 */
 const WASD: Record<string, [number, number]> = { KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0] };
 
-/** 在输入框、聊天框里打字，或焦点在弹层里：这时的按键不是给地图的。 */
-function keysElsewhere(e: KeyboardEvent) {
-  const el = e.target instanceof Element ? e.target : null;
-  return Boolean(el?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="dialog"], .modal-backdrop, .story-veil, .peek'));
+const TYPING = 'input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, select, [contenteditable]:not([contenteditable="false"])';
+/** 盖满画面的：攻击确认、战斗和检定、剧情、各种弹窗。选开放组只占下半截，上面还看得见地图，不算。 */
+const COVERING = '[aria-modal="true"], .story-veil, .modal-backdrop:not(:has(> .open-groups))';
+
+/** 正在打字，或者地图整个被盖住了，按键才不给地图。焦点停在哪个按钮上都不要紧。 */
+const keysElsewhere = (at: EventTarget | null) => Boolean((at instanceof Element && at.closest(TYPING)) || document.querySelector(COVERING));
+
+/** 整张图都看得见时：画面正中那一点不出地图四周各缩进一成的框，挪到最角上也还剩三分之一多。 */
+const EDGE = 0.1;
+/** 画面从正中到边有 half 格时，最近的板块最多离正中多远：总有三格伸进画面，放得很大、装不下三格时伸到离正中三分之一处。 */
+const reach = (half: number) => half - Math.min((half * 2) / 3, 3);
+const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
+
+type Land = ReturnType<typeof mapBounds> & { cells: [number, number][] };
+const lands = new WeakMap<MapDef, Land>();
+/** 有板块的范围和每一格。同一份地图只扫一次，挪镜头时直接用。 */
+export function landOf(map: MapDef): Land {
+  let land = lands.get(map);
+  if (!land) {
+    const all = map.terrain.flatMap((row, y) => [...row].map((_, x): [number, number] => [x, y]));
+    const solid = all.filter(([x, y]) => !isVoid(map, x, y));
+    lands.set(map, (land = { ...mapBounds(map), cells: solid.length ? solid : all }));
+  }
+  return land;
+}
+
+/**
+ * 画面正中指着的那一点（格子坐标）要拉回去多少格，没挪过头就是 0。half 是画面从正中到左右、上下边各有几格。2D、3D 都按它收。
+ * 光看外框不够：地图缺角、中间有洞时，放大后外框里也有整屏没板块的地方，所以还要挨着某一格板块。
+ */
+export function strayed(x: number, y: number, land: Land, half: [number, number]): [number, number] {
+  const [ax, ay] = half.map(reach);
+  // 缩进的一成不超过上面那段，放大后边上的板块才挪得到眼前，两条规矩也不会互相拉扯。
+  const [mx, my] = [Math.min(land.w * EDGE, ax), Math.min(land.h * EDGE, ay)];
+  let best: [number, number] = [0, 0];
+  let least = Infinity;
+  for (const [cx, cy] of land.cells) {
+    const dx = clamp(clamp(x, cx - ax, cx + 1 + ax), land.x + mx, land.x + land.w - mx) - x;
+    const dy = clamp(clamp(y, cy - ay, cy + 1 + ay), land.y + my, land.y + land.h - my) - y;
+    const far = Math.hypot(dx, dy);
+    if (far < least) [best, least] = [[dx, dy], far];
+    if (!far) break;
+  }
+  return best;
 }
 
 /**
@@ -305,6 +344,8 @@ export function useWasdPan(step: (x: number, y: number, dt: number) => void) {
     let raf = 0;
     let last = 0;
     const tick = (now: number) => {
+      // 按着的时候点进了输入框，或者弹出盖满画面的东西：当作松开了。
+      if (keysElsewhere(document.activeElement)) held.clear();
       let x = 0;
       let y = 0;
       for (const k of held) {
@@ -321,7 +362,7 @@ export function useWasdPan(step: (x: number, y: number, dt: number) => void) {
     };
     const down = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return held.clear();
-      if (!(e.code in WASD) || keysElsewhere(e)) return;
+      if (!(e.code in WASD) || keysElsewhere(e.target)) return;
       held.add(e.code);
       if (!raf) raf = requestAnimationFrame(tick);
     };
@@ -339,6 +380,7 @@ export function useWasdPan(step: (x: number, y: number, dt: number) => void) {
   }, []);
 }
 
+/** 把 [lo, hi] 挪进 [min, max] 要挪的距离；本来就在里面或放不下时不挪。3D 桌面挪镜头也用它。 */
 export function nudge(lo: number, hi: number, min: number, max: number) {
   if (hi - lo > max - min) return 0;
   if (lo < min) return min - lo;
@@ -444,6 +486,17 @@ export function cornerBars({ x, y, w, h }: Bar, line: number): Bar[] {
   );
 }
 
+/** 打得到的门：两头各一个括号，长边中间断开，和棋子脚下断开的圈是一个意思。2D、3D 共用。 */
+export function doorBrackets({ x, y, w, h }: Bar, t: number): Bar[] {
+  const tall = h > w;
+  const leg = Math.max(w, h) * 0.34;
+  return [0, 1].flatMap((end) =>
+    tall
+      ? [{ x, y: end ? y + h - t : y, w, h: t }, ...[x, x + w - t].map((side) => ({ x: side, y: end ? y + h - leg : y, w: t, h: leg }))]
+      : [{ x: end ? x + w - t : x, y, w: t, h }, ...[y, y + h - t].map((side) => ({ x: end ? x + w - leg : x, y: side, w: leg, h: t }))],
+  );
+}
+
 /** 没量到状态条时按一行估的高度（Table 的 .status-hud）。 */
 const HUD_SPACE = 56;
 
@@ -523,8 +576,13 @@ export function MapView(props: MapViewProps) {
   };
   useEffect(() => () => cancelAnimationFrame(gliding.current), []);
   // 玩家拖动、缩放：之后不再自动适配，并把视角记下来（只在这里写，免得初次渲染的默认视角盖掉存的）。
-  const moveView = (v: { k: number; tx: number; ty: number }) => {
+  const moveView = ({ k, tx, ty }: { k: number; tx: number; ty: number }) => {
     userMoved.current = true;
+    const { width, height } = boxRef.current!.getBoundingClientRect();
+    const midY = (hudSpaceRef.current + height - insets.current.bottomInset) / 2;
+    const half: [number, number] = [width / 2 / k / CELL, (height - insets.current.bottomInset - midY) / k / CELL];
+    const [dx, dy] = strayed((width / 2 - tx) / k / CELL, (midY - ty) / k / CELL, landOf(mapRef.current), half);
+    const v = { k, tx: tx - dx * CELL * k, ty: ty - dy * CELL * k };
     putView(v);
     if (saveRef.current) sessionStorage.setItem(saveRef.current, JSON.stringify(v));
   };
@@ -536,6 +594,8 @@ export function MapView(props: MapViewProps) {
   });
 
   const bounds = useMemo(() => mapBounds(map), [map]);
+  const mapRef = useRef(map);
+  mapRef.current = map;
   const boundsRef = useRef(bounds);
   boundsRef.current = bounds;
   // 换地图、露出新板块或容器尺寸变化时把整张图放进视口（底部多留一点给板块厚度）。存过视角的（刷新前拖动、缩放过）照存的来。
@@ -918,6 +978,7 @@ export function MapView(props: MapViewProps) {
       def={t.defId ? props.tokenDefs.get(t.defId) : undefined}
       faded={dragging === t.id}
       moving={props.movingTokenId === t.id}
+      inRange={props.inRange?.includes(t.id)}
       place={tokenPlace.get(t.id)}
     />
   );
@@ -1006,7 +1067,11 @@ export function MapView(props: MapViewProps) {
             })}
           </g>
           {props.regions && <Regions regions={props.regions} names />}
-          {props.doors && <DoorBadges doors={props.doors} zoom={view.k} fine={props.fine && ((d) => (props.marks?.some((m) => m.target && m.edges?.some((e) => d.edgeIds.includes(e))) ? "hot" : "cool"))} />}
+          {props.doors && <DoorBadges doors={props.doors} zoom={view.k} fine={props.fine && ((d) => (props.inRange?.includes(d.id) || props.marks?.some((m) => m.target && m.edges?.some((e) => d.edgeIds.includes(e))) ? "hot" : "cool"))} />}
+          {props.doors?.filter((d) => props.inRange?.includes(d.id)).map((d) => {
+            const box = doorFrame(d.edgeIds);
+            return box && <path key={d.id} className="range-door" d={doorBrackets(box, 0.08).map((b) => `M${b.x * CELL} ${b.y * CELL}h${b.w * CELL}v${b.h * CELL}h${-b.w * CELL}z`).join("")} />;
+          })}
           {/* 放门的位置压在棋子上面画：站在门边的棋子不挡点。 */}
           {props.doorPick && <DoorPick pick={props.doorPick} />}
           {props.moments?.lights?.map((l) => <LightMark key={l.key} light={l} />)}
@@ -1933,7 +1998,7 @@ function HpBar(p: { figure: Figure; health: number; fine?: Fine | false; place?:
   );
 }
 
-function TokenMark(p: { token: Token; def: TokenDef | undefined; faded: boolean; moving: boolean; place?: { dx: number; dy: number; s: number; held?: string } }) {
+function TokenMark(p: { token: Token; def: TokenDef | undefined; faded: boolean; moving: boolean; /** 现在打得到，和敌人一样描一圈。 */ inRange?: boolean; place?: { dx: number; dy: number; s: number; held?: string } }) {
   const { token, def, faded, place } = p;
   const cx = (token.x + 0.5) * CELL;
   const cy = (token.y + 0.5) * CELL;
@@ -1961,6 +2026,7 @@ function TokenMark(p: { token: Token; def: TokenDef | undefined; faded: boolean;
       {place?.held && <polygon className="token-held" points={hexOf(r + 7)} />}
       <polygon className="token-base" points={hex} />
       {p.moving && <polygon className="token-ring" points={hexOf(r + 5)} />}
+      {p.inRange && <circle className="range-ring" cx={cx} cy={cy} r={r + 7} pathLength={4} />}
       {look.image ? (
         <image href={assetUrl(look.image)} x={cx - 11} y={cy - 11} width={22} height={22} clipPath="url(#clip-disc)" />
       ) : icon ? (

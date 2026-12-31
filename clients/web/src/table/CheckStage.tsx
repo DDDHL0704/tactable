@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Roll } from "../api/types";
 import { playCue } from "../ui/sound";
 import { Side } from "./AttackConfirm";
@@ -8,7 +9,7 @@ import { diceUse } from "./choiceDice";
 import { CHECK_STEPS, checkConclusion, checkResults, checkTerms, keptText } from "./checkPlan";
 import { attributeName } from "./labels";
 import { asking, RerollRow, rerollKeys, StageDice, StageShell, usePickedDie, useStage } from "./StageShell";
-import { Pips, StageRow, Sum } from "./stageParts";
+import { MoreKey, Pips, StageRow, Sum } from "./stageParts";
 import { SurgeIcon } from "./UnitStats";
 
 /** 检定过程：骰子落定后，成功数怎么来的、够不够、带来什么，一行行出来。和攻击用同一个外壳。 */
@@ -70,8 +71,7 @@ export function CheckStage({ look, battle, choice, panel, sending, onResolve, na
         say={
           !done ? null : settled ? (
             <div className="bt-after">
-              {results.lines.map((l, i) => <p key={i}>{l}</p>)}
-              {results.more > 0 && <small>战报里还有 {results.more} 条</small>}
+              <Results lines={results} />
             </div>
           ) : asked ? (
             <p>
@@ -127,11 +127,8 @@ export function CheckStage({ look, battle, choice, panel, sending, onResolve, na
             {settled && (
               <>
                 {kept && <p>{kept}</p>}
-                {results.lines.map((l, i) => (
-                  <p key={i}>{l}</p>
-                ))}
-                {results.more > 0 && <p className="duel-with">战报里还有 {results.more} 条</p>}
-                {!kept && !results.lines.length && <p>{t.passed ? "通过" : "没有成功可以留到下次"}</p>}
+                <Results lines={results} />
+                {!kept && !results.length && <p>{t.passed ? "通过" : "没有成功可以留到下次"}</p>}
               </>
             )}
           </StageRow>
@@ -139,5 +136,22 @@ export function CheckStage({ look, battle, choice, panel, sending, onResolve, na
       </div>
       {done && ask.mine && !ask.reroll.size && !paying && <div className="duel-ask">{panel}</div>}
     </StageShell>
+  );
+}
+
+/** 只多一句时直接写出来，省得为它点一下。 */
+const MOST = 4;
+
+/** 检定带来的几句，多了先折起来。 */
+function Results({ lines }: { lines: string[] }) {
+  const [open, setOpen] = useState(false);
+  const more = lines.length > MOST + 1 ? lines.length - MOST : 0;
+  return (
+    <>
+      {lines.slice(0, more && !open ? MOST : undefined).map((l, i) => (
+        <p key={i}>{l}</p>
+      ))}
+      {more > 0 && <MoreKey more={more} open={open} onToggle={setOpen} />}
+    </>
   );
 }

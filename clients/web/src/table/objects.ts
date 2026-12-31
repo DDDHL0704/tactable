@@ -187,3 +187,19 @@ export function targetName(r: Roll, view: TableView, units: Map<string, UnitDef>
   const door = (view.doors ?? view.story?.doors)?.find((d) => d.id === target.id);
   return door?.nameZh?.trim() || door?.name?.trim() || r.targetLabel || "门";
 }
+
+/**
+ * 两格算不算相邻，和服务器一样看：中间隔着墙、关着的门或阻挡边就不算，斜着的要绕得过拐角（bothRoutes 时两边都要通）。
+ * 只是不可通行的边和格挡走路，不挡相邻。
+ */
+export function nextTo(map: MapDef, a: { x: number; y: number }, b: { x: number; y: number }, bothRoutes: boolean): boolean {
+  if (Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) !== 1) return false;
+  const solid = (c: { x: number; y: number }) => "#_".includes(map.terrain[c.y]?.[c.x] ?? "_");
+  const open = (from: typeof a, to: typeof a) => {
+    const id = from.x === to.x ? `h:${to.x},${Math.max(from.y, to.y)}` : `v:${Math.max(from.x, to.x)},${to.y}`;
+    return !solid(to) && !map.edges.some((e) => e.id === id && e.kind !== "impassable" && !(e.kind === "door" && e.open));
+  };
+  if (a.x === b.x || a.y === b.y) return open(a, b);
+  const sides = [{ x: b.x, y: a.y }, { x: a.x, y: b.y }].map((via) => open(a, via) && open(via, b));
+  return bothRoutes ? sides.every(Boolean) : sides.some(Boolean);
+}

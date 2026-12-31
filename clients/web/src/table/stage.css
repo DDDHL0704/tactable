@@ -1001,7 +1001,13 @@ button.duel-die.empty {
   line-height: 1.35;
   color: var(--text);
 }
-.foe-beat button {
+/* 展开以后把整段写完，太长才滚。 */
+.foe-beat p.open {
+  max-height: 40dvh;
+  overflow: auto;
+  pointer-events: auto;
+}
+.foe-beat > button {
   flex: none;
   align-self: stretch;
   margin: 3px 0 0;
@@ -1014,7 +1020,7 @@ button.duel-die.empty {
   font-size: 13px;
   pointer-events: auto;
 }
-.foe-beat button:hover {
+.foe-beat > button:hover {
   background: var(--panel-3);
 }
 @media (max-width: 600px) {
@@ -1037,7 +1043,7 @@ button.duel-die.empty {
   .foe-beat p b {
     font-size: 15px;
   }
-  .foe-beat button {
+  .foe-beat > button {
     min-width: 84px;
     padding: 0 12px;
   }

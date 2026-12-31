@@ -178,6 +178,7 @@ internal sealed partial class RoomService
                     ActionEngine.Drain(rules, () => batch.Choice is not null, type);
                     FilterDeploymentChoices(room, board, batch);
                     EffectRuntime.Expire(room, board);
+                    OfferCounterattack(room, board, batch, room.Seq + 1);
                     pending = batch.Choice is null ? null : batch;
                     if (pending is null)
                         SkirmishScoring.Update(rules, previous);
@@ -330,7 +331,9 @@ internal sealed partial class RoomService
         if (requestId is null)
             return new(false, "提交待选须提供 requestId");
         var optionId = input.OptionalText("optionId");
-        if (!choice.Options.Any(option => option.Id == optionId))
+        var combined = input.OptionalBool("combined") == true;
+        var options = combined ? choice.Combined?.Options : choice.Options;
+        if (options is null || !options.Any(option => option.Id == optionId))
         {
             var reason = choice.Kind == BoardActions.AttackDiceChoiceKind
                 ? new BoardActions(room, room.Board, seat, input).InvalidAttackDie(optionId)
@@ -351,10 +354,19 @@ internal sealed partial class RoomService
         var rules = CreateRules(room, board, seat, seq, batch);
         if (choice.OpenGroups is { } menu)
             rules.Story!.SelectOpeningGroups(menu, input.TextArray("unitDefIds") ?? []);
-        rules.Resolve(optionId!, input.OptionalText("targetId"));
+        var targetId = input.OptionalText("targetId");
+        if (combined)
+        {
+            if (targetId is not null)
+                throw new OperationError("合并选择不能另传目标");
+            rules.ResolveCombined(optionId!);
+        }
+        else
+            rules.Resolve(optionId!, targetId);
         ActionEngine.Drain(rules, () => batch.Choice is not null, "choice.resolve");
         FilterDeploymentChoices(room, board, batch);
         EffectRuntime.Expire(room, board);
+        OfferCounterattack(room, board, batch, seq);
         if (batch.Choice is null && room.BatchStart(batch.Id) is { } start)
             SkirmishScoring.Update(rules, start);
         var storyActions = RuleLogs(rules);

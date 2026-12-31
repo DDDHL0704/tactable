@@ -15,7 +15,8 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { aimCells, assumedText, attackIds, canPickDie, combatant, damageBars, defenseIds, diceRule, extras, hitOdds, hitText, keptPicks, leftAfter, mean, nearestCell, percent, printedDice, reachText, removedDice, spelled, surgeHurts, uncounted, unquoted } = await vite.ssrLoadModule("/src/table/attackPlan.ts");
+const { nextTo } = await vite.ssrLoadModule("/src/table/objects.ts");
+const { aimCells, assumedText, attackIds, blockParts, canPickDie, combatant, damageBars, defenseIds, diceRule, extras, hitOdds, hitText, keptPicks, leftAfter, mean, nearestCell, percent, printedDice, reachText, removedDice, spelled, surgeHurts, uncounted, unquoted } = await vite.ssrLoadModule("/src/table/attackPlan.ts");
 const { attackPackage, attackPreview, attackView } = await vite.ssrLoadModule("/src/table/attackFixture.ts");
 const { Extras } = await vite.ssrLoadModule("/src/table/stageParts.tsx");
 
@@ -250,4 +251,48 @@ test("键上面那一句：隔多远、够不够得着，大防御不算在“�
   assert.equal(reachText({ weapon: { type: "ranged" }, distance: 4, requiredAccuracy: 6, odds: odds(0.5) }), "相距 4 格，要掷出距离 6，不一定够得着");
   assert.equal(reachText({ weapon: { type: "melee" }, distance: 1, requiredAccuracy: null, odds: odds(1) }), "近战");
   assert.equal(reachText({ weapon: { type: "ranged" }, distance: 4, requiredAccuracy: 4, odds: null }), "相距 4 格");
+});
+
+test("物件的固定格挡拆成自带的和挨着的守卫给的，对不上就照服务器的写", () => {
+  const view = attackView("p2");
+  const guard = view.figures.find((f) => f.owner === "p1" && f.x !== null && f.w === 1 && f.h === 1);
+  const spot = { x: guard.x + 1, y: guard.y + 1 };
+  const box = { id: "box", defId: "terminal", ...spot, faceUp: true };
+  const rule = (defense) => ({ ...attackPackage, scenarios: [{ id: view.scenarioId, name: "x", mapId: "x", tokens: [{ defId: "terminal", ...spot, attackable: { health: 4, defense } }] }] });
+  // 只留这一枚守卫，免得样例里别的棋子也挨着。
+  const plain = { ...view.map, terrain: view.map.terrain.map((row) => ".".repeat(row.length)), edges: [] };
+  const seen = { ...view, map: plain, tokens: [box], figures: [guard] };
+  const at = (defense, amount, figures = [guard]) => blockParts([{ field: "block", amount, source: "目标防御" }, { field: "damage", amount: 1 }], { kind: "token", id: "box" }, { ...look({ ...seen, figures }), pkg: rule(defense) });
+  const both = { block: 1, adjacentBlock: { seat: "p1", block: 1 } };
+  const [own, near] = at(both, 2);
+  assert.deepEqual(own, { amount: 1, text: "自带", figures: [] });
+  assert.equal(near.amount, 1);
+  assert.deepEqual(near.figures, [guard.id]);
+  assert.match(near.text, / 挨着$/);
+  // 别的加成碰巧也是 2 点，不当成目标自己的。
+  assert.deepEqual(blockParts([{ field: "block", amount: 2, source: "掩护" }], { kind: "token", id: "box" }, { ...look(seen), pkg: rule(both) }), [{ amount: 2, text: "掩护", figures: [] }]);
+  // 另一枚隔着阻挡边，不算挨着：只点亮真正给了格挡的那一枚。
+  const other = { ...guard, id: "other", x: spot.x, y: spot.y - 1 };
+  const walled = { ...seen, map: { ...plain, edges: [{ id: `h:${spot.x},${spot.y}`, kind: "blocking" }] }, figures: [guard, other] };
+  assert.deepEqual(blockParts([{ field: "block", amount: 2, source: "目标防御" }], { kind: "token", id: "box" }, { ...look(walled), pkg: rule(both) })[1].figures, [guard.id]);
+  // 守卫走开了，只剩自带的。
+  assert.deepEqual(at(both, 1, [{ ...guard, x: guard.x - 3 }]), [own]);
+  // 同一格的守卫，规则写明才算；和服务器的数对不上就不拆。
+  assert.deepEqual(at(both, 2, [{ ...guard, ...spot }]), [{ amount: 2, text: "目标防御", figures: [] }]);
+  assert.equal(at({ block: 1, adjacentBlock: { seat: "p1", block: 1, includeSameSpace: true } }, 2, [{ ...guard, ...spot }]).length, 2);
+  assert.deepEqual(extras("defense", { ...attackPreview, removedAttackDice: [], removedDefenseDice: [], attackDice: [], defenseDice: [], modifiers: [{ field: "block", amount: 2, source: "目标防御" }] }, [own]).map((x) => x.text), ["+1 格挡，自带"]);
+});
+
+test("挨不挨着和服务器一样看：墙、关着的门、阻挡边隔开，开着的门和不可通行的边不隔", () => {
+  const map = (edges = [], terrain = ["...", "..."]) => ({ width: 3, height: 2, terrain, edges });
+  const [a, right, down] = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }];
+  assert.equal(nextTo(map(), a, right, false), true);
+  assert.equal(nextTo(map(), a, { x: 2, y: 0 }, false), false);
+  for (const kind of ["wall", "blocking", "door"]) assert.equal(nextTo(map([{ id: "v:1,0", kind }]), a, right, false), false);
+  assert.equal(nextTo(map([{ id: "v:1,0", kind: "door", open: true }]), a, right, false), true);
+  assert.equal(nextTo(map([{ id: "v:1,0", kind: "impassable" }]), a, right, false), true);
+  // 斜着：一边堵了还能从另一边绕，要求两边都通时就不算。
+  assert.equal(nextTo(map([{ id: "v:1,0", kind: "wall" }]), a, down, false), true);
+  assert.equal(nextTo(map([{ id: "v:1,0", kind: "wall" }]), a, down, true), false);
+  assert.equal(nextTo(map([], [".#.", "#.."]), a, down, false), false);
 });

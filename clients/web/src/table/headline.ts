@@ -28,8 +28,10 @@ export type Doing = {
   /** 还没花行动，淡淡标出来的是花了以后能走到的。 */
   peek: boolean;
   /** 有打得到的目标，脚下描了圈。 */
-  hit: boolean;
+  hit: string | null;
   actionsLeft: number;
+  /** 对方还在看哪一段演出，等着的时候写出来。 */
+  watching?: string | null;
 };
 
 const actLine = (d: Doing) => {
@@ -37,15 +39,15 @@ const actLine = (d: Doing) => {
   // 差的就是这一步，压过“接着走”：停在入口上看不出还没算撤离。
   if (d.step) return d.step;
   // 人已经到了，别再叫他“点要去的格子”，走开就白站了。只说补了能做什么，不催：也可能是在等队友。
-  if (d.short) return d.hit ? `点敌人开火，或补 ${d.short} 点移动按“互动”` : `补 ${d.short} 点移动，就能按“互动”`;
-  if (d.walk) return d.hit ? "点发光的格子移动，或点敌人开火" : "点发光的格子移动";
-  if (d.peek) return d.hit ? "点敌人开火，或先点移动" : "先点移动，再点要去的格子";
-  if (d.hit) return "点敌人开火";
+  if (d.short) return d.hit ? `点${d.hit}开火，或补 ${d.short} 点移动按“互动”` : `补 ${d.short} 点移动，就能按“互动”`;
+  if (d.walk) return d.hit ? `点发光的格子移动，或点${d.hit}开火` : "点发光的格子移动";
+  if (d.peek) return d.hit ? `点${d.hit}开火，或先点移动` : "先点移动，再点要去的格子";
+  if (d.hit) return `点${d.hit}开火`;
   return d.actionsLeft > 0 ? undefined : "行动用完了";
 };
 
-/** 对方那边：谁在动，还能动几下，心里有数什么时候轮到自己。 */
-const theirs = (d: Doing) => (d.figure ? `${d.figure} 正在行动${d.actionsLeft > 0 ? `，还剩 ${d.actionsLeft} 个行动` : ""}` : undefined);
+/** 对方那边：还在看哪一段；看完了就写谁在动，还能动几下，心里有数什么时候轮到自己。 */
+const theirs = (d: Doing) => d.watching ?? (d.figure ? `${d.figure} 正在行动${d.actionsLeft > 0 ? `，还剩 ${d.actionsLeft} 个行动` : ""}` : undefined);
 
 /** 座位还没坐满、自己又没坐下时由底座给座位按钮，这里只写一句。 */
 export function headlineOf(view: TableView, name: (s: Seat) => string, doing: Doing): Headline {
@@ -74,7 +76,7 @@ export function headlineOf(view: TableView, name: (s: Seat) => string, doing: Do
     return { seat: lead.who, mine: false, who: lead.text, act: theirs(doing) };
   }
   if (lead?.start && lead.mine) return { seat: lead.who, mine: true, who: "轮到你", act: doing.prompt ?? (you === "p1" ? "选一组开始行动" : "选一名英雄开始行动") };
-  if (lead) return { seat: lead.who, mine: lead.mine, who: lead.text, act: lead.mine ? (doing.prompt ?? undefined) : undefined };
+  if (lead) return { seat: lead.who, mine: lead.mine, who: lead.text, act: (lead.mine ? doing.prompt : doing.watching) ?? undefined };
   // 还没人上图时没有轮次可说；上了图又谁都不能激活，就是这一轮走完了。
   return view.figures.some((f) => f.x !== null && !f.defeated) ? { seat: you, mine: you === "p1", who: "本轮都激活完了" } : { seat: null, mine: false, who: "准备开局" };
 }

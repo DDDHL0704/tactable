@@ -1117,7 +1117,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `skirmish.setupComplete` | 无 | 遭遇战首轮首次激活前由先手方确认双方完成开场布置。操作项由 `action.available` 提供。 |
 | `round.statusDone` | `askConfirmation?: boolean` | 战役由 p1 完成部署和增援，处理轮末剧本条件。传 `askConfirmation: true` 时先生成 `status.confirmFinish` 待选。遭遇战由本轮先手方确认进入下一轮 |
 | `effect.activate` | `effectId, targetId?, requestId?, seq?` | `effectId` 取行动选项的 `id`。仅当前方可使用。可选部署期间，指挥官方可使用已列出的同伴部署效果。有 `targetIds` 时在本地选一枚棋子，随发动提交 `targetId`。服务端按当前棋盘验目标，再付费、执行，合为一步。不传时沿用先付费再选。 |
-| `choice.resolve` | `choiceId, optionId, requestId, seq, targetId?` | 完成当前待选。只能由待选绑定的座位提交。仅 `action.inserted` 中带 `targetIds` 的能力选项可附带 `targetId`。成功后继续同一批次的剩余队列 |
+| `choice.resolve` | `choiceId, optionId, requestId, seq, targetId?, combined?` | 完成当前待选。只能由待选绑定的座位提交。仅 `action.inserted` 中带 `targetIds` 的能力选项可附带 `targetId`。成功后继续同一批次的剩余队列 |
 | `undo` | `undoTargetId?` | 任一席可发起。传 `undoPoints` 中的任一编号，省略时只撤最后一步。编号失效返回 `staleUndoTarget`。两席都有人时返回 `undoStatus: "requested"`，只发请求。对席空缺或本席独自准备保密阵容时直接撤，返回 `"undone"` |
 | `undo.answer` | `undoRequestId, accept: boolean` | 只有另一席可答。一次同意撤销目标和之后的所有步骤，返回 `undoStatus: "undone"`。拒绝返回 `"declined"` |
 | `undo.cancel` | `undoRequestId` | 只有发起席可收回，返回 `undoStatus: "cancelled"` |
@@ -1151,6 +1151,12 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 待选、剩余队列和去重记录随房间保存。重连或重启后仍使用同一个待选 ID 和选项。暂停期间接受 `choice.resolve`、`undo`、`undo.answer` 和 `undo.cancel`，其他写操作返回 `choicePending`。一般撤销恢复批次开始前的桌面并清除待选。指挥官方逐枚部署时恢复到上一次选格前。没有待选的旧房间照常运行，旧客户端可继续直接调用 `round.statusDone`。
 
 `choice.resolve` 提交 `action.choice.id`、选项 ID、当前视图的 `seq` 和新请求的 `requestId`。网络重试沿用原 ID 和参数。对手继续操作后也用原请求取回结果，不能按本席日志有无新增序号判断待选是否生效。续跑和原操作共用 `seq`、`batchId` 和撤销快照，同一个 `seq` 可以收到多份桌面更新。下一次待选有新的待选 ID。状态确认样板的 `finish` 完成本轮部署，`continue` 返回部署窗口。
+
+只有回答席可能收到 `action.choice.combined?: {kind,prompt,options,figureId?,attack?}`。它与原问共用 `choiceId`，提供另一种答法。原 `kind,prompt,options,optionCount` 以及等待席能看见的信息不变。新页面在提交前可返回重选。确认后发一次 `choice.resolve`，带 `combined:true` 和新选项的 `optionId`，不另传 `targetId`。没有合并问时不能这样提交。缺省或 `false` 仍按原列表逐问。旧存档停在选人、选格、确认攻击时直接答原问，不再付费。不另起撤销点。
+
+- `giveMovement` 的 `figureId` 是给点者。问句写横置代价和点数。选项给人名和 `target` 或“跳过”，只剩自己也要决定用不用。无人能收点不问。选中他人后照旧单独选落点。
+- `moveNow` 的 `figureId` 是移动者。问句写横置和疲劳，选项带 `cell,moveCost`，也可“付费不走”或“跳过”。前者照付，后者不付。沿路打断及中断后的新选择仍按原移动流程处理。
+- `counterattack` 的 `attack` 给完整攻击信息，先用它调用 `QueryAttackPreview`。选攻击即确认，跳过仍可用。`attackTarget` 的 `attack` 给攻击者和武器。目标列表仍展示原 `options` 全集，只有编号在 `combined.options` 里的目标能合并。补所选项的 `target,cell` 查预览，最后一问保留“重选”，确认后才提交选中的目标。需要另选武器、占格或测距方式时仍按原待选答完。两种都不代答后续响应、选骰或重掷。
 
 供应附牌沿用 `action.choice.kind: "effect"`，在所属小组旁显示。牌带 `supplyAttachment: true` 时，`card.draw`、`card.move`、`card.removeInstance` 不接受该实例。归还时该实例从场上区移除。
 
@@ -1232,6 +1238,10 @@ type AttackSteps = {
 攻击中的能力选项可带三项提示，只发给回答席。可跳过的直接选择只给实际选项附加提示。掷骰后、花电前的 `maxDamage` 只在能确定当前骰面花电的最高净伤害时提供。不计后续重掷或尚未选择的其他能力。缺省时不显示“花完电最多”或“花完电也打不出伤害”，不能拿 `estimate.netDamage` 代替。攻击方选择附加爆炸或顺劈时，`blastTargets` 列出当前可能波及的可见目标，`cleaveTargets` 列出当前可选的可见目标。空数组表示当前没有目标，省略表示未给提示。最终范围按实际结算。
 
 只有回答席收到选项和 `purpose`。通用待选可用它区分重掷、改骰和防御骰处理。指向格子的选项给本席可见的 `cell`。互动选项指向在地标记时另带 `tokenId`，被携带的标记和棋子目标不带这个字段。选已掷出的骰时，`dieIndex` 从 0 起，对应关联骰卡的 dice，横置牌改面也带这个序号。挑骰种或骰面时 `dieId` 指骰种。掷前移骰、选换出或换入的骰子时，能确定单一骰种的只给 `dieId`，不给 `dieIndex`。选面时数字 id 为从 0 起的面号。付款、放弃、跳过、结束不带骰子字段。电能力给出实际 `surgeCost`，免费也给 0，结束项省略。仍按原选项 id 作答。旧待选可缺这些字段。
+
+攻击掷骰时，同一席免费选攻防骰池再必选一颗，且选池没有其他作用时，合成一问“免费重掷哪一颗？”。复用 `kind: "effect"`、`purpose: "reroll"`、`rollId` 和 `options[].dieIndex`。按关联骰卡 `dice[dieIndex]` 读攻防、骰种和骰面，同色同面也按序号分开。原骰直接重掷只给序号，换骰或指定面继续用原来的 `dieId`、`face` 区分做法。跳过没有序号。只有回答席拿到选项，另一席看不到数量。
+
+仍用 `choice.resolve` 提交所选的 `optionId`，不上传骰面或池名。旧待选缺字段按原选项显示和作答。已经选了池的只在原池续选。付费、跨席、重掷整池或选池另有作用的仍分开问。
 
 以下信息只给回答席。字段缺省时仍可显示原文。
 
