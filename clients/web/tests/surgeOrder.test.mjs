@@ -1,27 +1,53 @@
-// 花电一次排好一组：哪些能排、余电够不够、重问时怎么还原。写法同 counters.test.mjs。
+// 花电一次排好一组：再加哪项会怎样、没问到时怎么办、重问时怎么还原。写法同 counters.test.mjs。
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
-let vite, s;
+let vite, s, b;
 before(async () => {
   vite = await createServer({ configFile: false, appType: "custom", server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true } });
   s = await vite.ssrLoadModule("/src/table/surgeOrder.tsx");
+  b = await vite.ssrLoadModule("/src/table/battle.ts");
 });
 after(() => vite.close());
 
 const buy = (id, surgeCost, surgeUsesLeft = 1, surgeLabel = `效果 ${id}`) => ({ id, label: `花 ${surgeCost} 点：${surgeLabel}`, surgeCost, surgeUsesLeft, surgeLabel });
 const END = { id: "finish", label: "跳过" };
 
-test("能再加哪项：看余电，也看这一项还能买几次；免费的不占电", () => {
-  const list = [buy("0", 1), buy("1", 2), buy("2", 1, 2), buy("3", 0), END];
-  const why = (left, ids) => list.slice(0, 4).map((o) => s.surgeBlock(list, left, ids, o));
-  assert.deepEqual(why(2, []), [null, null, null, null]);
-  assert.deepEqual(why(2, ["0"]), ["已经排上", "电不够", null, null]);
-  assert.deepEqual(why(3, ["2", "2"]), [null, "电不够", "次数用完了", null]);
-  assert.deepEqual(why(1, ["0", "3"]), ["已经排上", "电不够", "电不够", "已经排上"]);
+test("再加一项会怎样照服务器说的：能加的给总结果，不能加的给原因", () => {
+  const e = (netDamage) => ({ hit: true, netDamage });
+  const answer = {
+    viewOrder: 5, ok: true, estimate: e(3), possible: false,
+    options: [
+      { id: "0", canSelect: false, reason: "本次攻击已使用这项能力", estimate: null, possible: false },
+      { id: "1", canSelect: true, reason: null, estimate: e(5), possible: false },
+    ],
+  };
+  assert.deepEqual(s.nextOf(answer, "0", true), { off: true, why: "本次攻击已使用这项能力", estimate: null });
+  assert.deepEqual(s.nextOf(answer, "1", true), { off: false, why: null, estimate: e(5) });
+  // 上一份回话说能加，这会儿已经排上了：先按下不让点，旧数字等新的来换。
+  assert.deepEqual(s.nextOf(answer, "1", false), { off: true, why: null, estimate: e(5) });
+  // 没问到、待选过期：不写数，买得起的照样能点。
+  for (const none of [null, { ...answer, ok: false, estimate: null, options: null }]) assert.deepEqual(s.nextOf(none, "1", true), { off: false, why: null, estimate: null });
+});
+
+test("键上写打出去会怎样：打得中写总伤害，够不到写还差几点距离", () => {
+  const r = { dice: [], steps: { accuracy: { need: 5 } } };
+  assert.equal(b.foretold(r, { hit: true, netDamage: 4, accuracy: 6, dodge: 0 }), "造成 4 点伤害");
+  assert.equal(b.foretold(r, { hit: true, netDamage: 0, accuracy: 6, dodge: 0 }), "造成 0 点伤害");
+  assert.equal(b.foretold(r, { hit: false, netDamage: 0, accuracy: 3, dodge: 0 }), "距离还差 2");
+  assert.equal(b.foretold(r, { hit: false, netDamage: 0, accuracy: 3, dodge: 1 }), "打不中");
+});
+
+test("还没问到时照样能排、能交，键上不写数", () => {
+  const choice = { id: "c", kind: "surge", options: [buy("0", 1), buy("1", 1), END], nextSurgeIds: ["1", "0"] };
+  let order;
+  const Probe = () => ((order = s.useSurgeOrder(choice, 2, async () => null, 5)), null);
+  renderToStaticMarkup(createElement(Probe));
+  assert.deepEqual([order.picked.map((o) => o.id), order.left, order.total], [["1", "0"], 0, null]);
+  assert.deepEqual(order.next(choice.options[0]), { off: true, why: null, estimate: null });
 });
 
 test("只买得了一样时不排，点了就交；旧待选没写还能买几次，也一项一项问", () => {
@@ -48,7 +74,7 @@ test("买到一半重问：没买成的照原来的先后留着，不能再买�
 
 test("单子上写着第几项、花几点、得到什么；头一项前面没有对调键", () => {
   const picked = [buy("0", 1, 1, "【伤害】+1"), buy("1", 2, 1, "穿透 2")];
-  const html = renderToStaticMarkup(createElement(s.SurgeList, { order: { picked, left: 0, add: () => {}, drop: () => {}, swap: () => {}, blocked: () => null }, sending: false }));
+  const html = renderToStaticMarkup(createElement(s.SurgeList, { order: { picked, left: 0, add: () => {}, drop: () => {}, swap: () => {} }, sending: false }));
   assert.deepEqual([...html.matchAll(/aria-label="([^"]+)"/g)].map((m) => m[1]), ["按这个先后花", "拿掉第 1 项：伤害+1", "穿透 2换到前一项前面", "拿掉第 2 项：穿透 2"]);
   assert.equal(html.match(/class="glyph"/g).length, 3);
 });

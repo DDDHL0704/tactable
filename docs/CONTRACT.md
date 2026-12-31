@@ -176,7 +176,7 @@ type SurgePreview = {
 
 - `ok=true` 时，顶层是花完整组的结果。`preview` 沿用选项上的短句，`estimate` 沿用骰卡小计。`hit` 表示是否命中，`netDamage` 是扣除格挡后的预计伤害，`netSurge` 是余电。
 - `options` 按当前待选的顺序返回每个能力，不含结束。用 `id` 对应按钮。每项独立算在这组最后再加一次的总结果。不能再买时 `canSelect=false`，读 `reason`，预计和短句为 null。
-- `possible=true` 时显示“可能”。只计确定的变化和列出的费用。需要再选、掷骰、额外付费或响应的结果留待实际结算。整组和追加项各自判断。只读查询不花电、不答题、不记战报、不存档、不增加步号或撤销点。
+- `possible=true` 时显示“可能”。只计确定的变化。部署或增援按排到该项时的余电检查合法目标，标价已计入总价，只另扣最低补费。此时 `netSurge` 是最多能剩的电，连最便宜的合法组也付不起就不能追加。实际选组、掷骰或响应的结果留待结算。整组和追加项各自判断。只读查询不花电、不答题、不记战报、不存档、不增加步号或撤销点。
 - 其他席、过期待选、非法组合都回 `ok=false`，短句、小计和选项均为 null。按 `viewOrder`、待选编号和本地排单顺序丢弃旧回包。同一桌面编辑多次时只采用最后一次查询。实际购买仍交 `choice.resolve`，提交时重新校验。
 
 `QueryTargetReason({figureId, action, target:{kind,id}, weaponId?, effectId?, choiceId?, optionId?})` 只按本席已知局面预查，不扣费或推送。用 `attack`、`interact` 或 `effect.activate`，目标种类为 `figure/token/door/region`。武器用当前武器选项的牌编号，未指定时任一可用即成功。能力用按钮编号，待选只查本席本次的选项。页面按 `viewOrder`、棋子、操作和目标丢弃过期回复。
@@ -1163,7 +1163,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 战役状态阶段和剧本部署窗口只向指挥官方发 `statusDeployment`。在场组列为增援，场外组列为部署。可选的进 `candidates`，旧版两个编号列表只列这些组。暂时不能选的进 `unavailable`，每项带可直接显示的 `reason`。按 `reasonCode` 区分满编（`full`，显示 `onMap/total`）、差费（`shortfall`）、没有合法位置或可用部署点（`noSpace`）、窗口费用上限（`limit`）和其他关卡或单位限制（`restricted`）。窗口指定区域时带 `regionId`。待选时两列都为空。
 
-`cost` 是牌上原价，`baseCost` 是本次窗口基础价，`actualCost` 是计入自动修正后要付的总额，`shortfall` 是还缺的资源数，够付为 0。部署和增援按各自的价格算。没有增援费用的组不填印刷增援价。满编或被规则拦住时不试扣。若费用还要玩家选择，给 `costPending: true`，省略实付和缺额。页面只显示原价或窗口基础价，不推算余额。实际付款和余额看落位后的战报。
+`cost` 是牌上原价，`baseCost` 是本次窗口基础价，`actualCost` 是计入自动修正后要付的总额，`shortfall` 是还缺的资源数，够付为 0。部署和增援按各自的价格算。没有增援费用的组不填印刷增援价。满编或被规则拦住时不试扣。若费用还要玩家选择，给 `costPending: true`，省略实付和缺额。按钮和悬停提示按组号和操作类型（`groupId`、`kind`）取 `statusDeployment.candidates` 里的 `actualCost`，0 表示免费。费用待选时才标待定并显示窗口基础价或原价，不推算余额。实际付款和余额看落位后的战报。
 
 状态阶段和剧本窗口用威胁（`resource: "threat"`）。攻击用电选组时，指挥官方从 `action.choice.options[].deployment` 读同样的报价，`resource` 为 `"surge"`。总价已包含发动能力付的 `prepaid` 点电，只需再付差额。另一席和旁观者看不到这些选项或组数。
 
@@ -1282,7 +1282,7 @@ type AttackSteps = {
 
 - `kind: "surge"` 的 `surgeCost` 单位是电。`surgeLabel` 是不含费用前缀的能力名，保留同名项的区分文字。仅加距离、仅加穿透、只加这两项时，`surgeOnly` 分别为 `accuracy`、`pierce`、`accuracyPierce`。不确定或另有收益时省略，不能据此判断白花。
 - 花电时 `surgeUsesLeft` 是这项本次攻击还可购买几次，仍受剩余电限制。旧待选可能没有该字段，按原来逐项问。想一次交一组，用 `choice.resolve` 的 `optionId` 交首项，`nextSurgeIds: string[]` 顺序交后面的选项 ID。传 `[]` 表示只花首项，余电不用。省略或传 null 按原来买一项再问。`finish` 表示结束，不能夹在订单中间或后面。
-- 仅花电可带 `nextSurgeIds`，不能与 `combined: true` 合用。服务端先校验整单的选项、必选对象、次数和总费用，再逐项执行。途中选对象、响应或重掷时暂停，答完重验下一项。失效且还有可选项时，只向原席重问未花部分，`choice.nextSurgeIds` 从失效那一项起供改选，须重新提交。没有可选项就结束。重连和读档保留进度。对席只按 `steps.surgesSpent` 看已经支付的项。每次答复重试沿用原 requestId，撤销仍按整次攻击。
+- 仅花电可带 `nextSurgeIds`，不能与 `combined: true` 合用。服务端先校验整单的选项、必选对象、次数和总费用，按排单顺序计入每项标价和最低补费。已知付不起的整单在首笔扣费前拒绝。逐项执行时，选对象、重掷、部署引出的响应和后续选择全部结清，再按实际余电重验下一项。失效且还有可选项时，只向原席重问未花部分，`choice.nextSurgeIds` 从失效那一项起供改选，须重新提交。没有可选项就结束。重连和读档保留进度。对席的 `steps.surgesSpent`、预计和战报只含已经支付的项，`steps.surge.spent` 含实际补费。每次答复重试沿用原 requestId，撤销仍按整次攻击。
 - 只剩数值加成，且按公开信息能证明所有可付组合都不影响命中、实伤和后续效果时，自动结束花电，`attackDetails` 写“剩 N 电，花了也不改变结果”。恢复、状态、范围、脚本花费、可能改骰或无法判断的仍问。
 - 掷前移骰、换出、换入分别用 `purpose: "removeDie" | "replaceFrom" | "replaceTo"`。选已掷骰时用 `rollId` 和 `dieIndex` 找到原骰及其 `pool`。换骰重掷时 `dieId` 指换入的骰种。指定骰面时 `face` 是从 0 起的目标面号，含横置牌改面。重掷的 `finish` 表示结束。
 - `campaign.reward` 的 `grantId` 对应本次结算 `rewardPreview.cardGrants` 或 `resourceGrants` 中的 `id`，包括选牌和决定领取方式。
@@ -2943,7 +2943,7 @@ type OwnedCard = {
 - 四类牌堆使用第 6 节卡定义的 `cost`，单位由牌堆决定。价格为非负整数，起始牌显式列入 `startingCardIds`，自动发放且退出待售列表。目录里的旧卡只有经内容作者核价并加入该书 `cardIds` 后才参与整备，零价可表示实际免费。导入检查卡、英雄、档位和起始牌引用，以及同一本书内各可购牌的归属。不同档位的同名卡按不同卡 ID 记录。
 - 卡定义可加 `preparation: {sellable?, sellUnpriced?, sellFor?, agendaKind?, missionId?, deploymentOnly?, requiredForMission?, heroMods?, persistentHeroMarker?}`。`agendaKind` 对议程必填，取 `secret`、`ongoing`、`sideMission` 或 `forcedMission`。任务型牌用 `missionId` 指向本书对应任务，导入时校验种类。可选的议程套组由内容作者按本书时段筛选。商店物品默认可卖。无标价但可卖的起始物品用 `sellable: true, sellUnpriced: true`。职业牌和奖励牌依牌类及规则配置标明可售性。议程不参与出售。部署选择奖励用 `deploymentOnly: true` 标记，保留持有记录，开任务时由玩家按需选用。`requiredForMission: true` 将该持有实例绑定到开局发放时的英雄，并在整备中禁止转交、出售或留在存档，开房时强制随英雄携带。整备响应的 `loadout.items[]` 增加 `requiredForMission: boolean`。
 - `persistentHeroMarker?: string` 指定战役持有该牌时要跨任务保留的一种普通英雄标记。确认结算才按战役英雄编号保存剩余标记及数量，放弃任务不覆盖。新任务在 `mission.start` 前还原。旧档或全员都没有时不放标记，由开场效果决定是否发放。强化标记不能指定。
-- `heroMods?: { health?: number; activation?: "extra" | "rotatingExtra"; modificationSlots?: number }`。开任务时叠加英雄持有卡上的 `health` 到该英雄棋子的生命上限，开场满血。本任务耗尽此牌时立即扣回这部分生命上限，按已有伤害检查负伤或撤退。普通横置不扣。持有 `extra` 的英雄组有 2 个激活标记。只要有英雄持有 `rotatingExtra`，全队共用 1 个轮转标记。开场给英雄名单里第一名只有 1 个标记的英雄。每轮结束把它交给另一名只有 1 个标记、未被击败、退出或撤离的英雄。多人可接时由英雄方通过 `choice.resolve` 选组，选择前仍在本轮状态阶段。只有一人可接时自动交接。没有可交接的英雄时留在原组。每张由英雄携带且带有 `modificationSlots` 的牌，为该英雄每件武器增加对应数量的改装槽。 同一张牌启用自动 `mission.start` 效果时，顶层 `modifyStat(health)` 和 `extraActivation(grant)` 分别接管对应的旧加成。用 `self` 指向持牌英雄。迁移轮转标记时，内容包也要用 `extraActivation(transfer)` 定义交接时机。
+- `heroMods?: { health?: number; activation?: "extra" | "rotatingExtra"; modificationSlots?: number }`。开任务时叠加英雄持有卡上的 `health` 到该英雄棋子的生命上限，开场满血。本任务耗尽此牌时立即扣回这部分生命上限，按已有伤害检查负伤或撤退。普通横置不扣。持有 `extra` 的英雄组有 2 个激活标记。只要有英雄持有 `rotatingExtra`，全队共用 1 个轮转标记。开场给英雄名单里第一名只有 1 个标记的英雄。每轮结束把它交给另一名只有 1 个标记、未被击败、退出或撤离的英雄。多人可接时由英雄方通过 `choice.resolve` 选组，选择前仍在本轮状态阶段。只有一人可接时自动交接。没有可交接的英雄时留在原组。每张由英雄携带且带有 `modificationSlots` 的牌，为该英雄每件武器增加对应数量的改装槽。 同一张牌启用自动 `mission.start` 效果时，顶层 `modifyStat(health)` 和 `extraActivation(grant)` 分别接管对应的旧加成。用 `self` 指向持牌英雄。开场摆放、选盟友和选议程期间，桌面先显示公开持牌的固定生命、速度、耐力加成和额外激活标记。对应效果结算后只显示一次。迁移轮转标记时，内容包也要用 `extraActivation(transfer)` 定义交接时机。
 - 存档新增 `ownedCards: OwnedCard[]`。同一卡定义的多份奖励各有一个持有实例。英雄个人牌用开局登记的 `heroId`，团队牌省略 `heroId`。原有 `sides.*.items` 继续记录文字物品，含旧的可选卡定义引用。它们可以照常读取和编辑。旧存档按原模式继续，持有卡从显式发放、交易或手动修正产生。
 - 统一使用 `sides.*.values` 记账，每行可加稳定的 `resource: "xp" | "credits" | "influence"` 与 `heroId?`。按座位、资源和英雄 ID 找唯一一行，`name`、`group` 用于展示。英雄经验值每名英雄一行，信用点只记英雄方团队一行，指挥官方的经验值和影响力各记一行。整备自动维护这些行，旧账本的无资源键行照常手填。启用整备的书可在第 11 节数值奖励加 `resource`。服务器用同一账行预填和确认奖励。`eachHero` 按英雄 ID 展开。单个英雄的奖励可带 `heroId`，或用 `heroUnitDefId` 按单位定义指定开场登记的英雄，或用 `chooseHero: true` 让玩家在结算时选择。数值奖励的 `resourceGrants` 项含 `id, resource, amount, seat, heroId?, chooseHero?`。需要选人的项通过 `resourceRecipients?: {grantId, heroId}[]` 提交。
 - `rewardPreview.agendaDrawGrants?: {seat: string, amount: number, label?: string, optional?: true}[]` 按笔列下次整备多抽议程的席位、张数和来由。来由沿用资源奖励的短名规则。可放弃的标 `optional: true`。只给能看这笔算式的席位，没有可见项就省略。

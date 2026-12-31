@@ -3,6 +3,7 @@ import { api, assetUrl } from "../api/rest";
 import type { CampaignSides, CampaignTask, ContentPackage, Seat, TableView } from "../api/types";
 import { useDeskPages } from "../table/skin";
 import type { TableActions } from "../table/Table";
+import { underway } from "../table/activation";
 import { endReason, guarded, standing } from "../table/goals";
 import { zhName } from "../table/labels";
 import { tokenDefMap } from "../table/tokenIcons";
@@ -70,15 +71,20 @@ export function StoryLayer({
 
   const script = scriptFor(view);
   const [scriptOpen, setScriptOpen] = useState(false);
-  const [brief, setBrief] = useState(() => !settled && !localStorage.getItem(`story-brief:${key}`));
+  // 打到一半接回来（换了设备、换了网址）不弹简报，直接到桌面，要看从顶栏翻。
+  const begun = underway(view);
+  const due = !settled && !begun && !localStorage.getItem(`story-brief:${key}`);
+  const [brief, setBrief] = useState(due);
   // 遭遇战标准开场按先手方的任务牌堆抽到任务后，场景编号跟着桌面快照变（#903）：换成新任务的简报，没看过就再弹一次。
   // 撤销回到抽取前，原来那份已经看过，不再弹。
   const lastKey = useRef(key);
   useEffect(() => {
+    // 不弹的也记一笔：战役页照样写“回到任务”，之后翻开再关也不当成开局。
+    if (!due) localStorage.setItem(`story-brief:${key}`, "1");
     if (key === lastKey.current) return;
     lastKey.current = key;
-    setBrief(!settled && !localStorage.getItem(`story-brief:${key}`));
-  }, [key, settled]);
+    setBrief(due);
+  }, [key]);
 
   // 在画出来之前就报，免得别的面板先闪一下。
   useLayoutEffect(() => onBrief?.(brief), [brief]);
@@ -192,7 +198,7 @@ export function StoryLayer({
   const veil = brief ? "brief" : result && endOpen && !fresh.length && !busy ? "end" : null;
   const tale = useEndTale(result ? `story-end:${key}:${result.id}` : null, settled, bridge && veil === "end");
 
-  if (view.mode !== "campaign") return brief && !hold && scenario?.notes?.trim() ? <Briefing scenario={scenario} map={view.map} seat={seat} onStart={closeBrief} /> : null;
+  if (view.mode !== "campaign") return brief && !hold && scenario?.notes?.trim() ? <Briefing scenario={scenario} map={view.map} seat={seat} started={begun} onStart={closeBrief} /> : null;
 
   const prompt = choice?.prompt ?? "";
   const pick = picking ? { id: choice!.id!, prompt, options: choice!.options!, prize: askedGrant(preview, choice!, (id) => zhName(cards.get(id) ?? { name: id })), sending: choiceSending, onPick: onResolveChoice } : hand.pick;
@@ -225,7 +231,7 @@ export function StoryLayer({
           scenario={scenario}
           map={view.map}
           seat={seat}
-          started={view.round > 1 || Boolean(view.activation) || view.groups.some((g) => g.activated || (g.activationsUsed ?? 0) > 0)}
+          started={begun}
           onStart={closeBrief}
         />
       )}

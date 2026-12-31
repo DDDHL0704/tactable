@@ -1,7 +1,7 @@
 // 战斗过程面板的样例：攻击样例里点了“攻击”以后怎么打，每种打法的骰面都写死，画面每次一样。
 // 重掷、电照着点的来，加减在这里算好，和服务器推送的一份桌面同样的形状。
 
-import type { AttackSteps, AttackTarget, ChoiceView, LogEntry, Roll, RollDie, Seat, TableView } from "../api/types";
+import type { AttackSteps, AttackTarget, ChoiceView, LogEntry, Roll, RollDie, Seat, SurgePreview, SurgePreviewRequest, TableView } from "../api/types";
 import { attackPackage, attackPreview } from "./attackFixture";
 import type { ChoiceOption } from "./choiceDice";
 
@@ -128,6 +128,24 @@ function asking(r: Roll, st: State): { seat: Seat; choice: ChoiceView } | null {
       return { seat: r.seat, choice: { ...base, kind: "surge", prompt: `剩余 ${st.left} 点电，请选择花法`, optionCount: options.length + 1, options: [...options, { id: "finish", label: "结束花费" }] } };
   }
   return null;
+}
+
+/** 花电试排，和服务器的 QuerySurgePreview 一样回。 */
+export function surgePreview(v: TableView, { choiceId, surgeIds }: SurgePreviewRequest): SurgePreview | null {
+  const [st, choice] = [going.get(choiceId), v.action?.choice];
+  const roll = v.rolls.find((x) => x.id === choice?.rollId);
+  if (!st || !roll || choice?.id !== choiceId || choice.kind !== "surge") return null;
+  const all = st.script.surges ?? [];
+  const spent = [...st.spent, ...surgeIds.map((id) => all.find((s) => s.label === id)!)];
+  const total = (list: State["spent"]) => counted(roll, { ...st, spent: list }).tally!;
+  const now = total(spent);
+  return {
+    viewOrder: 0, ok: true, estimate: now, possible: false,
+    options: all.filter((s) => choice.options?.some((o) => o.id === s.label)).map((s) => {
+      const reason = spent.includes(s) ? "本次攻击已使用这项能力" : s.cost > now.netSurge ? `还差${s.cost - now.netSurge}电` : null;
+      return { id: s.label, canSelect: !reason, reason, estimate: reason ? null : total([...spent, s]), possible: false };
+    }),
+  };
 }
 
 /** 摆上这一步的骰卡：有要问的就停下，没有就结算、扣血。 */

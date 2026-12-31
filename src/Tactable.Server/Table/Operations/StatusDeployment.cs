@@ -234,10 +234,16 @@ internal sealed partial class BoardActions
         foreach (var member in placing)
             rules?.Note(new(reinforce ? "reinforce" : "deploy", member.Id));
         if (surgeFunded)
+        {
             board.Attack = CurrentAttack with
             {
                 SurgeFundedDeploymentSpent = checked(CurrentAttack.SurgeFundedDeploymentSpent + additionalSurges)
             };
+            // 部署后的响应可能由对席回答，此时骰卡也要包含刚补交的电。
+            var roll = CurrentAttackRoll;
+            var abilities = SurgeAbilities(roll.Target!.Kind == "figure");
+            UpdateAttackTally(roll, ResolveAttack(roll, abilities, CurrentAttack.Purchases), abilities);
+        }
         return log;
     }
 

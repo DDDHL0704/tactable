@@ -4,7 +4,7 @@ import type { Ping } from "./MapView";
 import { Table, type TableActions } from "./Table";
 import { askOp, askView, type AskScene, strikeLanding, whyOf } from "./askFixture";
 import { attackMeasure, attackPackage, attackPreview, attackView, type AttackScene } from "./attackFixture";
-import { answerBattle, beginBattle } from "./battleFixture";
+import { answerBattle, beginBattle, surgePreview } from "./battleFixture";
 import { answerCheck, beginCheck, checkPreview, checkView, forcedChecks } from "./checkFixture";
 import { foePackage, foeTurn, foeView } from "./foeFixture";
 import { applyFixtureOp, fixtureCampaignView, fixtureInsertedView, fixturePackage, fixtureView } from "./fixture";
@@ -42,7 +42,7 @@ function asSeen(v: TableView): TableView {
  * #/fixture/mission 是有剧本的任务：四名英雄带牌，看常驻状态和指挥官方的剧本。
  * #/fixture/mission/walk 是其中一名英雄正要移动，看每格的花费和沿路走的动画。
  * #/fixture/mission/groups 是开局前指挥官方选开放组。
- * #/fixture/mission/strain 是移动点不够、补疲劳才走得远。
+ * #/fixture/mission/strain 是移动点不够、补疲劳才走得远；走一趟要等一会儿，看没走完时键都按不动，/strain/stuck 是没走成、还能接着走。
  * #/fixture/mission/costs/3 是手里有三个能力可用（1～6），看底座上那排键。
  * #/fixture/mission/crowd/7 是指挥官方有七组（4～7），看手机上那排头像放不下时怎么划；加 /p2 从英雄方看。
  * #/fixture/mission/undo 是对方想撤销，等自己答复；自己点撤销就看等对方那一条。
@@ -51,7 +51,7 @@ function asSeen(v: TableView): TableView {
  * #/fixture/mission/swap 是刚选了人还没动，点别的英雄直接换。
  * #/fixture/mission/goal/win 是再做一步就赢；/goal/near 是能完成目标但不马上赢，/goal/far 是还差人数和距离。加 /p1 看对方那一席。
  * #/fixture/mission/big 是占四格的单位正要走，看落地占哪四格、从那里打得到谁。
- * #/fixture/mission/gift、/dash 是两问并成一问：给谁移动点、付费后走到哪；/strike 是插进来走一步再打；/why 是点了打不了、互动不了的几种原因。
+ * #/fixture/mission/gift、/dash 是两问并成一问：给谁移动点、付费后走到哪；/strike 是插进来走一步再打；/why 是点了打不了、互动不了的几种原因，/why/slow 每走一步都要等一会儿。
  * #/fixture/mission/land 是指挥官方正要放一架占两格的机枪，看整个底座的预览和换朝向；加 /p2 看另一方写着在等什么。
  */
 export function FixtureTable() {
@@ -65,7 +65,7 @@ export function FixtureTable() {
     if (foe) return foeView(hash.endsWith("/p2") ? "p2" : "p1", foe[1]);
     if (hash.endsWith("/walk")) return walkView();
     if (hash.endsWith("/groups")) return openGroupsView();
-    if (hash.endsWith("/strain")) return walkView(5);
+    if (hash.includes("/strain")) return walkView(5);
     const costs = /\/mission\/costs\/(\d)$/.exec(hash);
     if (costs) return costsView(Number(costs[1]));
     const crowd = /\/mission\/crowd\/(\d)/.exec(hash);
@@ -135,6 +135,10 @@ export function FixtureTable() {
   }, []);
   const actions: TableActions = {
     do: caughtUp(follow, async (raw) => {
+      if ((location.hash.includes("/strain") && raw.type === "figure.move" && raw.strain) || (location.hash.includes("/slow") && /move$/.test(raw.type))) {
+        await new Promise((done) => setTimeout(done, 1800));
+        if (location.hash.endsWith("/stuck")) return { ok: false, error: "那一格走不过去" };
+      }
       if (check && raw.type === "interact") return show(beginCheck(latest.current, raw as unknown as Parameters<typeof beginCheck>[1]));
       if (check && raw.type === "choice.resolve") return show(answerCheck(latest.current, raw.optionId as string));
       if (scene && raw.type === "attack.declare") return show(beginBattle(latest.current, raw as unknown as Parameters<typeof beginBattle>[1]));
@@ -175,6 +179,7 @@ export function FixtureTable() {
     queryMeasure: async (from, to) => (scene ? attackMeasure(latest.current, from, to) : { distance: null, adjacent: false, los: false, losLines: null }),
     queryCommandPlays: async () => ({ viewOrder: 0, canSubmit: false, cards: [] }),
     queryAttackPreview: async (request) => (scene && scene[1] !== "old" ? attackPreview(latest.current, request) : null),
+    querySurgePreview: async (request) => surgePreview(latest.current, request),
     queryInteractionPreview: async (request) => (check && check[1] !== "old" ? checkPreview(latest.current, request) : null),
     ping: (x, y) => {
       const id = Date.now();

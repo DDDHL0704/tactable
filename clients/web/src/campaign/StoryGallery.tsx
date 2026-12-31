@@ -77,6 +77,7 @@ const noop: TableActions = {
   queryMeasure: async () => ({ distance: null, adjacent: false, los: false, losLines: null }),
   queryCommandPlays: async () => ({ viewOrder: 0, canSubmit: false, cards: [] }),
   queryAttackPreview: async () => null,
+  querySurgePreview: async () => null,
   queryInteractionPreview: async () => null,
   ping: () => {},
   chat: () => {},

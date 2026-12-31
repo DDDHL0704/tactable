@@ -433,8 +433,8 @@ internal static partial class EffectRuntime
         new EffectExecution(rules, state).Continue();
     }
 
-    internal static IEnumerable<ActiveEffect> AttackSurgeOptions(
-        RuleBatchContext rules, RuleTrigger trigger, int remainingSurges)
+    internal static IEnumerable<(ActiveEffect Source, Func<int, int?> ExtraCost)> AttackSurgeOptions(
+        RuleBatchContext rules, RuleTrigger trigger)
     {
         var window = ReadWindow(rules, trigger);
         foreach (var source in Discover(rules, trigger, offerActivated: true))
@@ -447,8 +447,8 @@ internal static partial class EffectRuntime
 
             var execution = new EffectExecution(rules, new(source, trigger, window));
             if (execution.Matches(source.Definition.Conditions) && !execution.OnlyChangesLockedAttackResults()
-                && execution.HasRequiredCardChoiceCandidates() && execution.HasRequiredSurgeCandidate(remainingSurges))
-                yield return source;
+                && execution.HasRequiredCardChoiceCandidates())
+                yield return (source, execution.RequiredSurgeExtra);
         }
     }
 
@@ -544,13 +544,13 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         return actor is null || actor == label ? $"「{label}」" : $"「{actor}」的「{label}」";
     }
 
-    internal bool HasRequiredSurgeCandidate(int remainingSurges)
+    internal int? RequiredSurgeExtra(int remainingSurges)
     {
         var cost = Definition.Cost!.Amount;
         if (remainingSurges < cost)
-            return false;
+            return null;
         if (!Definition.Operations.Any(op => op.Type is "choose" or "extraAttack" or "sequence" or "if"))
-            return true;
+            return 0;
 
         // 不执行横置、扣费等操作。部署按已付首笔后的余额选组，其他必选对象复用正式待选的过滤。
         var values = new Dictionary<string, JsonElement>(state.Window.Values!)
@@ -562,49 +562,60 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             Window = state.Window with { Values = values },
             Steps = [.. Definition.Operations.Select(op => new EffectStep(op, null))]
         };
-        return HasRequiredCandidate(pending, remainingSurges - cost);
+        return MinimumExtra(pending, remainingSurges - cost);
     }
 
-    private bool HasRequiredCandidate(EffectContinuation start, int? deploymentBudget = null, bool requireAttack = false)
-    {
-        return HasTargets(start);
+    private bool HasRequiredCandidate(EffectContinuation start, bool requireAttack = false) =>
+        MinimumExtra(start, null, requireAttack) is not null;
 
-        bool HasTargets(EffectContinuation pending)
+    // null 表示没有完整的合法选择。已有的候选过滤负责检查费用、落点及后续必选对象。
+    private int? MinimumExtra(EffectContinuation pending, int? budget, bool requireAttack = false)
+    {
+        var preview = new EffectExecution(rules, pending, surgeDeploymentBudget: budget);
+        while (pending.Steps.Count > 0)
         {
-            var preview = new EffectExecution(rules, pending, surgeDeploymentBudget: deploymentBudget);
-            while (pending.Steps.Count > 0)
+            var op = pending.Steps[0].Operation;
+            if (op.Type == "sequence")
+                preview.Insert(preview.Read<EffectOp[]>("operations")!);
+            else if (op.Type == "if")
+                preview.Branch();
+            else if (op.Type == "extraAttack" && !preview.HasRequiredAttackCandidate(requireAttack))
+                return null;
+            else if (op.Type == "choose" && preview.Arg("required").ValueKind == JsonValueKind.True
+                && preview.Arg("source").ValueKind == JsonValueKind.Object)
             {
-                var op = pending.Steps[0].Operation;
-                if (op.Type == "sequence")
-                    preview.Insert(preview.Read<EffectOp[]>("operations")!);
-                else if (op.Type == "if")
-                    preview.Branch();
-                else if (op.Type == "extraAttack" && !preview.HasRequiredAttackCandidate(requireAttack))
-                    return false;
-                else if (op.Type == "choose" && preview.Arg("required").ValueKind == JsonValueKind.True
-                    && preview.Arg("source").ValueKind == JsonValueKind.Object)
+                if (preview.ResolveChoiceSeat() is not { } chooser)
+                    return null;
+                var excluded = preview.ExcludedChoiceOption();
+                var target = preview.Read<TargetSpec>("source")!;
+                var options = preview.ChooseTargetOptions(target, id => id != excluded, chooser);
+                if (options.Length == 0)
+                    return null;
+                // 部署费已含本项标价。选贵组可能使余单失效，预检只保留不可避免的补费。
+                int Extra(ChoiceOptionView option) => option.Deployment is { Cost: { } cost, Prepaid: { } paid }
+                    ? cost - paid : 0;
+                if (!pending.Steps.Skip(1).Any(s => s.Operation.Type is "choose" or "extraAttack" or "sequence" or "if"))
+                    return options.Min(Extra);
+                var key = "choice." + preview.ArgText("choiceId");
+                int? best = null;
+                foreach (var option in options)
                 {
-                    if (preview.ResolveChoiceSeat() is not { } chooser)
-                        return false;
-                    var excluded = preview.ExcludedChoiceOption();
-                    var target = preview.Read<TargetSpec>("source")!;
-                    var options = preview.ChooseTargetOptions(target, id => id != excluded, chooser);
-                    if (options.Length == 0)
-                        return false;
-                    // 后面的必选对象可能以前一项的选择为中心，或必须排除它。
-                    if (!pending.Steps.Skip(1).Any(s => s.Operation.Type is "choose" or "extraAttack" or "sequence" or "if"))
-                        return true;
-                    var key = "choice." + preview.ArgText("choiceId");
-                    return options.Any(option => HasTargets(pending with
+                    var extra = Extra(option);
+                    var tail = MinimumExtra(pending with
                     {
                         Values = new(pending.Values) { [key] = JsonSerializer.SerializeToElement(option.Id) },
                         Steps = [.. pending.Steps.Skip(1)]
-                    }));
+                    }, budget - extra, requireAttack);
+                    if (tail is { } rest && (best is null || rest + extra < best))
+                        best = rest + extra;
+                    if (best == 0)
+                        break;
                 }
-                pending.Steps.RemoveAt(0);
+                return best;
             }
-            return true;
+            pending.Steps.RemoveAt(0);
         }
+        return 0;
     }
 
     private bool Revealed => state.CostPaid && (Definition.Source.SecretAgenda || Definition.Source.CommandResponse is not null);

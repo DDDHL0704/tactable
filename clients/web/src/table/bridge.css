@@ -109,6 +109,12 @@
   }
 }
 
+@keyframes desk-hold {
+  to {
+    opacity: 0.4;
+  }
+}
+
 /* 整段套在开关下面：权重压过原来的样式，不看哪个文件先加载。 */
 :root[data-skin="bridge"] {
   .table.desk {
@@ -649,6 +655,16 @@
   .desk-fin > :nth-last-child(n + 2) b,
   .desk-fin > :nth-last-child(n + 2) ~ * b {
     font-size: 14px;
+  }
+  /* 答了“走过去”、还没走完：键都暗下去，亮着的只剩那条提示。走得快就不闪这一下。 */
+  .desk-dock[inert] .desk-body {
+    animation: desk-hold 0.2s 0.15s both;
+  }
+  .desk-dock[inert] .desk-key.ready {
+    animation: none;
+  }
+  .desk-dock[inert] .hud-spare .primary {
+    animation: desk-beat 0.9s 0.15s infinite;
   }
   /* 点过一下、等着再点一次的。 */
   .desk-key.sure {

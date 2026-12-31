@@ -131,7 +131,7 @@ export function Briefing(props: {
   scenario?: ScenarioDef;
   map?: MapDef;
   seat: Seat | null;
-  /** 本局已经有人激活过：重开简报时不再说“先激活一名英雄”。 */
+  /** 本局已经有人激活过：重开简报时不再说“先激活一名英雄”，也不写“开始”，免得以为要重开一局。 */
   started?: boolean;
   onStart: () => void;
 }) {
@@ -196,7 +196,7 @@ export function Briefing(props: {
         <footer className="brief-foot">
           {first && <p className="brief-first">{first}</p>}
           <button className="story-go" autoFocus onClick={onStart}>
-            开始
+            {started ? "继续" : "开始"}
           </button>
         </footer>
       </article>
