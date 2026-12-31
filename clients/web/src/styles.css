@@ -250,6 +250,71 @@ select {
   margin-left: auto;
   width: 220px;
 }
+/* 输恢复码坐回席位：大厅、打不开的战役页、被换走的那台设备上都是这一行，出错的话写在下面。 */
+.code-entry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.code-entry input {
+  width: 180px;
+  font: 600 16px/1.4 var(--font-mono);
+  text-transform: uppercase;
+}
+.code-entry input::placeholder {
+  font: 400 14px/1.6 var(--font-ui);
+}
+.code-entry .error {
+  flex-basis: 100%;
+  margin: 0;
+}
+.seat-moved {
+  min-height: 100%;
+  padding: 24px;
+  display: grid;
+  place-content: center;
+  justify-items: start;
+  gap: 18px;
+}
+.seat-moved h2 {
+  margin: 0;
+  font: 400 26px/1.3 var(--font-display);
+}
+.seat-moved a {
+  color: var(--text-2);
+}
+/* 本席的恢复码，摆在战役页顶栏。第一次看到时独占一行，边上一道黄，记好了就收回去。 */
+.seat-code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.seat-code b {
+  font: 700 16px/1 var(--font-mono);
+  color: var(--text);
+  user-select: all;
+}
+.seat-code button {
+  min-height: 32px;
+  padding: 4px 10px;
+}
+.cp-bar:has(.seat-code) {
+  flex-wrap: wrap;
+}
+.seat-code.fresh {
+  order: 1;
+  flex-basis: 100%;
+  padding: 10px 14px;
+  background: var(--panel-2);
+  box-shadow: var(--plate), inset 4px 0 0 var(--accent);
+}
+.seat-code.fresh .why {
+  margin-right: auto;
+  color: var(--text);
+}
 /* 新对局：左边选书开战役，右边开遭遇战，两边一样高。 */
 .lobby-new {
   display: grid;
@@ -552,6 +617,19 @@ select {
   .lobby-head {
     flex-wrap: wrap;
     gap: 10px 12px;
+  }
+  /* 顶栏放不下码和两个键，换到下一行。 */
+  .seat-code {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .seat-code button,
+  .code-entry :is(input, button) {
+    min-height: 44px;
+  }
+  .code-entry input {
+    flex: 1 1 130px;
+    min-width: 0;
   }
   /* 手机上封面两本一排，不用翻很长。 */
   .lobby-new .bk-shelf {
