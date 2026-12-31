@@ -52,6 +52,7 @@ public sealed class ActivationTests
         var second = await red.Apply(new { type = "action.move" }, token);
         Assert.Equal(0, second.Action.ActionsLeft);
         Assert.Equal(8, second.Action.MovementPoints);
+        Assert.Contains(second.Log, row => row.Seq == second.Seq && row.Summary == $"{active.DisplayLabel}移动点4→8");
         Assert.Equal("本次激活的行动已用完", Option(second, "attack").Reason);
         var passed = await red.Apply(new { type = "activation.end" }, token);
         Assert.Equal("p2", passed.Action.ActiveSeat);
@@ -266,6 +267,8 @@ public sealed class ActivationTests
         var logs = moved.Log.Where(l => l.Seq == moved.Seq).ToArray();
         Assert.Contains(logs, l => l.Text.Contains("支付"));
         var walk = Assert.Single(logs, l => l.Movement?.FigureId == figureId);
+        Assert.Contains(logs, row => row.Summary?.EndsWith($"支付{strain}疲劳，移动点0→{strain}") == true);
+        Assert.Contains($"花{strain}移动点", walk.Summary);
         Assert.Contains($"从第 2 行第 4 列到第 2 行第 {x + 1} 列，花费 {strain} 点移动", walk.Text);
         Assert.DoesNotContain(logs, l => l.Text.Contains("撤销"));
         Assert.Single(logs.Select(l => l.BatchId).Distinct());
@@ -321,6 +324,8 @@ public sealed class ActivationTests
         var moved = await hero.Apply(new { type = "figure.move", figureId, x = 4, y = 1 }, token);
         Assert.Equal(1, moved.Figures.Single(f => f.Id == figureId).Strain);
         Assert.Equal(0, moved.Action.MovementPoints);
+        var route = Assert.Single(moved.Log, row => row.Seq == moved.Seq);
+        Assert.EndsWith("花2移动点（困难地形 +1）", route.Summary);
     }
 
     [Fact]

@@ -18,10 +18,34 @@ internal sealed partial class RuleBatchContext
         return ApplyMovementStep(movement, figure, firstCost, resuming: false);
     }
 
+    // 改道时还没有路线结果，中止时当前激活者也可能已换人。始终按原移动者点名。
+    private string? resumingMoverId;
+
+    private StoryLog DescribeMovement(StoryLog line)
+    {
+        var id = line.Movement?.FigureId ?? resumingMoverId;
+        var mover = Board.Figures.Find(f => f.Id == id) ?? Room.Board.Figures.Find(f => f.Id == id);
+        if (mover is null)
+            return line;
+
+        // 走完已有路线短句。中止、改道和重新放置要在原句里保留原因。
+        var name = GroupDisplay.InSentence(Room, Board, mover);
+        var summary = line.Summary ?? $"{name}，{line.Text}";
+        if (line.Summary is null)
+            line = line with { Text = summary, Summary = summary };
+        if (line.Movement is null)
+            return line;
+
+        if (line.Movement.Mode == "move" && mover.Id == resumingMoverId && Board.Activation?.FigureId == mover.Id)
+            summary += $"，剩{Board.ActionState.MovementPoints}移动点";
+        return line with { Summary = summary, NamedMoverId = summary.Contains(name, StringComparison.Ordinal) ? mover.Id : null };
+    }
+
     private bool ContinueMovement()
     {
         if (batch.Movement is not { } movement)
             return false;
+        resumingMoverId = movement.FigureId;
         batch.Movement = null;
 
         var figure = ActionEngine.CurrentFigure(Board);
@@ -154,8 +178,9 @@ internal sealed partial class RuleBatchContext
         else if (resuming)
         {
             var report = advanced.Report();
-            Log("figure.move", $"移动 {GroupDisplay.InSentence(Room, Board, figure)}{report.RouteText()}，花费 {report.Cost} 点移动{report.ExtraText()}",
-                movement.Audience, report, order: advanced.Order);
+            var name = GroupDisplay.InSentence(Room, Board, figure);
+            Log("figure.move", $"移动 {name}{report.RouteText()}，花费 {report.Cost} 点移动{report.ExtraText()}",
+                movement.Audience, report, order: advanced.Order, summary: BattleReport.Walk(name, report));
         }
         else
             RecordMovement(advanced.Report(), advanced.Order);
