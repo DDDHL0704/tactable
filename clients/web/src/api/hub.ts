@@ -1,7 +1,7 @@
 import * as signalR from "@microsoft/signalr";
 import { once } from "./once";
 import { NOT_SENT, resend, withRequestId, type Unsure } from "./resend";
-import type { AttackPreview, AttackPreviewRequest, CommandPlay, CommandPlays, InteractionPreview, InteractionPreviewRequest, Measure, MeasureTarget, Op, ReachCell, Result, Seat, TableView } from "./types";
+import type { AttackPreview, AttackPreviewRequest, CommandPlay, CommandPlays, InteractionPreview, InteractionPreviewRequest, Measure, MeasureTarget, Op, ReachCell, Result, Seat, TableView, Watching } from "./types";
 
 /** offline 只在进房被服务器拒绝（房间没了、身份无效）时出现，原因在 failure 里；网络问题一直重试。 */
 export type ConnectionState = "connecting" | "online" | "reconnecting" | "offline";
@@ -35,6 +35,7 @@ export class TableClient {
   private viewListeners = new Set<(v: TableView) => void>();
   private pingListeners = new Set<(p: { seat: Seat | null; x: number; y: number }) => void>();
   private stateListeners = new Set<(s: ConnectionState) => void>();
+  private watchingListeners = new Set<(w: Watching | null) => void>();
   state: ConnectionState = "connecting";
   /** 进房被拒的原因。 */
   failure: string | null = null;
@@ -59,6 +60,7 @@ export class TableClient {
       .build();
     this.conn.on("View", (v: TableView) => this.show(v));
     this.conn.on("Pinged", (p: { seat: Seat | null; x: number; y: number }) => this.pingListeners.forEach((f) => f(p)));
+    this.conn.on("WatchingChanged", (w: { kind: Watching["kind"] | null }) => this.watchingListeners.forEach((f) => f(w.kind ? (w as Watching) : null)));
     // 房间被归档（#668，比如另一方在战役页放弃了任务）：服务器通知还连着的人。只认本房间的；
     // 它排在之前的推送后面，收到时桌面已经是最后一份，直接停在这里。
     this.conn.on("RoomArchived", (n: { roomId: string }) => {
@@ -140,6 +142,8 @@ export class TableClient {
     }
     console.info(`[tactable] 房间 ${this.roomId} 进房 座位 ${view.you ?? "旁观"} 序号 ${view.seq}`);
     this.show(view);
+    // 断线时服务器清掉了自己在看什么，再报一次。
+    if (this.seeing) this.watching(this.seeing);
     // 核对途中房间被归档、或者人已经离开，就不再放开操作。
     if ((await this.settleUnsure()) && !this.stopped) this.setState("online");
   }
@@ -242,6 +246,16 @@ export class TableClient {
   }
   queryInteractionPreview(request: InteractionPreviewRequest) {
     return this.conn.invoke<InteractionPreview>("QueryInteractionPreview", request);
+  }
+  onWatching(f: (w: Watching | null) => void) {
+    this.watchingListeners.add(f);
+    return () => this.watchingListeners.delete(f);
+  }
+  private seeing: Watching | null = null;
+  /** 报自己正在看哪一段演出，看完传 null。丢了也不要紧，不等回音。 */
+  watching(w: Watching | null) {
+    this.seeing = w;
+    if (this.conn.state === Connected) void this.conn.send("Watching", w).catch(() => {});
   }
   ping(x: number, y: number) {
     if (this.state === "online") void this.conn.send("Ping", x, y).catch(() => {});

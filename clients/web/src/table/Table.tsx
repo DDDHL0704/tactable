@@ -32,6 +32,7 @@ import type {
   TokenDef,
   Tracker,
   UnitDef,
+  Watching,
 } from "../api/types";
 import { otherSeat } from "../api/types";
 import { newId } from "../ids";
@@ -75,6 +76,7 @@ import { sourceBefore, sourceName } from "./choiceSource";
 import { errorText } from "./errorText";
 import { DicePanel, DieChip } from "./DicePanel";
 import { FoeBeat, lastLine } from "./FoeBeat";
+import { watchingNow, watchingText } from "./watching";
 import type { Follower } from "./follow";
 import { doorSides } from "./frameMap";
 import { LayerMenu } from "./LayerMenu";
@@ -140,6 +142,8 @@ export type TableActions = {
   queryInteractionPreview: (request: InteractionPreviewRequest) => Promise<InteractionPreview | null>;
   ping: (x: number, y: number) => void;
   chat: (text: string) => void;
+  /** 报给对方自己正在看哪一段演出。 */
+  watching?: (w: Watching | null) => void;
 };
 
 type Props = {
@@ -152,6 +156,8 @@ type Props = {
   pings: Ping[];
   /** 战役存档里的信用点和经验，不是战役房间或读不到就是 null。 */
   purse?: Purse | null;
+  /** 对方还在看哪一段演出。 */
+  foeWatching?: Watching | null;
 };
 
 /** 发一个操作；失败时弹提示，返回是否成功。 */
@@ -167,7 +173,7 @@ export const Table = (props: Props) => (
   </Statuses.Provider>
 );
 
-function Desk({ view: live, follow = null, pkg, actions, connection, pings, purse = null }: Props) {
+function Desk({ view: live, follow = null, pkg, actions, connection, pings, purse = null, foeWatching = null }: Props) {
   // 分出胜负或战役任务结算后桌面只读：按旁观者渲染，所有操作入口都藏起来；聊天和标点照常。
   // 判胜后、结算前服务器只收撤销，所以撤销、结局页还按自己的座位（live）给；撤回结局，操作入口跟着回来。
   const settled = live.campaignTaskStatus === "settled";
@@ -1160,6 +1166,9 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
     () => hits.list.map((b) => (b.kind === "down" ? { ...b, name: sayFigure(live.figures.find((f) => f.id === b.id), units, live).replace(/^\?$/, "") } : b)),
     [hits.list, units],
   );
+  // 翻旧记录不算在看；对方走完的那一步一直写在左下角，只有还在放、后面还排着的才算。
+  const seeing = watchingNow(live, { story: storyOn || briefOpen, roll: stageOn && !battle.review ? battle.roll : null, recap: recapOn, step: foeBeat && (playing || (follow?.left ?? 0) > 0) ? foeStep : null });
+  useEffect(() => actions.watching?.(seeing), [JSON.stringify(seeing)]);
   // 正在看打完的结果：对方后面的动作先等着，点了“继续”再往下放。
   const watching = stageOn && !battle.review && battle.roll!.applied;
   useLayoutEffect(() => follow?.hold("stage", watching), [follow, watching]);
@@ -2063,7 +2072,7 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
                   told: recapOn || Boolean(follow?.motion && confirming),
                   // 新的演法里还有几步在演、在排队时也等着，不压在正在走的棋子上。
                   wait: stageOn || storyOn || briefOpen || Boolean(follow?.motion && (playing || follow.behind)),
-                  doing: { prompt: promptText, step: regionStep(interactOption), short: myActor ? fillable(view) : undefined, walk: Boolean(walkCells?.length), peek: Boolean(ahead?.length), hit: objectsInRange.length ? "圈里的目标" : foesInRange.length ? "敌人" : null },
+                  doing: { watching: foeWatching && watchingText(foeWatching), prompt: promptText, step: regionStep(interactOption), short: myActor ? fillable(view) : undefined, walk: Boolean(walkCells?.length), peek: Boolean(ahead?.length), hit: objectsInRange.length ? "圈里的目标" : foesInRange.length ? "敌人" : null },
                   over:
                     settled && live.campaignId ? (
                       <a className="desk-key end go ready" href={`#/campaign/${encodeURIComponent(live.campaignId)}`}>

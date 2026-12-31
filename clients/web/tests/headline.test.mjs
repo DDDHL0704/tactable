@@ -41,6 +41,9 @@ test("自己行动：写是谁，再写点哪里", () => {
 test("对方行动：写等谁、谁在动", () => {
   assert.deepEqual(headlineOf(acting({}, "p1"), name, { ...idle, figure: "重装兵 2" }), { seat: "p1", mine: false, who: "等红方行动", act: "重装兵 2 正在行动" });
   assert.equal(headlineOf(acting({}, "p1"), name, { ...idle, figure: "重装兵 2", actionsLeft: 1 }).act, "重装兵 2 正在行动，还剩 1 个行动");
+  // 对方还在看上一段：先说这个。轮到自己时不提。
+  assert.equal(headlineOf(acting({}, "p1"), name, { ...idle, figure: "重装兵 2", watching: "对方在看剧情" }).act, "对方在看剧情");
+  assert.notEqual(headlineOf(acting(), name, { ...idle, figure: "步兵 1", watching: "对方在看剧情" }).act, "对方在看剧情");
 });
 
 test("撤销请求压过别的，待选压过轮到谁", () => {

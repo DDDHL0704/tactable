@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { TableClient, type ConnectionState } from "../api/hub";
 import { stepping } from "../api/once";
 import { api } from "../api/rest";
-import type { ContentPackage } from "../api/types";
+import type { ContentPackage, Watching } from "../api/types";
 import { getIdentity } from "../identity";
 import { reviewFailed } from "../campaign/CampaignPage";
 import type { Ping } from "./MapView";
@@ -27,6 +27,7 @@ export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: str
   /** 在房里时房间被归档了（#668）。 */
   const [archived, setArchived] = useState(false);
   const [pings, setPings] = useState<Ping[]>([]);
+  const [foeWatching, setFoeWatching] = useState<Watching | null>(null);
   const clientRef = useRef<TableClient | null>(null);
 
   useEffect(() => {
@@ -34,9 +35,18 @@ export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: str
     const client = new TableClient(roomId, playerId, nickname || "玩家");
     clientRef.current = client;
     const offView = client.onView(push);
+    // 一闪而过的不写，免得顶上那句跟着跳；看完了马上收。
+    let foeTimer = 0;
+    const sawFoe = (w: Watching | null) => {
+      clearTimeout(foeTimer);
+      if (w) foeTimer = window.setTimeout(() => setFoeWatching(w), 700);
+      else setFoeWatching(null);
+    };
+    const offWatching = client.onWatching(sawFoe);
     const offState = client.onState((s) => {
       setConnection(s);
       link(s === "online");
+      if (s === "reconnecting") sawFoe(null);
       setRefused(client.failure);
       setArchived(client.archived);
     });
@@ -51,6 +61,8 @@ export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: str
       offView();
       offState();
       offPing();
+      offWatching();
+      clearTimeout(foeTimer);
       client.stop();
     };
   }, [roomId]);
@@ -121,10 +133,11 @@ export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: str
     queryInteractionPreview: (request) => client.queryInteractionPreview(request),
     ping: (x, y) => void client.ping(x, y),
     chat: (text) => void client.chat(text),
+    watching: (w) => client.watching(w),
   };
   return (
     <>
-      <Table view={view} follow={follow} pkg={pkg} actions={actions} connection={connection} pings={pings} purse={purse} />
+      <Table view={view} follow={follow} pkg={pkg} actions={actions} connection={connection} pings={pings} purse={purse} foeWatching={foeWatching} />
       {archived ? (
         <Refused reason={view.campaignId ? "任务已归档" : "对局已归档"} campaignId={view.campaignId} />
       ) : refused ? (
