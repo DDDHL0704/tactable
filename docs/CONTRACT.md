@@ -1113,7 +1113,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `skirmish.unready` | 无 | 双方公开前，已确认的一方可取消准备并修改自己的阵容。 |
 | `skirmish.setupComplete` | 无 | 遭遇战首轮首次激活前由先手方确认双方完成开场布置。操作项由 `action.available` 提供。 |
 | `round.statusDone` | `askConfirmation?: boolean` | 战役由 p1 完成部署和增援，处理轮末剧本条件。传 `askConfirmation: true` 时先生成 `status.confirmFinish` 待选。遭遇战由本轮先手方确认进入下一轮 |
-| `effect.activate` | `effectId, requestId?, seq?` | `effectId` 取行动选项的 `id`。仅当前方可使用。可选部署期间，指挥官方可使用已列出的同伴部署效果。 |
+| `effect.activate` | `effectId, requestId?, seq?` | `effectId` 取行动选项的 `id`。仅当前方可使用。可选部署期间，指挥官方可使用已列出的同伴部署效果。耗行动且先从自己和友方中必选一枚的能力，先选目标再付费。`@skip` 表示取消，不消耗行动或使用次数。仅恢复伤害时只列能实际恢复的目标。没有目标时按钮带 `enabled: false` 和 `reason`。 |
 | `choice.resolve` | `choiceId, optionId, requestId, seq` | 完成当前待选。只能由待选绑定的座位提交，成功后继续同一批次的剩余队列 |
 | `undo` | `undoTargetId?` | 任一席可发起。传 `undoPoints` 中的任一编号，省略时只撤最后一步。编号失效返回 `staleUndoTarget`。两席都有人时返回 `undoStatus: "requested"`，只发请求。对席空缺或本席独自准备保密阵容时直接撤，返回 `"undone"` |
 | `undo.answer` | `undoRequestId, accept: boolean` | 只有另一席可答。一次同意撤销目标和之后的所有步骤，返回 `undoStatus: "undone"`。拒绝返回 `"declined"` |
@@ -1171,12 +1171,19 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 界面上 accuracy 写作距离。自动攻击的骰卡增加 `steps?: AttackSteps`，待选期间显示当前进度，结算后显示最终结果。手动掷骰和旧存档可能没有此字段。骰子下标从 0 开始，对应当前 `dice`，含防御骰。看不到来源时只显示通用说明。额外受伤和状态只列公开棋子。
 
+重掷、指定骰面等窗口里，两席各按可见范围读取 `Roll.estimate`。它表示保留这些骰子、维持已作出的选择、不再额外花电时的预计，字段与 `tally` 相同。只在投影时计算，不写入房间。已经结算的攻击沿用 `tally`。旧房间缺字段时，仍可显示原骰面，不能据此断言打不中或没有伤害。
+
+- 距离、伤害、格挡、电的骰面分别读 `steps.accuracy.dice`、`steps.damage.dice`、`steps.blockDice`、`steps.surge.dice`。逐项加减和公开来源读 `steps.modifiers` 的 `field/amount/source`，已购的电另见 `steps.surgesSpent`。加成已算入合计，不重复相加。
+- 合计依次读 `estimate.accuracy/damage/block/surge`。距离门槛用 `steps.accuracy.need`，空值表示不用比距离。按 `estimate.hit` 判断是否命中，`dodge` 是修正后大防御数，`netSurge` 是可用电，`netDamage` 是预计净伤害。伤害替代、分担和实际损血以最终战报为准。
+- 检定改骰时，`test.rolled/successModifier/total/passed` 同样按保留原骰计算，包括已确定的检定修正。未完成时 `applied` 仍为 `false`。待选能力和私有选项不列入预计。
+
 攻击预览和骰卡步骤的来源文字只用公开信息。攻方或目标棋子自身的能力只写能力名，其他棋子支援时写“棋子名「能力名」”。无能力名时沿用棋子名。待选的结构化来源见 `ChoiceSource`，能力名与战报取法一致，不用效果编号代替。
 
 攻击预览和骰卡步骤中的 `removedAttackDice`、`removedDefenseDice` 按实际移除顺序逐颗列出，包含选定移除的攻击骰和被清空的防御骰。没有移除时省略，旧记录也可能没有。来源只写公开名称，无法公开时省略 `source`。剩余骰池已扣除这些骰子。换骰只在新骰上标来源，不计入移除。
 
 ```ts
 type AttackSteps = {
+  blockDice?: number; // 预计中的格挡骰面合计，未加修正
   targetOutcome?: "wounded" | "withdrawn" | "defeated"; // 主目标实际负伤、退出或被击败
   removedAttackDice?: { dieId: string; source?: string }[];
   removedDefenseDice?: { dieId: string; source?: string }[];
@@ -1217,7 +1224,7 @@ type AttackSteps = {
 
 `attack.weapon`、`attack.target`、`attack.cell`、`attack.confirm`、`attack.dice`、`attack.powerMarker` 和 `attack.redirect` 待选的 `action.choice.attack?: {attackerFigureId, target?: {kind, id}, weaponCardId?, cell?: {x, y}}` 只给已经确定的信息。等待方也能看到，攻击者或目标不可见时省略。回答方的 `attack.target` 选项另带 `target: {kind, id}`。在这些待选中调用 `QueryAttackPreview` 时沿用当前攻击的武器、骰子和效果修正。逐颗选骰仍用待选回答。
 
-攻击中的能力选项可带三项提示，只发给回答席。可跳过的直接选择也给每个实际选项附上可见的最高伤害，跳过项不带。掷骰后、花电前的 `maxDamage` 按当前骰面和可见的电能力取最大净伤害，未计入这次尚未选择的能力、后续重掷和伤害替代。攻击方选择附加爆炸或顺劈时，`blastTargets` 列出当前可能波及的可见目标，`cleaveTargets` 列出当前可选的可见目标。空数组表示当前没有目标，省略表示未给提示。最终范围按实际结算。
+攻击中的能力选项可带三项提示，只发给回答席。可跳过的直接选择只给实际选项附加提示。掷骰后、花电前的 `maxDamage` 只在能确定当前骰面花电的最高净伤害时提供。不计后续重掷或尚未选择的其他能力。缺省时不显示“花完电最多”或“花完电也打不出伤害”，不能拿 `estimate.netDamage` 代替。攻击方选择附加爆炸或顺劈时，`blastTargets` 列出当前可能波及的可见目标，`cleaveTargets` 列出当前可选的可见目标。空数组表示当前没有目标，省略表示未给提示。最终范围按实际结算。
 
 只有回答席收到选项和 `purpose`。通用待选可用它区分重掷、改骰和防御骰处理。指向格子的选项给本席可见的 `cell`。互动选项指向在地标记时另带 `tokenId`，被携带的标记和棋子目标不带这个字段。选已掷出的骰时，`dieIndex` 从 0 起，对应关联骰卡的 dice，横置牌改面也带这个序号。挑骰种或骰面时 `dieId` 指骰种。掷前移骰、选换出或换入的骰子时，能确定单一骰种的只给 `dieId`，不给 `dieIndex`。选面时数字 id 为从 0 起的面号。付款、放弃、跳过、结束不带骰子字段。电能力给出实际 `surgeCost`，免费也给 0，结束项省略。仍按原选项 id 作答。旧待选可缺这些字段。
 
@@ -1476,6 +1483,8 @@ type Roll = {
   measure: { distance: number | null; los: boolean; ranged: boolean } | null;
   dice: { dieId: string; pool: "attack" | "defense" | "free" | "test"; face: number; rerolled: boolean; rerollCount: 0 | 1 }[];
   modifiers: { damage: number; surge: number; accuracy: number; block: number; evade: number; pierce: number; surgeSpent: number; notes: string[]; dodge?: number };
+  steps?: AttackSteps;
+  estimate?: NonNullable<Roll["tally"]>;
   tally: { damage: number; surge: number; accuracy: number; block: number; evade: number; dodge: number;
            netSurge: number; netDamage: number; hit: boolean | null } | null;
   test?: { ruleId: string; required: number; rolled: number; penalty?: number; automaticSuccesses?: 0 | 1;

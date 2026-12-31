@@ -369,7 +369,8 @@ internal sealed partial class EffectExecution
         var choice = retained is not null ? options.FirstOrDefault(option => HeroId(option.Id) == retained)?.Id
             : previous is not null && options.Any(option => option.Id == previous)
             ? previous
-            : Pick("choose", options, prompt, always: true, optional: !Arg("required").GetBoolean(),
+            : Pick("choose", options, prompt, always: true, optional: SelectBeforePayment || !Arg("required").GetBoolean(),
+                skipLabel: SelectBeforePayment ? "取消" : "跳过",
                 choosingSeat: choosingSeat, figureId: promptFigureId,
                 hideOptionCount: source is not null && MayIncludePrivateTargets(source));
         if (rules.IsPaused)
@@ -484,6 +485,8 @@ internal sealed partial class EffectExecution
     {
         var candidates = Candidates(source, limit: false, targetable: true).Where(item => isAvailable(item.Id)
             && (item.Figure is null || Stories.StoryVisibility.CanSeeFigure(Board, item.Id, choosingSeat)));
+        if (SelectBeforePayment && RecoveryOnly())
+            candidates = candidates.Where(item => item.Figure is { } figure && CanRepair(figure));
         if (Arg("maxCost").ValueKind != JsonValueKind.Undefined)
         {
             var limit = Number("maxCost");

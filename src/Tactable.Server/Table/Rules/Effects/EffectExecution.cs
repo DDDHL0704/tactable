@@ -365,6 +365,8 @@ internal static partial class EffectRuntime
     internal static void Resume(RuleBatchContext rules, string option, JsonElement? data)
     {
         var state = data?.Deserialize<EffectContinuation>(Database.Json) ?? throw new OperationError("找不到待续跑的内容效果");
+        if (!state.CostPaid && state.Awaiting == "choose" && option == state.SkipOption)
+            return;
         if (state.Awaiting == "$response")
         {
             state.Awaiting = null;
@@ -626,6 +628,13 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             state.SkipOption = null;
             CommandPlay.Respond(rules, state);
             return;
+        }
+        if (SelectBeforePayment)
+        {
+            Choose();
+            if (rules.IsPaused || !state.Changed)
+                return;
+            CompleteStep();
         }
         if (!(Definition.Source.SecretAgenda ? PlaySecretAgenda() : PayCost()))
             return;

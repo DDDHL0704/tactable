@@ -50,6 +50,7 @@ internal sealed partial class RuleBatchContext
         set => batch.OpeningDeploymentBalance = value;
     }
 
+    internal RuleBatch PendingRules => batch;
     internal List<EffectOutput> EffectOutputs => batch.EffectOutputs;
     internal List<EffectMark> SharedAttackMarks => batch.SharedAttackMarks ??= [];
     internal List<PendingGroupAttachment> PendingGroupAttachments => batch.PendingGroupAttachments;

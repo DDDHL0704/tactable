@@ -253,7 +253,12 @@ internal sealed record RoomState(
                 zones[hand] = zones[hand] with { BorrowedCommandIds = ids };
         }
         var rolls = Board.Rolls.Where(roll => StoryVisibility.CanSeeRoll(Board, roll, seat))
-            .Select(roll => roll with { Seed = null, TargetInstanceId = null, TargetAudience = null, Steps = roll.Steps?.For(seat) }).ToArray();
+            .Select(roll =>
+            {
+                if (!roll.Applied && seat is not null && PendingBatch is { Choice: not null } pending)
+                    roll = BoardActions.ProjectRoll(this, pending, roll, seat);
+                return roll with { Seed = null, TargetInstanceId = null, TargetAudience = null, Steps = roll.Steps?.For(seat) };
+            }).ToArray();
         var log = StoryVisibility.Log(this, seat, rolls.Select(roll => roll.Id).ToHashSet());
         // 两个窗口共用一次试算，动作的可选组和面板上的价格必须一致。
         var deployment = seat == "p1" && Mode == "campaign" && previewDeployment is not null

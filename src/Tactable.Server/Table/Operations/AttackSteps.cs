@@ -11,6 +11,8 @@ public sealed record AttackSteps(DieSource[] AttackSources, AttackBonus[] Modifi
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TargetOutcome { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? BlockDice { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TargetOutcomeAudience { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PreviewDie[]? RemovedAttackDice { get; init; }

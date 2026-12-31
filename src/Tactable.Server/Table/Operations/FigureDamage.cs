@@ -86,7 +86,7 @@ internal static class FigureDamage
         figure.Owner != "neutral"
         || board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.AllowNeutralDamage == true;
 
-    private static bool AllowsDamageRecovery(RoomState room, BoardState board, FigureView figure, string? cardDefId = null) =>
+    internal static bool AllowsDamageRecovery(RoomState room, BoardState board, FigureView figure, string? cardDefId = null) =>
         board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.NoDamageRecovery != true
         && !(HeroRecoveryLimit(room, board, figure) is { } limit && !limit.CardDefIds.Contains(cardDefId))
         && !EffectRuntime.DamageRecoveryBlocked(room, board, figure);

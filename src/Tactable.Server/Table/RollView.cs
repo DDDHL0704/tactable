@@ -11,6 +11,8 @@ public sealed record RollView(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AttackSteps? Steps { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AttackTally? Estimate { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AttackTarget? Target { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TargetInstanceId { get; init; }

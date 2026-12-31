@@ -145,7 +145,9 @@ internal static partial class EffectRuntime
 
     private static IEnumerable<(ActiveEffect Effect, ActionOptionView Option)> ActivationButtons(RuleBatchContext rules, bool acting)
     {
-        var buttons = AvailableActivations(rules)
+        var trigger = ActivationTrigger(rules, null);
+        var buttons = Discover(rules, trigger, offerActivated: true)
+            .Where(effect => CanActivate(rules, effect, trigger, inserted: false))
             .Where(effect => acting || effect.Definition.Source.DuringAnyActivation)
             .Select(effect => (Effect: effect, Label: ButtonLabel(effect))).ToArray();
         // 只比较本席此刻能用的按钮，不能让隐藏或不可用的能力影响显示。
@@ -163,7 +165,8 @@ internal static partial class EffectRuntime
                 if (counts[label] > 1 && description is { Length: > 0 })
                     label = description;
             }
-            return (effect, new ActionOptionView(effect.Id, "effect.activate", label, true)
+            var reason = EffectExecution.OpeningReason(rules, effect, trigger);
+            return (effect, new ActionOptionView(effect.Id, "effect.activate", label, reason is null, reason)
             {
                 Description = description is { Length: > 0 } && description != label ? description : null,
                 Cost = CostLabel(effect, label),
@@ -217,7 +220,8 @@ internal static partial class EffectRuntime
     {
         var trigger = ActivationTrigger(rules, null, inserted);
         return Discover(rules, trigger, offerActivated: true)
-            .Where(effect => CanActivate(rules, effect, trigger, inserted));
+            .Where(effect => CanActivate(rules, effect, trigger, inserted)
+                && EffectExecution.OpeningReason(rules, effect, trigger) is null);
     }
 
     private static RuleTrigger ActivationTrigger(RuleBatchContext rules, string? id, bool inserted = false)
@@ -310,6 +314,8 @@ internal static partial class EffectRuntime
         if (available.Length != 1)
             throw new OperationError("找不到可用的主动效果，请指定场上实例");
 
+        if (EffectExecution.OpeningReason(rules, available[0], trigger) is { } reason)
+            throw new OperationError(reason);
         Enqueue(rules, trigger.Timing, trigger.Key, ReadWindow(rules, trigger) with { EffectId = available[0].Id });
         // 日志可能在双方可见的操作条目中，效果内容由独立日志按座位投影。
         return "使用主动效果";
