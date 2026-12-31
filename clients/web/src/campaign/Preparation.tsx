@@ -1,7 +1,7 @@
 // 战役整备（契约第 12 节）：开局设置、整备时的买卖、两方持有的牌和余额、手动修正、结算时选英雄领奖励。
 // 规则判断（牌价、余额够不够、能不能卖）以后端为准，这里只按同样的口径把按钮摆对，后端拒绝时显示原话。
 
-import { useRef, useState, type ReactNode } from "react";
+import { Fragment, useRef, useState, type ReactNode } from "react";
 import { assetUrl } from "../api/rest";
 import type { CampaignSide, CardDef, ItemCategory, Resource, Seat, UnitDef } from "../api/types";
 import { origName, zhName } from "../table/labels";
@@ -471,7 +471,8 @@ export function PrepRound(props: {
             </p>
           )}
           {ask ? (
-            <>
+            // 两组键各是各的：不然“完成整备”的黄底会留在“算了”上慢慢褪，字看不清。
+            <Fragment key="ask">
               <p className="prep-warn">买下后，本轮就不能再卖东西了</p>
               <button className="ghost" onClick={() => setAsking(null)}>
                 算了
@@ -479,9 +480,9 @@ export function PrepRound(props: {
               <button className="primary" disabled={busy} onClick={settle}>
                 买下「{cardName(cards, ask.id)}」{askRow!.key === "credits:" && heroes.length > 1 && `给${heroName(heroes.find((h) => h.id === receiver)!)}`}
               </button>
-            </>
+            </Fragment>
           ) : (
-            <>
+            <Fragment key="done">
               <button className="ghost" disabled={busy || prep.canUndo === false} title={prep.canUndo === false ? "现在没有能撤销的买卖" : "退回本方最近一笔买卖"} onClick={onUndo}>
                 撤销上一笔
               </button>
@@ -494,7 +495,7 @@ export function PrepRound(props: {
                   {armed === "finish" ? "再点一次确认" : "完成整备"}
                 </button>
               )}
-            </>
+            </Fragment>
           )}
         </footer>
       )}
