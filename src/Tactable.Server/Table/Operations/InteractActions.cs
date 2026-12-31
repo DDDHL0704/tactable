@@ -41,6 +41,7 @@ internal sealed partial class BoardActions
     private const string BeforeInteractionContinuation = "interact.pipeline.beforeAction";
     private const string SupplyClaimContinuation = "interact.pipeline.claimSupply";
     private const string ClaimSupply = "token.claimSupply";
+    private const string FinishSupplyDraw = "supply.finishClaim";
     private const string OpenDoor = "door.open";
     private const string InteractWithClosedDoor = "door.interact";
 
@@ -107,6 +108,8 @@ internal sealed partial class BoardActions
             var claim = trigger.Data!.Value.Deserialize<SupplyClaim>(Database.Json)!;
             new BoardActions(context.Room, context.Board, claim.Seat, default, context).FinishSupplyClaim(context, claim);
         });
+        hooks.RegisterContinuation(FinishSupplyDraw, (context, trigger) =>
+            context.FinishSupply(EffectRuntime.Field(trigger.Data, "cardId").GetString()!));
         hooks.RegisterChoice(DropChoice, ResolveDropChoice);
         CampaignCards.RegisterLifecycleHooks(hooks);
         hooks.Register(RuleTiming.FigureDefeated, RuleHookScope.Mission, int.MaxValue, DropChoice, OnFigureDefeated);
@@ -212,7 +215,8 @@ internal sealed partial class BoardActions
 
         InteractionBatch.Ask(seat, InteractionChoice, "要做哪项互动？",
             candidates.Select(InteractionOptionView).ToArray(),
-            InteractionChoice, JsonSerializer.SerializeToElement(choices, Database.Json));
+            InteractionChoice, JsonSerializer.SerializeToElement(choices, Database.Json),
+            hideOptionCount: candidates.Any(PrivateInteraction));
     }
 
     private string StartInteraction(FigureView figure, AttackTarget[] targets, bool requested)
@@ -241,7 +245,8 @@ internal sealed partial class BoardActions
 
         InteractionBatch.Ask(seat, InteractionChoice, "要做哪项互动？",
             candidates.Select(InteractionOptionView).ToArray(),
-            InteractionChoice, JsonSerializer.SerializeToElement(choices, Database.Json));
+            InteractionChoice, JsonSerializer.SerializeToElement(choices, Database.Json),
+            hideOptionCount: candidates.Any(PrivateInteraction));
         return "请求选择互动";
     }
 
@@ -264,6 +269,9 @@ internal sealed partial class BoardActions
 
     private string InteractionChoiceLabel(InteractionCandidate candidate) => candidate.Target.Kind == "token"
         ? TokenFaces.ChoiceLabel(board, seat, candidate.Target.Id, candidate.Label) : candidate.Label;
+
+    private bool PrivateInteraction(InteractionCandidate candidate) =>
+        candidate.Target.Kind == "token" && TokenInteractionAudience(candidate.Target.Id) is not (null or "all");
 
     private ChoiceOptionView InteractionOptionView(InteractionCandidate candidate, int index)
     {
@@ -1193,7 +1201,8 @@ internal sealed partial class BoardActions
         var choosingSeat = context.Board.Story is { } story && ids.All(id => !StoryVisibility.CanSeeToken(story, id, owner))
             ? "p1" : owner;
         context.Ask(choosingSeat, DropChoice, "任务标记掉在哪格？", options, DropChoice,
-            JsonSerializer.SerializeToElement(new DropSelection(figureId, ids, cells), Database.Json));
+            JsonSerializer.SerializeToElement(new DropSelection(figureId, ids, cells), Database.Json),
+            hideOptionCount: context.Board.Story is { } state && ids.Any(id => !StoryVisibility.CanSeeToken(state, id, null)));
     }
 
     private static void ResolveDropChoice(RuleBatchContext context, string option, JsonElement? data)
@@ -1303,9 +1312,11 @@ internal sealed partial class BoardActions
         context.Log(ClaimSupply, $"{GroupDisplay.InSentence(room, board, figure)}{action}，获得「{CampaignSupply.Name(room, card)}」",
             changes: [new("interact", TokenId: crate.Id, SourceFigureId: figure.Id),
                 new("token.remove", TokenId: crate.Id, SourceFigureId: figure.Id)]);
+        context.RecordSupply(crate.Id, figure.Id, card);
         var hookStart = context.AppendedHookIndex;
-        EffectRuntime.Enqueue(context, RuleTiming.SupplyDraw, claim.Key,
-            new(seat, figure.Id, card.Id, Values: EffectRuntime.Fields(("interact.figure", figure.Id))));
+        var window = new EffectWindow(seat, figure.Id, card.Id, Values: EffectRuntime.Fields(("interact.figure", figure.Id)));
+        if (!context.Enqueue(RuleTiming.SupplyDraw, claim.Key, JsonSerializer.SerializeToElement(window, Database.Json), FinishSupplyDraw))
+            context.FinishSupply(card.Id);
         EffectRuntime.Enqueue(context, RuleTiming.InteractAfter, $"interact:{context.Sequence}", claim.After);
         if (claim.Continuation is { } continuation)
             context.ContinueAfterAppendedHooks(hookStart, EffectRuntime.MovementContinuationId,

@@ -5,6 +5,8 @@ using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
 
+internal sealed record PendingSupply(string TokenId, string HeroId, string InstanceId, LogChange Change);
+
 internal static class CampaignSupply
 {
     public const string ZoneId = "supply-deck";
@@ -28,6 +30,20 @@ internal static class CampaignSupply
                     && EffectRuntime.Text(EffectRuntime.Field(h.Trigger.Data, "cardId")) == card.Id) != true)
                     zone.Cards[i] = card with { SecretOwner = null };
             }
+        }
+    }
+
+    internal static void AttachClaims(List<LogEntry> log, string batchId, IReadOnlyList<PendingSupply> claims)
+    {
+        foreach (var claim in claims)
+        {
+            // 领取明细可能已合入摘要，或在待选前就已写入。旧日志被截断也不影响开箱历史。
+            var index = log.FindLastIndex(entry => entry.BatchId == batchId && entry.Changes?.Any(
+                item => item.Kind == "token.remove" && item.TokenId == claim.TokenId) == true);
+            if (index < 0)
+                continue;
+            var entry = log[index];
+            log[index] = entry with { Changes = [.. entry.Changes!, claim.Change] };
         }
     }
 

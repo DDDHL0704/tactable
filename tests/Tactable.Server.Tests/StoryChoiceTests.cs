@@ -6,6 +6,60 @@ namespace Tactable.Server.Tests;
 public sealed class StoryChoiceTests
 {
     [Theory]
+    [InlineData("share")]
+    [InlineData("keep")]
+    [InlineData("$skip")]
+    public async Task HeroChoiceReportsOnlyTheSelectedPublicResult(string answer)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
+            [
+              {"id":"inspect","name":"查看私下线索","audience":"only:p2","when":{"type":"round","timing":"end"},
+                "choice":{"seat":"p2","options":["share","keep"],"optional":true}},
+              {"id":"share","name":"公开线索","story":{"text":"公开路线"},"mode":"manual","when":{"type":"manual"},
+                "hint":{"text":"主持人备注"}},
+              {"id":"keep","name":"保留线索","audience":"p1","story":{"text":"秘密后续"},"mode":"manual",
+                "when":{"type":"manual"},"hint":{"text":"秘密备注"}}
+            ]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "乙", token);
+        await officer.Join(room, "甲", "p1", token);
+        await hero.Apply(new { type = "round.end" }, token);
+        var waiting = await officer.Apply(new { type = "round.statusDone" }, token);
+        var ask = await hero.View(v => v.Action.Choice?.Kind == "story.event", token);
+        var mine = await hero.Apply(Resolve(ask, answer), token);
+        var other = await officer.View(v => v.ViewOrder > waiting.ViewOrder && v.Action.Choice is null, token);
+        Assert.DoesNotContain(other.Story!.Events, e => e.Id == "inspect");
+        Assert.DoesNotContain(other.Log, l => l.Text.Contains("私下线索") || l.Text.Contains("已跳过本次选择") || l.Text.Contains("你的选择已记录"));
+        Assert.DoesNotContain(mine.Story!.Events, e => e.Id == "keep");
+        Assert.DoesNotContain(mine.Log, l => l.Text.Contains("秘密后续") || l.Text.Contains("秘密备注"));
+        if (answer == "share")
+        {
+            foreach (var view in new[] { mine, other })
+            {
+                Assert.Equal("公开路线", Assert.Single(view.Story!.Events, e => e.Id == "share").Text!.Text);
+                Assert.Single(view.Log, l => l.Text.Contains("选择了「公开线索」"));
+            }
+        }
+        else
+        {
+            Assert.DoesNotContain(other.Story.Events, e => e.Id == "share");
+            Assert.DoesNotContain(mine.Story.Events, e => e.Id == "share");
+            Assert.Contains(mine.Log, l => l.Text.Contains(answer == "$skip" ? "已跳过本次选择" : "你的选择已记录"));
+            Assert.Equal(answer == "keep", other.Story.Events.Any(e => e.Id == "keep"));
+        }
+    }
+
+    [Theory]
     [InlineData("all")]
     [InlineData("p1")]
     public async Task StoryOptionPointsOnlyToVisibleMarkerOrCarrier(string audience)
@@ -403,10 +457,12 @@ public sealed class StoryChoiceTests
             Assert.Equal("p1", waiting.Action.WaitingFor);
             Assert.True(waiting.StatusEnding);
             await using var observer = new TableSession(app);
-            Assert.True((await observer.Connect(room, "旁观", token)).StatusEnding);
+            var observing = await observer.Connect(room, "旁观", token);
+            Assert.True(observing.StatusEnding);
+            Assert.Equal(0, observing.Action.Choice!.OptionCount);
             // 这个事件只有指挥官方知道，不能因为任务本身公开就提示剧情选择。
             Assert.Null(waiting.Action.Choice?.WaitText);
-            Assert.Equal(new ChoiceView(2) { Source = choice.Source }, waiting.Action.Choice);
+            Assert.Equal(new ChoiceView(0) { Source = choice.Source }, waiting.Action.Choice);
             Assert.Empty(waiting.Action.Available);
             Assert.Equal("choicePending", (await hero.Do(new { type = "round.end" }, token)).Code);
             Assert.Equal("choicePending", (await hero.Do(new { type = "activation.start",

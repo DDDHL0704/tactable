@@ -50,7 +50,7 @@ internal sealed partial class EffectExecution
             if (open.Length == 0)
                 break;
             var id = Pick($"hidden:{i}", open.Select(TargetOption).ToArray(),
-                $"把{ContentName.Display(definitions[i].Name, definitions[i].NameZh)}暗放在哪格？（第{i + 1}/{definitions.Length}枚）{spacing}", always: true);
+                $"把{ContentName.Display(definitions[i].Name, definitions[i].NameZh)}暗放在哪格？（第{i + 1}/{definitions.Length}枚）{spacing}", always: true, hideOptionCount: true);
             // 全部选完才一起放上桌，中途只有选择方看得到自己的待选。
             if (id is null)
                 return;

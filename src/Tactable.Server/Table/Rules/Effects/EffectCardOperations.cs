@@ -106,7 +106,8 @@ internal sealed partial class EffectExecution
         var options = CardReadinessOptions(zone, chooser, exhausted);
         var prompt = ArgText("prompt") ?? (exhausted ? "横置哪张牌？" : "重置哪张牌？");
         if (Pick("card", options, prompt, always: true,
-                optional: Arg("optional").ValueKind == JsonValueKind.True, choosingSeat: chooser) is not { } selected)
+                optional: Arg("optional").ValueKind == JsonValueKind.True, choosingSeat: chooser,
+                hideOptionCount: PrivateCardSelection(zone)) is not { } selected)
             return;
 
         var index = zone.Cards.FindIndex(card => card.Id == selected
@@ -253,6 +254,10 @@ internal sealed partial class EffectExecution
             ? definition : null;
     }
 
+    // 这些选项只以 id 续跑，没有携带 CardId。筛选后的张数也不能公开。
+    private static bool PrivateCardSelection(ZoneState zone) =>
+        zone.Visibility != "all" || zone.Cards.Any(card => card.SecretOwner is not null);
+
     // 待选与桌面投影使用同样的牌面可见条件。
     private static bool IsCardIdentityVisible(ZoneState zone, CardView card, string seat) =>
         (card.SecretOwner is null || card.SecretOwner == seat)
@@ -393,7 +398,8 @@ internal sealed partial class EffectExecution
                        join definition in rules.Room.Package.Cards on card.DefId equals definition.Id
                        where deck is null || definition.Deck == deck
                        select new ChoiceOptionView(card.Id, ContentName.Display(definition.Name, definition.NameZh))).ToArray();
-        if (Pick("chooseMoveCard", options, ArgText("prompt")!, always: true, optional: Read<bool>("optional")) is not { } selected)
+        if (Pick("chooseMoveCard", options, ArgText("prompt")!, always: true, optional: Read<bool>("optional"),
+                hideOptionCount: PrivateCardSelection(source)) is not { } selected)
             return;
 
         MoveSelectedCard(source, destination, selected, shuffle);
@@ -498,7 +504,7 @@ internal sealed partial class EffectExecution
             tops.Add((deck, discard, new(card.Id, $"{label} · {ContentName.Display(definition.Name, definition.NameZh)}")));
         }
         if (Pick("inspectBothCommandTops", tops.Select(t => t.Option).ToArray(),
-                "看双方指令牌堆顶，要不要弃掉其中一张？", optional: true) is { } selected)
+                "看双方指令牌堆顶，要不要弃掉其中一张？", optional: true, hideOptionCount: true) is { } selected)
         {
             var top = tops.Single(t => t.Option.Id == selected);
             DiscardTop(top.Deck, top.Discard, 1);
@@ -520,7 +526,7 @@ internal sealed partial class EffectExecution
                 return new ChoiceOptionView(card.Id, ContentName.Display(definition.Name, definition.NameZh));
             }).ToArray();
         var prompt = ArgText("prompt") ?? $"从对方牌堆顶{options.Length}张指令牌中弃掉哪张？";
-        if (Pick("inspectCommandTop", options, prompt) is { } selected)
+        if (Pick("inspectCommandTop", options, prompt, hideOptionCount: true) is { } selected)
             MoveSelectedCard(deck, discard, selected, shuffle: false);
     }
 
@@ -664,7 +670,7 @@ internal sealed partial class EffectExecution
                            select new ChoiceOptionView(card.Id, ContentName.Display(def.Name, def.NameZh))).ToArray();
             if (matches.Length > 0)
             {
-                if (Pick("searchCard", matches, "抽取并展示哪张指令牌？") is not { } selected)
+                if (Pick("searchCard", matches, "抽取并展示哪张指令牌？", hideOptionCount: true) is not { } selected)
                     return;
                 var index = deck.Cards.FindIndex(c => c.Id == selected);
                 var card = deck.Cards[index];
@@ -781,7 +787,7 @@ internal sealed partial class EffectExecution
                            && entry.Value == card.Id)
                        join definition in rules.Room.Package.Cards on card.DefId equals definition.Id
                        select new ChoiceOptionView(card.Id, ContentName.Display(definition.Name, definition.NameZh))).ToArray();
-        if (Pick("discardDrawn", options, prompt) is { } selected)
+        if (Pick("discardDrawn", options, prompt, hideOptionCount: true) is { } selected)
             MoveSelectedCard(hand, discard, selected, shuffle: false);
     }
 
@@ -849,12 +855,12 @@ internal sealed partial class EffectExecution
         {
             if (Board.Zones.Find(zone => zone.Id == $"{opponent}-discard" && zone.Owner == opponent
                     && zone.Kind == "discard" && zone.Visibility == "all" && !zone.Disabled) is { } discard
-                && Pick("inspectCommandHand", cards, "要不要弃掉对方一张指令牌？", optional: true) is { } selected)
+                && Pick("inspectCommandHand", cards, "要不要弃掉对方一张指令牌？", optional: true, hideOptionCount: true) is { } selected)
                 MoveSelectedCard(hand, discard, selected, shuffle: false);
             return;
         }
         var label = cards.Length == 0 ? "没有指令牌" : string.Join("、", cards.Select(card => card.Label));
-        Pick("inspectCommandHand", [new("confirm", label)], "看完对方指令牌后确认", always: true);
+        Pick("inspectCommandHand", [new("confirm", label)], "看完对方指令牌后确认", always: true, hideOptionCount: true);
     }
 
     private void ReturnExchangePayment()
@@ -883,14 +889,14 @@ internal sealed partial class EffectExecution
         // 只把对手的牌名放入发给效果所属方的待选，直到实际弃牌才公开。
         var otherCards = CommandCards(otherHand).ToArray();
         var targetId = Pick("exchangeCommandTarget", otherCards.Select(Option).ToArray(),
-            ArgText("prompt")!, always: true);
+            ArgText("prompt")!, always: true, hideOptionCount: true);
         if (targetId is null)
             return;
 
         var target = otherCards.Single(entry => entry.Card.Id == targetId);
         var payments = CommandCards(hand).Where(entry => entry.Definition.Cost >= target.Definition.Cost).ToArray();
         var paymentId = Pick("exchangeCommandPayment", payments.Select(Option).ToArray(),
-            ArgText("paymentPrompt")!, optional: true);
+            ArgText("paymentPrompt")!, optional: true, hideOptionCount: true);
         if (paymentId is null)
             return;
 
@@ -1147,7 +1153,7 @@ internal sealed partial class EffectExecution
             return new ChoiceOptionView(card.Id, label);
         }).ToArray();
         var selected = Pick("searchDeck", options, ArgText("prompt") ?? "选哪张牌？", always: true,
-            choosingSeat: chooser);
+            choosingSeat: chooser, hideOptionCount: true);
         if (rules.IsPaused || selected is null)
             return;
 
@@ -1197,11 +1203,11 @@ internal sealed partial class EffectExecution
         // 查看和放回都要续跑这一步，只在第一次展示时公开牌名。
         if (Read<bool>("reveal") && !state.Selections.ContainsKey("peekDeck.card"))
             rules.Log("effect.result", $"展示牌堆顶牌「{label}」。");
-        if (Pick("peekDeck.card", [new(deck.Cards[0].Id, label)], "查看牌堆顶牌", always: true,
+        if (Pick("peekDeck.card", [new(deck.Cards[0].Id, label)], "查看牌堆顶牌", always: true, hideOptionCount: true,
                 choosingSeat: chooser) is null || rules.IsPaused)
             return;
         var position = Pick("peekDeck.position", [new("top", "放回牌堆顶"), new("bottom", "放回牌堆底")],
-            "把牌放回哪里？", always: true, choosingSeat: chooser);
+            "把牌放回哪里？", always: true, choosingSeat: chooser, hideOptionCount: true);
         if (position is null || rules.IsPaused)
             return;
         if (position == "bottom")
@@ -1227,7 +1233,7 @@ internal sealed partial class EffectExecution
         var viewed = deck.Cards.Take(count).ToArray();
         if (orderOnly && viewed.Length == 1)
         {
-            Pick("inspectTop", [CardOption(viewed[0])], "查看牌堆顶牌后确认", always: true,
+            Pick("inspectTop", [CardOption(viewed[0])], "查看牌堆顶牌后确认", always: true, hideOptionCount: true,
                 choosingSeat: ArgText("chooser") is "p1" or "p2" ? ArgText("chooser") : Seat);
             return;
         }
@@ -1240,7 +1246,7 @@ internal sealed partial class EffectExecution
             var options = viewed.Where(card => !discarded.Any(item => item.Id == card.Id))
                 .Select(CardOption).Append(new("@arrange.done", "结束弃牌")).ToArray();
             var selected = Pick($"arrange.discard.{discarded.Length}", options, "还要弃哪张牌？也可以结束弃牌",
-                always: true, choosingSeat: ArgText("chooser") is "p1" or "p2" ? ArgText("chooser") : Seat);
+                always: true, hideOptionCount: true, choosingSeat: ArgText("chooser") is "p1" or "p2" ? ArgText("chooser") : Seat);
             if (selected is null || rules.IsPaused)
                 return;
             if (selected == "@arrange.done")
@@ -1259,7 +1265,7 @@ internal sealed partial class EffectExecution
             var options = remaining.Where(card => !ordered.Any(item => item.Id == card.Id))
                 .Select(CardOption).ToArray();
             var selected = Pick($"arrange.order.{ordered.Count}", options, $"从牌堆顶往下，第{ordered.Count + 1}张放哪张？",
-                always: !orderOnly, choosingSeat: ArgText("chooser") is "p1" or "p2" ? ArgText("chooser") : Seat);
+                always: !orderOnly, hideOptionCount: true, choosingSeat: ArgText("chooser") is "p1" or "p2" ? ArgText("chooser") : Seat);
             if (selected is null || rules.IsPaused)
                 return;
             ordered.Add(remaining.Single(card => card.Id == selected));

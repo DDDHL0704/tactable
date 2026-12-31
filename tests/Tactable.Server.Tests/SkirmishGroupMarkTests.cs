@@ -204,6 +204,7 @@ public sealed class SkirmishGroupMarkTests
         Assert.DoesNotContain(view.Action.Choice!.Options!, option => option.Id == groups[1].Id);
         Assert.Contains("储备", view.Action.Choice.Prompt);
         var waiting = await game.Restart();
+        Assert.Equal(0, waiting.Action.Choice!.OptionCount);
         Assert.All(waiting.Groups, group => Assert.Null(group.SecretMarkers));
         Assert.DoesNotContain("陷阱", JsonSerializer.Serialize(waiting, Database.Json));
         view = await game.Choose(game.Red, view, groups[0].Id);

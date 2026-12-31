@@ -5,7 +5,7 @@ namespace Tactable.Server.Table.Rules;
 
 internal static class ActionProjection
 {
-    public static ActionContext Create(RoomState room, string? seat, Func<StatusDeploymentOrder, bool>? canCompleteDeployment = null)
+    public static ActionContext Create(RoomState room, string? seat, StatusDeploymentView? deployment = null)
     {
         var board = room.Board;
         var activation = board.Activation;
@@ -36,11 +36,7 @@ internal static class ActionProjection
                 if (seat == deploymentWindowSeat)
                 {
                     var window = board.Story?.DeploymentWindow;
-                    var checkDistance = window?.OptionalDeployment == true && room.Package.Scenarios
-                        .Single(item => item.Id == room.ScenarioId).Script?.OptionalDeploymentMinHeroDistance is not null;
-                    // 普通窗口也可能有费用响应。有距离限制时完整试放，其他限区只检查能否摆下。
-                    var deployment = StatusDeployment.View(room, canCompleteDeployment is null ? null
-                        : order => canCompleteDeployment(order with { PreviewWithoutPlacement = !checkDistance || order.Reinforce }));
+                    deployment ??= StatusDeployment.View(room);
                     var groups = deployment.DeployableGroupIds;
                     var deployReason = groups.Length == 0 ? "没有可部署的组" : null;
                     var costs = window?.WindowCosts;
@@ -83,6 +79,17 @@ internal static class ActionProjection
             }
         }
 
+        var choiceRollId = choice?.RollId ?? board.Attack?.Id;
+        var choiceRoll = choiceRollId is null ? null : board.Rolls.Find(item => item.Id == choiceRollId);
+        // 花威胁时还没有骰卡，按稍后写入的检定方和棋子判断可见范围。
+        bool SeesChoiceRoll(string? viewer) => choiceRoll is not null
+            ? StoryVisibility.CanSeeRoll(board, choiceRoll, viewer)
+            : choice is { Kind: "interact.checkThreat", RollId: not null, ResumeSeat: { } actorSeat, FigureId: { } tester }
+                && StoryVisibility.Allows(actorSeat, viewer) && StoryVisibility.CanSeeFigure(board, tester, viewer);
+        var seesRoll = choiceRollId is not null && SeesChoiceRoll(seat);
+        // 宣告攻击时效果先带上攻击编号，此时还没掷骰，不能据此隐藏公开选项。
+        var privateRoll = !seesRoll && (choiceRoll is not null || choice?.Kind == "interact.checkThreat");
+        choice = choice?.ForViewer(room, seat, privateRoll);
         var choiceView = choice?.View(seat);
         if (choiceView is not null && board.Attack is { } attack &&
             choice!.Kind is "attack.confirm" or "attack.weapon" or "attack.target" or "attack.cell"
@@ -100,18 +107,10 @@ internal static class ActionProjection
                     Attack = new(attack.AttackerId, target, attack.Weapon?.CardId, attack.Position?.Cell)
                 };
         }
-        var choiceRollId = choice?.RollId ?? board.Attack?.Id;
-        var choiceRoll = choiceRollId is null ? null : board.Rolls.Find(item => item.Id == choiceRollId);
-        // 花威胁时还没有骰卡，按稍后写入的检定方和棋子判断可见范围。
-        bool SeesChoiceRoll(string? viewer) => choiceRoll is not null
-            ? StoryVisibility.CanSeeRoll(board, choiceRoll, viewer)
-            : choice is { Kind: "interact.checkThreat", RollId: not null, ResumeSeat: { } actorSeat, FigureId: { } tester }
-                && StoryVisibility.Allows(actorSeat, viewer) && StoryVisibility.CanSeeFigure(board, tester, viewer);
-        if (choiceView is not null && choiceRollId is not null && SeesChoiceRoll(seat))
+        if (choiceView is not null && seesRoll)
             choiceView = choiceView with { RollId = choiceRollId };
         // 只按已经公开的攻击、掷骰或棋子说明等待原因。不能按手牌或候选项决定是否显示。
-        if (choiceView is not null && seat is not null && choice!.Seat != seat && !choice.HideOptionCount
-            && (choice.Source is null || choice.Source.For(seat) is not null))
+        if (choiceView is not null && seat is not null && choice!.Seat != seat && !choice.HideOptionCount)
         {
             choiceView = choiceView with
             {
@@ -119,7 +118,7 @@ internal static class ActionProjection
                 {
                     OpeningHeroPlacement.ChooseHero => "摆放英雄",
                     StoryEngine.PlacementChoiceKind when choice.HandlerId == OpeningHeroPlacement.PlaceHero => "摆放英雄",
-                    StoryEngine.ChoiceKind when StoryEngine.PublicChoice(room, choice) => "决定剧情",
+                    StoryEngine.ChoiceKind => "决定剧情",
                     Campaigns.CampaignRewards.RewardChoice => "选奖励",
                     "interact.checkThreat" when choiceView.RollId is not null && SeesChoiceRoll(choice.Seat) => "决定是否花费威胁",
                     "interact.checkStrainReroll" when choiceView.RollId is not null && SeesChoiceRoll(choice.Seat) => "决定要不要重掷",

@@ -54,6 +54,7 @@ internal sealed partial class RuleBatchContext
         }
         var scope = window.Seat == "p1" ? RuleHookScope.P1 : RuleHookScope.P2;
         var abilities = new List<QueuedRuleHook>();
+        var hideOptionCount = false;
         foreach (var (id, side, order) in hooks.Effects(this, window.Trigger))
         {
             if (side != scope || batch.Scheduled.Contains(new(window.Trigger.Timing, id, window.Trigger.Key)))
@@ -68,7 +69,7 @@ internal sealed partial class RuleBatchContext
                 }
                 break;
             }
-            if (EffectRuntime.Prepare(this, hook) is { } state && EligibleForOrder(state))
+            if (EffectRuntime.Prepare(this, hook) is { } state && EligibleForOrder(state, ref hideOptionCount))
                 abilities.Add(hook);
         }
 
@@ -98,7 +99,8 @@ internal sealed partial class RuleBatchContext
         if (optional)
             options.Add(new(EffectRuntime.Skip, cards.Count == 0 ? "都不用" : "都不用，也不打指令牌"));
         Ask(window.Seat, "effect", "先结算哪项效果？", [.. options], RoundOrder,
-            JsonSerializer.SerializeToElement(new RoundOptions([.. abilities]), Database.Json), resumeSeat: Seat);
+            JsonSerializer.SerializeToElement(new RoundOptions([.. abilities]), Database.Json), resumeSeat: Seat,
+            hideOptionCount: hideOptionCount);
         return true;
     }
 

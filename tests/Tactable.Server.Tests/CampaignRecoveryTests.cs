@@ -98,15 +98,17 @@ public sealed class CampaignRecoveryTests
         await game.Setup();
         var old = await Code(game.OfficerHttp, game.Path, "p1");
         var current = await Code(game.OfficerHttp, game.Path, "p1", rotate: true);
-        for (var i = 0; i < 5; i++)
+        for (var attempt = 1; attempt <= 30; attempt++)
         {
             using var response = await game.HeroHttp.PostAsJsonAsync(Recover, new { code = old });
-            Assert.Equal(i < 4 ? HttpStatusCode.Forbidden : HttpStatusCode.TooManyRequests, response.StatusCode);
+            Assert.Equal(attempt < 30 ? HttpStatusCode.Forbidden : HttpStatusCode.TooManyRequests, response.StatusCode);
+            if (attempt == 30)
+                Assert.Equal(TimeSpan.FromMinutes(1), response.Headers.RetryAfter!.Delta);
         }
         using var next = Browser(app, Guid.NewGuid().ToString());
         using var limited = await next.PostAsJsonAsync(Recover, new { code = current });
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
-        Assert.InRange(limited.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 1, 300);
+        Assert.InRange(limited.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 1, 60);
         Assert.Equal("recovery_limited", (string?)(await limited.Content.ReadFromJsonAsync<JsonObject>())!["code"]);
         Assert.Equal(current, await Code(game.OfficerHttp, game.Path, "p1"));
     }
@@ -189,17 +191,115 @@ public sealed class CampaignRecoveryTests
     }
 
     [Fact]
-    public async Task TransferEvictsAllOldConnectionsAndKeepsChoiceUndoAndOriginalReceipts()
+    public async Task FormerBrowserReadsOnlyPublicRoomDataForActiveAndSettledMissions()
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
         var token = game.Token;
-        await game.Setup(configure: package =>
+        await game.Setup(agendaMissions: true);
+        await game.JoinHero();
+        var settled = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await officer.Connect(settled, "守卫", token);
+        game.Version = (await game.Settle(officer)).CampaignVersion!.Value;
+        await game.Change(game.HeroHttp, "finish");
+        await game.Change(game.OfficerHttp, "finish");
+        var active = await game.Open("main");
+        var old = game.OfficerHttp;
+        using var next = Browser(app, Guid.NewGuid().ToString());
+        using var spectator = Browser(app, Guid.NewGuid().ToString());
+        await Move(next, await Code(old, game.Path, "p1"));
+
+        foreach (var path in new[] { game.Path, $"{game.Path}/package" })
+        {
+            using var denied = await old.GetAsync(path, token);
+            using var visitor = await spectator.GetAsync(path, token);
+            Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+            Assert.Equal(visitor.StatusCode, denied.StatusCode);
+            Assert.Equal(await visitor.Content.ReadAsStringAsync(token), await denied.Content.ReadAsStringAsync(token));
+        }
+        Assert.Empty((await old.GetFromJsonAsync<JsonArray>("/api/campaigns", token))!);
+        var rooms = await old.GetFromJsonAsync<JsonArray>("/api/rooms", token);
+        Assert.True(JsonNode.DeepEquals(rooms, await spectator.GetFromJsonAsync<JsonArray>("/api/rooms", token)));
+        Assert.Equal(active, (string?)Assert.Single(rooms!)!["roomId"]);
+        foreach (var room in new[] { active, settled })
+        {
+            var path = $"/api/rooms/{room}/package";
+            var package = (await old.GetFromJsonAsync<JsonObject>(path, token))!;
+            Assert.True(JsonNode.DeepEquals(package, await spectator.GetFromJsonAsync<JsonObject>(path, token)));
+            Assert.Null(package["effects"]);
+            Assert.Null(package["storybooks"]![0]!["flow"]);
+            Assert.Null(package["scenarios"]![0]!["script"]);
+        }
+    }
+
+    [Fact]
+    public async Task FormerConnectionCannotSubmitAnOtherwiseValidOperation()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup();
+        var room = await game.Open("first");
+        await using var old = new TableSession(app, game.OfficerId);
+        var initial = await old.Connect(room, "守卫", game.Token);
+        Assert.Equal("p1", initial.You);
+        var end = new { type = "story.end", resultId = "done", initial.Seq, requestId = Guid.NewGuid() };
+        await using var next = new TableSession(app);
+        using var http = Browser(app, next.PlayerId);
+        await Move(http, await Code(game.OfficerHttp, game.Path, "p1"));
+
+        var refused = await old.Do(end, game.Token);
+        Assert.False(refused.Ok);
+        Assert.Equal("请先加入房间", refused.Error);
+        var resumed = await next.Connect(room, "守卫", game.Token);
+        Assert.Equal(initial.Seq, resumed.Seq);
+        Assert.Null(resumed.Story!.Result);
+        Assert.NotNull((await next.Apply(end, game.Token)).Story!.Result);
+    }
+
+    [Fact]
+    public async Task FormerBrowserRejoinsAsSpectatorWhileNewSeatKeepsThePendingChoice()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await SetupOpeningChoice(game);
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await officer.Connect(room, "守卫", game.Token);
+        await using var old = new TableSession(app, game.HeroId);
+        var opening = await old.Join(room, "运输队", "p2", game.Token);
+        await using var next = new TableSession(app);
+        using var http = Browser(app, next.PlayerId);
+        await Move(http, await Code(game.HeroHttp, game.Path, "p2"));
+
+        await using var rejoined = new TableSession(app, game.HeroId);
+        var visitor = await rejoined.Connect(room, "原设备", game.Token);
+        Assert.Null(visitor.You);
+        Assert.Equal(new ChoiceView(opening.Action.Choice!.OptionCount), visitor.Action.Choice);
+        const string reminders = "/api/campaigns/active-choices";
+        Assert.Empty((await game.HeroHttp.GetFromJsonAsync<JsonArray>(reminders, game.Token))!);
+        Assert.Single((await http.GetFromJsonAsync<JsonArray>(reminders, game.Token))!);
+        var owner = await next.Connect(room, "运输队", game.Token);
+        Assert.Equal("p2", owner.You);
+        Assert.Equal(opening.Action.Choice.Id, owner.Action.Choice!.Id);
+        Assert.NotEmpty(owner.Action.Choice.Options!);
+    }
+
+    private static Task SetupOpeningChoice(PreparationGame game) =>
+        game.Setup(configure: package =>
         {
             package["tokens"]!.AsArray().Add(JsonNode.Parse("""{"id":"entrance","name":"入口"}"""));
             package["scenarios"]![0]!["tokens"]!.AsArray().Add(JsonNode.Parse("""{"defId":"entrance","x":5,"y":4}"""));
             package["scenarios"]![0]!["script"]!["chooseOpeningHeroPlacement"] = true;
         });
+
+    [Fact]
+    public async Task TransferEvictsAllOldConnectionsAndKeepsChoiceUndoAndOriginalReceipts()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        var token = game.Token;
+        await SetupOpeningChoice(game);
         var room = await game.Open("first");
         await using var officer = new TableSession(app, game.OfficerId);
         await officer.Connect(room, "守卫", token);
@@ -238,6 +338,7 @@ public sealed class CampaignRecoveryTests
         Assert.Equal(room, (string?)(await Move(game.HeroHttp, code))["activeRoomId"]);
         await using var returned = new TableSession(app, game.HeroId);
         var latest = await returned.Connect(room, "运输队", token);
+        Assert.Equal(1, latest.ViewOrder);
         Assert.Equal(pending, latest.UndoRequest);
         Assert.True((await returned.Do(pick, token)).Ok);
         var answer = new { type = "undo.answer", undoRequestId = pending.RequestId, accept = true };

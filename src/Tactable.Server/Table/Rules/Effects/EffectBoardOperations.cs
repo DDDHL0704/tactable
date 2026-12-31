@@ -565,7 +565,7 @@ internal sealed partial class EffectExecution
         var selected = Read<TargetSpec>("source") is { } source
             ? TokenPlacementFromSources(source, destination, count, optional, occupied, label)
             : TokenPlacementCells(TargetCandidates(destination).Where(item => !occupied.Contains(item.Point.Cell)).ToList(),
-                count, optional, destination.Kind == "playerChoice", label);
+                count, optional, destination.Kind == "playerChoice", label, MayIncludePrivateTargets(destination));
         if (rules.IsPaused)
             return;
         // 数量对得上才算移动，否则仍分开写移除和放置。
@@ -635,13 +635,13 @@ internal sealed partial class EffectExecution
     }
 
     private List<EffectTarget> TokenPlacementCells(List<EffectTarget> candidates, int count, bool optional,
-        bool alwaysChoose, string label)
+        bool alwaysChoose, string label, bool hideOptionCount)
     {
         var selected = new List<EffectTarget>();
         for (var index = 0; index < count && candidates.Count > 0; index++)
         {
             var id = Pick($"destination:{index}", candidates.Select(TargetOption).ToArray(),
-                $"把{label}放到哪格？", always: alwaysChoose, optional: optional);
+                $"把{label}放到哪格？", always: alwaysChoose, optional: optional, hideOptionCount: hideOptionCount);
             if (rules.IsPaused)
                 return [];
             if (id is null)
@@ -678,7 +678,7 @@ internal sealed partial class EffectExecution
                 })
                 .ToArray();
             var id = Pick($"source:{index}", sourceOptions, $"以哪枚标记为准放置{label}？",
-                always: source.Kind == "playerChoice", optional: optional);
+                always: source.Kind == "playerChoice", optional: optional, hideOptionCount: true);
             if (rules.IsPaused)
                 return [];
             if (id is null)
@@ -688,7 +688,7 @@ internal sealed partial class EffectExecution
             var cells = origin.Cells.Where(cell => !reserved.Contains(cell.Point.Cell))
                 .Take(destination.Limit ?? int.MaxValue).ToArray();
             var cellId = Pick($"destination:{index}", cells.Select(cell => new ChoiceOptionView(cell.Id, cell.Label)
-                { Cell = cell.Point.Cell }).ToArray(), $"把{label}放到哪格？", always: destination.Kind == "playerChoice");
+                { Cell = cell.Point.Cell }).ToArray(), $"把{label}放到哪格？", always: destination.Kind == "playerChoice", hideOptionCount: true);
             if (rules.IsPaused)
                 return [];
 
@@ -927,7 +927,8 @@ internal sealed partial class EffectExecution
             throw new OperationError("当前房间没有剧本部署组");
         var reference = Reference(ArgText("groupRef")) ?? ArgText("groupRef")!;
         var result = rules.Story.DeployFromEffect(reference, ArgText("regionId"),
-            (figure, fits) => PickFit($"deploy:{figure.Id}", figure.W, fits, "部署在哪格？", choosingSeat: figure.Owner));
+            (figure, fits) => PickFit($"deploy:{figure.Id}", figure.W, fits, "部署在哪格？", choosingSeat: figure.Owner,
+                hideOptionCount: !StoryVisibility.CanSeeGroup(Board, figure.GroupId, null)));
         if (result is null)
             return;
         if (result.Audience is not null)
@@ -1033,7 +1034,7 @@ internal sealed partial class EffectExecution
         var options = available.Select(unit => new ChoiceOptionView(unit.Id,
             $"{ContentName.Display(unit.Name, unit.NameZh)}（{unit.Cost}）")).ToArray();
         var choice = Pick("openDeploymentGroup", options, ArgText("prompt")!,
-            optional: Arg("optional").ValueKind == JsonValueKind.True, choosingSeat: "p1");
+            optional: Arg("optional").ValueKind == JsonValueKind.True, choosingSeat: "p1", hideOptionCount: true);
         if (choice is null)
             return;
         var sharedUnits = Arg("shareFirstDeployDiscount").ValueKind == JsonValueKind.True
@@ -1056,7 +1057,7 @@ internal sealed partial class EffectExecution
         var available = story.AvailableAdditionalOpenDeploymentUnits(ids, maxCopies: 1);
         var options = available.Select(unit => new ChoiceOptionView(unit.Id,
             $"{ContentName.Display(unit.Name, unit.NameZh)}（{unit.Cost}）")).ToArray();
-        if (Pick("addEarnedVillainOpenGroup", options, ArgText("prompt")!, choosingSeat: "p1") is not { } choice)
+        if (Pick("addEarnedVillainOpenGroup", options, ArgText("prompt")!, choosingSeat: "p1", hideOptionCount: true) is not { } choice)
             return;
         var result = story.AddOpenDeploymentGroup(available.Single(unit => unit.Id == choice), 0, null);
         rules.Log(result.Type, result.Text, result.Audience);
@@ -1159,19 +1160,21 @@ internal sealed partial class EffectExecution
             throw new OperationError("只能在当前攻击中花电时部署");
         var groupId = Reference(ArgText("groupRef")) ?? throw new OperationError("找不到部署组");
         var reinforce = ArgText("costKind") == "reinforce";
+        var hidden = !StoryVisibility.CanSeeGroup(Board, groupId, null);
         Cell? deploymentPoint = null;
         if (Arg("chooseDeploymentPoint").ValueKind == JsonValueKind.True)
         {
             var points = BoardActions.EligibleSurgeDeploymentPoints(rules, groupId, reinforce, PaidSurges);
             if (points.Length == 0)
                 throw new OperationError("这个组没有可用的电部署点");
-            deploymentPoint = PickCell("surgeDeploymentPoint", points, "用哪个部署点？", choosingSeat: "p1");
+            deploymentPoint = PickCell("surgeDeploymentPoint", points, "用哪个部署点？", choosingSeat: "p1", hideOptionCount: hidden);
             if (deploymentPoint is null)
                 return;
         }
 
         var log = BoardActions.DeployUsingSurges(rules, groupId, reinforce, PaidSurges, deploymentPoint,
-            (figure, fits) => PickFit($"surgeFit:{figure.Id}", figure.W, fits, "部署在哪格？", choosingSeat: "p1"));
+            (figure, fits) => PickFit($"surgeFit:{figure.Id}", figure.W, fits, "部署在哪格？", choosingSeat: "p1",
+                hideOptionCount: hidden));
         if (log.Length == 0)
             return;
         state.Details.Add(log);
