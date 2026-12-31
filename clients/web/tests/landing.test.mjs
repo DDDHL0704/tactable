@@ -15,7 +15,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { coveredBy, inPose, landingAt, landings, optionCell, posesOf } = await vite.ssrLoadModule("/src/table/landing.ts");
+const { coveredBy, inPose, landingAt, landingFor, landings, optionCell, posesOf } = await vite.ssrLoadModule("/src/table/landing.ts");
 const { PosePicker } = await vite.ssrLoadModule("/src/table/PosePicker.tsx");
 
 const spot = (id, x, y, w, h) => ({ id, label: "", cell: { x, y }, ...(w ? { w, h } : {}) });
@@ -61,4 +61,25 @@ test("横放竖放的开关，放不下的朝向点不了；看好位置才出�
   assert.match(one, /放在这里/);
   // 方底座没有横竖可换。
   assert.doesNotMatch(panel({ poses: [] }), /横放/);
+});
+
+const walk = (x, y, cost) => ({ id: `cell:${x}:${y}`, label: "", cell: { x, y }, moveCost: { cost, difficultExtra: 0, enemyExtra: 0 } });
+
+test("走过去的落点服务器只给左上格：底座照走的那枚补，花几点写在底座上", () => {
+  const big = landings(choice([walk(3, 4, 2), { id: "attack", label: "原地攻击" }], "action.inserted"), { w: 2, h: 2 });
+  assert.deepEqual(big.map(({ x, y, w, h, note, key }) => ({ x, y, w, h, note, key })), [{ x: 3, y: 4, w: 2, h: 2, note: "2", key: "cell:3:4" }]);
+  // 只占一格的花费写在格子上，不重写一遍；按格数走的没有花费，底座照样补。
+  assert.equal(landings(choice([walk(3, 4, 2)], "effect"), { w: 1, h: 1 })[0].note, undefined);
+  assert.equal(landings(choice([{ id: "cell:3:4", label: "", cell: { x: 3, y: 4 } }], "action.inserted"), { w: 2, h: 1 })[0].w, 2);
+  // 放下来的不是走，不拿别人的底座去补；服务器给了宽高的以它为准。
+  assert.equal(landings(choice([spot("3,4", 3, 4)]), { w: 2, h: 2 })[0].w, 1);
+  assert.equal(landings(choice([{ ...walk(3, 4, 1), w: 1, h: 2 }], "effect"), { w: 2, h: 1 })[0].h, 2);
+});
+
+test("走过去时站着棋子的格子只认左上格，点自己不会走", () => {
+  const list = landings(choice([walk(3, 4, 1)], "action.inserted"), { w: 2, h: 2 });
+  assert.equal(landingFor(list, 4, 5, new Set(["4,5"])), undefined);
+  assert.equal(landingFor(list, 3, 4, new Set(["3,4"])).key, "cell:3:4");
+  assert.equal(landingFor(list, 4, 5, new Set()).key, "cell:3:4");
+  assert.equal(landingFor(list, 4, 5, null).key, "cell:3:4");
 });

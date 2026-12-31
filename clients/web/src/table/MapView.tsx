@@ -1523,7 +1523,7 @@ function StrikeLine({ strike }: { strike: Strike }) {
       {t && <line x1={t.x1 * CELL} y1={t.y1 * CELL} x2={t.x2 * CELL} y2={t.y2 * CELL} />}
       <circle cx={strike.to[0] * CELL} cy={strike.to[1] * CELL} r={(strike.r + 0.04) * CELL} />
       {strike.named && t && (
-        <text x={((t.x1 + t.x2) / 2) * CELL} y={((t.y1 + t.y2) / 2) * CELL}>
+        <text x={(t.x1 + (t.x2 - t.x1) * (strike.mid ?? 0.5)) * CELL} y={(t.y1 + (t.y2 - t.y1) * (strike.mid ?? 0.5)) * CELL}>
           {strike.by}
         </text>
       )}
@@ -1733,8 +1733,9 @@ export function Reach({ cells }: { cells: MapCell[] }) {
         <g key={`${c.x},${c.y}`}>
           {/* 点一下就生效的格子画得比移动范围醒目：在偏蓝的地块上浅色框几乎看不见。 */}
           <rect className={c.strain ? "reach pick far" : c.pick ? "reach pick" : c.canEnd ? (c.faint ? "reach faint" : "reach") : "reach pass"} x={c.x * CELL + 3} y={c.y * CELL + 3} width={CELL - 6} height={CELL - 6} rx={7} />
+          {/* 格子下沿是下一格那枚棋子写生命的地方：步数摆在右边中间，不和“12/12”连成一串。左上角写了两行的才让到下面。 */}
           {c.cost >= 0 && (
-            <text className="reach-cost" x={(c.x + 1) * CELL - 7} y={(c.y + 1) * CELL - 7}>
+            <text className="reach-cost" x={(c.x + 1) * CELL - 7} y={extraTags(c).length > 1 ? (c.y + 1) * CELL - 7 : (c.y + 0.5) * CELL + 5}>
               {c.cost}
             </text>
           )}

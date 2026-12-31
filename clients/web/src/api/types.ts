@@ -805,6 +805,26 @@ export type Measure = {
 /** 站到某一格能打到谁（QueryLanding）：attackTargetIds 站在那里直接能打，effects 是还得用哪个特殊行动。都按落点算，不看还剩几个行动。 */
 export type LandingTargets = { viewOrder: number; attackTargetIds: string[]; effects: { id: string; label: string; targetIds: string[] }[] };
 
+/** 点到的目标为什么不行（QueryTargetReason）。只看本席看得见的，问了不花什么；行不行仍以真正提交为准。 */
+export type TargetAsk = { figureId: string; action: "attack" | "interact"; target: AttackTarget; weaponId?: string };
+export type TargetReason = {
+  code: "unavailable" | "waiting" | "used" | "ineligible" | "check" | "protected" | "action" | "movement" | "doorClosed" | "distance" | "sight";
+  current?: number | null;
+  limit?: number | null;
+  /** 差多少：格、行动或移动点。数不清时没有。 */
+  missing?: number | null;
+  protectorId?: string | null;
+  attribute?: string | null;
+  /** 看得见的规则名：哪个互动、哪个能力。 */
+  sourceLabel?: string | null;
+  /** 挡在中间的：棋子和地形说在哪一格，墙和门说是哪条边。 */
+  blocker?: { kind: "figure" | "terrain" | "wall" | "door"; id?: string | null; x?: number | null; y?: number | null; edgeId?: string | null } | null;
+  positionRelated: boolean;
+  /** 换到这里就行，挑的是最省的一处。usesMoveAction：手里的点数不够，得先花一个行动移动。 */
+  nearest?: { x: number; y: number; cost: number; usesMoveAction: boolean; path: { x: number; y: number; rotate: boolean }[] } | null;
+};
+export type TargetReply = { viewOrder: number; ok: boolean; reason?: TargetReason | null };
+
 /** 攻击预览的提问（QueryAttackPreview）：cell 是大型目标瞄准的那一格，attackDice 是要自己挑骰时已经挑好的。 */
 export type AttackPreviewRequest = { attackerFigureId: string; target: AttackTarget; weaponCardId?: string; cell?: { x: number; y: number }; attackDice?: string[] };
 /** 骰子和修正来自哪里：source 是专注、改装、技能这些的名字，单位和武器本身的不带。 */
@@ -1027,6 +1047,8 @@ export type ChoiceView = {
   attack?: PendingAttack | null;
   /** 开局选开放组时才有，只发给指挥官方；选项里只有一个“确认”，不能替玩家点。 */
   openGroups?: OpenGroupChoice | null;
+  /** 这一问和紧跟着的那一问能一次答完（#1599），交的时候带 combined。只发给选择方，旧存档没有，照原来的问。 */
+  combined?: { kind: "giveMovement" | "moveNow" | "counterattack" | "attackTarget"; prompt: string; options: NonNullable<ChoiceView["options"]>; figureId?: string | null; attack?: PendingAttack | null } | null;
 };
 export type ActionContext = {
   phase: ActionPhase;
