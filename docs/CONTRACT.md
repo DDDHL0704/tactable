@@ -1398,15 +1398,17 @@ type TableView = {
     kind?: "attack.result" | "attack.primary" | "check.result" | "undo" | "activation.reselect" | "round.start" | "round.status"
          | "story.trigger" | "agenda.reveal" | "score.tie";
     rollId?: string; undoneSeq?: number; undoneToSeq?: number; order?: number; summary?: string;
-    changes?: {
-      kind: "balance" | "damage" | "heal" | "strain" | "condition.add" | "condition.remove" | "defeat" | "wound"
+    changes?: ({
+      kind: "damage" | "heal" | "strain" | "condition.add" | "condition.remove" | "defeat" | "wound"
           | "deploy" | "reinforce" | "token.remove" | "token.destroy" | "door.open" | "door.destroy" | "interact" | "supply";
       cardId?: string; used?: boolean; revealed?: string[];
       figureId?: string; tokenId?: string; doorId?: string;
       amount?: number; conditionId?: string; sourceFigureId?: string; pathIndex?: number; order?: number;
-      seat?: Seat; heroId?: string; trackerId?: string; resource?: "threat" | "credits" | "xp" | "influence" | "score";
-      before?: number; after?: number; delta?: number; sourceLabel?: string; hpBefore?: number; hpAfter?: number;
-    }[];
+      hpBefore?: number; hpAfter?: number;
+    } | {
+      kind: "balance"; seat: Seat; heroId?: string; trackerId?: string; resource: "threat" | "credits" | "xp" | "influence" | "score";
+      before: number; after: number; delta: number; sourceLabel?: string; order: number; pathIndex?: number;
+    })[];
   }[];
   chat: { at: string; seat: Seat | null; nickname: string; text: string }[];             // 最近 50 条
 };
