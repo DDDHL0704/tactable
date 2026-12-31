@@ -19,10 +19,14 @@ internal sealed record WatchingInfo(
         if (Kind == "briefing")
             return BatchId is null && room.Board.Story is not null ? new("briefing") : new(Kind: null);
         if (BatchId is null)
-            return Kind == "story" ? new(Kind: null) : this;
+            return Kind == "round" ? this : new(Kind: null);
 
         var batch = room.Log.Where(line => line.BatchId == BatchId && !line.Undone).ToArray();
         if (!batch.Any(line => StoryVisibility.Allows(line.Audience, seat)))
+            return new(Kind: null);
+
+        // 重掷待选时已有骰卡，公开的操作摘要不能代替尚未写入的检定结果。
+        if (Kind == "check" && !batch.Any(line => line.Kind == "check.result" && line.RollId is not null))
             return new(Kind: null);
 
         // 同一批可能既有公开摘要也有私密明细。没有单项编号时，混合批次不报这一类进度。

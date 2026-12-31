@@ -217,9 +217,9 @@ type AttackPreview = {
 
 `Watching(info)` 的 `info` 与推送同形。`kind` 为 `attack`、`check`、`move`、`story`、`briefing`、`round` 或 `null`。`batchId` 是非空白字符串，最长 64 个字符。`index` 从 1 开始，和 `total` 都是可选的正整数，同时传时不能超过总数。传 `null` 或 `{kind: null}` 都结束播放。旁观者不收不发。
 
-- 公开简报单独报 `Watching({kind: "briefing"})`，不带批次、序号和总数。只用于故事书房间的公开简报。
+- 无批次只放行公开简报和换轮 `Watching({kind: "round"})`。公开简报单独报 `Watching({kind: "briefing"})`，不带批次、序号和总数。只用于故事书房间的公开简报。
 - 公开剧情报 `Watching({kind: "story", batchId})`，用事件 `seq` 对应战报的批次。没有批次、无法核对事件或同批有任何一条剧情不对双方可见时，按没在看处理。私密剧情或无法确认时直接报 `Watching(null)`。
-- 其他有批次的演出也要带上战报的 `batchId`，例如 `Watching({kind: "attack", batchId, index: 2, total: 3})`。接收方看不到这批、相关明细、骰卡或移动时不报进度。已撤销的记录不作依据。
+- 检定、攻击、移动都要带上战报的 `batchId`，例如 `Watching({kind: "attack", batchId, index: 2, total: 3})`。缺批次或接收方看不到这批、相关明细、骰卡或移动时按没在看处理。检定还要有可见的检定结果行和骰卡，停在重掷待选时先报 `Watching(null)`。已撤销的记录不作依据。
 - 按没在看处理时，只清空之前的提示。已经空闲时不发消息，不保留种类和次数。限流后再发和重连补发时按当前可见范围重新核对。
 
 每席任意 1 秒内最多转发 5 次，超出时只保留最后一份，到时自动补发。刷新、断线、离座或换房清空本席进度。新连接恢复座位或刚入座时，若对方正在看，服务器向该连接补发当前进度。请在 `JoinRoom` 前注册监听，进房响应返回前也可能收到。换房、离座或掉线时清掉本地提示。
