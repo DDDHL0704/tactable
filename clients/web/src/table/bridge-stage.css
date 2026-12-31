@@ -1070,6 +1070,20 @@
     }
   }
 
+  /* 矮屏和手机：花电的单子三项排在一行里。花几点看顶上暗掉的电，这里只写第几个、是什么。 */
+  @media (max-width: 640px), (max-height: 720px) {
+    .bt .duel-order,
+    .bt .duel-order li {
+      column-gap: 0;
+    }
+    .bt .duel-order .swap {
+      width: 28px;
+    }
+    .bt .duel-order .slot i {
+      display: none;
+    }
+  }
+
   /* 手机：两张牌并排在上，屏幕和键在下，拇指够得着。 */
   @media (max-width: 640px) {
     /* 手机上那句话下面还有一行队伍。 */
@@ -1189,16 +1203,8 @@
       gap: 8px;
       padding-top: 10px;
     }
-    /* 三项排在一行里：花几点看顶上暗掉的电，这里只写第几个、是什么。 */
-    .bt .duel-order,
-    .bt .duel-order li {
-      column-gap: 0;
-    }
     .bt .duel-order :is(.slot, .swap) {
       min-height: 44px;
-    }
-    .bt .duel-order .swap {
-      width: 28px;
     }
     .bt .duel-order .slot {
       gap: 4px;
@@ -1209,9 +1215,6 @@
       width: 22px;
       height: 22px;
       font-size: 15px;
-    }
-    .bt .duel-order .slot i {
-      display: none;
     }
     .bt .duel-order .slot > svg {
       width: 12px;
