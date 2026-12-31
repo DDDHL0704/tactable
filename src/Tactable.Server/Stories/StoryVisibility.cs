@@ -196,7 +196,11 @@ internal static class StoryVisibility
         var engine = new StoryEngine(room, room.Board, room.Seq);
         var (limit, progress) = engine.VisibleGoals(seat, objectives, events);
         var woundedEnding = engine.HasWoundedEnding(objectives);
-        objectives = objectives.Select(o => o.ProgressKinds is null ? o : o with { ProgressKinds = null }).ToArray();
+        static Objective WithoutHints(Objective o) => o with
+            { InteractionIds = null, TokenRefs = null, DoorIds = null, Finishes = null };
+        static StoryAction[]? WithoutLinks(StoryAction[]? actions) => actions?.Select(a =>
+            a.Objective is null ? a : a with { Objective = WithoutHints(a.Objective) }).ToArray();
+        objectives = objectives.Select(o => WithoutHints(o) with { ProgressKinds = null }).ToArray();
         var result = script.Results.FirstOrDefault(result => result.Id == story.ResultId);
         var stage = StoryDeploymentCells.CurrentStage(room, room.Board)!;
         return new(story.StorybookId, story.MissionId, story.MissionNo, script.Briefing, objectives, events, DoorObjects.Groups(room, room.Board).Where(door => !DoorObjects.Replaced(room.Board, door)).Select(door => DoorObjects.View(room.Board, door)).ToArray())
@@ -215,6 +219,9 @@ internal static class StoryVisibility
             Progress = progress,
             Script = seat == "p1" ? script with
             {
+                Objectives = script.Objectives.Select(WithoutHints).ToArray(),
+                Events = script.Events.Select(e => e with { Actions = WithoutLinks(e.Actions) }).ToArray(),
+                Setup = script.Setup is null ? null : script.Setup with { Actions = WithoutLinks(script.Setup.Actions) },
                 Tokens = scenario.Tokens.Where(t => t.Ref is not null).Select(t =>
                 {
                     var def = room.Package.Tokens.First(item => item.Id == t.DefId);

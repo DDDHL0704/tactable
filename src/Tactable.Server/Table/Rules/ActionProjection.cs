@@ -20,6 +20,8 @@ internal static class ActionProjection
         var reason = activeSeat is not null && seat != activeSeat
             ? $"当前轮到{room.Seats[activeSeat].Label}" : null;
         ActionOptionView[] available = [];
+        var actions = new BoardActions(room, board, activation?.Seat ?? seat ?? "", default)
+            { ExplainActions = seat is not null && seat == activation?.Seat };
         if (choice is null && !ended)
         {
             if (board.SkirmishReadySeats is { } ready)
@@ -58,7 +60,7 @@ internal static class ActionProjection
                 available = [new("statusDone", "statusDone", room.Mode == "campaign" ? "完成部署和增援" : "进入下一回合",
                     reason is null, reason)];
             else if (activation is not null)
-                available = ActivationOptions(room, seat, reason);
+                available = ActivationOptions(room, seat, reason, actions);
             else
             {
                 var groups = BoardActions.AvailableActivationGroups(board)
@@ -133,6 +135,9 @@ internal static class ActionProjection
                 }
             };
         }
+        var goals = !ended && seat is not null && board.Story is not null
+            ? (activation is null || activation.Seat == seat ? actions : new BoardActions(room, board, seat, default))
+                .ProjectObjectives(available) : default;
         var baseActions = activation?.FigureId is null ? 0 : board.ActionState.BaseActions;
         return new(phase, activeSeat, activation?.Id, activation?.GroupId, activation?.FigureId,
             activation?.FigureId is null ? 0 : baseActions + board.ActionState.GrantedActions - activation.ActionsLeft, activation?.ActionsLeft ?? 0,
@@ -142,6 +147,8 @@ internal static class ActionProjection
         {
             PendingMovement = !ended && room.PendingBatch is { Choice: not null } batch
                 ? FigureConditionHooks.PendingRoute(room, batch, seat) : null,
+            ObjectiveInteractions = goals.Hints,
+            TargetDistances = goals.Distances,
             BaseActions = baseActions,
             // 换点入口已经检查席位、行动限制和移动点来源。当前没有移动点也能补点。
             StrainMoveRemaining = available.Any(option => option.Type == "action.strainMove" && option.Enabled)
@@ -151,7 +158,7 @@ internal static class ActionProjection
         };
     }
 
-    private static ActionOptionView[] ActivationOptions(RoomState room, string? seat, string? turnReason)
+    private static ActionOptionView[] ActivationOptions(RoomState room, string? seat, string? turnReason, BoardActions actions)
     {
         var board = room.Board;
         var active = board.Activation!;
@@ -175,7 +182,6 @@ internal static class ActionProjection
         var rotations = movement?.RotationOptions(MovementFootprint.Of(figure!), points) ?? [];
         var reach = movement?.Reach(points) ?? [];
         var cells = reach.Where(cell => cell.CanEnd && cell.Previous is not null).ToArray();
-        var actions = new BoardActions(room, board, active.Seat, default) { ExplainActions = seat == active.Seat };
         var attackReason = ActionReason("attack") ?? attackBlocked;
         var (attacks, weapons) = attackReason is null ? actions.AttackOptions(figure!) : ([], null);
         var interactBlocked = actorReason is null ? EffectRuntime.InteractionBlocked(room, board, figure!) : null;
