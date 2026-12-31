@@ -21,7 +21,10 @@ internal static class OpeningHeroPlacement
         hooks.RegisterChoice(ChooseHero, (rules, option, data) =>
         {
             var order = data!.Value.Deserialize<Order>(Database.Json)!;
-            SelectGroup(rules, order.RemainingGroupIds, option);
+            if (order.RemainingGroupIds.Length == 0)
+                rules.Story!.RunOpeningSetupActions();
+            else
+                SelectGroup(rules, order.RemainingGroupIds, option);
         });
         hooks.RegisterChoice(PlaceHero, (rules, option, data) =>
         {
@@ -98,7 +101,35 @@ internal static class OpeningHeroPlacement
         return true;
     }
 
-    private static void OfferNext(RuleBatchContext rules, string[] groupIds)
+    internal static void RestorePlacement(RoomState room, BoardState board, RuleBatch? batch)
+    {
+        if (batch?.Choice is not { HandlerId: ChooseHero or PlaceHero, Data: { } data } pending
+            || batch.PendingMissionStart is null || board.Story is not { } story)
+            return;
+
+        var rules = new RuleBatchContext(room, board, Seat, new StoryEngine(room, board, room.Seq), new RuleHooks(), batch);
+        var deploying = rules.DeployingHeroes();
+        // 旧局也可能已经摆了随后要收起的棋子。先腾出它占的入口，再重算本次待选。
+        foreach (var groupId in story.HeroGroups.Except(deploying))
+            foreach (var figure in Figures(board, groupId).Where(f => f.X.HasValue))
+                board.Figures[board.Figures.IndexOf(figure)] = figure with { X = null, Y = null };
+        var placement = pending.HandlerId == PlaceHero ? data.Deserialize<Placement>(Database.Json) : null;
+        var remaining = placement?.RemainingGroupIds ?? data.Deserialize<Order>(Database.Json)!.RemainingGroupIds;
+        remaining = remaining.Intersect(deploying).ToArray();
+
+        // 读档只重建问题，不执行剧情。即使只剩一个落格，也留给玩家确认。
+        batch.Choice = null;
+        if (placement is not null && deploying.Contains(placement.GroupId))
+            ChooseCells(rules, placement with { RemainingGroupIds = remaining }, restoring: true);
+        else if (remaining.Length > 0)
+            OfferNext(rules, remaining, restoring: true);
+        else
+            rules.Ask(Seat, ChooseHero, "英雄已经部署完毕", [new("done", "继续")], ChooseHero,
+                JsonSerializer.SerializeToElement(new Order([]), Database.Json));
+        batch.Choice = batch.Choice! with { Id = pending.Id };
+    }
+
+    private static void OfferNext(RuleBatchContext rules, string[] groupIds, bool restoring = false)
     {
         if (groupIds.Length == 0)
         {
@@ -116,24 +147,24 @@ internal static class OpeningHeroPlacement
             throw new OperationError("没有足够的合法英雄开局部署格");
         if (options is [var only])
         {
-            SelectGroup(rules, groupIds, only.Id);
+            SelectGroup(rules, groupIds, only.Id, restoring);
             return;
         }
         rules.Ask(Seat, ChooseHero, "先把哪名英雄放进部署区？", options, ChooseHero,
             JsonSerializer.SerializeToElement(new Order(groupIds), Database.Json));
     }
 
-    private static void SelectGroup(RuleBatchContext rules, string[] groupIds, string groupId) =>
-        ChooseCells(rules, new(groupIds.Where(id => id != groupId).ToArray(), groupId, []));
+    private static void SelectGroup(RuleBatchContext rules, string[] groupIds, string groupId, bool restoring = false) =>
+        ChooseCells(rules, new(groupIds.Where(id => id != groupId).ToArray(), groupId, []), restoring);
 
-    private static void ChooseCells(RuleBatchContext rules, Placement placement)
+    private static void ChooseCells(RuleBatchContext rules, Placement placement, bool restoring = false)
     {
         var figures = Figures(rules.Board, placement.GroupId);
         var deployment = OpeningDeployment.For(rules, false, Origins);
         var selected = placement.Cells;
         var turned = placement.Turned ?? [];
         var later = rules.Board.Figures.Count(item => placement.RemainingGroupIds.Contains(item.GroupId));
-        var candidates = deployment.Next(rules, figures, ref selected, ref turned, later);
+        var candidates = deployment.Next(rules, figures, ref selected, ref turned, later, restoring);
         if (candidates.Length > 0)
         {
             var figure = figures[selected.Length];

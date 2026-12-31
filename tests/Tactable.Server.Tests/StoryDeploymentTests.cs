@@ -1106,8 +1106,9 @@ public sealed class StoryDeploymentTests
         Assert.All(placed.Figures.Where(figure => figure.GroupId == backup.Id), figure => Assert.Null(figure.X));
 
         var visible = await hero.View(view => view.Seq == placed.Seq && view.Groups.Any(group => group.Id == scoutGroup.Id), token);
-        var publicReport = Assert.Single(visible.Log, e => e.Text.Contains("落在第 1 行第 9 列"));
-        Assert.Equal($"部署 {scoutGroup.Label} ×2。部署 {techGroup.Label} ×1", publicReport.Summary);
+        // 整个事件只给指挥官，组公开后也不补发这条战报。
+        Assert.DoesNotContain(visible.Log, e => e.Text.Contains("落在第 1 行第 9 列")
+            || e.Summary?.Contains($"部署 {scoutGroup.Label} ×2") == true);
         Assert.DoesNotContain(visible.Groups, group => group.Id == backup.Id);
         var actor = visible.Figures.First(figure => figure.Owner == "p2");
         await hero.Apply(new { type = "figure.move", figureId = actor.Id, x = 7, y = 1, reason = "检查货物" }, token);

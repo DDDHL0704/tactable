@@ -399,21 +399,37 @@ internal sealed partial class StoryEngine
             state.Tokens[token.Id].Audience);
     }
 
-    private StoryRegion? DeploymentPoint(StoryPlacementDef placement, Cell? origin, Cell landing)
+    private DeploymentOrigin? DeploymentPoint(StoryPlacementDef placement, Cell? origin, Cell landing)
     {
         // 按任务指定的起点找名字。最近合法格可能已经在起点区域外。
+        if (placement.Origin is { Kind: "token", Ref: { } reference })
+        {
+            var token = ObjectToken(reference);
+            if (token is null || !StoryVisibility.CanSeeToken(state, token.Id, "p1")
+                || !StoryVisibility.CanSeeTokenFace(state, token, "p1"))
+                return null;
+            return new(token.Label, !token.FaceUp || !StoryVisibility.CanSeeToken(state, token.Id, null));
+        }
+        if (placement.Origin is { Kind: "door" or "openedDoor" } door)
+        {
+            var ids = door.Ref is { } id ? new[] { id } : opened.ToArray();
+            var names = ids.Select(key => DoorLabel.ForLog(room, board,
+                Doors.FirstOrDefault(item => item.Id == key || item.EdgeIds.Contains(key)) ?? new(key, [key])));
+            return ids.Length == 0 ? null : new(string.Join("、", names.Distinct()), false);
+        }
         if (origin is { } point)
-            return Regions.FirstOrDefault(r => r.Deployment?.Seat == placement.Seat
+            return DeploymentOrigin.FromRegion(Regions.FirstOrDefault(r => r.Deployment?.Seat == placement.Seat
                 && (placement.Origin?.RegionIds?.Contains(r.Id) ?? state.ActiveRegions.Contains(r.Id))
-                && r.Cells.Any(c => c[0] == point.X && c[1] == point.Y));
+                && r.Cells.Any(c => c[0] == point.X && c[1] == point.Y)));
         if (placement.Origin is { Kind: "cell", Cell: [var x, var y] })
-            return Regions.Where(r => r.Deployment is not null || r.PrivateName)
-                .Where(r => r.Cells.Any(c => c[0] == x && c[1] == y)).MinBy(r => r.Cells.Length);
-        if (placement.ActiveDeployment == true)
-            return Regions.FirstOrDefault(r => r.Deployment?.Seat == placement.Seat && state.ActiveRegions.Contains(r.Id)
-                && r.Cells.Any(c => c[0] == landing.X && c[1] == landing.Y));
-        var id = placement.Origin is { Kind: "region" } area ? area.Ref : placement.RegionId;
-        return Regions.FirstOrDefault(r => r.Id == id);
+            return DeploymentOrigin.FromRegion(Regions.Where(r => r.Deployment is not null || r.PrivateName)
+                .Where(r => r.Cells.Any(c => c[0] == x && c[1] == y)).MinBy(r => r.Cells.Length));
+        if (placement.Origin is { Kind: "region" } area)
+            return DeploymentOrigin.FromRegion(Regions.FirstOrDefault(r => r.Id == area.Ref));
+        if (placement.Origin is null && placement.ActiveDeployment == true)
+            return DeploymentOrigin.FromRegion(Regions.FirstOrDefault(r => r.Deployment?.Seat == placement.Seat && state.ActiveRegions.Contains(r.Id)
+                && r.Cells.Any(c => c[0] == landing.X && c[1] == landing.Y)));
+        return null;
     }
 
     private StoryLog? SelectPlacement(StoryAction action, FigureView[] figures, Cell cell, ref Cell[] selected,
@@ -455,6 +471,8 @@ internal sealed partial class StoryEngine
                 FigureDamage.ApplyDamage(batch!, figure.Id, action.Damage.Value);
         string Names(IEnumerable<FigureView> items) =>
             string.Join("、", items.Select(figure => GroupDisplay.InSentence(room, board, figure)));
+        if (action.Type == "hero.place")
+            return new(action.Type, $"放置 {Names(figures)}，落在{LogLocation.Cells(selected)}");
         if (!IsDeployment(action))
             return new(action.Type, $"放置 {Names(figures)}{LogLocation.To(room, board, selected)}");
 

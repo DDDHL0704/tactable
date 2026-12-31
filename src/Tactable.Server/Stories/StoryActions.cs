@@ -242,17 +242,23 @@ internal sealed partial class StoryEngine
         return next.WindowCosts is null ? $"{text}，接着处理下一次部署" : text;
     }
 
+    private sealed record DeploymentOrigin(string Name, bool Private)
+    {
+        public static DeploymentOrigin? FromRegion(StoryRegion? point) =>
+            point is null ? null : new(LogLocation.PointName(point), point.PrivateLocation);
+    }
+
     // 公开实际落格，指挥官方的专属起点只写进本席战报。
     private static StoryLog DeploymentReport(string names, (string Label, int Count)[] groups,
-        StoryRegion? point, IEnumerable<Cell> cells, LogChange[] changes)
+        DeploymentOrigin? point, IEnumerable<Cell> cells, LogChange[] changes)
     {
         string Summary(string? origin) => string.Join("。", groups.Select(group =>
             LogLocation.DeploymentSummary(group.Label, group.Count, origin)));
-        var origin = point is null ? null : LogLocation.PointName(point);
+        var origin = point?.Name;
         var location = $"落在{LogLocation.Cells(cells)}";
         var text = $"部署 {names}，{location}";
         var named = origin is null ? text : $"部署 {names}，从{origin}进场，{location}";
-        return point?.PrivateLocation == true
+        return point?.Private == true
             ? new("deploy", text, Changes: changes, Summary: Summary(null))
                 { CommanderText = named, CommanderSummary = Summary(origin) }
             : new("deploy", named, Changes: changes, Summary: Summary(origin));
@@ -392,7 +398,7 @@ internal sealed partial class StoryEngine
         group = FinishDeployment(group, !wasDeployed);
         if (!wasDeployed && batch is not null)
             GroupAttachments.Deployed(batch, group);
-        return DeploymentReport($"{group.Label} ×{placements.Count}", [(group.Label, placements.Count)], point,
+        return DeploymentReport($"{group.Label} ×{placements.Count}", [(group.Label, placements.Count)], DeploymentOrigin.FromRegion(point),
             placements.Select(f => new Cell(f.X!.Value, f.Y!.Value)),
             placements.Select(f => new LogChange(wasDeployed ? "reinforce" : "deploy", f.Id)).ToArray());
 

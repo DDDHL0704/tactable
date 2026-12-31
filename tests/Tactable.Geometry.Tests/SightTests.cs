@@ -26,6 +26,12 @@ public class SightTests
         Assert.False(board.HasSight(token, token));
         Assert.False(board.HasSight(from, MeasureTarget.ForFigureCell("wide", shared)));
         Assert.False(board.HasSight(MeasureTarget.ForFigureCell("wide", shared), MeasureTarget.At(shared)));
+        // 另选的起点即使落在目标格，也不会改变射手自己的占格。
+        var far = new Cell(2, 0);
+        Assert.False(board.HasSight(from, MeasureTarget.ForFigureCell("other", far), sightOrigin: far));
+        Assert.False(board.HasSight(from, MeasureTarget.ForObject(far, "far"), sightOrigin: far));
+        Assert.True(board.HasSight(from, token, sightOrigin: shared));
+        Assert.True(board.HasSight(from, MeasureTarget.ForFigureCell("other", far), sightOrigin: shared));
     }
 
     [Theory]

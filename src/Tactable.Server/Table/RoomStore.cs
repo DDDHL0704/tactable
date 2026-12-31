@@ -135,6 +135,7 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
                     CampaignSupply.RestoreVisibility(board.Zones, batch);
                     EffectRuntime.RestoreEquipmentSources(snapshot, board);
                     OpeningAllies.RestorePlacement(snapshot, board, batch);
+                    OpeningHeroPlacement.RestorePlacement(snapshot, board, batch);
                 }
 
                 RestoreCampaign(snapshot.Board, snapshot.PendingBatch);

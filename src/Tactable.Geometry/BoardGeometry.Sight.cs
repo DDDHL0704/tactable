@@ -19,7 +19,8 @@ public sealed partial class BoardGeometry
             || from.IsObject && targetId is not null || from.ObjectId is not null && to.ObjectId is not null)
         {
             foreach (var cell in sources)
-                if (targets.Contains(cell) && (!BlocksStep(cell, moving: false) || SightEndpoint(cell, from) || SightEndpoint(cell, to)))
+                if (targets.Contains(cell) && Resolve(from).Contains(cell)
+                    && (!BlocksStep(cell, moving: false) || SightEndpoint(cell, from) || SightEndpoint(cell, to)))
                     return [[cell.X, cell.Y, cell.X + 1, cell.Y], [cell.X, cell.Y, cell.X + 1, cell.Y + 1]];
         }
 

@@ -581,7 +581,9 @@ internal static partial class EffectRuntime
                             // 补给和旧快照中的牌可能只靠英雄牌区关联持有者。
                             const string heroZonePrefix = "p2-hero-";
                             var heroId = card.HeroId;
-                            if ((testWindow || diceWindow || interactionBefore || checkCard || source.GrantTo is not null
+                            var openingCard = trigger.Timing == RuleTiming.MissionStart && effect.Mode == "passive"
+                                && zone.Kind == "play" && card.FaceUp && source.GrantTo is null;
+                            if ((openingCard || testWindow || diceWindow || interactionBefore || checkCard || source.GrantTo is not null
                                     || attackWindow && (source.AttackScope is not null || source.AttackScopes is not null))
                                 && zone.Id.StartsWith(heroZonePrefix, StringComparison.Ordinal))
                                 heroId ??= zone.Id[heroZonePrefix.Length..];
@@ -598,7 +600,10 @@ internal static partial class EffectRuntime
                             }
                             var hero = heroId is null ? null : board.Groups.Find(group =>
                                 (group.HeroId ?? board.Story?.HeroIdsByGroup.GetValueOrDefault(group.Id)) == heroId);
-                            var figure = hero is null ? null : board.Figures.Find(item => item.GroupId == hero.Id && window.Participates(item));
+                            // 开场常驻牌跟随持有人。棋子不部署时仍结算一次，不把它加入普通能力的在场名单。
+                            var figure = hero is null ? null : board.Figures.Find(item => item.GroupId == hero.Id
+                                && (window.Participates(item) || openingCard && board.Story?.HeroGroups.Contains(item.GroupId) == true
+                                    && item.X is null && !item.Defeated && !item.IsWithdrawn));
                             if (source.GrantTo is { } grant)
                             {
                                 if (zone.Kind != "play" || !card.FaceUp || card.SecretOwner is not null
