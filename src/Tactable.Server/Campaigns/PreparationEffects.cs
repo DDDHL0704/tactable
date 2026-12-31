@@ -64,7 +64,7 @@ internal static class PreparationEffects
             .Where(item => item.Card.Seat == seat && (item.Effect.Op is "replaceSide" or "addShopOffer")
                 && Targets(campaign, round, item.Effect, null).Any())
             .Select(item => new ChoiceOptionView(item.Card.Id, Name(campaign, item.Card.CardDefId))).ToArray();
-        return available.Length == 0 ? null : View(campaign, "整备时用哪张牌？", available.Append(new("skip", "本次整备不再用牌")));
+        return available.Length == 0 ? null : View(campaign, "整备时用哪张牌？", available.Append(new("skip", "本轮跳过")));
     }
 
     public static void RequireNoChoice(Campaign campaign, string seat)
@@ -209,7 +209,7 @@ internal static class PreparationEffects
         var optionsForOrder = candidates.Except(kept)
             .Select(id => new ChoiceOptionView($"keep:{id}", Name(campaign, id)))
             .Append(new("done", "完成并弃置其余牌"));
-        return View(campaign, $"「{Name(campaign, source.Card.CardDefId)}」从牌堆顶往下排，第{kept.Length + 1}张放哪张？", optionsForOrder) with
+        return View(campaign, $"从牌堆顶往下，第{kept.Length + 1}张放哪张？", optionsForOrder) with
         {
             AgendaReturnOrder = kept.Select(id => new AgendaReturnCardView(id, Name(campaign, id))).ToArray()
         };

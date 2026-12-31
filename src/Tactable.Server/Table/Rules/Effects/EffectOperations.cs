@@ -415,7 +415,7 @@ internal sealed partial class EffectExecution
 
         var available = Read<RepeatChoiceOption[]>("options")!.Where(option => Matches(option.Condition)).ToArray();
         var options = available.Select(option => new ChoiceOptionView(option.Id, option.Label)).ToArray();
-        var selected = Pick("repeatChoice", options, ArgText("prompt")!, optional: true, choosingSeat: choosingSeat);
+        var selected = Pick("repeatChoice", options, ArgText("prompt")!, optional: true, choosingSeat: choosingSeat, skipLabel: "跳过并结束选择");
         if (selected is null)
             return;
 
@@ -462,7 +462,7 @@ internal sealed partial class EffectExecution
                     : TargetOption(item)).ToArray();
             // 现有待选一次提交一项。已选编号随续跑状态保存并从下次候选排除。
             var choice = Pick($"chooseTargets:{index}", options, ArgText("prompt")!, optional: true,
-                choosingSeat: chooser, hideOptionCount: MayIncludePrivateTargets(target));
+                choosingSeat: chooser, hideOptionCount: MayIncludePrivateTargets(target), skipLabel: "不再选目标");
             if (rules.IsPaused)
                 return;
             if (choice is null)

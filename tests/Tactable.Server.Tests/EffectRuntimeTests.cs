@@ -6670,7 +6670,7 @@ public sealed class EffectRuntimeTests
                 return;
             }
             Assert.Equal(3, options.Length);
-            Assert.Contains(options, o => o.Id == "@skip" && o.Label == "所列效果都不用");
+            Assert.Contains(options, o => o.Id == "@skip" && o.Label == "都不用");
             if (scenario == "both")
                 return;
             if (scenario == "skip")

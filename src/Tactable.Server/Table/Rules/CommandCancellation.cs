@@ -69,7 +69,7 @@ internal static partial class CommandPlay
                 if (options.Length == 0)
                     continue;
                 rules.Ask(seat, "effect", $"要不要取消指令牌「{ContentName.Display(def.Name, def.NameZh)}」？",
-                    [.. options, new("@skip", "跳过")], CancelChoice,
+                    [.. options, new("@skip", options.Length > 1 ? "都不用" : "跳过")], CancelChoice,
                     JsonSerializer.SerializeToElement(window, Database.Json), resumeSeat: rules.Seat,
                     source: new(ChoiceSource.Card(rules.Room.Package, def.Id)));
                 return;

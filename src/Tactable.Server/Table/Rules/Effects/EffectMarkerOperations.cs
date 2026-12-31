@@ -521,7 +521,7 @@ internal sealed partial class EffectExecution
             // 普通分配要求种类各异，按防御骰分配时每枚独立选择。
             var types = recipients[recipient].Types.Where(option => !used.Contains(option.Id)).ToArray();
             var type = fixedPower ?? Pick($"power.distribute.type.{index}", types,
-                $"第{index + 1}/{amount}枚强化选哪种？" + (mapping is null && amount > 1 ? "种类不能重复" : ""));
+                $"第{index + 1}/{amount}枚强化选哪种？" + (mapping is null && amount > 1 ? "几枚不能重复" : ""));
             if (type is null)
                 return;
             if (!grants.TryGetValue(recipient, out var granted))

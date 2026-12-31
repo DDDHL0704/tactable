@@ -478,7 +478,7 @@ internal sealed partial class EffectExecution
                 { type = "compare", @ref = "discardedCommand.cost", @operator = "lte", value = limit }))
             && args.TryGetValue("then", out var success)
             && JsonElement.DeepEquals(success, JsonSerializer.SerializeToElement(new[] { new { type = "drawCommands", count = 1 } })))
-            prompt += $"费用不超过{limit}，你就抽一张指令牌";
+            prompt = $"弃掉对方牌堆顶哪张指令牌？费用不超过{limit}的你就抽一张";
         if (Pick("inspectCommandTop", options, prompt) is { } selected)
             MoveSelectedCard(deck, discard, selected, shuffle: false);
     }
@@ -1207,7 +1207,7 @@ internal sealed partial class EffectExecution
         {
             var options = remaining.Where(card => !ordered.Any(item => item.Id == card.Id))
                 .Select(CardOption).ToArray();
-            var selected = Pick($"arrange.order.{ordered.Count}", options, $"从牌堆顶往下排，第{ordered.Count + 1}张放哪张？",
+            var selected = Pick($"arrange.order.{ordered.Count}", options, $"从牌堆顶往下，第{ordered.Count + 1}张放哪张？",
                 always: !orderOnly, choosingSeat: ArgText("chooser") is "p1" or "p2" ? ArgText("chooser") : Seat);
             if (selected is null || rules.IsPaused)
                 return;

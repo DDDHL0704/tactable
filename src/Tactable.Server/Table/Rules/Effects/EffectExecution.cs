@@ -1269,7 +1269,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
 
     private string? Pick(string key, ChoiceOptionView[] options, string prompt, PlacementChoiceView? placement = null, bool always = false,
         bool optional = false, string? choosingSeat = null, string? movingTokenId = null, string? figureId = null,
-        bool hideOptionCount = false, string? purpose = null, bool deploymentCell = false)
+        bool hideOptionCount = false, string? purpose = null, bool deploymentCell = false, string skipLabel = "跳过")
     {
         if (state.Selections.TryGetValue(key, out var selected))
             return selected == state.SkipOption ? null : options.FirstOrDefault(option => option.Id == selected)?.Id
@@ -1295,7 +1295,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             var skip = EffectRuntime.Skip;
             while (options.Any(option => option.Id == skip))
                 skip += "_";
-            options = [.. options, new(skip, "跳过")];
+            options = [.. options, new(skip, skipLabel)];
             state.SkipOption = skip;
         }
         state.Awaiting = key;

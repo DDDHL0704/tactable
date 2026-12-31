@@ -104,7 +104,7 @@ internal static class OpeningAllies
         if (options.Length == 0)
             return false;
         var prompt = rule?.SplitCost == true
-            ? "带哪名盟友？对方先加一半费用的威胁（向上取整），余下每点追加一次，每个状态阶段加2威胁，盟友组全灭后停止"
+            ? "带哪名盟友？对方先加一半费用的威胁，之后每轮再加2"
             : "带哪名盟友？费用会加到对方威胁上";
         rules.Ask(Seat, ChooseAlly, prompt,
             rule?.RequiredUnitDefIds is null ? [.. options, new(Skip, "跳过")] : options, ChooseAlly);
