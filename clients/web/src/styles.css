@@ -8019,7 +8019,7 @@ button:disabled .deploy-cost {
   }
   /* 选目标、选格子时收起回合、能力、威胁，地图多露一两行格子；行动按钮留着，能直接改主意。
      待选项要在地图上认地方、或多得会盖满地图时也一样，待选区再限个高，地图至少留 200 像素。 */
-  .status-hud:has(> .hud-prompt) > :not(.hud-prompt, .hud-active),
+  .status-hud:has(> .hud-prompt) > :not(.hud-prompt, .hud-active, .hud-told),
   .status-hud:has(> .choice-panel.clear-map) > :not(.choice-panel, .hud-active) {
     display: none;
   }
@@ -8601,7 +8601,7 @@ button:disabled .deploy-cost {
     gap: 6px;
   }
   /* 正在选目标、选格子：只留这一行和谁在行动，把地图让出来；取消了再摆回来。 */
-  .status-hud:has(> .hud-prompt) > :not(.hud-prompt, .hud-active),
+  .status-hud:has(> .hud-prompt) > :not(.hud-prompt, .hud-active, .hud-told),
   .status-hud:has(> .hud-prompt) .hud-btns {
     display: none;
   }

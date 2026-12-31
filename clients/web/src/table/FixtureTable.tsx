@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import type { TableView } from "../api/types";
+import type { TableView, TargetAsk } from "../api/types";
 import type { Ping } from "./MapView";
 import { Table, type TableActions } from "./Table";
+import { askOp, askView, type AskScene, strikeLanding, whyOf } from "./askFixture";
 import { attackMeasure, attackPackage, attackPreview, attackView, type AttackScene } from "./attackFixture";
 import { answerBattle, beginBattle } from "./battleFixture";
 import { answerCheck, beginCheck, checkPreview, checkView, forcedChecks } from "./checkFixture";
@@ -50,12 +51,14 @@ function asSeen(v: TableView): TableView {
  * #/fixture/mission/swap 是刚选了人还没动，点别的英雄直接换。
  * #/fixture/mission/goal/win 是再做一步就赢；/goal/near 是能完成目标但不马上赢，/goal/far 是还差人数和距离。加 /p1 看对方那一席。
  * #/fixture/mission/big 是占四格的单位正要走，看落地占哪四格、从那里打得到谁。
+ * #/fixture/mission/gift、/dash 是两问并成一问：给谁移动点、付费后走到哪；/strike 是插进来走一步再打；/why 是点了打不了、互动不了的几种原因，/why/slow 每走一步都要等一会儿。
  * #/fixture/mission/land 是指挥官方正要放一架占两格的机枪，看整个底座的预览和换朝向；加 /p2 看另一方写着在等什么。
  */
 export function FixtureTable() {
   const scene = /^#\/fixture\/attack(?:\/(dice|confirm|old|watch|wound|push))?/.exec(location.hash);
   const check = /^#\/fixture\/check(?:\/(old|watch))?/.exec(location.hash);
   const mission = location.hash.startsWith("#/fixture/mission");
+  const asks = /\/mission\/(gift|dash|strike|why)/.test(location.hash);
   const foe = /^#\/fixture\/foe(?:\/(hits|story|round|score))?/.exec(location.hash);
   const [first] = useState(() => {
     const hash = location.hash;
@@ -70,6 +73,8 @@ export function FixtureTable() {
     if (hash.includes("/steps")) return stepsView(hash.endsWith("/p2") ? "p2" : "p1", hash.includes("/steps/ask"));
     if (hash.includes("/swap")) return swapView();
     if (hash.includes("/big")) return bigView();
+    const ask = /\/mission\/(gift|dash|strike|why)/.exec(hash);
+    if (ask) return askView(ask[1] as AskScene);
     const goal = /\/goal\/(far|near|win)/.exec(hash);
     if (goal) return goalView(hash.endsWith("/p1") ? "p1" : "p2", goal[1] as GoalStage);
     if (hash.includes("/undo")) return undoView(hash.endsWith("/p2") ? "p2" : "p1");
@@ -130,6 +135,10 @@ export function FixtureTable() {
   }, []);
   const actions: TableActions = {
     do: caughtUp(follow, async (raw) => {
+      if ((location.hash.includes("/strain") && raw.type === "figure.move" && raw.strain) || (location.hash.includes("/slow") && /move$/.test(raw.type))) {
+        await new Promise((done) => setTimeout(done, 1800));
+        if (location.hash.endsWith("/stuck")) return { ok: false, error: "那一格走不过去" };
+      }
       if (check && raw.type === "interact") return show(beginCheck(latest.current, raw as unknown as Parameters<typeof beginCheck>[1]));
       if (check && raw.type === "choice.resolve") return show(answerCheck(latest.current, raw.optionId as string));
       if (scene && raw.type === "attack.declare") return show(beginBattle(latest.current, raw as unknown as Parameters<typeof beginBattle>[1]));
@@ -147,7 +156,7 @@ export function FixtureTable() {
         return { ok: true, seq: latest.current.seq };
       }
       if (location.hash.includes("/swap") && raw.type === "activation.start") return show(pickHero(latest.current, raw.groupId as string));
-      const done = location.hash.includes("/goal/") && goalOp(latest.current, raw);
+      const done = location.hash.includes("/goal/") ? goalOp(latest.current, raw) : asks && askOp(latest.current, raw);
       if (done) return show(done);
       if (mission && raw.type === "action.strainMove") return show(payStrain(latest.current));
       const talk = mission && undoOp(latest.current, raw);
@@ -157,10 +166,6 @@ export function FixtureTable() {
         if (raw.type === "undo") setTimeout(() => latest.current.undoRequest && put(undoOp(latest.current, { type: "undo.answer", accept: false })!), 2500);
         return { ok: true, seq: latest.current.seq };
       }
-      if (location.hash.includes("/strain") && raw.type === "figure.move" && raw.strain) {
-        await new Promise((done) => setTimeout(done, 1800));
-        if (location.hash.endsWith("/stuck")) return { ok: false, error: "那一格走不过去" };
-      }
       // 补疲劳走过去是一步：付完不单独占一个步骤号。
       const from = mission && raw.type === "figure.move" && raw.strain ? { ...payStrain(latest.current, raw.strain as number), seq: latest.current.seq } : latest.current;
       const r = applyFixtureOp(from, raw);
@@ -169,7 +174,8 @@ export function FixtureTable() {
     }),
     takeSeat: async () => ({ ok: true }),
     queryReach: async (_, mp) => ({ cells: mission ? walkReach(mp) : [] }),
-    queryLanding: async (_, x, y) => landingOf(latest.current, x, y),
+    queryLanding: async (_, x, y) => (location.hash.includes("/strike") ? strikeLanding : landingOf)(latest.current, x, y),
+    ...(asks ? { queryTargetReason: async (ask: TargetAsk) => whyOf(latest.current, ask) } : {}),
     queryMeasure: async (from, to) => (scene ? attackMeasure(latest.current, from, to) : { distance: null, adjacent: false, los: false, losLines: null }),
     queryCommandPlays: async () => ({ viewOrder: 0, canSubmit: false, cards: [] }),
     queryAttackPreview: async (request) => (scene && scene[1] !== "old" ? attackPreview(latest.current, request) : null),
