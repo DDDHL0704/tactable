@@ -65,7 +65,7 @@ internal sealed partial class BoardActions
         return overlaps.Length == 0 || ValidPushCells(room, board, mover, move, overlaps[0]).Length > 0;
     }
 
-    private static FigureView[] Overlapping(BoardState board, FigureView mover, HashSet<Cell> footprint) =>
+    internal static FigureView[] Overlapping(BoardState board, FigureView mover, HashSet<Cell> footprint) =>
         board.Figures.Where(other => other.Id != mover.Id && StatusDeployment.IsOnMap(other)
             && MovementFootprint.Of(other).Cells().Any(footprint.Contains))
             .OrderBy(other => other.Owner == mover.Owner ? 0 : 1).ToArray();

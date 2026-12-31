@@ -26,6 +26,9 @@ internal sealed class TableHub(RoomService rooms) : Hub
     public Task<InteractionPreview> QueryInteractionPreview(JsonElement request) =>
         rooms.QueryInteractionPreview(Context.ConnectionId, request);
 
+    public Task<TargetReasonView> QueryTargetReason(TargetReasonRequest request) =>
+        rooms.QueryTargetReason(Context.ConnectionId, request);
+
     public Task<LandingView> QueryLanding(LandingRequest request) =>
         rooms.QueryLanding(Context.ConnectionId, request);
 

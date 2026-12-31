@@ -261,6 +261,11 @@ public sealed class NeutralFigureProtectionTests
         Assert.True(execution.Matches(check));
         var actions = new BoardActions(room, board, "p1", default, Context(room));
         Assert.DoesNotContain(hero.Id, actions.AttackOptions(enemy).Targets);
+        var query = new TargetReasonRequest(enemy.Id, "attack", new("figure", hero.Id));
+        var copy = room with { Board = board with { Activation = new(enemy.GroupId, "p1", enemy.Id, 2, []) } };
+        var reason = RoomService.ExplainTarget(copy, "p1", 1, query).Reason!;
+        Assert.Equal("protected", reason.Code);
+        Assert.Equal(ally.Id, reason.ProtectorId);
         Assert.Equal(1, FigureDamage.ApplyDamage(Context(room), hero.Id, 1).Damage);
         board.Figures[1] = ally with { Flags = new() { ["wounded"] = true } };
         Assert.Contains(hero.Id, actions.AttackOptions(enemy).Targets);
