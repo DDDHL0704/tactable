@@ -60,7 +60,7 @@ import { canActivate, doorActor, faceOf, figureFace, fillable, firstFigures, has
 import { awaitingMe, leadOf } from "./awaiting";
 import { SkirmishEnd } from "./SkirmishEnd";
 import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
-import { CrateList, CrateReveal } from "./CrateReveal";
+import { CrateList, CrateReveal, useReveal } from "./CrateReveal";
 import { OpenGroups } from "./OpenGroups";
 import { CheckConfirm } from "./CheckConfirm";
 import { AttackConfirm, type AttackConfirmProps, type AttackOrder } from "./AttackConfirm";
@@ -125,7 +125,6 @@ import { CutBar, STALE_UNDO, UndoButton, useUndoCut } from "./undoCut";
 import { WhyButton } from "./WhyButton";
 import { Statuses, Words } from "./Words";
 import { cratesOwed, type Purse } from "./purse";
-import { useCrate } from "./supply";
 import { terrainNow } from "./terrain";
 import { TOKEN_ICONS, iconInk, tokenDefMap, tokenIconKind } from "./tokenIcons";
 import { walkRoute, type MoveLink } from "./walkRoute";
@@ -514,7 +513,8 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   const [going, setGoing] = useState(false);
   const inFlight = useRef(0);
   const run: Run = async (raw) => {
-    if (going) return false;
+    // 结果还没看清就按的不算，也不攒着。撤销随时可以。
+    if (going || (early && !raw.type.startsWith("undo"))) return false;
     // 免费换人只在选中的还什么都没做时成立。前一步没回来就换，后端会按“结束前一枚”处理，剩下的行动和移动点全丢：等它回来，再带上看到的步号。
     const free = reselects(view, raw);
     if (free && inFlight.current > 0) return false;
@@ -542,6 +542,8 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
       const r = await actions.do(op);
       if (!r.ok) setError(r.error ?? "操作没有成功", r.code);
       if (!r.ok && ending) setSpare(null);
+      // 接着做下一步了，刚翻的那张牌就收起。
+      if (r.ok && crateOn) closeCrate();
       return r.ok;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -1235,15 +1237,20 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   const news = useStoryNews(live);
   // 新的演法里等这一步演完：看得到棋子走到那一格，再弹出它引来的剧情。
   const playing = usePlaying(follow);
-  // 开箱排在看结果后面、念剧情和换轮前面：上一箱就是这一轮最后一步，被换轮盖掉了，开出什么没人看见。
-  const [crate, closeCrate] = useCrate(live);
-  const crateOn = crate !== null && !briefOpen && !stageOn && !playing;
+  // 决定下一问的结果都露面了没有。没有就先锁着：问话看得见，按钮、地图、快捷键一起等它。战斗画面里的选项自己等骰子。
+  const clear = useClear(follow);
+  const early = !clear && !stageOn && awaitingMe(view) !== null;
+  /** 这一下是不是锁着的时候按下去的：松手时正好亮了，也不算。 */
+  const pressedEarly = useRef(false);
+  // 开出的牌停在地图边上，跟着那一步翻过来，不等谁关。
+  const { crate, flip, more: moreCrates, close: closeCrate } = useReveal(live, follow);
+  const crateOn = crate !== null && !briefOpen && !stageOn;
   const [cratesShown, setCratesShown] = useState(false);
   const cratesOpened = live.story?.supplyCrates?.opened ?? [];
-  const storyOn = news.told && !stageOn && !playing && !crateOn;
+  const storyOn = news.told && !stageOn && !playing;
   // 换轮说一声变了什么，排在看结果、念剧情后面。任务打完了就不说了。
   const { recap, open: openRound, done: closeRecap, cut: cutRecap } = useRecap(live, follow?.motion);
-  const recapOn = recap !== null && !briefOpen && !stageOn && !crateOn && !storyOn && !armiesShown && !live.story?.result && !live.skirmishResult?.winner;
+  const recapOn = recap !== null && clear && !briefOpen && !stageOn && !storyOn && !armiesShown && !live.story?.result && !live.skirmishResult?.winner;
   // 左下角说着对方刚做了什么。换轮小结说着同一件事，它在的时候让开。
   const beatOn = Boolean(foeStep) && !stageOn && !battle.folded && !recapOn;
   const foeBeat = foeStep && beatOn && <FoeBeat step={foeStep} look={{ view: live, pkg, units, tokenDefs, doors }} follow={follow} />;
@@ -1252,9 +1259,15 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   useEffect(() => {
     if (stageOn) cutRecap();
   }, [stageOn]);
+  // 对方攒了几步、直接跳过去的里面换了轮：只报最后这一轮。
+  const lastRound = useRef(live.round);
+  useEffect(() => {
+    if (live.round > lastRound.current && follow?.rushed === live.seq) openRound();
+    lastRound.current = live.round;
+  }, [live.round]);
   // 面板盖着地图时先攒着，收起来再冒：打完点“继续”，看得到谁头上掉了多少。
   // 新的演法里换轮那一道不挡着后面的：半秒后下一步就接着演。
-  const hits = useBursts(live, moments, stageOn || crateOn || storyOn || (recapOn && !follow?.motion), conditions);
+  const hits = useBursts(live, moments, stageOn || storyOn || (recapOn && !follow?.motion), conditions);
   const drawn = useHeld(view, moments);
   const bursts = useMemo(
     () => hits.list.map((b) => (b.kind === "down" ? { ...b, name: sayFigure(live.figures.find((f) => f.id === b.id), units, live).replace(/^\?$/, "") } : b)),
@@ -1266,7 +1279,6 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   // 正在看打完的结果：对方后面的动作先等着，点了“继续”再往下放。
   const watching = stageOn && !battle.review && battle.roll!.applied;
   useLayoutEffect(() => follow?.hold("stage", watching), [follow, watching]);
-  useLayoutEffect(() => follow?.hold("crate", crateOn), [follow, crateOn]);
   useLayoutEffect(() => follow?.hold("story", storyOn), [follow, storyOn]);
   useLayoutEffect(() => follow?.hold("round", recapOn && !follow.motion), [follow, recapOn]);
   // 这个待选就是正在打的这次攻击里的，在过程面板里选。
@@ -1423,7 +1435,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   // 右栏目标里指着（或点了）“终端还剩 4 个”：地图上把这几个框出来。点的没有“离开”，过几秒自己收。
   // still：标记刚翻开时自己框的。不挪地图，免得抢走正在选的落点；地图露出来以后多留一会儿。
   const [seek, setSeek] = useState<Seek | null>(null);
-  const seekLeft = seekTime(seek, { stage: stageOn || crateOn, story: storyOn, recap: recapOn });
+  const seekLeft = seekTime(seek, { stage: stageOn, story: storyOn, recap: recapOn });
   useEffect(() => {
     if (seekLeft === null) return;
     const t = setTimeout(() => setSeek(null), seekLeft);
@@ -1925,7 +1937,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
       selectedId={selectedId}
       hits={follow?.motion ? hits.list : undefined}
       onSelect={(id) => select(id)}
-      pickGroups={choiceGroupIds.size ? choiceGroupIds : swapGroups}
+      pickGroups={early ? undefined : choiceGroupIds.size ? choiceGroupIds : swapGroups}
       softPick={!choiceGroupIds.size}
       onPickGroup={choiceGroupIds.size ? resolveChoice : (id) => startGroup(view.groups.find((g) => g.id === id)!)}
       xp={purse?.xp}
@@ -1968,7 +1980,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
         mission={hasMission ? mission : null}
       />}
       {!bridge && farSeat}
-      <main className="board">
+      <main className="board" onPointerDownCapture={() => (pressedEarly.current = early)}>
         {(() => {
           const glide = beatCells !== undefined && !(seekFocus || hotTile.length || choiceCells.length || choiceFocus.length || targetFocus || pickMarks.length || askedFor);
           // 大地图只取一块时对准谁：正在行动的棋子连同周围三格（homeRing），没人在行动就是自己的棋子（旁观看全部）。跟着对方看时镜头归播报管。
@@ -2281,12 +2293,31 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
                 }
               : undefined,
           };
+          // 锁着的时候要点的格子先不亮，镜头照样先过去；点了、拖了都不算。
+          const act = <A extends unknown[]>(go: ((...a: A) => unknown) | undefined) =>
+            go &&
+            ((...a: A) => {
+              const was = pressedEarly.current;
+              pressedEarly.current = false;
+              if (!early && !was) go(...a);
+            });
+          const gated: MapViewProps = {
+            ...mapProps,
+            ...(early ? { reach: null, routeTo: undefined, marks: seekMarks, inRange: [], picked: undefined, landing: undefined, landed: undefined, doorPick: null, aim: undefined, dragLocked: true } : undefined),
+            onSelectFigure: act(mapProps.onSelectFigure)!,
+            onCellClick: act(mapProps.onCellClick),
+            onFigureDrop: act(mapProps.onFigureDrop)!,
+            onTokenDrop: act(mapProps.onTokenDrop),
+            onSelectToken: act(mapProps.onSelectToken)!,
+            onDoorSlot: act(mapProps.onDoorSlot),
+            onDoorClick: act(mapProps.onDoorClick),
+          };
           return threeD ? (
             <Suspense fallback={null}>
-              <MapView3D {...mapProps} duel={duel} />
+              <MapView3D {...gated} duel={duel} />
             </Suspense>
           ) : (
-            <MapView {...mapProps} {...(duel?.length ? besideStage(duel) : undefined)} />
+            <MapView {...gated} {...(duel?.length ? besideStage(duel) : undefined)} />
           );
         })()}
         <MapTip point={mapPoint} tell={(p) => describe(p, { figures: view.figures, tokens: mapTokens, doors, units, tokenDefs, map: view.map, hints, zones: p1Regions, names: { units, trackers: view.trackers, seatName }, groups: bridge ? view.groups : undefined })} />
@@ -2342,7 +2373,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
               </ToolMenu>
             </div>
             {(drawer || adding) && (
-              <div className="desk-drawer">
+              <div className="desk-drawer" inert={early}>
                 <button className="desk-shut" onClick={() => (setDrawer(null), setAdding(false))}>
                   收起
                 </button>
@@ -2362,7 +2393,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
                   figures: drawn.figures,
                   told: recapOn || Boolean(follow?.motion && confirming),
                   // 新的演法里还有几步在演、在排队时也等着，不压在正在走的棋子上。
-                  wait: stageOn || crateOn || storyOn || briefOpen || Boolean(follow?.motion && (playing || follow.behind)),
+                  wait: stageOn || storyOn || briefOpen || Boolean(follow?.motion && (playing || follow.behind)),
                   doing: { win: winLine(live), watching: foeWatching && watchingText(foeWatching), prompt: promptText, step: regionStep(interactOption), short: myActor ? fillable(view) : undefined, walk: Boolean(walkCells?.length), peek: Boolean(ahead?.length), hit: objectsInRange.length ? "圈里的目标" : foesInRange.length ? "敌人" : null },
                   over:
                     settled && live.campaignId ? (
@@ -2394,6 +2425,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
           onOntoAnswer={(hit) => ontoAsk && (hit && ontoAsk.deed ? doDeed(deedOn(ontoAsk.target.kind, ontoAsk.target.id)) : hit ? lookAttack(ontoAsk.target, ontoAsk.cell) : void walkTo(movingId!, ontoAsk.step.x, ontoAsk.step.y))}
           strainAsk={winAsk ? null : strainAsk}
           hold={going}
+          early={early}
           onStrainAnswer={(go) => (go && strainAsk && walker ? void walkTo(walker.id, strainAsk.x, strainAsk.y) : setStrainStep(null))}
           onEndAnswer={(end) => {
             setEndAsk(null);
@@ -2458,13 +2490,14 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
           )}
         />
         {recapOn && <RoundRecap key={`${recap.round} ${recap.at}`} recap={recap} pkg={pkg} units={units} seat={view.you} seatName={bridge ? (s) => (s === view.you ? "你" : seatName(s)) : seatName} book={storyBook} topInset={hudBottom} quick={follow?.motion} onDone={closeRecap} />}
+        {crateOn && <CrateReveal key={crate.key} crate={crate} flip={flip} more={moreCrates} hold={storyOn} view={live} pkg={pkg} units={units} seatName={seatName} onDone={closeCrate} />}
         <StoryLayer
           view={live}
           pkg={pkg}
           ask={storyAsk}
           hold={armiesShown}
           news={news}
-          busy={stageOn || playing || crateOn}
+          busy={stageOn || playing}
           onStart={openRound}
           onBrief={setBriefOpen}
           onSettle={() => setSettling(true)}
@@ -2555,9 +2588,8 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
       )}
       {live.you && <UndoAsk talk={undoAsk} seat={otherSeat(live.you)} name={seatName(otherSeat(live.you))} send={run} />}
       {armiesShown && <ArmyReveal view={live} pkg={pkg} units={units} onClose={closeArmies} />}
-      {crateOn && <CrateReveal key={crate.key} crate={crate} view={live} pkg={pkg} units={units} seatName={seatName} onDone={closeCrate} />}
       {cratesShown && <CrateList opened={cratesOpened} count={crates?.count ?? 0} each={storyBook?.preparation?.supply?.creditsPerCrate ?? null} view={live} pkg={pkg} units={units} onClose={() => setCratesShown(false)} />}
-      {myChoice?.openGroups && !briefOpen && <OpenGroups key={myChoice.id} ask={myChoice.openGroups} units={units} pkg={pkg} sending={choiceSending !== null} onConfirm={(unitDefIds) => void resolveChoice("confirm", { unitDefIds })} />}
+      {myChoice?.openGroups && !briefOpen && !early && <OpenGroups key={myChoice.id} ask={myChoice.openGroups} units={units} pkg={pkg} sending={choiceSending !== null} onConfirm={(unitDefIds) => void resolveChoice("confirm", { unitDefIds })} />}
       {stageOn && (
         <BattleStage
           battle={battle}
@@ -2595,7 +2627,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
           skin={skin}
         />
       )}
-      {confirming && !stageOn && (
+      {confirming && !stageOn && !(early && myChoice) && (
         <AttackConfirm
           key={confirming.key}
           look={{ view, pkg, units, tokenDefs, doors }}
@@ -2812,6 +2844,19 @@ function usePlaying(follow: Follower | null): boolean {
   return left > 0;
 }
 
+/** 决定下一问的结果都看见了没有（Follower.clear），到点重画一次。 */
+function useClear(follow: Follower | null): boolean {
+  const at = follow?.clearAt ?? 0;
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    const left = at - performance.now();
+    if (left <= 0) return;
+    const t = window.setTimeout(redraw, left + 2);
+    return () => window.clearTimeout(t);
+  }, [at]);
+  return follow?.clear() ?? true;
+}
+
 /** 对方这次激活走过的路和最后打的人，画在地图上（foeTrail.ts）。走过的路只有当场看着桌面推送才知道，刷新后就只剩攻击那条线。 */
 function useFoeTrail(view: TableView, step: LogBatch | null, moments: Moments | null, doors: DoorObject[]): FoeTrail | null {
   const ref = useRef<FoeWalk | null>(null);
@@ -3022,6 +3067,7 @@ function StatusHud({
   onOntoAnswer,
   strainAsk,
   hold,
+  early,
   onStrainAnswer,
   book,
   pkg,
@@ -3087,6 +3133,8 @@ function StatusHud({
   strainAsk: StrainStep | null;
   /** 有一步没走完：看得见，按不动。 */
   hold: boolean;
+  /** 上一步的结果还没看清：问话看得见，键先不亮。 */
+  early: boolean;
   onStrainAnswer: (go: boolean) => void;
   book: Storybook | null;
   pkg: ContentPackage;
@@ -3364,7 +3412,7 @@ function StatusHud({
           )}
         </div>
         <TurnCall line={line} name={name} told={desk.told} wait={desk.wait} />
-        <div className={["desk-dock", kind, line.mine && "mine"].filter(Boolean).join(" ")} data-cover inert={hold}>
+        <div className={["desk-dock", kind, line.mine && "mine", early && "early"].filter(Boolean).join(" ")} data-cover inert={hold || early}>
           <div className="desk-strip">
             {desk.beat}
             {winAsk && deed && <WinAsk label={deed.label} onWin={() => onWinAnswer(true)} onOther={() => onWinAnswer(false)} />}
@@ -3388,7 +3436,7 @@ function StatusHud({
     );
   }
   return (
-    <div ref={hudRef} className={mineChoice ? "status-hud choosing" : "status-hud"} inert={hold}>
+    <div ref={hudRef} className={["status-hud", mineChoice && "choosing", early && "early"].filter(Boolean).join(" ")} inert={hold || early}>
       {prompt && (
         <div className="hud-prompt" role="group">
           {prompt}

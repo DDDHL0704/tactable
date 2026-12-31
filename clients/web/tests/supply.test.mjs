@@ -43,13 +43,19 @@ const show = (you, used) => {
   return renderToStaticMarkup(createElement(CrateReveal, { crate, view, pkg, units, seatName: (s) => (s === "p1" ? "指挥官方" : "英雄方"), onDone() {} }));
 };
 
-test("进了手里和当场用掉写得出区别，开箱的一席才有按钮", () => {
+test("进了手里和当场用掉写得出区别；两席都是停在边上的一块，不是盖住桌面的弹层", () => {
   assert.match(show("p2", false), /收进手里/);
-  assert.match(show("p2", false), /<button[^>]*>收下</);
-  assert.doesNotMatch(show("p2", false), /crate-shown/);
   assert.match(show("p2", true), /当场用掉/);
-  assert.match(show("p2", true), /<button[^>]*>继续</);
-  assert.doesNotMatch(show("p1", false), />收下</);
+  assert.doesNotMatch(show("p2", false), /crate-shown/);
+  for (const html of [show("p1", false), show("p2", true)]) {
+    assert.doesNotMatch(html, /modal-backdrop/);
+    assert.match(html, /data-cover/);
+    assert.match(html, /aria-label="收起"/);
+  }
+  // 停在开箱那枚的对面。
+  const { figures, map } = missionView("p2");
+  const f = figures.find((x) => x.id === "mf0");
+  assert.match(show("p2", false), f.x * 2 + f.w > map.width ? /at-left/ : /at-right/);
 });
 
 test("亮出来的部署牌一张张排开，被看到的一方写成你", () => {

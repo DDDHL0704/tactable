@@ -2,9 +2,11 @@
 // 只管先后和快慢，桌面内容全是服务器给的。自己动手、撤销、重连补上来的，直接到最新，不排队。
 
 import type { LogEntry, Seat, TableView } from "../api/types";
+import { awaitingMe } from "./awaiting";
 import { isStaged } from "./battle";
 import type { LogBatch } from "./logBatches";
-import { carryOver, diffMoments, jumped, lastFoeStep, stills } from "./moments";
+import { carryOver, diffMoments, jumped, lastFoeStep, reducedMotion, stills } from "./moments";
+import { FAST_KEY } from "./StageShell";
 import { AGAIN_MS, BEAT_MS, endedIn, newLines, partsOf, PLAY_MAX, playOf, stepsIn, THROW_MS, thrownIn, type Play } from "./play";
 
 type Cell = { x: number; y: number };
@@ -65,10 +67,16 @@ const GAP = 30;
 const AFTER_PANEL = 1100;
 /** 排得太长时只留最后这些，前面的直接到位。 */
 const MOST = 10;
-/** 新的演法：收起面板后留多久看头上的字；攒了超过几步就不一步步演了。 */
-const AFTER_QUICK = 500;
-const BACKLOG = 5;
+/** 新的演法：对方攒到几步就不一步步演了，只演最新一步。 */
+const BACKLOG = 3;
 const LEAD_MAX = 200;
+/** 从点下去（对方那一步从推送到）算起，最晚在 PLAY_MAX 前这么久演完，留给最后一帧。 */
+const TAIL = 100;
+/** 回包已经晚了：剩下的一口气摆完，不再往后拖。 */
+const ROOM_MIN = 120;
+
+/** 开着“快速结算”，或者系统要减少动态：结果直接摆出来，键不等。 */
+export const instant = () => typeof window !== "undefined" && (reducedMotion() || localStorage.getItem(FAST_KEY) === "1");
 
 /** 等着放的一份桌面。play 是它比前一份多出来的要怎么演；ended 是里面有刚打完的攻击或检定，结果不能跳过去。 */
 type Step = { view: TableView; beat: Beat | null; play: Play | null; ended: boolean };
@@ -91,6 +99,14 @@ export class Follower {
   beat: Beat | null = null;
   /** 新的演法里现在这份桌面怎么演；直接摆出来的没有。 */
   play: Play | null = null;
+  /** 到这一刻，决定下一问的结果都露过面了。按钮、地图、快捷键都看 clear()，不各等各的。 */
+  clearAt = 0;
+  /** 断线后头一份直接摆出来的，错过的不补；积压时跳到的是第几步。 */
+  landed: TableView | null = null;
+  rushed = -1;
+  /** 我点下去、还没等到推送的那一刻；这一份从哪一刻算起。 */
+  private tapped: number | null = null;
+  private begin = 0;
   /** 人不在这一页（away）、断线（offline）。 */
   private lost = new Set<string>();
 
@@ -118,6 +134,21 @@ export class Follower {
     return this.queue.length > 0;
   }
 
+  /** 能点了没有：桌面就是最新的一份，结果也都看见了。 */
+  clear(): boolean {
+    return !this.motion || (!this.behind && this.now() >= this.clearAt);
+  }
+
+  /** 我点了一下；没成就传 false，不留给后面别人的那一步。 */
+  tap(on = true) {
+    this.tapped = on ? this.now() : null;
+  }
+
+  /** 从 from 这一刻演起，还剩多久可以演。 */
+  private room(from: number): number {
+    return Math.max(ROOM_MIN, this.begin + PLAY_MAX - TAIL - from - this.lead);
+  }
+
   /** 已经在桌面上的和排着的里，最后那一份。 */
   private get tail(): TableView {
     return this.queue.at(-1)?.view ?? this.shown;
@@ -131,7 +162,7 @@ export class Follower {
     for (const view of rest) {
       const prev = this.tail;
       const lines = newLines(prev.log, view.log)!;
-      const play = playOf(prev, view, lines)!;
+      const play = playOf(prev, view, lines, this.room(Math.max(this.now(), this.until)))!;
       this.queue.push({ view, beat: beatOf(prev, view, view.you, { lines, play }), play, ended: endedIn(prev, view) });
     }
     this.live = next;
@@ -153,10 +184,18 @@ export class Follower {
       // 同一步里的小变化（聊天、入座、换了待选）：跟着那一步走。
       if (last) last.view = next;
       else this.shown = next;
+      this.tapped = null;
       return this.changed();
     }
-    if (cut || jumped(prev, next) || undoneNow(prev.log, next.log)) return this.show(still(next), true);
-    const play = this.motion ? playOf(prev, next, lines) : null;
+    // 同一批里服务器自己补推的不重新计时；真有人点了、答了才另起。
+    const more = lines?.length && lines.at(-1)!.batchId === prev.log.at(-1)?.batchId && !prev.action?.choice;
+    this.begin = this.tapped ?? (more ? this.begin : this.now());
+    this.tapped = null;
+    if (cut || jumped(prev, next) || undoneNow(prev.log, next.log)) {
+      if (this.lost.has("offline")) this.landed = next;
+      return this.show(still(next), true);
+    }
+    const play = this.motion ? playOf(prev, next, lines, this.room(this.now())) : null;
     const beat = beatOf(prev, next, next.you, play ? { lines: lines!, play } : undefined);
     const mine = play ? lines!.some((l) => l.seat === next.you) : next.log.some((l) => l.seq > prev.seq && l.seat === next.you && !l.undone);
     const step: Step = { view: next, beat, play, ended: endedIn(prev, next) };
@@ -165,18 +204,27 @@ export class Follower {
     const answered = Boolean(prev.action?.choice?.id);
     if (!last && !this.held.size && (answered || this.now() >= this.until)) return this.show(step);
     this.queue.push(step);
-    if (this.motion && this.left > BACKLOG) {
-      // 前面的直接摆出来；有打完的攻击就停在它前面，它的结果照样演。
-      const stop = this.queue.findIndex((q) => q.ended);
-      const passed = this.queue.splice(0, stop < 0 ? this.queue.length : stop).at(-1);
-      if (passed) return this.show(passed, false, true);
-    }
+    // 该我动手了，前面的演完再演这一步就过点了：也不一步步演。
+    const late = this.motion && !this.held.size && awaitingMe(next) !== null && this.until + play!.clear > this.begin + PLAY_MAX - TAIL;
+    if (this.motion && (this.left >= BACKLOG || late) && this.rush()) return;
+    // 桌面上那一步还在演：剩下的不演了，马上放这一步。
+    if (late) this.until = this.now();
     if (!this.motion && this.queue.length > MOST) {
       const from = this.queue.splice(0, this.queue.length - MOST).at(-1)!;
       return this.show(from);
     }
     this.changed();
     this.plan();
+  }
+
+  /** 前面的直接摆到位，只演最新一步；有打完的攻击就停在它前面，它的结果照样演。跳过了几步才算。 */
+  private rush(): boolean {
+    const stop = this.queue.findIndex((q) => q.ended);
+    const passed = this.queue.splice(0, stop < 0 ? this.queue.length - 1 : stop).at(-1);
+    if (!passed) return false;
+    this.rushed = passed.view.seq;
+    this.show(passed, false, true);
+    return true;
   }
 
   /** 不看了，直接到最新。 */
@@ -188,7 +236,11 @@ export class Follower {
   hold(why: string, on: boolean) {
     if (this.motion && why === "away") return this.lose(why, on);
     if (on) this.held.add(why);
-    else if (this.held.delete(why) && why !== "away") this.until = Math.max(this.until, this.now() + (this.motion ? AFTER_QUICK : AFTER_PANEL));
+    else if (this.held.delete(why)) {
+      if (!this.motion && why !== "away") this.until = Math.max(this.until, this.now() + AFTER_PANEL);
+      // 关窗不续时：看结果时对方又走了几步、该我动手了，就直接到最新一步。
+      if (this.motion && !this.held.size && this.queue.length > 1 && awaitingMe(this.live) !== null && this.rush()) return;
+    }
     this.plan();
   }
 
@@ -216,18 +268,23 @@ export class Follower {
       if (cut || !play) {
         stills.add(view);
         this.play = null;
-      } else if (play.moments || play.thrown.length) {
+        this.clearAt = 0;
+      } else if (play.moments || play.cues.length || play.thrown.length) {
         // 这一步没有动静（开始激活、确认）就让上一步接着演完。
         const at = (play.at = this.now() + this.lead);
         // 排队时门和闪光的时刻是从这一步开头数的，放出来才知道是几点。
         const later = <T extends { at: number }>(list: T[]) => list.map((x) => ({ ...x, at: at + x.at }));
-        play.moments &&= carryOver(this.play?.moments ?? null, { ...play.moments, at, doors: later(play.moments.doors), lights: later(play.moments.lights ?? []) });
+        const last = this.play?.moments ?? null;
+        if (play.moments) play.moments = carryOver(last, { ...play.moments, at, doors: later(play.moments.doors), lights: later(play.moments.lights ?? []) });
+        // 只翻了张牌，地图上没有动静：上一步的接着演完。
+        else if (!play.thrown.length) play.moments = last;
         this.play = play;
+        if (play.clear) this.clearAt = instant() ? 0 : at + play.clear;
       }
     }
     // 中间那些没动静的步（开始激活、确认）不顶掉正在说的这一句；自己动手和撤销才收起。
     if (beat || all) this.beat = beat;
-    const ms = cut ? 0 : this.motion ? (beat?.ms ?? play?.ms ?? 0) : (beat?.ms ?? 0) * (this.queue.length > 4 ? 0.5 : 1);
+    const ms = cut ? 0 : this.motion ? (beat?.ms ?? (instant() ? 0 : play?.ms) ?? 0) : (beat?.ms ?? 0) * (this.queue.length > 4 ? 0.5 : 1);
     this.put = this.now();
     this.until = this.put + Math.max(GAP, ms) + (this.motion && ms ? this.lead : 0);
     this.changed();

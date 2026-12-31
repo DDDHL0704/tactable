@@ -3116,79 +3116,100 @@ button.initiative:hover {
   box-shadow: var(--modal-shadow);
   animation: choice-in 0.25s ease-out;
 }
-/* 开箱：牌在正中翻过来，翻完才写它去了哪；让对方亮出来的部署牌接着一张张排在右边。 */
+/* 点开过的箱那一页垫的底。 */
 .crate-back {
   background: rgba(4, 7, 9, 0.78);
 }
+@media (max-height: 760px), (max-width: 600px) {
+  .crate-back {
+    overflow-y: auto;
+    padding-block: 16px;
+  }
+}
+/* 开箱：牌停在地图边上翻过来，在开箱那枚的对面，不挡键。--wait 是几时翻，--flip 是翻多久；翻完，去向和亮出来的部署牌也都到位。 */
 .crate-reveal {
+  position: absolute;
+  z-index: 3;
+  top: max(var(--edge, 12px) + 58px, var(--hud-bottom, 0px) + 14px);
+  max-height: calc(100% - max(var(--edge, 12px) + 58px, var(--hud-bottom, 0px) + 14px) - var(--dock-h, 0px) - 24px);
+  overflow-y: auto;
+  scrollbar-width: thin;
   display: grid;
-  justify-items: center;
-  gap: 18px 40px;
-  max-width: calc(100vw - 32px);
+  gap: 14px;
+  padding: 14px;
+  border-radius: var(--radius-l);
+  border: 1px solid var(--line-2);
+  background: var(--panel);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.6);
   perspective: 1200px;
+  animation: crate-in calc(var(--flip) * 0.4) var(--wait) ease-out backwards;
+}
+.crate-reveal.at-left {
+  left: calc(var(--side-w, 0px) + 2 * var(--edge, 12px) + 14px);
+}
+.crate-reveal.at-right {
+  right: calc(var(--side-w, 0px) + 2 * var(--edge, 12px));
 }
 .crate-reveal.wide {
-  grid-template-columns: 240px minmax(0, 1fr);
-  align-items: center;
+  grid-template-columns: auto auto;
 }
 .crate-got {
-  width: 240px;
+  width: 172px;
   display: grid;
-  gap: 12px;
+  gap: 8px;
+  align-content: start;
 }
 .crate-got > .crate-card {
   width: 100%;
   max-width: none;
   cursor: default;
   transform-origin: center;
-  animation: crate-flip 0.62s cubic-bezier(0.2, 0.8, 0.25, 1) backwards;
+  animation: crate-flip var(--flip) var(--wait) cubic-bezier(0.2, 0.8, 0.25, 1) backwards;
 }
 .crate-got > .crate-card:hover {
   transform: none;
 }
 .crate-got > p {
   margin: 0;
-  font-size: 20px;
+  font-size: 16px;
   font-weight: 650;
-  text-align: center;
   color: var(--ok);
 }
 .crate-got > p.used {
   color: var(--accent);
 }
-.crate-got > :not(.crate-card),
-.crate-shown h3,
-.crate-reveal > .primary {
-  animation: crate-in 0.25s 0.4s ease-out backwards;
+.crate-got > .peek-zh {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
 }
-.crate-reveal > .primary {
-  grid-column: 1 / -1;
-  min-width: 160px;
-  min-height: 48px;
-  font-size: 17px;
+.crate-got > :not(.crate-card),
+.crate-shown {
+  animation: crate-in calc(var(--flip) * 0.5) calc(var(--wait) + var(--flip) * 0.5) ease-out backwards;
 }
 .crate-shown h3 {
-  margin: 0 0 14px;
-  font-size: 18px;
+  margin: 0 36px 10px 0;
+  font-size: 15px;
   font-weight: 650;
 }
 .crate-shown ul {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px 12px;
-  max-width: 660px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(3, auto);
+  gap: 10px;
 }
 .crate-shown li {
-  width: 122px;
+  width: 84px;
   display: grid;
-  gap: 6px;
+  gap: 4px;
   align-content: start;
   font-size: 13px;
+  line-height: 1.25;
   text-align: center;
-  animation: crate-in 0.28s ease-out backwards;
 }
 .crate-unit {
   display: block;
@@ -3213,6 +3234,35 @@ button.initiative:hover {
   aspect-ratio: 5 / 7;
   font-size: 30px;
 }
+.crate-shut {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 32px;
+  height: 32px;
+  min-height: 0;
+  padding: 0;
+  font-size: 20px;
+  line-height: 1;
+}
+/* 换轮那一道淡掉以前，下面的格子照样点得到。 */
+.round-banner.quick {
+  pointer-events: none;
+}
+/* 上一步的结果还没看清：问话照看，键先暗着，看清了一起亮。等不到一眨眼的不闪。 */
+:root[data-skin="bridge"] .desk-dock.early[inert] .desk-body {
+  animation: none;
+}
+:root[data-skin="bridge"] .desk-dock.early[inert] .desk-body button {
+  animation: desk-hold 0.12s 0.1s both;
+}
+.status-hud.early[inert] > :not(.hud-spare) {
+  opacity: 1;
+}
+.status-hud.early[inert] button {
+  opacity: 0.45;
+  transition: opacity 0.12s 0.1s;
+}
 @keyframes crate-flip {
   from {
     opacity: 0;
@@ -3228,52 +3278,79 @@ button.initiative:hover {
     transform: translateY(8px);
   }
 }
+/* 手机上横着一条，贴着地图上沿或下沿；部署牌只留头像和名字，两列。 */
 @media (max-width: 600px) {
   .crate-reveal,
   .crate-reveal.wide {
     grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
-    width: calc(100vw - 32px);
+    gap: 10px;
+    padding: 10px;
+    max-height: 46%;
+  }
+  .crate-reveal:is(.at-left, .at-right) {
+    left: var(--edge, 8px);
+    right: var(--edge, 8px);
+  }
+  .crate-reveal.at-top {
+    top: calc(var(--hud-bottom, 0px) + var(--squad-h, 0px) + 6px);
+  }
+  .crate-reveal.at-low {
+    top: auto;
+    bottom: calc(var(--dock-h, 0px) + var(--squad-h, 0px) + 10px);
+  }
+  /* 底座上面正说着对方那一步，停高一点，不压它。 */
+  .board:has(.foe-beat) > .crate-reveal.at-low {
+    bottom: calc(var(--dock-h, 0px) + var(--squad-h, 0px) + 72px);
   }
   .crate-got {
-    width: 210px;
+    width: auto;
+    grid-template-columns: 84px minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    gap: 4px 12px;
   }
-  .crate-reveal.wide .crate-got {
-    width: 100%;
-    grid-template-columns: 116px minmax(0, 1fr);
-    align-items: center;
-  }
-  .crate-reveal.wide .crate-card {
+  .crate-got > .crate-card {
     grid-row: 1 / 3;
   }
-  .crate-reveal.wide .crate-got > p {
-    align-self: end;
-    text-align: left;
+  .crate-got > p {
+    padding: 6px 40px 0 0;
   }
-  .crate-reveal.wide .crate-got > .peek-zh {
-    align-self: start;
-  }
-  .crate-shown {
-    width: 100%;
+  .crate-shown h3 {
+    margin: 0 0 6px;
+    font-size: 14px;
   }
   .crate-shown ul {
-    gap: 10px;
+    grid-auto-flow: row;
+    grid-template: none / repeat(2, minmax(0, 1fr));
+    gap: 6px 10px;
   }
   .crate-shown li {
-    width: calc((100% - 20px) / 3);
+    width: auto;
+    grid-template-columns: 44px minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    text-align: left;
   }
-  .crate-reveal > .primary {
-    width: 100%;
+  .crate-unit,
+  .crate-unit > img {
+    height: 44px;
+    object-fit: cover;
+    object-position: top;
+  }
+  .crate-shut {
+    top: 0;
+    right: 0;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    background: none;
   }
 }
-/* 矮屏、手里牌多：整块滚，不裁掉下面的按钮。 */
-@media (max-height: 760px), (max-width: 600px) {
-  .crate-back {
-    overflow-y: auto;
-    padding-block: 16px;
-  }
+.crate-reveal.still,
+.crate-reveal.still * {
+  animation: none;
 }
 @media (prefers-reduced-motion: reduce) {
+  .crate-reveal,
   .crate-reveal * {
     animation: none;
   }

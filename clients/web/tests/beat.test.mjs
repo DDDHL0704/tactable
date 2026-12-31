@@ -1,0 +1,158 @@
+// 看清了结果，下一问才能点：几时放行、最晚多久、什么时候不等。写法同 play.test.mjs。
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { createServer } from "vite";
+
+const vite = await createServer({
+  configFile: false,
+  root: fileURLToPath(new URL("..", import.meta.url)),
+  logLevel: "error",
+  appType: "custom",
+  server: { middlewareMode: true, ws: false },
+  optimizeDeps: { noDiscovery: true, include: [] },
+});
+after(() => vite.close());
+const { flipOf, PLAY_MAX, playOf } = await vite.ssrLoadModule("/src/table/play.ts");
+const { Follower } = await vite.ssrLoadModule("/src/table/follow.ts");
+const { awaitingMe } = await vite.ssrLoadModule("/src/table/awaiting.ts");
+const { missionView } = await vite.ssrLoadModule("/src/table/missionFixture.ts");
+const { foeTurn, foeView } = await vite.ssrLoadModule("/src/table/foeFixture.ts");
+
+/** 英雄方正在行动的那一桌；you 是哪一席在看。 */
+const base = (you = "p2") => ({ ...missionView(you), rolls: [] });
+const step = (v, seat, more = {}, batchId) => ({ ...v, seq: v.seq + 1, log: [...v.log, { seq: v.seq + 1, batchId: batchId ?? `b${v.seq + 1}`, at: "2026-12-31T00:00:00Z", seat, text: "一步", undone: false, ...more }] });
+const crate = (cardId = "c-medkit") => ({ changes: [{ kind: "interact", figureId: "mf0", order: 1 }, { kind: "supply", figureId: "mf0", cardId, used: false, order: 2 }] });
+const walk = (v, n) => {
+  const f = v.figures.find((x) => x.id === "mf0");
+  const path = Array.from({ length: n + 1 }, (_, i) => ({ x: f.x + i, y: f.y, w: f.w, h: f.h }));
+  return { movement: { figureId: f.id, mode: "move", path, cost: n, difficultExtra: 0, enemyExtra: 0 } };
+};
+const moved = (v, n) => ({ ...step(v, "p2", walk(v, n)), figures: v.figures.map((f) => (f.id === "mf0" ? { ...f, x: f.x + n } : f)) });
+const lines = (prev, next) => next.log.slice(prev.log.length);
+
+function desk(t, first) {
+  t.mock.timers.reset();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let now = 5000;
+  const f = new Follower(first, () => {}, () => now, true);
+  return { f, now: () => now, wait: (ms) => { for (let i = 0; i < ms; i += 10) { now += 10; t.mock.timers.tick(10); } } };
+}
+/** 从现在起过多久能点（毫秒）。 */
+const until = ({ f, wait }) => { let n = 0; for (; !f.clear() && n < 5000; n += 10) wait(10); return n; };
+
+test("牌翻完才算看见，掉血一露面就算；自己走的路不等，对方走到哪儿要看完", () => {
+  const v = base(), foe = base("p1");
+  const opened = step(v, "p2", crate());
+  const play = playOf(v, opened, lines(v, opened));
+  assert.deepEqual([play.clear, play.ms, flipOf(play, "c-medkit")], [560, 560, { at: 240, ms: 320 }]);
+  assert.equal(flipOf(play, "c-flare"), null);
+  const hurt = step(v, "p1", { changes: [{ kind: "damage", figureId: "mf0", amount: 1, order: 1 }] });
+  assert.equal(playOf(v, hurt, lines(v, hurt)).clear, 20);
+  const mine = moved(v, 3), theirs = moved(foe, 3);
+  assert.equal(playOf(v, mine, lines(v, mine)).clear, 0);
+  assert.equal(playOf(foe, theirs, lines(foe, theirs)).clear, 390);
+});
+
+test("开箱：问话先到，牌翻完键才亮；两席各算各的，都不等谁关窗", (t) => {
+  for (const you of ["p1", "p2"]) {
+    const d = desk(t, base(you));
+    if (you === "p2") d.f.tap();
+    d.wait(100);
+    const opened = step(d.f.view, "p2", crate());
+    d.f.push(opened);
+    assert.equal(d.f.view, opened);
+    assert.equal(d.f.clear(), false);
+    assert.equal(until(d), 560);
+    // 没人关过窗，下一步照样往下放。
+    d.wait(700);
+    const next = step(opened, "p2");
+    d.f.push(next);
+    assert.equal(d.f.view, next);
+    d.f.stop();
+  }
+});
+
+test("从点下去算起，往返慢了就缩短，回包已经晚了就直接摆出来", (t) => {
+  for (const [away, most] of [[100, 1200], [800, 1200], [1500, 1700]]) {
+    const d = desk(t, base());
+    d.f.tap();
+    d.wait(away);
+    d.f.push(step(d.f.view, "p2", crate()));
+    const all = away + until(d);
+    assert.ok(all <= most, `往返 ${away}，${all} 毫秒才能点`);
+    d.f.stop();
+  }
+});
+
+test("没做成的那一下不算在下一步头上；服务器补推的不重新计时", (t) => {
+  const d = desk(t, base());
+  d.f.tap();
+  d.f.tap(false);
+  d.wait(3000);
+  d.f.push(step(d.f.view, "p1", crate()));
+  assert.equal(until(d), 560);
+  const e = desk(t, base("p1"));
+  const one = step(e.f.view, "p2", {}, "same");
+  e.f.push(one);
+  e.wait(1000);
+  // 同一批里晚一秒才补来的翻牌：剩下的一口气演完。
+  e.f.push({ ...one, log: [...one.log, { ...one.log.at(-1), text: "补推", ...crate() }] });
+  assert.ok(until(e) <= 120);
+});
+
+test("撤销、断线回来：键马上能点；断线时错过的那几箱记着不补", (t) => {
+  const d = desk(t, base());
+  const opened = step(d.f.view, "p2", crate());
+  d.f.push(opened);
+  assert.equal(d.f.clear(), false);
+  const last = opened.log.length - 1;
+  d.f.push({ ...opened, seq: opened.seq + 1, log: [...opened.log.map((l, i) => (i === last ? { ...l, undone: true } : l)), { ...opened.log[last], seq: opened.seq + 1, batchId: "undo", kind: "undo", text: "撤销", changes: undefined }] });
+  assert.equal(d.f.clear(), true);
+  assert.equal(d.f.landed, null);
+
+  d.f.lose("offline", true);
+  const back = step(d.f.live, "p1", crate("c-flare"));
+  d.f.push(back);
+  d.f.lose("offline", false);
+  assert.deepEqual([d.f.clear(), d.f.landed, d.f.play], [true, back, null]);
+});
+
+test("对方攒到三步：旧的直接到位，只演最新一步，键跟着最新一步亮", (t) => {
+  const d = desk(t, base("p1"));
+  let v = d.f.view;
+  for (let i = 0; i < 4; i++) d.f.push((v = moved(v, 1)));
+  // 第一步在演，后面排了三步：跳到倒数第二步。
+  assert.deepEqual([d.f.view.seq, d.f.left, d.f.rushed], [v.seq - 1, 1, v.seq - 1]);
+  assert.equal(d.f.clear(), false);
+  d.wait(40);
+  assert.equal(d.f.view, v);
+  assert.equal(d.f.play.moments.moved.length, 1);
+});
+
+test("该我动手了，再等就过点：前面没演完的不演了", (t) => {
+  const d = desk(t, foeView("p2"));
+  const [first, ...rest] = foeTurn(d.f.view);
+  const done = rest.at(-1);
+  d.f.push(first);
+  d.wait(50);
+  const mine = { ...first, action: done.action, activation: null, activationTurn: "p2" };
+  assert.notEqual(awaitingMe(mine), null);
+  const ask = { ...step(mine, "p1", { changes: [{ kind: "interact", figureId: "f1", order: 1 }, { kind: "supply", figureId: "f1", cardId: "x", order: 2 }] }) };
+  d.f.push(ask);
+  assert.ok(until(d) <= PLAY_MAX - 100);
+  assert.equal(d.f.view, ask);
+});
+
+test("看完结果关掉面板，排着的下一步马上接上", (t) => {
+  const d = desk(t, base("p1"));
+  d.f.push(moved(d.f.view, 1));
+  d.f.hold("stage", true);
+  const next = moved(d.f.view, 1);
+  d.f.push(next);
+  d.wait(3000);
+  assert.notEqual(d.f.view, next);
+  d.f.hold("stage", false);
+  d.wait(20);
+  assert.equal(d.f.view, next);
+});
