@@ -25,6 +25,15 @@ internal sealed partial class BoardActions
         string[] Displaced, PushPlacement[] Placements, bool ResolvedOverlap = false, InsertedAction? Inserted = null, bool Deployment = false,
         string[]? CheckedExits = null, MovementView? Report = null);
 
+    internal static (MovementView Report, int Remaining)? PendingOverlap(PendingChoice choice, IEnumerable<QueuedRuleHook> hooks)
+    {
+        var move = choice.HandlerId == MassivePushChoice
+            ? choice.Data?.Deserialize<PushMovement>(JsonSerializerOptions.Web)
+            : hooks.FirstOrDefault(h => h.Continuation && h.EffectId == MassivePushContinuation)?
+                .Trigger.Data?.GetProperty("move").Deserialize<PushMovement>(Database.Json);
+        return move?.Report is { } report ? (report, move.Path.Length) : null;
+    }
+
     internal static void RegisterMassivePush(RuleHooks hooks)
     {
         hooks.RegisterContinuation(MassivePushContinuation, ContinueAfterOverlap);

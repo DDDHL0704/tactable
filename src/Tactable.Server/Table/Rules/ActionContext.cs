@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Tactable.Server.Table;
 
 public sealed record ActionContext(
@@ -5,6 +7,8 @@ public sealed record ActionContext(
     int ActionIndex, int ActionsLeft, int MovementPoints, int StrainMoveUses,
     ActionOptionView[] Available, string? WaitingFor, ChoiceView? Choice)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MovementView? PendingMovement { get; init; }
     public int BaseActions { get; init; }
     public int StrainMoveRemaining { get; init; }
     public string? DeploymentWindowSeat { get; init; }
