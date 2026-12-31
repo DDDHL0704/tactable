@@ -26,7 +26,7 @@ function parse(hash: string): Route {
   if (content) return { page: "content", packageId: decodeURIComponent(content[1]) };
   const campaign = /^#\/campaign\/([^/?]+)(\/join)?(?:\?.*)?$/.exec(hash);
   if (campaign) return { page: "campaign", campaignId: decodeURIComponent(campaign[1]), invite: Boolean(campaign[2]) };
-  if (/^#\/fixture(\/campaign|\/inserted|\/foe(\/hits|\/story|\/round|\/score)?|\/mission|\/attack(\/dice|\/confirm|\/old|\/watch|\/wound|\/push)?|\/check(\/old|\/watch)?)?(\/walk|\/land|\/groups|\/strain|\/undo|\/steps(\/ask)?|\/crate(\/keep)?|\/swap|\/big|\/gift|\/dash|\/strike|\/why|\/goal\/(far|near|win)|\/costs\/[1-6]|\/crowd\/[4-7])?(\/p[12])?$/.test(hash)) return { page: "fixture" };
+  if (/^#\/fixture(\/campaign|\/inserted|\/foe(\/hits|\/story|\/round|\/score)?|\/mission|\/attack(\/dice|\/confirm|\/old|\/watch|\/wound|\/push)?|\/check(\/old|\/watch)?)?(\/walk|\/land|\/groups|\/strain(\/stuck)?|\/undo|\/steps(\/ask)?|\/crate(\/keep)?|\/swap|\/big|\/gift|\/dash|\/strike|\/why(\/slow)?|\/goal\/(far|near|win)|\/costs\/[1-6]|\/crowd\/[4-7])?(\/p[12])?$/.test(hash)) return { page: "fixture" };
   if (hash.startsWith("#/fixture/story")) return { page: "story-fixture" };
   return { page: "lobby" };
 }

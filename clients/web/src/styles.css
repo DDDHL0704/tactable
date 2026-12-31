@@ -7165,6 +7165,11 @@ a.button.primary {
 .hud-btns > * + .hud-stop {
   margin-left: 22px;
 }
+/* 答了“走过去”、还没走完：旁边的键暗下去，只剩那条提示亮着。 */
+.status-hud[inert] > :not(.hud-spare) {
+  opacity: 0.45;
+  transition: opacity 0.2s 0.15s;
+}
 /* 还剩行动就结束了：原处一句话加“撤销”，又走了一步就收起。 */
 .hud-spare {
   display: inline-flex;
@@ -7297,6 +7302,9 @@ button:disabled .deploy-cost {
 .undo-wrap {
   position: relative;
 }
+.undo-pop > .log-cut {
+  padding: 0;
+}
 .undo-pop {
   position: absolute;
   top: calc(100% + 8px);
@@ -7312,14 +7320,50 @@ button:disabled .deploy-cost {
   box-shadow: var(--float-shadow);
   font-size: 13px;
 }
-.undo-pop ul {
+/* 能撤的每一步，和战报一样旧的在上，左边一道是谁走的。先露出最近几步，顶上切掉半行，看得出还能往上翻。 */
+.undo-steps {
+  list-style: none;
   margin: 0;
-  padding-left: 16px;
-  display: grid;
-  gap: 2px;
+  padding: 0;
+  max-height: min(44vh, 236px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
-.undo-pop p {
-  margin: 0;
+.undo-step {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 8px 6px 10px;
+  border: 0;
+  border-left: 3px solid var(--seat, transparent);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: normal;
+}
+.undo-step > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.undo-step:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.undo-step.cutting {
+  border-left-color: var(--danger);
+  color: var(--danger);
+  text-decoration: line-through;
+}
+@media (hover: none) {
+  .undo-steps {
+    max-height: min(44vh, 286px);
+  }
+  .undo-step {
+    min-height: 44px;
+  }
 }
 .undo-pop .undo-changed,
 .log-cut > .undo-changed {
@@ -7379,11 +7423,6 @@ button:disabled .deploy-cost {
   .undo-ask p {
     flex: 1 1 100%;
   }
-}
-.undo-actions {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
 }
 .goals-pop {
   position: absolute;
