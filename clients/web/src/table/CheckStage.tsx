@@ -16,7 +16,8 @@ export function CheckStage({ look, battle, choice, panel, sending, onResolve, na
   const { view, pkg } = look;
   const t = r.test!;
   const { step, done, settled, rolling, shell } = useStage({ battle, roll: r, last: skin && !r.applied ? BRIDGE_PACE.resume : CHECK_STEPS, still, pace: battle.motion ? QUICK_PACE : skin ? BRIDGE_PACE : undefined, onSettled: () => t.passed && playCue("pass") });
-  const me = roller(r, look);
+  // 没通过要掉的血，等结论出来再扣。
+  const me = roller(r, battle.motion && !settled && battle.before ? { ...look, view: battle.before } : look);
   // 对自己做的检定、效果和剧情引出的检定没有对象。
   const on = r.target && !(r.target.kind === "figure" && r.target.id === r.attackerFigureId) ? r.target : null;
   const foe = on && (checkTarget(on, look) ?? (battle.before && checkTarget(on, { ...look, view: battle.before })) ?? nobody(r.targetLabel ?? "目标", null));

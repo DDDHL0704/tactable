@@ -5,7 +5,7 @@ import type { LogEntry, Seat, TableView } from "../api/types";
 import { isStaged } from "./battle";
 import type { LogBatch } from "./logBatches";
 import { carryOver, diffMoments, jumped, lastFoeStep, stills } from "./moments";
-import { AGAIN_MS, BEAT_MS, newLines, partsOf, PLAY_MAX, playOf, stepsIn, THROW_MS, thrownIn, type Play } from "./play";
+import { AGAIN_MS, BEAT_MS, endedIn, newLines, partsOf, PLAY_MAX, playOf, stepsIn, THROW_MS, thrownIn, type Play } from "./play";
 
 type Cell = { x: number; y: number };
 /** 对方的一步：看清它要多久，地图上看哪几格。 */
@@ -132,7 +132,7 @@ export class Follower {
       const prev = this.tail;
       const lines = newLines(prev.log, view.log)!;
       const play = playOf(prev, view, lines)!;
-      this.queue.push({ view, beat: beatOf(prev, view, view.you, { lines, play }), play, ended: false });
+      this.queue.push({ view, beat: beatOf(prev, view, view.you, { lines, play }), play, ended: endedIn(prev, view) });
     }
     this.live = next;
     this.changed();
@@ -159,8 +159,7 @@ export class Follower {
     const play = this.motion ? playOf(prev, next, lines) : null;
     const beat = beatOf(prev, next, next.you, play ? { lines: lines!, play } : undefined);
     const mine = play ? lines!.some((l) => l.seat === next.you) : next.log.some((l) => l.seq > prev.seq && l.seat === next.you && !l.undone);
-    const over = new Set(prev.rolls.filter((r) => r.applied).map((r) => r.id));
-    const step: Step = { view: next, beat, play, ended: next.rolls.some((r) => isStaged(r) && r.applied && !over.has(r.id)) };
+    const step: Step = { view: next, beat, play, ended: endedIn(prev, next) };
     if (!beat && mine) return this.show(step, true, this.queue.length > 0);
     // 刚才停下来等我选，选完马上接着来，不用等。
     const answered = Boolean(prev.action?.choice?.id);

@@ -117,6 +117,37 @@ test("走到了再问人：先放走路那一份，演完才摆出待选；收�
   assert.deepEqual([x(), brief(q.play.cues)], [f.x + 2, ["1-2"]]);
 });
 
+test("路上自动掷的检定：先走到那一格，再掷，看完再接着走；后面才受的伤不提前算", (t) => {
+  const f = base.figures.find((x) => x.x !== null && !x.defeated);
+  const calm = { ...base, action: { ...base.action, choice: null } };
+  const move = { figureId: f.id, mode: "move", path: [0, 1, 2, 3].map((i) => ({ x: f.x + i, y: f.y, w: f.w, h: f.h })), cost: 3, difficultExtra: 0, enemyExtra: 0 };
+  const seq = calm.seq + 1;
+  const check = { id: "c9", kind: "test", test: { figureId: f.id }, automatic: true, seq, seat: "p1", dice: [{ dieId: "red", pool: "test", face: 1, rerolled: false }], applied: true };
+  const hurt = (amount, pathIndex, order) => ({ changes: [{ kind: "damage", figureId: f.id, amount, pathIndex, order }] });
+  const end = step(calm, "p1", "开始移动", {
+    rolls: [...calm.rolls, check],
+    figures: calm.figures.map((g) => (g.id === f.id ? { ...g, x: f.x + 3, damage: f.damage + 3 } : g)),
+  });
+  end.log.push(line(seq, "没通过", { order: 2, rollId: "c9" }), line(seq, "踩空", hurt(1, 1, 3)), line(seq, "埋伏", hurt(2, 2, 4)), line(seq, "移动", { order: 1, movement: move }));
+  const parts = partsOf(calm, end);
+  const mover = (v) => v.figures.find((g) => g.id === f.id);
+  assert.deepEqual(parts.map((v) => [mover(v).x - f.x, mover(v).damage - f.damage, v.rolls.some((r) => r.id === "c9")]), [[1, 0, false], [1, 1, true], [3, 3, true]]);
+  const cues = (a, b) => brief(playOf(a, b, b.log.slice(a.log.length)).cues);
+  assert.deepEqual(cues(calm, parts[0]), ["0-1"]);
+  assert.deepEqual(cues(parts[1], parts[2]), ["1-2", `damage ${f.id}`, "2-3"]);
+  // 排着队也不跳过结果；没有路要走的检定还是一份。
+  const { f: q, wait } = quick(t, calm);
+  q.push(end);
+  assert.deepEqual([mover(q.view).x, q.view.action.available, q.behind], [f.x + 1, [], true]);
+  wait(1200);
+  assert.ok(q.view.rolls.some((r) => r.id === "c9"));
+  assert.equal(partsOf(calm, { ...end, log: [...calm.log, line(seq, "没通过", { rollId: "c9" })], figures: calm.figures }).length, 1);
+  // 走到最后一格倒下：结果那一份里还站着。
+  const dead = { ...end, figures: end.figures.map((g) => (g.id === f.id ? { ...g, x: null, y: null, defeated: true } : g)) };
+  dead.log = end.log.map((l) => (l.text === "埋伏" ? { ...l, changes: [...l.changes, { kind: "defeat", figureId: f.id, pathIndex: 2, order: 5 }] } : l));
+  assert.deepEqual(partsOf(calm, dead).map((v) => mover(v).x), [f.x + 1, f.x + 1, null]);
+});
+
 test("先受伤再治疗分两下；缺编号的旧记录照战报的顺序", () => {
   const changes = [{ kind: "heal", figureId: "f1", amount: 1, order: 2 }, { kind: "damage", figureId: "f1", amount: 3, order: 1 }];
   assert.deepEqual(brief(cuesOf([line(2, "", { changes })], [], at(1, 1))), ["damage f1", "heal f1"]);

@@ -44,13 +44,17 @@ test("牌桌退回旧样子，盖在上面的结算也是旧的", () => {
   assert.equal(deskPages(), true);
 });
 
-test("新的演法默认关着，打开后记在本机", () => {
+test("牌桌默认是新的演法，退回以前的记在本机；预览时记过打开的照常", () => {
+  open("");
+  assert.equal(motionOn(), true);
+  kept.set("tactable.motion", "on");
+  assert.equal(motionOn(), true);
+  open("?motion=off");
+  assert.equal(motionOn(), false);
   open("");
   assert.equal(motionOn(), false);
   open("?motion=on");
   assert.equal(motionOn(), true);
   open("");
   assert.equal(motionOn(), true);
-  open("?motion=off");
-  assert.equal(motionOn(), false);
 });
