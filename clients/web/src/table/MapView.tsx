@@ -973,7 +973,7 @@ export function MapView(props: MapViewProps) {
           {props.reach && <Reach cells={props.reach} />}
           {props.hints && <CellHints hints={props.hints} tags={!props.reach} />}
           {showMarks && <Edges map={map} subtle={artMode} />}
-          {props.moments?.doors.map((d) => <DoorParting key={d.key} edgeId={d.edgeId} delay={d.at - props.moments!.at} />)}
+          {props.moments?.doors.map((d) => <DoorParting key={d.key} edgeId={d.edgeId} at={d.at} />)}
           {props.hints && <EdgeHints hints={props.hints} />}
           {props.foeTrail && <FoeTrailMarks trail={props.foeTrail} />}
           {props.onDoorClick && <DoorHits map={map} />}
@@ -1009,7 +1009,7 @@ export function MapView(props: MapViewProps) {
           {props.doors && <DoorBadges doors={props.doors} zoom={view.k} fine={props.fine && ((d) => (props.marks?.some((m) => m.target && m.edges?.some((e) => d.edgeIds.includes(e))) ? "hot" : "cool"))} />}
           {/* 放门的位置压在棋子上面画：站在门边的棋子不挡点。 */}
           {props.doorPick && <DoorPick pick={props.doorPick} />}
-          {props.moments?.lights?.map((l) => <LightMark key={l.key} light={l} delay={l.at - props.moments!.at} />)}
+          {props.moments?.lights?.map((l) => <LightMark key={l.key} light={l} />)}
           {props.bursts?.map((b) => (
             <BurstMark key={b.key} b={b} row={rowAt(b.row, linesAbove(rest.ty + b.y * CELL * rest.k, topInset, LINE * rest.k))} />
           ))}
@@ -1226,8 +1226,9 @@ function BurstMark({ b, row }: { b: Burst; row: number }) {
 }
 
 /** 闪一下：从谁指向谁的一道线，或者框住一件东西。 */
-function LightMark({ light: { line, box, ms }, delay }: { light: Light; delay: number }) {
-  const style = { animationDelay: `${Math.max(0, delay)}ms`, animationDuration: `${ms}ms` };
+function LightMark({ light: { line, box, ms, at } }: { light: Light }) {
+  const [delay] = useState(() => Math.max(0, at - performance.now()));
+  const style = { animationDelay: `${delay}ms`, animationDuration: `${ms}ms` };
   if (line) return <line className="map-light" pointerEvents="none" x1={line[0][0] * CELL} y1={line[0][1] * CELL} x2={line[1][0] * CELL} y2={line[1][1] * CELL} style={style} />;
   return box ? <rect className="map-light" pointerEvents="none" x={box.x * CELL + 2} y={box.y * CELL + 2} width={box.w * CELL - 4} height={box.h * CELL - 4} rx={6} style={style} /> : null;
 }
@@ -1370,7 +1371,8 @@ function DoorBadges({ doors, zoom, fine }: { doors: DoorObject[]; zoom: number; 
 }
 
 /** 门打开的那一下：两扇门板从中间往两边缩进立柱，缩完就只剩 Edges 画的虚线。 */
-function DoorParting({ edgeId, delay }: { edgeId: string; delay: number }) {
+function DoorParting({ edgeId, at }: { edgeId: string; at: number }) {
+  const [delay] = useState(() => at - performance.now());
   const s = edgeSegment(edgeId);
   if (!s) return null;
   const [x1, y1, x2, y2] = s.map((v) => v * CELL);

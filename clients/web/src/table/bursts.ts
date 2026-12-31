@@ -75,13 +75,16 @@ export function stack(shown: Burst[], fresh: Burst[]): Burst[] {
   return out;
 }
 
+/** 面板收起后，攒着的几下隔多久冒一下。 */
+const HELD_MS = 260;
+
 /**
  * 地图上现在该冒的字。covered 是过程面板、剧情正盖着地图：先攒着，收起来再冒，不然什么都没看到。
  * cells 是盖着时上场的、打开的在哪几格：镜头要带过去看一眼，下一步就不管了。at 是最近一批从哪一刻开始冒。
  * 撤销、断线补上来的都不冒，攒着的也不要了。
  */
 export function useBursts(view: TableView, moments: Moments | null, covered: boolean, conditions: Map<string, ConditionDef>): { list: Burst[]; cells: { x: number; y: number }[]; at: number } {
-  const ref = useRef({ view, from: moments, list: [] as Burst[], held: [] as Burst[], cells: [] as { x: number; y: number }[], at: 0 });
+  const ref = useRef({ view, from: moments, list: [] as Burst[], held: [] as Burst[], cells: [] as { x: number; y: number }[], at: 0, beats: false });
   const r = ref.current;
   const now = performance.now();
   const alive = (list: Burst[]) => list.filter((b) => now <= b.start + b.delay + lifeOf(b));
@@ -95,12 +98,15 @@ export function useBursts(view: TableView, moments: Moments | null, covered: boo
     // 新的演法里起步的那一刻可能还没到，差的这点算进晚多久里：平面图和头像的动画是从画出来那一刻数的。
     const wait = moments.lights ? Math.max(0, moments.at - now) : 0;
     const fresh = layBursts(moments.marks, conditions, moments.at, moments.after).map((b) => ({ ...b, start: b.start - wait, delay: b.delay + wait }));
+    r.beats = Boolean(moments.lights);
     if (fresh.length && covered) r.held = [...r.held, ...fresh];
     else if (fresh.some((b) => b.kind !== "come")) Object.assign(r, { list: stack(alive(r.list), fresh.filter((b) => b.kind !== "come")), at: moments.at });
   }
   if (!covered && r.held.length) {
     const first = Math.min(...r.held.map((b) => b.delay));
-    r.list = stack(alive(r.list), r.held.map((b) => ({ ...b, start: now, delay: b.delay - first })));
+    // 新的演法：盖着的时候已经过了的时刻不再等，先后不变，一拍接一拍冒。
+    const beats = [...new Set(r.held.map((b) => b.delay))].sort((a, b) => a - b);
+    r.list = stack(alive(r.list), r.held.map((b) => ({ ...b, start: now, delay: r.beats ? beats.indexOf(b.delay) * HELD_MS : b.delay - first })));
     r.cells = r.held.filter((b) => b.kind === "come").map((b) => ({ x: Math.max(0, Math.floor(b.x)), y: Math.max(0, Math.floor(b.y)) }));
     r.held = [];
     r.at = now;
