@@ -262,42 +262,41 @@ internal sealed partial class BoardActions
             run.Result = Forecast(rules, roll, prevented);
             return;
         }
-        if (prevented)
-        {
-            var available = SurgeAbilities(roll.Target!.Kind == "figure");
-            var tally = ResolveAttack(roll, available, CurrentAttack.Purchases);
-            UpdateAttackTally(roll, tally, available);
-            CloseSurges(rules, tally.Surges);
-            return;
-        }
-        var remainingSurges = ResolveAttack(roll, SurgeAbilities(roll.Target!.Kind == "figure"),
-            CurrentAttack.Purchases).Surges.Remaining;
-        var contentSurges = FindContentSurges(rules, remainingSurges);
-        RegisterContentSurges(contentSurges.Values, remainingSurges);
+        var rest = CurrentAttack.NextSurgeIds;
         var abilities = SurgeAbilities(roll.Target!.Kind == "figure");
         var resolution = ResolveAttack(roll, abilities, CurrentAttack.Purchases);
-        UpdateAttackTally(roll, resolution, abilities);
-        // 保留已登记的编号和费用，只从下一次待选中隐藏已没有合法候选的能力。
-        var options = resolution.Options.Where(option => option.CanSelect
-            && !(CurrentAttack.ContentSurges!.TryGetValue(option.Ability.Id, out var effectId)
-                && !contentSurges.ContainsKey(effectId))).ToArray();
-        if (options.Length == 0)
+        if (prevented || rest is [])
         {
+            UpdateAttackTally(roll, resolution, abilities);
             CloseSurges(rules, resolution.Surges);
             return;
         }
 
-        var rest = CurrentAttack.NextSurgeIds;
-        if (rest is [])
+        var contentSurges = FindContentSurges(rules, resolution.Surges.Remaining);
+        bool Available(SurgeOption option) => option.CanSelect
+            && !(CurrentAttack.ContentSurges?.TryGetValue(option.Ability.Id, out var effectId) == true
+                && !contentSurges.ContainsKey(effectId));
+
+        if (rest is [var nextId, ..] && resolution.Options.Any(o => o.Ability.Id == nextId && Available(o)))
         {
-            CloseSurges(rules, resolution.Surges);
-            return;
-        }
-        if (rest is [var nextId, ..] && options.Any(option => option.Ability.Id == nextId))
-        {
-            // 每次只交给原管线一项。等花费、响应、重掷都结完才回来检查下一项。
+            // 上一项的响应、选人和重掷都已结束。续扣只认原单，不替玩家加项。
+            UpdateAttackTally(roll, resolution, abilities);
             board.Attack = CurrentAttack with { NextSurgeIds = rest[1..] };
             ResolveSurge(rules, nextId);
+            return;
+        }
+
+        // 逐项续问或余单失效重问。增援等操作可能让原来没有目标的能力刚好能用。
+        if (RegisterContentSurges(contentSurges.Values, resolution.Surges.Remaining))
+        {
+            abilities = SurgeAbilities(roll.Target.Kind == "figure");
+            resolution = ResolveAttack(roll, abilities, CurrentAttack.Purchases);
+        }
+        UpdateAttackTally(roll, resolution, abilities);
+        var options = resolution.Options.Where(Available).ToArray();
+        if (options.Length == 0)
+        {
+            CloseSurges(rules, resolution.Surges);
             return;
         }
         if (rest is null && CanSkipSurges(rules, roll, resolution, abilities, options))
@@ -438,20 +437,30 @@ internal sealed partial class BoardActions
         }
     }
 
-    internal void SetSurgeOrder(PendingChoice choice, string first, string[]? rest)
+    internal void SetSurgeOrder(RuleBatchContext rules, PendingChoice choice, string first, string[]? rest)
     {
-        if (rest is not null)
+        if (first == Pass && rest is { Length: > 0 })
+            throw new OperationError("结束花电后不能再选能力");
+        if (first != Pass)
         {
-            if (first == Pass && rest.Length > 0)
-                throw new OperationError("结束花电后不能再选能力");
-            if (first != Pass)
+            if (rest is { Length: > 0 })
             {
                 var offered = choice.Options.Select(option => option.Id).ToHashSet(StringComparer.Ordinal);
                 if (rest.Any(id => id == Pass || !offered.Contains(id)))
                     throw new OperationError("请只选本次可用的电能力");
-                // 与逐项购买共用费用、次数和既有花费的校验。此处不执行任何能力。
-                var roll = CurrentAttackRoll;
-                ResolveAttack(roll, SurgeAbilities(roll.Target!.Kind == "figure"), [.. CurrentAttack.Purchases, first, .. rest]);
+            }
+            var roll = CurrentAttackRoll;
+            var abilities = SurgeAbilities(roll.Target!.Kind == "figure");
+            string[] order = [first, .. rest ?? []];
+            ResolveAttack(roll, abilities, [.. CurrentAttack.Purchases, .. order]);
+
+            // 旧存档的选项可能在没有目标时就已列出。连首项一起复核，整单通过前不付款。
+            if (CurrentAttack.ContentSurges is { Count: > 0 } ids && order.Any(ids.ContainsKey))
+            {
+                var balance = ResolveAttack(roll, abilities, CurrentAttack.Purchases).Surges.Remaining;
+                var available = FindContentSurges(rules, balance);
+                if (order.Any(id => ids.TryGetValue(id, out var source) && !available.ContainsKey(source)))
+                    throw new OperationError("这项电能力已没有合法目标或不能使用，请重新选择");
             }
         }
         board.Attack = CurrentAttack with { NextSurgeIds = rest };
@@ -516,25 +525,24 @@ internal sealed partial class BoardActions
                      RuleTiming.AttackSurgeAfter })
         {
             var trigger = new RuleTrigger(timing, CurrentAttack.Id, data, seat);
-            foreach (var (source, available) in EffectRuntime.AttackSurgeOptions(rules, trigger, remainingSurges))
-            {
-                if (available)
-                    sources.TryAdd(source.Id, source);
-            }
+            foreach (var source in EffectRuntime.AttackSurgeOptions(rules, trigger, remainingSurges))
+                sources.TryAdd(source.Id, source);
         }
         return sources;
     }
 
-    private void RegisterContentSurges(IEnumerable<ActiveEffect> sources, int remainingSurges)
+    private bool RegisterContentSurges(IEnumerable<ActiveEffect> sources, int remainingSurges)
     {
-        if (CurrentAttack.ContentSurges is not null)
-            return;
-
-        var definitions = CurrentAttack.Surges.ToList();
-        var ids = new Dictionary<string, string>();
-        var shown = new List<string>();
+        var attack = CurrentAttack;
+        var ids = new Dictionary<string, string>(attack.ContentSurges ?? []);
+        var known = ids.Values.ToHashSet(StringComparer.Ordinal);
+        var definitions = attack.Surges.ToList();
+        var shown = attack.PublicContentSurges.ToList();
         foreach (var source in sources)
         {
+            // 有些能力暂时失效后还会回来，原编号还被已购项、攻击后效果和余单引用。
+            if (!known.Add(source.Id))
+                continue;
             var effect = source.Definition;
             var id = definitions.Count.ToString(CultureInfo.InvariantCulture);
             ids.Add(id, source.Id);
@@ -547,7 +555,10 @@ internal sealed partial class BoardActions
                 TextZh = source.AbilityName ?? effect.TextZh ?? effect.Text ?? source.Label
             });
         }
-        board.Attack = CurrentAttack with { Surges = [.. definitions], ContentSurges = ids, PublicContentSurges = [.. shown] };
+        if (attack.ContentSurges is not null && definitions.Count == attack.Surges.Length)
+            return false;
+        board.Attack = attack with { Surges = [.. definitions], ContentSurges = ids, PublicContentSurges = [.. shown] };
+        return definitions.Count != attack.Surges.Length;
     }
 
     private void EnqueueSurgeResolution(RuleBatchContext rules, RuleTrigger trigger) =>

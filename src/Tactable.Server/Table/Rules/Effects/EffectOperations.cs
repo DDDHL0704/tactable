@@ -492,7 +492,7 @@ internal sealed partial class EffectExecution
     {
         var candidates = Candidates(source, limit: false, targetable: true).Where(item => isAvailable(item.Id)
             && (item.Figure is null || Stories.StoryVisibility.CanSeeFigure(Board, item.Id, choosingSeat)));
-        if (HasOpeningTarget && RecoveryOnly())
+        if ((HasOpeningTarget || Definition.Cost?.Type == "surge") && RecoveryOnly())
             candidates = candidates.Where(item => item.Figure is { } figure && CanRepair(figure));
         if (Arg("maxCost").ValueKind != JsonValueKind.Undefined)
         {
