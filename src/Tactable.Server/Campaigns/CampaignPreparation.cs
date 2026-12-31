@@ -83,6 +83,9 @@ internal sealed record PreparationLog(DateTimeOffset At, string Seat, string Tex
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PreparationLedgerEntry? Transaction { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LogChange[]? Changes { get; init; }
 }
 
 internal sealed record PreparationLedgerEntry(string Kind, string CardDefId, string OwnedCardId,
@@ -665,9 +668,10 @@ internal static class PreparationRules
         var sides = campaign.Sides;
         var start = campaign.TaskStart;
         var corrected = start?.CorrectedSides ?? start?.Sides;
+        var ledger = new List<LogChange>();
         foreach (var edit in changed)
         {
-            sides = SetBalance(campaign, sides, seat, edit.Resource, edit.HeroId, edit.Value);
+            sides = SetBalance(campaign, sides, seat, edit.Resource, edit.HeroId, edit.Value, ledger, "手动修正");
             if (corrected is not null)
             {
                 // 在开局账目上保留本次手动增减，任务内的扣费只影响当前余额。
@@ -707,7 +711,7 @@ internal static class PreparationRules
         }
 
         if (changed.Length > 0)
-            Note(campaign, seat, "手动修正余额", reason: reason);
+            Note(campaign, seat, "手动修正余额", reason: reason, ledger: ledger);
         if (start is not null)
             start = start with { CorrectedSides = corrected, CorrectedOwnedCards = restoredCards!.ToArray() };
         var updated = campaign with { Sides = sides, OwnedCards = cards.ToArray(), Story = story, TaskStart = start };
@@ -730,7 +734,19 @@ internal static class PreparationRules
             }
         };
         if (story.StepId is null)
-            return CampaignRewards.ClaimFinalRewards(campaign);
+        {
+            var ledger = new List<LogChange>();
+            var result = CampaignRewards.ClaimFinalRewards(campaign, ledger: ledger);
+            if (ledger.Count > 0 && result.Preparation?.Log.LastOrDefault() is { } last)
+            {
+                var start = last.Changes?.Length ?? 0;
+                result.Preparation.Log[^1] = last with
+                {
+                    Changes = [.. last.Changes ?? [], .. ledger.Select(change => change with { Order = start + change.Order })]
+                };
+            }
+            return result;
+        }
         return story.DeferredPreparation is { } deferred
             && campaign.Preparation?.Round is not { InProgress: true }
             ? StartRound(campaign, deferred) : campaign;
@@ -776,7 +792,7 @@ internal static class PreparationRules
     };
 
     public static CampaignSides AddBalance(Campaign campaign, CampaignSides sides, string seat, string resource,
-        string? heroId, int delta, bool checkFunds = false)
+        string? heroId, int delta, bool checkFunds = false, List<LogChange>? ledger = null, string? source = null)
     {
         var current = Balance(sides, seat, resource, heroId);
         var next = current + delta;
@@ -784,7 +800,7 @@ internal static class PreparationRules
             throw Conflict("余额超出范围");
         if (checkFunds && next < 0)
             throw Conflict($"还差{-next}{ResourceName(resource)}");
-        return SetBalance(campaign, sides, seat, resource, heroId, next);
+        return SetBalance(campaign, sides, seat, resource, heroId, next, ledger, source);
     }
 
     internal static double Balance(CampaignSides sides, string seat, string resource, string? heroId) =>
@@ -792,7 +808,7 @@ internal static class PreparationRules
             .SingleOrDefault(value => value.Resource == resource && value.HeroId == heroId)?.Value ?? 0;
 
     private static CampaignSides SetBalance(Campaign campaign, CampaignSides sides, string seat, string resource,
-        string? heroId, double value)
+        string? heroId, double value, List<LogChange>? ledger = null, string? source = null)
     {
         var hero = campaign.Story!.Heroes.SingleOrDefault(hero => hero.Id == heroId);
         var valid = (seat, resource, heroId) switch
@@ -806,6 +822,12 @@ internal static class PreparationRules
         var side = seat == "p1" ? sides.P1 : sides.P2;
         var rows = side.Values.ToList();
         var index = rows.FindIndex(item => item.Resource == resource && item.HeroId == heroId);
+        if (ledger is not null)
+        {
+            var previous = index < 0 ? 0 : rows[index].Value;
+            if (previous != value)
+                ledger.Add(LogChange.Balance(seat, resource, previous, value, source, heroId) with { Order = ledger.Count + 1 });
+        }
         if (index < 0)
             rows.Add(new(ResourceName(resource), value, hero is null ? null : ContentName.Display(hero.Name, hero.NameZh)) { Resource = resource, HeroId = heroId });
         else
@@ -832,12 +854,23 @@ internal static class PreparationRules
         new(kind, trade.Card.CardDefId, trade.Card.Id, trade.Resource, trade.PayingHero, delta);
 
     internal static void Note(Campaign campaign, string seat, string text, OwnedCard? card = null, string? reason = null,
-        PreparationLedgerEntry? transaction = null) => campaign.Preparation!.Log.Add(
+        PreparationLedgerEntry? transaction = null, List<LogChange>? ledger = null)
+    {
+        // 交易的原日志已按牌的可见性过滤。在提交时记余额，报价和撤销预查不留记录。
+        if (transaction is { Delta: not 0 } trade)
+        {
+            var before = Balance(campaign.Sides, seat, trade.Resource, trade.HeroId);
+            ledger = [LogChange.Balance(seat, trade.Resource, before, before + trade.Delta,
+                CardName(campaign.Story!, trade.CardDefId), trade.HeroId) with { Order = 1 }];
+        }
+        campaign.Preparation!.Log.Add(
             new(DateTimeOffset.UtcNow, seat, text, card?.Visibility == "owner" ? seat : null)
             {
                 Reason = reason,
-                Transaction = transaction
+                Transaction = transaction,
+                Changes = ledger is { Count: > 0 } ? [.. ledger] : null
             });
+    }
 
     public static CampaignException BadRequest(string text) => new(StatusCodes.Status400BadRequest, text);
     public static CampaignException Forbidden(string text) => new(StatusCodes.Status403Forbidden, text);

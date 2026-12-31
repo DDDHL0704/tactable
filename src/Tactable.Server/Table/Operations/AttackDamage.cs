@@ -46,6 +46,13 @@ internal sealed partial class BoardActions
         var summary = AttackResolver.Describe(outcome, resolution.Surges);
         if (outcome.Damage > 0)
         {
+            if (state.DamageReplacement is { } resource)
+                rules.Note(new("ruling", FigureId: target.Kind == "figure" ? target.Id : null,
+                    DoorId: target.Kind == "door" ? target.Id : null, TokenId: target.Kind == "token" ? target.Id : null,
+                    Amount: outcome.Damage, Audience: audience)
+                {
+                    Subject = "damage", Reason = "replace", ToResource = resource, SourceLabel = state.DamageReplacementLabel
+                });
             damageSuffered = state.DamageReplacement switch
             {
                 "zero" => 0,
@@ -54,6 +61,14 @@ internal sealed partial class BoardActions
                     StoryVisibility.Intersect(audience, AttackAudience(state.AttackerId, target)), state.AttackerId, state.Id, guarded: true),
                 _ => ApplyAttackDamage(rules, target, outcome.Damage, "attack", audience, damagedFigures, state.Id)
             };
+            // 换目标时还未掷骰。只有新目标确实承伤才报告转移，连线两端都要可见。
+            if (damageSuffered > 0 && state.DamageReplacement is null
+                && state.RedirectedFrom is { Kind: "figure" } original && original != target)
+                rules.Note(new("ruling", original.Id, Amount: damageSuffered,
+                    Audience: StoryVisibility.Intersect(audience, AttackAudience(state.AttackerId, target)))
+                {
+                    Subject = "damage", Reason = "redirect", ToTarget = target
+                });
             if (state.DamageReplacement is { } replacement)
             {
                 if (damageSuffered > 0)
@@ -429,7 +444,10 @@ internal sealed partial class BoardActions
         var primarySeat = primaryAttackId is null ? null : AttackingSeat;
         var suffered = FigureDamage.SufferedDamage(board, figure, room.Package, damage, primaryAttackSeat: primarySeat);
         if (suffered == 0)
+        {
+            FigureDamage.NoteImmunity(rules, figure.Id, damage, audience);
             return 0;
+        }
 
         var name = GroupDisplay.InSentence(room, board, figure, audience);
         rules.Log("attack.damage", $"{name}受到 {suffered} 点{DamageLabel(source)}伤害", audience,

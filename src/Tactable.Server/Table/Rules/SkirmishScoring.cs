@@ -71,7 +71,7 @@ internal static class SkirmishScoring
             board.SkirmishDefeatedCosts[opponent] = board.SkirmishDefeatedCosts.GetValueOrDefault(opponent) + cost;
             var index = board.Trackers.FindIndex(t => t.Id == $"vp-{opponent}");
             var score = board.Trackers[index];
-            board.Trackers[index] = ModePreset.WithTrackerValue(score, (long)score.Value + points);
+            ModePreset.SetTracker(room, board, index, (long)score.Value + points, rules, "击败部署组");
             rules.Log("skirmish.score", $"{group.Label} 全组被击败，{room.Seats[opponent].Label} 获得 {points} 胜利分");
         }
         if (redWins || blueWins)

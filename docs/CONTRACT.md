@@ -1403,17 +1403,33 @@ type TableView = {
     kind?: "attack.result" | "attack.primary" | "check.result" | "undo" | "activation.reselect" | "round.start" | "round.status"
          | "story.trigger" | "agenda.reveal" | "score.tie";
     rollId?: string; undoneSeq?: number; undoneToSeq?: number; order?: number; summary?: string;
-    changes?: {
+    changes?: ({
       kind: "damage" | "heal" | "strain" | "condition.add" | "condition.remove" | "defeat" | "wound"
-          | "deploy" | "reinforce" | "token.remove" | "token.destroy" | "door.open" | "door.destroy" | "interact" | "supply";
+          | "deploy" | "reinforce" | "token.remove" | "token.destroy" | "door.open" | "door.destroy" | "interact" | "supply"
+          | "reveal" | "actionTurn" | "ruling";
       cardId?: string; used?: boolean; revealed?: string[];
+      revealId?: string; destination?: "top" | "bottom" | "discard" | "shuffle" | "hand" | "stay";
+      event?: "insert" | "additional" | "replace" | "resume" | "end"; from?: TurnView; to?: TurnView;
+      subject?: "damage" | "defeat"; reason?: "immune" | "replace" | "redirect" | "defer";
+      toResource?: "strain" | "zero"; toTarget?: { kind: string; id: string }; until?: "activationEnd";
+      sourceLabel?: string;
       figureId?: string; tokenId?: string; doorId?: string;
       amount?: number; conditionId?: string; sourceFigureId?: string; pathIndex?: number; order?: number;
-    }[];
+      hpBefore?: number; hpAfter?: number;
+    } | {
+      kind: "balance"; seat: Seat; heroId?: string; trackerId?: string; resource: "threat" | "credits" | "xp" | "influence" | "score";
+      before: number; after: number; delta: number; sourceLabel?: string; order: number; pathIndex?: number;
+    })[];
   }[];
   chat: { at: string; seat: Seat | null; nickname: string; text: string }[];             // 最近 50 条
 };
+type TurnView = {
+  activationId: string | null; seat: Seat; groupId: string; figureId: string | null;
+  actionsLeft: number; movementPoints: number; sourceLabel?: string;
+};
 type ActionContext = {
+  suspended?: TurnView[];
+  insertedActor?: TurnView;
   phase: "setup" | "activation" | "status" | "resolution" | "ended";
   activeSeat: Seat | null;
   activationId: string | null;
@@ -1530,11 +1546,21 @@ type Roll = {
 
 折叠战报时，`summary` 是本席能看到的结果短句。非空时保留原来源，正文显示这句。空串表示本席已看到同一次执行的结果，折叠时略过这条重复说明。缺省时沿用原来的 `text` 显示规则，旧档不补算。展开一律显示原文。摘要不参与播放、排序和撤销判断。
 
+`kind: "balance"` 每次入账一项，含 `seat, resource, before, after, delta, order`。个人经验另带 `heroId`，桌面计数器带 `trackerId`，额外计分与可花的胜利分分开。公开事件的公开收支双方都能看到数字。来源私有时只向可见席发送 `sourceLabel`。私有账户或私有事件仍按原受众过滤整笔。按实际先后播，净零也保留每笔。封顶只显示实收，`delta = after - before`，可为 0。预览、未领的奖励和私下不可见的账目都不播。缺字段时只看原记录和当前值。
+
+手动修正棋子、门和物件时，`damage`、`heal` 可带 `hpBefore, hpAfter`，表示该面修正前后的剩余生命，最低为 0。不能公开生命时省略。输入的 `damage` 仍是伤害增减量。整次修正无变化（如满血再加）返回 `{ok:false, code:"noChange", error}`，不推进步号、不生成战报和撤销点。疲劳按已受量显示。
+
 生命写结算时剩余的点数，如「步兵受4伤害，生命6→2」「步兵恢复2伤害，生命2→4」。同次修正按顺序连写，如「本次攻击距离+2，伤害+1」。攻击结论如「步兵攻击护卫，命中，伤害3，挡掉1，实受2，生命6→4」「步兵攻击护卫，未命中，距离差1」。双方都能数到的手牌和公开弃牌只报张数，如「红方抽了2张指令牌」。保密转区仍按原受众显示。
 
 战报的 `changes` 列出本条的变化。有对应明细的挂在明细上，其余挂在操作摘要上。摘要仍排在明细前。对象用棋子、标记或门的实例编号。伤害、治疗的 `amount` 是实际点数（正数），疲劳增减带正负号。状态得失给 `conditionId`。先受伤后治疗分两项。仅在有公开来源棋子时给 `sourceFigureId`。途中触发的变化用 `pathIndex` 指明走到第几步，离开起点的第一步为 1。路径仍读 `movement`，骰卡仍读 `rollId`。
 
 开箱的 `{ kind: "supply", figureId, cardId, used, revealed?, order }` 中，`figureId` 是英雄棋子实例编号，`cardId` 是抽到的补给牌定义编号。留在英雄牌区时 `used: false`，当场用掉时 `used: true`。若展示部署手牌，`revealed` 按亮牌顺序给出 `unitDefId`，同一种两张就列两次，空手给 `[]`，未展示时省略。预备区仍按原规则写进文字战报。续答时同一步可能补上开箱结果，按 `order` 播放，先显示开箱再演出换轮。
+
+`reveal` 表示一次公开展示，`cardId` 是牌定义，部署牌用 `revealed` 按展示顺序列单位定义，可重复。按同一 `batchId` 和 `revealId` 更新原项，续答只补去向，不再翻一次。去向可为牌顶、牌底、弃置、洗回、手牌、留在原处。看不到去向或仍在待选时省略，不能猜。开场检索和按标签检索后展示入手只发选中牌的定义与 `hand`，不发实例号。附组或手动公开后留场的议程记 `stay`。私看不发公开项。开箱仍只播一次 `supply`。
+
+`actionTurn` 只在实际交接时记，`from/to` 是当时的行动者。临时接手用 `insert`，同一激活追加行动用 `additional`，换人用 `replace`，交还用 `resume`，没有接手者用 `end`。候选、放弃、无合法选项不算交接。重连按 `action.suspended` 从外到内画暂停者。单次移动或攻击可能保留原激活，这时当前临时行动者读 `action.insertedActor`，其余读 `activation`。宣告前出牌待选已经算接手，正式宣告不重复记。交还时 `from` 取内层结束时的余额。可见来源用 `sourceLabel`，缺失时不补。
+
+`ruling` 仅说明已触发的裁定。伤害免疫、改零或转疲劳、转移分别为 `damage` 的 `immune/replace/redirect`。转移时原目标用原编号，新目标用 `toTarget`。击败被替代或推迟是 `defeat` 的 `replace/defer`，`activationEnd` 指该棋子激活结束。已扣生命照常显示。`amount` 只表示受裁定影响的点数，实际扣减只按原伤害和疲劳变化播。未命中、格挡或生命封底不推断裁定。旧记录缺字段时沿用原文，跳过已撤销的批次，重连不重播。
 
 流血实际增加的 `strain` 和转成的 `damage` 也可带 `conditionId`，用内容包原编号。只有触发来源唯一且公开才带。行动费用、其他伤害和恢复不借用身上的状态。完全抵消时没有这笔变化。先按 `kind` 判断，只有 `condition.remove` 表示解除。
 
@@ -2890,6 +2916,7 @@ type OwnedCard = {
 - 整备期间双方的 `story.waitingFor` 都是当前整备座位。英雄方 `p2` 先，指挥官方 `p1` 后。 `preparation.status` 为 `Record<Seat, "waiting" | "inProgress" | "finished">`。`shopOffers: {tier, cardDefIds}[]` 双方可见。`availableCardIds` 仅给出本席当前可选的候选，余额仍以 `sides.*.values` 为准。各方先买职业牌，再买卖物品或买议程。当前席的 `classUpgradePending` 为真时只可买职业牌，先处理强制待选。没有可买的职业牌或经验不足会自动跳过。旧存档已抽好的候选沿用，视为已完成职业升级。职业组可通过 `prerequisites` 为每张可购牌列出必须先持有的同组卡，英雄组按同一英雄检查。旧配置省略该字段时无前置。
 - 英雄方的 `preparation.shopModificationTargets?` 按在售改装的牌定义 ID 给出 `{heroId, weaponOwnedCardIds}[]`。只列同类型、有空槽且与目前已装改装的特性不重复的武器持有实例。改装可暂存，候选为空仍可购买。
 - 轮到 `p1` 时，议程候选进入该席的 `story.choice`，类别为 `campaign.agenda`。每个 `agenda:<cardDefId>` 选项买一张牌，同一候选只能买一次，按余额可买候选中的任意张。完成选项为 `finish`，未购牌洗回。英雄方只收到等待座位，议程候选、选项数和秘密牌流水仅向本人返回。双方都完成后照第 11 节开启下一任务。
+- 整备日志 `preparation.log[].changes?` 沿用战报的 `balance`，按每条日志内的 `order` 播。私有交易仅本席可读。旧记录可能没有此项。
 - `preparation.log` 保留交易流水。买、卖和撤销的 `transaction` 含 `kind, cardDefId, ownedCardId, resource, heroId, delta`。其中 `heroId` 是付款英雄，`delta` 是该笔记入余额的有符号增量。修正条目在本席日志中带 `reason`。
 - 任务型议程买下时公开并登记。议程支线留到支线选关节点，由 `p2` 和普通支线一起选择。选中便按该节点的结果推进，未选继续保留。强制任务成为必须先打的下一关，沿用上一场已结算任务的威胁等级。买入强制任务暂停当前整备，任务结算后用原候选和进度继续。存档的 `story.agendaSideMissionIds?` 列出本次可选的议程支线，已登记且对当前座位可见的持有实例列在 `story.resolvedAgendaCardIds?`。开对应房间时服务器在开局批次发 `mission.start`，把 `mission.id`、`agenda.ownedCardId`、`agenda.cardDefId` 交给效果执行器。用任务或故事书来源的效果读取这些值。依据《规则参考手册》第 4、17–19 页。
 

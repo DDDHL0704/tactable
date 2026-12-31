@@ -212,7 +212,7 @@ internal sealed partial class EffectExecution
             return;
         var sharedKey = ArgText("oncePerRoundKey");
         var groupKey = ArgText("suppressGroupKey");
-        var queued = new QueuedGroupActivation(target.Id, sharedKey, groupKey);
+        var queued = new QueuedGroupActivation(target.Id, sharedKey, groupKey, ChoiceSource.For(null)?.Label);
         if (roundStart)
             rules.PendingRoundStartGroupActivation = new(target.Id, Seat, null, queued);
         else

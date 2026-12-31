@@ -1115,7 +1115,13 @@ internal sealed partial class EffectExecution
     {
         if (rules.Story is not { IsEnded: false } story)
             return;
+        var groups = Board.Story!;
+        var units = (groups.OpenDeploymentGroups ?? []).Concat(groups.AdditionalOpenDeploymentGroups)
+            .Where(groups.UnrevealedReserveGroups.ContainsKey)
+            .Select(id => Board.Groups.Find(group => group.Id == id)?.UnitDefId).OfType<string>().ToArray();
         story.RevealOpenDeploymentGroups();
+        if (units.Length > 0)
+            rules.Note(LogChange.Reveal(null, "stay", units));
         state.Changed = true;
     }
 

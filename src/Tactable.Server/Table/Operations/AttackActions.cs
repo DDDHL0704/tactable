@@ -92,6 +92,8 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public ConditionRollSnapshot? AttackConditions { get; init; }
     public AttackCompletion? Completion { get; init; }
     public string? DamageReplacement { get; init; }
+    public string? DamageReplacementLabel { get; init; }
+    public AttackTarget? RedirectedFrom { get; init; }
     public int? GuardedDamage { get; init; }
 }
 

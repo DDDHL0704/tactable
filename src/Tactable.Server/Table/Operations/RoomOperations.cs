@@ -52,6 +52,7 @@ internal sealed partial class RoomService
         MovementView? movement = null;
         int? order = null;
         string? summary = null;
+        List<RuleBatchContext.RevealResult>? reveals = null;
         LogChange[]? changes = null;
         IReadOnlyList<StoryLog>? storyActions = null;
         var batchId = RoomState.NewId();
@@ -151,7 +152,11 @@ internal sealed partial class RoomService
                 {
                     (agenda, text) = UseAgenda(room, board, seat, client.PlayerId, input);
                     if (agenda.Action == "reveal")
+                    {
                         kind = "agenda.reveal";
+                        // 手动公开独占一个批次，不经过效果队列。
+                        changes = [LogChange.Reveal(agenda.Card.CardDefId, "stay") with { Order = 1 }];
+                    }
                 }
                 else
                 {
@@ -186,6 +191,8 @@ internal sealed partial class RoomService
                         var name = previous.Figures.Find(f => f.Id == target) is { } figure
                             ? GroupDisplay.InSentence(start, previous, figure) : GroupDisplay.Group(previous, group);
                         text = $"改由{name}行动";
+                        rules.RecordTurn("replace", TurnView.Of(room.Board.Activation, room.Board.ActionState),
+                            TurnView.Of(board.Activation, board.ActionState, "重新选人"));
                     }
                     // 只有交棒或阶段切换时合为一行，真正的触发效果保留自己的受众和顺序。
                     else if (type == "activation.end" && input.OptionalBool("endRemaining") == true
@@ -195,10 +202,11 @@ internal sealed partial class RoomService
                         kind = transition.Kind;
                         storyActions = [];
                     }
+                    reveals = rules.RevealResults;
                     movement = rules.OperationMovement;
                     order = rules.OperationOrder;
                     changes = rules.TakeChanges();
-                    summary = rules.PlacementSummary(text);
+                    summary = rules.CorrectionSummary ?? rules.PlacementSummary(text);
                     completedSupplies = rules.CompletedSupplies;
                 }
             }
@@ -208,6 +216,7 @@ internal sealed partial class RoomService
                 text, undoneSeq ?? replaced?.Seq, storyActions, audience, batchId, movement: movement,
                 kind: replaced is null ? kind : "activation.reselect", changes: changes, order: order,
                 summary: summary, undoneToSeq: undoneToSeq);
+            RuleBatchContext.CompleteReveals(recorded.Log, batchId, reveals);
             var snapshots = room.UndoSnapshots.ToList();
             if (undoCount > 0)
                 snapshots.RemoveRange(snapshots.Count - undoCount, undoCount);
@@ -231,6 +240,10 @@ internal sealed partial class RoomService
             var result = new TableResult(true, Seq: recorded.Seq, UndoStatus: undoneSeq is null ? null : "undone");
             recorded = WithReplay(recorded with { UndoSnapshots = snapshots }, requestId, client.PlayerId, result);
             room = Save(recorded, type, restoredAgendas, storyActions: storyActions, agenda: agenda);
+        }
+        catch (NoChangeError exception)
+        {
+            return Remember(room, client.PlayerId, requestId, new TableResult(false, exception.Message, Code: "noChange"));
         }
         catch (OperationError exception)
         {
@@ -362,6 +375,7 @@ internal sealed partial class RoomService
             batchId: batch.Id, continuing: !startsDeployment, changes: rules.TakeChanges(),
             movement: rules.OperationMovement, order: rules.OperationOrder);
         CampaignSupply.AttachClaims(resumed.Log, batch.Id, rules.CompletedSupplies);
+        RuleBatchContext.CompleteReveals(resumed.Log, batch.Id, rules.RevealResults);
         room = Save(WithReplay(resumed, requestId, player, result),
             startsDeployment ? choice.HandlerId : null, storyActions: storyActions);
         Log(room, seat, "choice.resolve");

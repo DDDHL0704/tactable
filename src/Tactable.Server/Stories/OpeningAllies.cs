@@ -233,7 +233,7 @@ internal static class OpeningAllies
         }
         else
         {
-            var updated = ModePreset.SetTracker(rules.Room, board, index, tracker.Value + immediate);
+            var updated = ModePreset.SetTracker(rules.Room, board, index, tracker.Value + immediate, rules, "部署盟友");
             rules.Log("deploy", $"部署盟友 {group.Label} ×{figures.Length}，威胁 {tracker.Value} → {updated.Value}。", changes: rules.TakePlacements());
         }
         story.OpeningAllyDeploymentPending = true;
