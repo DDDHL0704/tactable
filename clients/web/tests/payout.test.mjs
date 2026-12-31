@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { askedGrant, extraNotes, tellsMore, payout } = await vite.ssrLoadModule("/src/campaign/payout.ts");
+const { askedGrant, assigned, extraNotes, nextGrant, recipientsOf, tellsMore, payout } = await vite.ssrLoadModule("/src/campaign/payout.ts");
 
 const xp = (heroId, value) => ({ name: "经验值", group: heroId, value, resource: "xp", heroId });
 const credits = (value) => ({ name: "信用点", value, resource: "credits" });
@@ -87,6 +87,26 @@ test("正在分的是哪一笔：对不上问句的不摆", () => {
   assert.deepEqual(askedGrant(preview, "确认奖励「提灯」", () => "提灯"), { cardId: "lamp" });
   assert.equal(askedGrant(preview, "确认奖励「绳子」", () => "提灯"), null);
   assert.deepEqual(askedGrant({ ...preview, cardGrants: [] }, "确认奖励「100 信用点」", () => ""), { amount: "+100", label: "信用点" });
+});
+
+test("手动宣布的结局：先牌后数目逐笔问给谁，选好的写回账上，随结算一起交", () => {
+  const preview = {
+    sides: before,
+    resourceGrants: [money("x", "xp", 2, { chooseHero: true }), money("late", "xp", 1, { chooseHero: true, deferred: true })],
+    cardGrants: [{ id: "c", cardDefId: "lamp", count: 1, seat: "p2", chooseHero: true }, { id: "d", cardDefId: "rope", count: 1, seat: "p2", heroId: "a" }],
+  };
+  assert.deepEqual(nextGrant(preview, {}), { id: "c", prize: { cardId: "lamp" } });
+  assert.deepEqual(nextGrant(preview, { c: "a" }), { id: "x", prize: { amount: "+2", label: "经验值" } });
+  // 延后的不问。
+  const picks = { c: "a", x: "b" };
+  assert.equal(nextGrant(preview, picks), null);
+  assert.deepEqual(recipientsOf(preview, picks), { cardRecipients: [{ grantId: "c", heroId: "a" }], resourceRecipients: [{ grantId: "x", heroId: "b" }] });
+  assert.deepEqual(recipientsOf({ cardGrants: [preview.cardGrants[1]] }, {}), {});
+  const filled = assigned(preview, picks);
+  assert.equal(filled.sides.p2.values.find((v) => v.heroId === "b").value, 3);
+  assert.equal(preview.sides.p2.values.find((v) => v.heroId === "b").value, 1);
+  // 只列一次，不再写“还没定给谁”。
+  assert.deepEqual(brief(payout({ before, preview: filled }).p2.filter((r) => !r.state)), ["+2 经验值 b", "lamp a", "rope a"]);
 });
 
 test("下次整备多抽的议程列给指挥官方，来由只是“额外议程牌”的不重复写", () => {

@@ -3,6 +3,7 @@ import { api } from "../api/rest";
 import type { Campaign, CampaignSide, CampaignSides, CardDef, Seat, UnitDef } from "../api/types";
 import { cardIndex, GrantList, ledgerSide, needsHero, plainSide, withLedger } from "./Preparation";
 import { campaignSeatLabel, cleanSides, SideEditor } from "./SideEditor";
+import { recipientsOf } from "./payout";
 import { RewardMath } from "./StoryParts";
 import { earnedLines, type CampaignHero, type ResourceAmount, type ResourceGrant, type RewardPreview, type RewardRecipient } from "./story";
 
@@ -91,14 +92,10 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
   const submit = async () => {
     if (!sides || !confirm("结算后这一局桌面就不能再操作了，确定结算？")) return;
     setBusy(true);
-    // 预填更新后，已延后的奖励即使之前选过人，也不随这次结算提交。
-    const to = (items: typeof grants) => items.filter(needsHero).map((g) => ({ grantId: g.id, heroId: picks[g.id] }));
-    const cardRecipients = to(cardGrants);
-    const resourceRecipients = to(resourceGrants);
     const resourceAmounts = resourceGrants.filter((g) => !g.deferred && g.editable && amounts[g.id] !== undefined && amounts[g.id] !== g.amount).map((g) => ({ grantId: g.id, amount: amounts[g.id] }));
     const r = await onSettle(cleanSides(sides), notes.trim() || null, version, {
-      ...(cardRecipients.length ? { cardRecipients } : {}),
-      ...(resourceRecipients.length ? { resourceRecipients } : {}),
+      // 预填更新后，已延后的奖励即使之前选过人，也不随这次结算提交。
+      ...recipientsOf({ cardGrants, resourceGrants }, picks),
       ...(resourceAmounts.length ? { resourceAmounts } : {}),
     });
     setBusy(false);

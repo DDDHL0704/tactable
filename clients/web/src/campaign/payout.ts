@@ -5,8 +5,8 @@ import type { CampaignSide, CampaignSides, Seat, TableView, UnitDef } from "../a
 import { faceOf } from "../table/activation";
 import { zhName } from "../table/labels";
 import type { HeroEnd } from "./BridgeEnd";
-import { RESOURCE_NAME } from "./Preparation";
-import { rewardLines, type CardGrant, type ResourceGrant, type RewardPreview } from "./story";
+import { needsHero, RESOURCE_NAME } from "./Preparation";
+import { rewardLines, type CardGrant, type ResourceGrant, type RewardPreview, type RewardRecipient } from "./story";
 
 export type PayRow = {
   id: string;
@@ -142,13 +142,43 @@ export const tellsMore = (note: string) => !/^[^，；。]*(获得|交给)[^，�
 export const extraNotes = (notes: string[], listed: string[], hung: string[] = []) =>
   hung.length ? notes.filter((n) => !hung.includes(n)) : notes.filter((n) => !listed.length || !(n.includes("奖励牌") || listed.some((name) => n.includes(name))));
 
+/** 正在分的东西：一张奖励牌，或者几点经验值、信用点。 */
+export type Prize = { cardId: string } | { amount: string; label: string };
+const prizeOf = (g: CardGrant | ResourceGrant): Prize => ("cardDefId" in g ? { cardId: g.cardDefId } : { amount: signed(g.amount), label: RESOURCE_NAME[g.resource] });
+
 /** 服务器这会儿问的是哪一笔（问的顺序和服务器一样）：候选旁边摆出正在分的东西。对不上问句的不摆。 */
-export function askedGrant(preview: RewardPreview | null, prompt: string, cardName: (id: string) => string): { cardId: string } | { amount: string; label: string } | null {
+export function askedGrant(preview: RewardPreview | null, prompt: string, cardName: (id: string) => string): Prize | null {
   const open = (g: CardGrant | ResourceGrant) => !g.deferred && (waiting(g) || g.mayDefer);
   const card = preview?.cardGrants?.find(open);
-  if (card) return prompt.includes(cardName(card.cardDefId)) ? { cardId: card.cardDefId } : null;
+  if (card) return prompt.includes(cardName(card.cardDefId)) ? prizeOf(card) : null;
   const money = preview?.resourceGrants?.find(open);
-  return money && prompt.includes(String(money.amount)) ? { amount: signed(money.amount), label: RESOURCE_NAME[money.resource] } : null;
+  return money && prompt.includes(String(money.amount)) ? prizeOf(money) : null;
+}
+
+/** 选好的“给谁”：奖励编号 → 英雄编号。 */
+export type Picks = Record<string, string>;
+type Grants = Pick<Partial<RewardPreview>, "cardGrants" | "resourceGrants">;
+
+/** 手动宣布的结局，服务器不逐笔来问给谁。按它问的顺序（先牌后数目）找下一笔还没定的。 */
+export function nextGrant(grants: Grants, picks: Picks): { id: string; prize: Prize } | null {
+  const g = [...(grants.cardGrants ?? []), ...(grants.resourceGrants ?? [])].find((g) => needsHero(g) && !picks[g.id]);
+  return g ? { id: g.id, prize: prizeOf(g) } : null;
+}
+
+/** 把选好的人填回预填，和服务器问完写回的一样：写上给谁，数目加进那名英雄的余额。 */
+export function assigned(preview: RewardPreview, picks: Picks): RewardPreview {
+  const done = (g: CardGrant | ResourceGrant) => needsHero(g) && Boolean(picks[g.id]);
+  const fill = <G extends CardGrant | ResourceGrant>(g: G): G => (done(g) ? { ...g, heroId: picks[g.id], chooseHero: null, mayDefer: false } : g);
+  const paid = (seat: Seat) => (preview.resourceGrants ?? []).filter((g) => g.seat === seat && done(g)).map((g) => ({ g, heroId: picks[g.id] }));
+  const side = (seat: Seat) => credit(preview.sides[seat], paid(seat), preview.sides[seat]);
+  return { ...preview, sides: { p1: side("p1"), p2: side("p2") }, cardGrants: preview.cardGrants?.map(fill), resourceGrants: preview.resourceGrants?.map(fill) };
+}
+
+/** 随结算一起交的“给谁”。没有要选的就是空的；延后的不交。 */
+export function recipientsOf(grants: Grants, picks: Picks): { cardRecipients?: RewardRecipient[]; resourceRecipients?: RewardRecipient[] } {
+  const to = (list: (CardGrant | ResourceGrant)[] | null | undefined) => (list ?? []).filter(needsHero).map((g) => ({ grantId: g.id, heroId: picks[g.id] }));
+  const [cardRecipients, resourceRecipients] = [to(grants.cardGrants), to(grants.resourceGrants)];
+  return { ...(cardRecipients.length ? { cardRecipients } : {}), ...(resourceRecipients.length ? { resourceRecipients } : {}) };
 }
 
 /** 英雄打完是什么样子：退出、负伤（翻面后伤害会清掉，也算）、受了几点伤。编号是战役里的英雄编号，奖励按它发。 */
