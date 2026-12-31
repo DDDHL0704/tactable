@@ -47,6 +47,12 @@ test("牌翻完才算看见，掉血一露面就算；自己走的路不等，�
   const play = playOf(v, opened, lines(v, opened));
   assert.deepEqual([play.clear, play.ms, flipOf(play, "c-medkit")], [560, 560, { at: 240, ms: 320 }]);
   assert.equal(flipOf(play, "c-flare"), null);
+  // 真对局里箱子还要从地图上收走：和翻牌同一拍，先记哪个都不多等。
+  for (const [remove, supply] of [[2, 3], [3, 2]]) {
+    const taken = step(v, "p2", { changes: [{ kind: "interact", figureId: "mf0", order: 1 }, { kind: "token.remove", tokenId: "t1", order: remove }, { kind: "supply", figureId: "mf0", cardId: "c-medkit", order: supply }] });
+    const both = playOf(v, taken, lines(v, taken));
+    assert.deepEqual([both.clear, both.ms, flipOf(both, "c-medkit")], [560, 560, { at: 240, ms: 320 }]);
+  }
   const hurt = step(v, "p1", { changes: [{ kind: "damage", figureId: "mf0", amount: 1, order: 1 }] });
   assert.equal(playOf(v, hurt, lines(v, hurt)).clear, 20);
   const mine = moved(v, 3), theirs = moved(foe, 3);

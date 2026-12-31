@@ -129,7 +129,13 @@ export function cuesOf(lines: LogEntry[], thrown: Thrown[], prev: TableView, end
     if (change) {
       const last = cues.at(-1);
       if (last?.kind === "change" && last.changes[0].kind === change.kind && !last.changes.some((c) => target(c) === target(change))) last.changes.push(change);
-      else add({ kind: "change", changes: [change], ms: CHANGE_MS[change.kind]! });
+      else {
+        // 箱子收走和牌翻出来是一回事，一起演，不分两拍多等一会；服务器先记哪个都行。
+        const end = at;
+        if (last?.kind === "change" && [last.changes[0].kind, change.kind].sort().join() === "supply,token.remove") at = last.at;
+        add({ kind: "change", changes: [change], ms: CHANGE_MS[change.kind]! });
+        at = Math.max(at, end);
+      }
     } else if (line.rollId && !rolls.has(line.rollId)) {
       rolls.add(line.rollId);
       const t = thrown.find((x) => x.rollId === line.rollId);

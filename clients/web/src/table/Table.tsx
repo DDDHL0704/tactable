@@ -2851,7 +2851,7 @@ function usePlaying(follow: Follower | null): boolean {
 function useClear(follow: Follower | null): boolean {
   const at = follow?.clearAt ?? 0;
   const [, redraw] = useReducer((n: number) => n + 1, 0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const left = at - performance.now();
     if (left <= 0) return;
     const t = window.setTimeout(redraw, left + 2);
