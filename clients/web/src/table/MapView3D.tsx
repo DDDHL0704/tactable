@@ -14,6 +14,7 @@ import { around, clears, closeUp, frameMap, type Head, type Placed, READ_CELL, r
 import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
 import { extraTags } from "./moveCost";
 import type { DoorObject } from "./objects";
+import { moving } from "./skin";
 import { DOOR_GRIP, onLitCell } from "./tap";
 import { TOKEN_ICONS, iconInk, tokenIconKind } from "./tokenIcons";
 
@@ -800,6 +801,9 @@ function dashes(group: THREE.Object3D, x1: number, y1: number, x2: number, y2: n
   }
 }
 
+/** 一块地的四条边。 */
+const outline = ({ x, y, w, h }: { x: number; y: number; w: number; h: number }): [number, number, number, number][] => [[x, y, x + w, y], [x + w, y, x + w, y + h], [x + w, y + h, x, y + h], [x, y + h, x, y]];
+
 /** 提示的透明底：只接射线（悬停显示说明），不画出来。 */
 function hintHit(m: THREE.Mesh, text: string) {
   m.userData.hint = text;
@@ -1134,7 +1138,7 @@ class Board3D {
   private stepGlide(now: number) {
     const g = this.gliding;
     if (!g) return;
-    const p = Math.min(1, Math.max(0, (now - g.start) / 420));
+    const p = Math.min(1, Math.max(0, (now - g.start) / (moving() ? 300 : 420)));
     const e = p * p * (3 - 2 * p);
     this.camera.position.lerpVectors(g.from[0], g.to[0], e);
     this.controls.target.lerpVectors(g.from[1], g.to[1], e);
@@ -2241,7 +2245,7 @@ class Board3D {
       text.renderOrder = 30 + b.row;
       // 按屏幕上的高度摞，镜头远近都不叠。冒出来那一刻才定摞在哪边，这时镜头要滑去哪里已经知道。
       let base: number | null = null;
-      add(text, 1500, (k) => {
+      if (b.text) add(text, 1500, (k) => {
         if (base === null) {
           const row = rowAt(b.row, linesAbove(this.restY(cx, 1, cz) + LINE - HEAD_TOP, topInset, LINE));
           base = row < 0 ? 0.09 : 1;
@@ -2602,18 +2606,19 @@ class Board3D {
       this.slides.clear();
     }
     if (!m || performance.now() - m.at > BURST_MS || reducedMotion()) return;
-    const slide = (s: Slide, drop: number) => {
+    const slide = (s: Slide, drop: number, late = 0) => {
       const g = this.pieces.get(s.id);
       if (!g || this.down?.pick?.id === s.id) return;
       const before = this.slides.get(s.id);
       const now = performance.now();
-      const next = resumed(s, before ? along(before.trail, Math.min(1, (now - before.start) / before.ms)) : null);
-      this.slides.set(s.id, { ...next, start: now, drop });
+      const next = resumed(s, before ? along(before, Math.min(1, Math.max(0, now - before.start) / before.ms)) : null);
+      // 新的演法里走路、开火、冒字都从同一刻数起。
+      this.slides.set(s.id, { ...next, start: (m.lights ? m.at : now) + late, drop });
       const [x, z] = next.trail[0];
       g.position.copy(g.userData.at as THREE.Vector3).add(new THREE.Vector3(x, drop, z));
     };
     for (const v of m.moved) if (v.id !== this.dropped) slide(v, 0);
-    for (const id of m.placed) slide({ id, trail: [[0, 0], [0, 0]], ms: SLIDE_MS }, 0.9);
+    for (const id of m.placed) if (!m.late || id !== this.dropped) slide({ id, trail: [[0, 0], [0, 0]], ms: SLIDE_MS }, 0.9, m.late?.[id]);
     this.dropped = null;
     for (const d of m.doors) {
       const e = edgeSegment(d.edgeId);
@@ -2622,7 +2627,16 @@ class Board3D {
       const panel = new THREE.Mesh(new THREE.BoxGeometry(flat ? 0.94 : 0.12, 0.5, flat ? 0.12 : 0.94), new THREE.MeshStandardMaterial({ color: 0xb8722a, roughness: 0.45, metalness: 0.35 }));
       panel.position.set((e[0] + e[2]) / 2, FLOOR + 0.25, (e[1] + e[3]) / 2);
       this.burst.add(d.key);
-      this.addBurst(panel, d.at, BURST_MS, (k) => (panel.position.y = FLOOR + 0.25 - k * k * 0.5));
+      this.addBurst(panel, d.at, m.lights ? 240 : BURST_MS, (k) => (panel.position.y = FLOOR + 0.25 - k * k * 0.5));
+    }
+    for (const l of m.lights ?? []) {
+      if (this.burst.has(l.key)) continue;
+      this.burst.add(l.key);
+      const g = new THREE.Group();
+      if (l.line) dashes(g, ...l.line[0], ...l.line[1], 0.1, 99, 0, 0.12, true, ink.choice);
+      if (l.box) for (const [x1, y1, x2, y2] of outline(l.box)) dashes(g, x1, y1, x2, y2, 0.09, 99, 0, 0.1, true, ink.accent);
+      const mats = g.children.map((o) => (o as THREE.Mesh).material as THREE.MeshBasicMaterial);
+      this.addBurst(g, l.at, l.ms, (k) => mats.forEach((x) => (x.opacity = Math.min(1, (1 - k) * 2))));
     }
   }
 
@@ -2632,7 +2646,7 @@ class Board3D {
       const k = Math.min(1, Math.max(0, (now - s.start) / s.ms));
       if (!g || this.down?.pick?.id === id) this.slides.delete(id);
       else {
-        const [x, z] = along(s.trail, k);
+        const [x, z] = along(s, k);
         const at = g.userData.at as THREE.Vector3;
         g.position.set(at.x + x, at.y + s.drop * (1 - k) ** 2, at.z + z);
         if (k === 1) this.slides.delete(id);

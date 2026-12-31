@@ -9,7 +9,7 @@ import { Portrait } from "./stageParts";
 const MOST_CARDS = 4;
 
 /** 横在地图中间的一道：第几回合、谁先手，下面是这次换轮变了什么。几秒后自己收，点一下马上收（hold 时常驻，给样例页截图用）。 */
-export function RoundRecap({ recap, pkg, units, seat, seatName, book, topInset = 0, hold, onDone }: {
+export function RoundRecap({ recap, pkg, units, seat, seatName, book, topInset = 0, hold, quick, onDone }: {
   recap: Recap;
   pkg: Pick<ContentPackage, "cards">;
   units: Map<string, UnitDef>;
@@ -19,6 +19,8 @@ export function RoundRecap({ recap, pkg, units, seat, seatName, book, topInset =
   /** 状态条盖住地图上沿多少像素：摆在它下面剩下的地方的正中。 */
   topInset?: number;
   hold?: boolean;
+  /** 新的演法：一秒出头就淡掉。 */
+  quick?: boolean;
   onDone?: () => void;
 }) {
   const s = skin(book, seat, hold ? "round-banner hold" : "round-banner");
@@ -45,7 +47,7 @@ export function RoundRecap({ recap, pkg, units, seat, seatName, book, topInset =
     <div
       key={`${recap.round} ${recap.at}`}
       className={s.className}
-      style={{ ...s.style, top: `calc(50% + ${topInset / 2}px)`, animationDuration: `${Math.min(6.5, 2.6 + rows.length * 1.1)}s` }}
+      style={{ ...s.style, top: `calc(50% + ${topInset / 2}px)`, animationDuration: `${quick ? 1.2 : Math.min(6.5, 2.6 + rows.length * 1.1)}s` }}
       role="status"
       onClick={onDone}
       onAnimationEnd={(e) => e.target === e.currentTarget && onDone?.()}

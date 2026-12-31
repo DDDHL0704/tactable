@@ -21,6 +21,9 @@ export function motionOn(): boolean {
   return localStorage.getItem("tactable.motion") === "on";
 }
 
+/** 现在这张桌面是不是新的演法：给拿不到 follow 的小件用。 */
+export const moving = () => document.documentElement.dataset.motion === "on";
+
 /** 牌桌以外的几屏。 */
 export type Page = "upgrade" | "shop" | "pick" | "loadout" | "settle";
 /** 已经换成默认的；没列在这里的还在预览。 */

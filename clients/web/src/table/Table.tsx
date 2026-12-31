@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type DragEvent, type ReactNode } from "react";
 import type { ConnectionState } from "../api/hub";
 import { assetUrl } from "../api/rest";
 import type {
@@ -87,6 +87,7 @@ import { actionsFix, fixableTrackers, fixKey, freelyCounted, freeObjects, MAX_AC
 import { pinned, seenSeq, watch, type Seen } from "./seen";
 import { followFoe, trailOf, type FoeWalk } from "./foeTrail";
 import { carryOver, diffMoments, jumped, lastFoeStep, reducedMotion, type FoeTrail, type Moments } from "./moments";
+import { FAST_KEY } from "./StageShell";
 import { describe, MapTip, type Pointed } from "./MapTip";
 import { MapView, regionLabelAt, routeOpen, type Cover, type MapCell, type MapViewProps, type Ping } from "./MapView";
 import { costText } from "./moveCost";
@@ -177,7 +178,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const skin = useSkin(live.mode);
   const bridge = skin === "bridge";
   useEffect(() => {
-    if (bridge) warmTray();
+    if (bridge) warmTray(pkg.dice);
   }, [bridge]);
   const units = useMemo(() => new Map(pkg.units.map((u) => [u.id, u])), [pkg]);
   const tokenDefs = useMemo(() => tokenDefMap(pkg.tokens), [pkg]);
@@ -195,7 +196,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     const staged = ended !== null && ended !== cuedBattle.current;
     cuedBattle.current = ended;
     if (moments.roll) playCue("roll");
-    if (moments.doors.some((d) => d.at === moments.at)) playCue("door", after);
+    if (moments.doors.some((d) => d.at >= moments.at)) playCue("door", after);
     if (moments.defeat && !staged) playCue("defeat", after);
     else if (!staged && moments.marks.some((k) => k.kind === "hurt")) playCue("hit", after);
     if (moments.round) playCue("round");
@@ -1108,7 +1109,9 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const duel = !skin || battle.review ? undefined : stageOn ? (battle.roll!.id === fightId ? fightAt : undefined) : confirming ? pairCells(confirming.props.attackerId, confirming.props.target, confirming.props.settled) : undefined;
   // 念剧情也盖着地图。攻击、检定引出来的剧情，等看完结果收起面板再念。
   const news = useStoryNews(live);
-  const storyOn = news.told && !stageOn;
+  // 新的演法里等这一步演完：看得到棋子走到那一格，再弹出它引来的剧情。
+  const playing = usePlaying(follow);
+  const storyOn = news.told && !stageOn && !playing;
   // 换轮说一声变了什么，排在看结果、念剧情后面。任务打完了就不说了。
   const { recap, open: openRound, done: closeRecap, cut: cutRecap } = useRecap(live, follow?.motion);
   const recapOn = recap !== null && !briefOpen && !stageOn && !storyOn && !armiesShown && !live.story?.result && !live.skirmishResult?.winner;
@@ -1121,7 +1124,9 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     if (stageOn) cutRecap();
   }, [stageOn]);
   // 面板盖着地图时先攒着，收起来再冒：打完点“继续”，看得到谁头上掉了多少。
-  const hits = useBursts(live, moments, stageOn || storyOn || recapOn, conditions);
+  // 新的演法里换轮那一道不挡着后面的：半秒后下一步就接着演。
+  const hits = useBursts(live, moments, stageOn || storyOn || (recapOn && !follow?.motion), conditions);
+  const drawn = useHeld(view, moments);
   const bursts = useMemo(
     () => hits.list.map((b) => (b.kind === "down" ? { ...b, name: sayFigure(live.figures.find((f) => f.id === b.id), units, live).replace(/^\?$/, "") } : b)),
     [hits.list, units],
@@ -1130,7 +1135,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const watching = stageOn && !battle.review && battle.roll!.applied;
   useLayoutEffect(() => follow?.hold("stage", watching), [follow, watching]);
   useLayoutEffect(() => follow?.hold("story", storyOn), [follow, storyOn]);
-  useLayoutEffect(() => follow?.hold("round", recapOn), [follow, recapOn]);
+  useLayoutEffect(() => follow?.hold("round", recapOn && !follow.motion), [follow, recapOn]);
   // 这个待选就是正在打的这次攻击里的，在过程面板里选。
   const choiceOnStage = stageOn && !battle.review && !battle.roll!.applied && Boolean(pendingChoice);
   const askHints = attackHints(pendingChoice?.options ?? [], (t) => combatant(t, { view: live, pkg, units, tokenDefs, doors }, true)?.name ?? null);
@@ -1628,10 +1633,11 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const squad = (seat: Seat) => (
     <Squad
       seat={seat}
-      view={view}
+      view={drawn}
       pkg={pkg}
       units={units}
       selectedId={selectedId}
+      hits={follow?.motion ? hits.list : undefined}
       onSelect={(id) => select(id)}
       pickGroups={choiceGroupIds}
       onPickGroup={resolveChoice}
@@ -1686,7 +1692,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             map: drawnMap,
             movementLinks: view.movementLinks,
             bothRoutes,
-            figures: view.figures,
+            figures: drawn.figures,
             tokens: mapTokens,
             movingTokenId: view.action?.choice?.movingTokenId ?? null,
             units,
@@ -2003,8 +2009,10 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             bridge
               ? {
                   beat: foeBeat,
-                  told: recapOn,
-                  wait: stageOn || storyOn || briefOpen,
+                  figures: drawn.figures,
+                  told: recapOn || Boolean(follow?.motion && confirming),
+                  // 新的演法里还有几步在演、在排队时也等着，不压在正在走的棋子上。
+                  wait: stageOn || storyOn || briefOpen || Boolean(follow?.motion && (playing || follow.behind)),
                   doing: { prompt: promptText, step: regionStep(interactOption), short: myActor ? fillable(view) : undefined, walk: Boolean(walkCells?.length), peek: Boolean(ahead?.length), hit: inRange.length > 0 },
                   over:
                     settled && live.campaignId ? (
@@ -2085,14 +2093,14 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             </>
           )}
         />
-        {recapOn && <RoundRecap key={`${recap.round} ${recap.at}`} recap={recap} pkg={pkg} units={units} seat={view.you} seatName={bridge ? (s) => (s === view.you ? "你" : seatName(s)) : seatName} book={storyBook} topInset={hudBottom} onDone={closeRecap} />}
+        {recapOn && <RoundRecap key={`${recap.round} ${recap.at}`} recap={recap} pkg={pkg} units={units} seat={view.you} seatName={bridge ? (s) => (s === view.you ? "你" : seatName(s)) : seatName} book={storyBook} topInset={hudBottom} quick={follow?.motion} onDone={closeRecap} />}
         <StoryLayer
           view={live}
           pkg={pkg}
           ask={storyAsk}
           hold={armiesShown}
           news={news}
-          busy={stageOn}
+          busy={stageOn || playing}
           onStart={openRound}
           onBrief={setBriefOpen}
           onSettle={() => setSettling(true)}
@@ -2512,6 +2520,38 @@ function useMoments(view: TableView, online: boolean, follow: Follower | null): 
   return moments && performance.now() - moments.at < 2000 ? moments : null;
 }
 
+/** 画在地图和两侧头像上的棋子：这一步还没演到它挨打那一刻，血、疲劳、状态先照原来的画，到点换一次。快速结算不等。 */
+function useHeld(view: TableView, moments: Moments | null): TableView {
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const now = moments ? performance.now() - moments.at : 0;
+  const held = reducedMotion() || localStorage.getItem(FAST_KEY) === "1" ? [] : (moments?.held ?? []).filter((h) => h.until > now);
+  const wait = held.length ? Math.min(...held.map((h) => h.until)) - now : 0;
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = window.setTimeout(redraw, wait + 5);
+    return () => window.clearTimeout(t);
+  }, [moments, held.length]);
+  return useMemo(() => {
+    if (!held.length) return view;
+    const old = new Map(held.map((h) => [h.figure.id, h.figure]));
+    const here = new Set(view.figures.map((f) => f.id));
+    return { ...view, figures: [...view.figures.map((f) => old.get(f.id) ?? f), ...held.flatMap((h) => (here.has(h.figure.id) ? [] : [h.figure]))] };
+  }, [view, moments, held.length]);
+}
+
+/** 这一步还在演就是 true，演完重画一次。 */
+function usePlaying(follow: Follower | null): boolean {
+  const play = follow?.play ?? null;
+  const left = play && !reducedMotion() ? play.at + play.ms - performance.now() : 0;
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    if (left <= 0) return;
+    const t = window.setTimeout(redraw, left + 10);
+    return () => window.clearTimeout(t);
+  }, [play]);
+  return left > 0;
+}
+
 /** 对方这次激活走过的路和最后打的人，画在地图上（foeTrail.ts）。走过的路只有当场看着桌面推送才知道，刷新后就只剩攻击那条线。 */
 function useFoeTrail(view: TableView, step: LogBatch | null, moments: Moments | null, doors: DoorObject[]): FoeTrail | null {
   const ref = useRef<FoeWalk | null>(null);
@@ -2822,7 +2862,7 @@ function StatusHud({
   manual: boolean;
   onManual: (open: boolean) => void;
   /** 指挥舱：同一套判断，摆成顶上一句话加底下的底座。over 是打完以后底座上该按的那个键，beat 是对方刚做的一步。 */
-  desk?: { beat: ReactNode; /** 换人的牌：回合横幅说过了就不亮，战斗和剧情收了再亮。 */ told: boolean; wait: boolean; doing: Omit<Doing, "figure" | "actionsLeft">; over: ReactNode };
+  desk?: { beat: ReactNode; /** 演到这一刻的棋子（useHeld）。 */ figures: Figure[]; /** 换人的牌：回合横幅、确认面板说过了就不亮，战斗和剧情收了再亮。 */ told: boolean; wait: boolean; doing: Omit<Doing, "figure" | "actionsLeft">; over: ReactNode };
 }) {
   const hudRef = useHudBottom(onHudBottom, onHudBase);
   const firstRound = useRef(view.round);
@@ -3049,7 +3089,7 @@ function StatusHud({
             {!view.action && <ActivationHints view={view} pkg={pkg} units={units} run={run} />}
           </div>
           <div className="desk-plate">
-            {onPlate && <DeskFigure figure={onPlate} name={nameOf(onPlate)} view={view} pkg={pkg} units={units} onOpen={() => onKit(onPlate.id)} />}
+            {onPlate && <DeskFigure figure={desk.figures.find((f) => f.id === onPlate.id) ?? onPlate} name={nameOf(onPlate)} view={view} pkg={pkg} units={units} onOpen={() => onKit(onPlate.id)} />}
             <div className={`desk-body ${kind}`}>{body}</div>
           </div>
         </div>

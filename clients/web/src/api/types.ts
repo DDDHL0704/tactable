@@ -984,6 +984,8 @@ export type ActionContext = {
   /** 剧本部署窗口开着时由哪一方部署（#373，目前总是 p1），关窗时为 null；激活途中开的窗口也有。旧服务器没有。 */
   deploymentWindowSeat?: Seat | null;
   choice?: ChoiceView | null;
+  /** 移动走到一半停下来等人选：从起点到现在走过的整条路，两席都有。没迈步、走完了、自己看不到时没有。 */
+  pendingMovement?: Movement;
   /** 效果运行时发给控制方的提醒（如“需手动处理：……”），按 id 去重；只提醒，不挡操作。 */
   notices?: { id: string; text: string }[] | null;
 };

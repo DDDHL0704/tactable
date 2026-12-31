@@ -23,11 +23,11 @@ import "./bridge-stage.css";
  */
 export const BRIDGE_PACE = { gap: 340, resume: 2 };
 export const HOLD = 420;
-/** 新的演法：一步挨一步，从掷到减血 1.1 秒（play.ts）。 */
+/** 新的演法：一步挨一步，从掷到减血 1.5 秒（play.ts）。 */
 export const QUICK_PACE = { gap: BEAT_MS, resume: 2 };
 
-/** 立体骰子要的那一包，桌面一开就先取，免得第一次掷骰时等它。 */
-export const warmTray = () => void import("./diceTray").then((m) => m.diceTray()).catch(() => {});
+/** 立体骰子要的那一包，桌面一开就先取、先热好，免得第一次掷骰时等它。 */
+export const warmTray = (dice: DieDef[]) => void import("./diceTray").then((m) => m.diceTray()).then((t) => t.warm(dice)).catch(() => {});
 
 /** 整副画面。above 在屏幕上方（标记和大数字），how 是“怎么算的”，点开时屏幕往上长出一截来写。 */
 export function BridgeFrame({ label, box, still, left, right, above, screen, how, lip, say, keys, asking, onClick, onLeave }: {
@@ -344,7 +344,7 @@ export function CounterBoard({ c, step, quick, children }: { c: Counters; step: 
 }
 
 /** 飞多久：第 1 步从骰子上出来（stagger 是一个比一个晚多少，lag 是最多晚多少），第 2、3 步去抵。 */
-const FLY = { slow: { out: 300, stagger: 22, lag: 180, evade: 330, block: 560, wait: 110 }, quick: { out: 150, stagger: 8, lag: 40, evade: 170, block: 260, wait: 25 } };
+const FLY = { slow: { out: 300, stagger: 22, lag: 180, evade: 330, block: 560, wait: 110 }, quick: { out: 210, stagger: 8, lag: 40, evade: 210, block: 230, wait: 15 } };
 
 /**
  * 标记的飞法：第 1 步从骰子上飞出来，第 2 步抗电去找电，第 3 步格挡去找伤害。斜搭上去停一下，看得见底下挡的是哪一个，

@@ -12,6 +12,7 @@ import { conditionTip, figureNo, groupName, markerText, zhName } from "./labels"
 import { DiceRow } from "./UnitStats";
 import { useRise } from "./GoalBoard";
 import type { Headline } from "./headline";
+import type { Burst } from "./bursts";
 import { reducedMotion } from "./moments";
 import type { Face } from "./weapons";
 import { WhyButton } from "./WhyButton";
@@ -176,12 +177,14 @@ function reveal(row: HTMLElement | null, at: number) {
  * 一方的队伍：头像、名字、逐枚血条，这一轮用没用过；英雄多写疲劳、速度和经验。
  * 点头像看卡牌、能力和装备。还没上场的收成一行，点开才列。
  */
-export function Squad({ seat, view, pkg, units, selectedId, onSelect, pickGroups, onPickGroup, xp, values, onCards }: {
+export function Squad({ seat, view, pkg, units, selectedId, hits, onSelect, pickGroups, onPickGroup, xp, values, onCards }: {
   seat: Seat;
   view: TableView;
   pkg: ContentPackage;
   units: Map<string, UnitDef>;
   selectedId: string | null;
+  /** 新的演法：地图上正冒着的字，头像跟着同一刻亮一下。 */
+  hits?: Burst[];
   onSelect: (id: string) => void;
   /** 自己的待选里能选的部署组：点整条就选它。 */
   pickGroups?: Set<string>;
@@ -242,6 +245,7 @@ export function Squad({ seat, view, pkg, units, selectedId, onSelect, pickGroups
           return (
             <li key={g.id} className={["desk-mate", hero && "hero", g === boss && "boss", now && "now", spent && !now && "spent", gone && "gone", pick && "pickable", figures.some((f) => f.id === selectedId) && "chosen"].filter(Boolean).join(" ")}>
               <button className="desk-mate-hit" aria-label={name} disabled={!pick && !first} onClick={() => (pick ? pick(g.id) : onSelect(first.id))} />
+              {hits?.filter((b) => g.figureIds.includes(b.id)).map((b) => <i key={b.key} className={`desk-lit ${b.kind}`} style={{ animationDelay: `${b.delay}ms` }} />)}
               <Art face={face} className="desk-art" />
               <span className="desk-mate-name">
                 <b>{name}</b>

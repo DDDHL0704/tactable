@@ -5,7 +5,7 @@ import type { LogEntry, Seat, TableView } from "../api/types";
 import { isStaged } from "./battle";
 import type { LogBatch } from "./logBatches";
 import { carryOver, diffMoments, jumped, lastFoeStep, stills } from "./moments";
-import { AGAIN_MS, BEAT_MS, newLines, PLAY_MAX, playOf, THROW_MS, thrownIn, type Play } from "./play";
+import { AGAIN_MS, BEAT_MS, newLines, partsOf, PLAY_MAX, playOf, stepsIn, THROW_MS, thrownIn, type Play } from "./play";
 
 type Cell = { x: number; y: number };
 /** 对方的一步：看清它要多久，地图上看哪几格。 */
@@ -68,6 +68,7 @@ const MOST = 10;
 /** 新的演法：收起面板后留多久看头上的字；攒了超过几步就不一步步演了。 */
 const AFTER_QUICK = 500;
 const BACKLOG = 5;
+const LEAD_MAX = 200;
 
 /** 等着放的一份桌面。play 是它比前一份多出来的要怎么演；ended 是里面有刚打完的攻击或检定，结果不能跳过去。 */
 type Step = { view: TableView; beat: Beat | null; play: Play | null; ended: boolean };
@@ -82,6 +83,7 @@ export class Follower {
   private shown: TableView;
   private queue: Step[] = [];
   private until = 0;
+  private put = 0;
   private held = new Set<string>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   live: TableView;
@@ -92,7 +94,7 @@ export class Follower {
   /** 人不在这一页（away）、断线（offline）。 */
   private lost = new Set<string>();
 
-  constructor(first: TableView, private changed: () => void, private now: () => number = () => performance.now(), readonly motion = false) {
+  constructor(first: TableView, private changed: () => void, private now: () => number = () => performance.now(), readonly motion = false, /** 起步晚多少毫秒，见 drew。 */ private lead = 0) {
     this.shown = this.live = first;
   }
 
@@ -116,15 +118,38 @@ export class Follower {
     return this.queue.length > 0;
   }
 
+  /** 已经在桌面上的和排着的里，最后那一份。 */
+  private get tail(): TableView {
+    return this.queue.at(-1)?.view ?? this.shown;
+  }
+
   push(next: TableView) {
+    const [first, ...rest] = this.motion && !this.lost.size ? partsOf(this.tail, next) : [next];
+    this.take(first);
+    if (!rest.length) return;
+    // 后半截不管是谁走的都排在后面，不顶掉前半截。
+    for (const view of rest) {
+      const prev = this.tail;
+      const lines = newLines(prev.log, view.log)!;
+      const play = playOf(prev, view, lines)!;
+      this.queue.push({ view, beat: beatOf(prev, view, view.you, { lines, play }), play, ended: false });
+    }
+    this.live = next;
+    this.changed();
+    this.plan();
+  }
+
+  private take(next: TableView) {
     const last = this.queue.at(-1);
-    const prev = last?.view ?? this.shown;
+    const prev = this.tail;
     this.live = next;
     if (this.lost.has("away")) return this.changed();
     const lines = this.motion ? newLines(prev.log, next.log) : [];
     const cut = this.motion && (!lines || this.lost.has("offline") || prev.you !== next.you);
     // 回答待选（重掷、花电）步数不变，但战报添了，不能当成聊天并进去。
-    if (next.seq === prev.seq && !cut && !lines!.length && !(this.motion && thrownIn(prev.rolls, next.rolls).length)) {
+    // 半路上接着走了几格，也是一步。
+    const walked = this.motion && stepsIn(next) > stepsIn(prev);
+    if (next.seq === prev.seq && !cut && !lines!.length && !walked && !(this.motion && thrownIn(prev.rolls, next.rolls).length)) {
       // 同一步里的小变化（聊天、入座、换了待选）：跟着那一步走。
       if (last) last.view = next;
       else this.shown = next;
@@ -194,18 +219,28 @@ export class Follower {
         this.play = null;
       } else if (play.moments || play.thrown.length) {
         // 这一步没有动静（开始激活、确认）就让上一步接着演完。
-        const at = (play.at = this.now());
-        // 排队时门的时刻是从这一步开头数的，放出来才知道是几点。
-        play.moments &&= carryOver(this.play?.moments ?? null, { ...play.moments, at, doors: play.moments.doors.map((d) => ({ ...d, at: at + d.at })) });
+        const at = (play.at = this.now() + this.lead);
+        // 排队时门和闪光的时刻是从这一步开头数的，放出来才知道是几点。
+        const later = <T extends { at: number }>(list: T[]) => list.map((x) => ({ ...x, at: at + x.at }));
+        play.moments &&= carryOver(this.play?.moments ?? null, { ...play.moments, at, doors: later(play.moments.doors), lights: later(play.moments.lights ?? []) });
         this.play = play;
       }
     }
     // 中间那些没动静的步（开始激活、确认）不顶掉正在说的这一句；自己动手和撤销才收起。
     if (beat || all) this.beat = beat;
     const ms = cut ? 0 : this.motion ? (beat?.ms ?? play?.ms ?? 0) : (beat?.ms ?? 0) * (this.queue.length > 4 ? 0.5 : 1);
-    this.until = this.now() + Math.max(GAP, ms);
+    this.put = this.now();
+    this.until = this.put + Math.max(GAP, ms) + (this.motion && ms ? this.lead : 0);
     this.changed();
     this.plan();
+  }
+
+  /**
+   * 这一份真画到屏幕上了。重画整张桌面的那一帧最慢，棋子要是一放出来就起步，开头几格就被这一帧吃掉了：
+   * 记下最近几份最久隔了多少，下一份晚这么久再起步。
+   */
+  drew(play: Play) {
+    if (play === this.play) this.lead = Math.min(LEAD_MAX, Math.max(this.now() - this.put, this.lead * 0.7));
   }
 
   private plan() {

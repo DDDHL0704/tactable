@@ -6,7 +6,7 @@ import { zhName } from "./labels";
 import { jumped, type Mark, type Moments } from "./moments";
 
 /** start 是从哪一刻算起（performance.now），delay 是再等多少毫秒；row 是摞在第几行，一枚棋子有几件事时一件接一件往上摞。 */
-export type Burst = Omit<Mark, "conditionId"> & { key: string; text: string; color: string | null; start: number; delay: number; row: number };
+export type Burst = Omit<Mark, "conditionId" | "delay"> & { key: string; text: string; color: string | null; start: number; delay: number; row: number };
 
 /** 一件冒多久（毫秒），倒下的红叉留得久一点；同一枚的下一件隔多久跟上。 */
 export const lifeOf = (b: Pick<Burst, "kind">) => (b.kind === "down" ? 2700 : 1500);
@@ -29,18 +29,18 @@ export const linesOver = (bursts: Pick<Burst, "x" | "y" | "w" | "h" | "row">[], 
 /** 排过几批了。同一个 seq 会来两批（先用牌得到状态，打完又去掉），键按批数编才不重；键重了后一批在地图上冒不出来。 */
 let batch = 0;
 
-/** 一步里的变化排成先后。认不出的状态、内容包拿来记账的状态（分了好坏的包里没写好坏的那些）不冒。 */
+/** 一步里的变化排成先后，新的演法已经排好了就照它的。认不出的状态、内容包拿来记账的状态（分了好坏的包里没写好坏的那些）不冒。 */
 export function layBursts(marks: Mark[], conditions: Map<string, ConditionDef>, start: number, after: number): Burst[] {
   batch++;
   const sorted = [...conditions.values()].some((c) => c.category);
   const nth = new Map<string, number>();
-  return marks.flatMap(({ conditionId, ...m }) => {
+  return marks.flatMap(({ conditionId, delay, ...m }) => {
     const def = conditionId ? conditions.get(conditionId) : undefined;
     if (conditionId && (!def || (sorted && !def.category))) return [];
     const n = nth.get(m.id) ?? 0;
     nth.set(m.id, n + 1);
     const text = def ? (m.kind === "gain" ? zhName(def) : `${zhName(def)}解除`) : m.text!;
-    return [{ ...m, text, key: `${m.id}:${batch}:${n}`, color: m.kind === "gain" ? (def?.color ?? null) : null, start, delay: after + n * NEXT, row: 0 }];
+    return [{ ...m, text, key: `${m.id}:${batch}:${n}`, color: m.kind === "gain" ? (def?.color ?? null) : null, start, delay: delay ?? after + n * NEXT, row: 0 }];
   });
 }
 
@@ -55,6 +55,8 @@ const widthOf = (b: Pick<Burst, "kind" | "text">) => {
  * 斜着挨在一起的两枚，下面那枚的第二行正好和上面那枚的第一行一样高。
  */
 function clash(a: Burst, b: Burst, row: number): boolean {
+  // 只闪一下、不写字的不占行。
+  if (!a.text || !b.text) return false;
   if (a.id === b.id) return a.row === row;
   const dx = Math.abs(a.x + a.w / 2 - b.x - b.w / 2) * 44;
   const dy = Math.abs((a.y - b.y) * 40 - (a.row - row) * LINE);
@@ -73,13 +75,16 @@ export function stack(shown: Burst[], fresh: Burst[]): Burst[] {
   return out;
 }
 
+/** 面板收起后，攒着的几下隔多久冒一下。 */
+const HELD_MS = 260;
+
 /**
  * 地图上现在该冒的字。covered 是过程面板、剧情正盖着地图：先攒着，收起来再冒，不然什么都没看到。
  * cells 是盖着时上场的、打开的在哪几格：镜头要带过去看一眼，下一步就不管了。at 是最近一批从哪一刻开始冒。
  * 撤销、断线补上来的都不冒，攒着的也不要了。
  */
 export function useBursts(view: TableView, moments: Moments | null, covered: boolean, conditions: Map<string, ConditionDef>): { list: Burst[]; cells: { x: number; y: number }[]; at: number } {
-  const ref = useRef({ view, from: moments, list: [] as Burst[], held: [] as Burst[], cells: [] as { x: number; y: number }[], at: 0 });
+  const ref = useRef({ view, from: moments, list: [] as Burst[], held: [] as Burst[], cells: [] as { x: number; y: number }[], at: 0, beats: false });
   const r = ref.current;
   const now = performance.now();
   const alive = (list: Burst[]) => list.filter((b) => now <= b.start + b.delay + lifeOf(b));
@@ -90,13 +95,18 @@ export function useBursts(view: TableView, moments: Moments | null, covered: boo
   }
   if (moments && moments !== r.from) {
     r.from = moments;
-    const fresh = layBursts(moments.marks, conditions, moments.at, moments.after);
+    // 新的演法里起步的那一刻可能还没到，差的这点算进晚多久里：平面图和头像的动画是从画出来那一刻数的。
+    const wait = moments.lights ? Math.max(0, moments.at - now) : 0;
+    const fresh = layBursts(moments.marks, conditions, moments.at, moments.after).map((b) => ({ ...b, start: b.start - wait, delay: b.delay + wait }));
+    r.beats = Boolean(moments.lights);
     if (fresh.length && covered) r.held = [...r.held, ...fresh];
     else if (fresh.some((b) => b.kind !== "come")) Object.assign(r, { list: stack(alive(r.list), fresh.filter((b) => b.kind !== "come")), at: moments.at });
   }
   if (!covered && r.held.length) {
     const first = Math.min(...r.held.map((b) => b.delay));
-    r.list = stack(alive(r.list), r.held.map((b) => ({ ...b, start: now, delay: b.delay - first })));
+    // 新的演法：盖着的时候已经过了的时刻不再等，先后不变，一拍接一拍冒。
+    const beats = [...new Set(r.held.map((b) => b.delay))].sort((a, b) => a - b);
+    r.list = stack(alive(r.list), r.held.map((b) => ({ ...b, start: now, delay: r.beats ? beats.indexOf(b.delay) * HELD_MS : b.delay - first })));
     r.cells = r.held.filter((b) => b.kind === "come").map((b) => ({ x: Math.max(0, Math.floor(b.x)), y: Math.max(0, Math.floor(b.y)) }));
     r.held = [];
     r.at = now;
