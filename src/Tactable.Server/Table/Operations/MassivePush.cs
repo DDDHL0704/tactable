@@ -206,10 +206,12 @@ internal sealed partial class BoardActions
             board.Figures[index] = figure with { X = end.Cell.X, Y = end.Cell.Y, W = end.W, H = end.H };
             var pushed = placement.Placement is null;
             FigureConditionHooks.NotifyMovementPath(context, figure, [end.Cell], pushed ? "push" : "place", [end]);
-            context.Log(MassivePushChoice, $"{(pushed ? "推离" : "放置")} {GroupDisplay.InSentence(context.Room, context.Board, figure)}到 {CellLabel.For(placement.Cell.X, placement.Cell.Y)}",
-                StoryVisibility.CanSeeFigure(board, figure.Id, null) ? null : "p1",
-                pushed ? MovementView.Travel(figure, [end.Cell], [end], true, null)
-                    : MovementView.Place(figure, board.Figures[index]));
+            var name = GroupDisplay.InSentence(context.Room, board, figure);
+            var path = pushed ? MovementView.Travel(figure, [end.Cell], [end], true, null)
+                : MovementView.Place(figure, board.Figures[index]);
+            context.Log(MassivePushChoice, $"{(pushed ? "推离" : "放置")} {name}到 {CellLabel.For(placement.Cell.X, placement.Cell.Y)}",
+                StoryVisibility.CanSeeFigure(board, figure.Id, null) ? null : "p1", path,
+                summary: BattleReport.Move(name, path));
         }
 
         StopMovement(board, mover);
@@ -228,8 +230,12 @@ internal sealed partial class BoardActions
         if (move.Inserted is not null)
             move.Inserted.CompleteMove(context, mover, move.Report);
         else if (move.Report is { } report)
-            context.Log("figure.move", $"移动 {GroupDisplay.InSentence(context.Room, board, mover)}{report.RouteText()}{report.CostText()}",
-                StoryVisibility.CanSeeFigure(board, mover.Id, null) ? null : mover.Owner, report);
+        {
+            var name = GroupDisplay.InSentence(context.Room, board, mover);
+            context.Log("figure.move", $"移动 {name}{report.RouteText()}{report.CostText()}",
+                StoryVisibility.CanSeeFigure(board, mover.Id, null) ? null : mover.Owner, report,
+                summary: BattleReport.Walk(name, report));
+        }
     }
 
     private static void StopBlockedPush(RuleBatchContext context, PushMovement move, FigureView mover)

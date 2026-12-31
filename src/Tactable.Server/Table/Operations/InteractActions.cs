@@ -247,6 +247,7 @@ internal sealed partial class BoardActions
             candidates.Select(InteractionOptionView).ToArray(),
             InteractionChoice, JsonSerializer.SerializeToElement(choices, Database.Json),
             hideOptionCount: candidates.Any(PrivateInteraction));
+        InteractionBatch.Prompt = new("interact");
         return "请求选择互动";
     }
 

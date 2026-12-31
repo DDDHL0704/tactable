@@ -408,6 +408,8 @@ internal sealed partial class EffectExecution
             if (state.Steps.Count > 1)
                 WaitForAppendedHooks(start, EffectRuntime.MovementContinuationId);
         }
+        else if (!rules.IsPaused && FigureDamage.Audience(Board, figure.Id) is null)
+            completionSummary = GroupDisplay.InSentence(rules.Room, Board, figure) + "未移动";
     }
 
     internal bool HasRequiredMovementCandidate() => state.Steps.FirstOrDefault()?.Operation.Type switch
@@ -883,6 +885,9 @@ internal sealed partial class EffectExecution
         }
         var recipient = Board.Groups[to];
         Board.Groups[to] = recipient.WithActivations(checked(recipient.ActivationTokens + 1), recipient.ActivationsUsed);
+        if (ArgText("action") == "grant" && FigureDamage.Audience(Board, figure.Id) is null)
+            completionSummary = BattleReport.Resource(GroupDisplay.InSentence(rules.Room, Board, figure) + "激活标记",
+                recipient.ActivationTokens, Board.Groups[to].ActivationTokens);
         state.Changed = true;
     }
 
