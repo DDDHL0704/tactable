@@ -310,6 +310,14 @@ public sealed partial class EffectRuntimeTests
         var plan = table.Action.Choice.Combined.Attack! with { Target = other.Target, Cell = other.Cell };
         var preview = await player.Invoke<AttackPreview>("QueryAttackPreview", [plan], token);
         Assert.True(preview.CanSubmit, preview.Reason);
+        // 带余单的非花电答复要在分派前拒绝。原问仍能正常答，整批只推进一次。
+        var invalid = await player.Do(new
+        {
+            type = "choice.resolve", choiceId = table.Action.Choice.Id, optionId = other.Id, combined = true,
+            nextSurgeIds = Array.Empty<string>(), table.Seq, requestId = Guid.NewGuid().ToString()
+        }, token);
+        Assert.False(invalid.Ok);
+        Assert.Contains("只有花电", invalid.Error);
         var completed = await player.Apply(CombinedAnswer(table, other.Id), token);
         Assert.Null(completed.Action.Choice);
         Assert.Equal(second, Assert.Single(completed.Rolls).Target!.Id);
