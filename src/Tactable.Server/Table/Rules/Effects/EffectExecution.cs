@@ -267,7 +267,7 @@ internal static partial class EffectRuntime
             rules.Ask(source.Seat, "effect", execution.BlastPrompt(source.PromptLabel, option),
                 [option, new(Skip, "跳过")], ChoiceHandlerId,
                 JsonSerializer.SerializeToElement(state, Database.Json), rollId: state.Window.AttackId,
-                source: execution.ChoiceSourceFor(source.Seat));
+                source: execution.ChoiceSourceFor(source.Seat), combined: execution.GiftChoice());
             return;
         }
         new EffectExecution(rules, state).Continue();
@@ -350,7 +350,11 @@ internal static partial class EffectRuntime
                 return null;
             // 可选费用本身就是一次带价格的发动确认。
             if (effect.Cost?.Optional != true)
+            {
                 state.Awaiting = "$response";
+                if (execution.GiftOptions() is { Length: 0 })
+                    return null;
+            }
         }
         return state;
     }
@@ -1361,7 +1365,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         rules.Ask(choosingSeat ?? Seat, "effect", prompt, options, EffectRuntime.ChoiceHandlerId,
             JsonSerializer.SerializeToElement(state, Database.Json), placement, rollId: state.Window.AttackId, movingTokenId: movingTokenId,
             source: ChoiceSourceFor(choosingSeat ?? Seat), figureId: figureId, hideOptionCount: hideOptionCount, purpose: purpose,
-            deploymentCell: deploymentCell);
+            deploymentCell: deploymentCell, combined: key == "pay" ? ImmediateMoveChoice() : null);
         return null;
     }
 
