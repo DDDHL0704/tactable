@@ -24,6 +24,35 @@ internal sealed partial class RuleBatchContext
         Changes = entry.Changes?.Select(change => Stamp(change, step)).ToArray()
     };
 
+    internal List<PendingSupply> CompletedSupplies { get; } = [];
+
+    internal void RecordSupply(string tokenId, string figureId, CardView card)
+    {
+        // 现在占好演出顺序。具体去向等响应结束才知道，实例编号只在服务端配对。
+        var change = Stamp(new("supply", FigureId: figureId) { CardId = card.DefId }, null);
+        batch.PendingSupplies.Add(new(tokenId, card.HeroId!, card.Id, change));
+    }
+
+    internal void RevealSupplyHand(string cardId, string[] units)
+    {
+        var index = batch.PendingSupplies.FindLastIndex(item => item.InstanceId == cardId);
+        if (index < 0)
+            return;
+        var claim = batch.PendingSupplies[index];
+        batch.PendingSupplies[index] = claim with { Change = claim.Change with { Revealed = units } };
+    }
+
+    internal void FinishSupply(string instanceId)
+    {
+        // 只看这次抽到的实例。后续互动、换轮或再弃牌都不能改写开箱时的去向。
+        var claim = batch.PendingSupplies.Single(item => item.InstanceId == instanceId);
+        batch.PendingSupplies.Remove(claim);
+        var used = !Board.Zones.Any(zone => zone.Id.StartsWith("p2-hero-", StringComparison.Ordinal)
+            && zone.Cards.Any(card => card.Id == instanceId));
+        Board.OpenedSupplies.Add(new(claim.HeroId, claim.Change.CardId!, used));
+        CompletedSupplies.Add(claim with { Change = claim.Change with { Used = used } });
+    }
+
     internal void Note(LogChange change) => pendingChanges.Add(Stamp(change, null));
 
     internal void NoteFigure(FigureView before, FigureView after, string? audience = null,

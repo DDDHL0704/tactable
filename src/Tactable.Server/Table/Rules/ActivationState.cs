@@ -51,6 +51,9 @@ internal sealed record ActivationState
     public bool LeftStartingSpace { get; init; }
     public string[] BlockedActions { get; init; } = [];
     public bool ActionsSpent { get; init; }
+    // 留守跟着当前组暂停和恢复，不能把中途插入的同伴也一起结束。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool EndRemaining { get; init; }
     public string? NextFigureId { get; init; }
     public string? EndingSeat { get; init; }
     public QueuedGroupActivation? QueuedGroupActivation { get; init; }

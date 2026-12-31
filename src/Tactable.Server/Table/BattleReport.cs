@@ -88,7 +88,7 @@ internal static class BattleReport
     internal static string Deployment(string label, bool reinforce, int count, long basis, long paid,
         int? before, int after)
     {
-        var price = before is null ? $"花{paid}电" : $"威胁{before}→{after}";
+        var price = before is null ? $"花{paid}电，剩余{after}电" : $"威胁{before}→{after}";
         var adjustment = paid == basis ? "" : $"，费用{basis}→{paid}";
         return $"{(reinforce ? "增援" : "部署")}{label}×{count}{adjustment}，{price}";
     }

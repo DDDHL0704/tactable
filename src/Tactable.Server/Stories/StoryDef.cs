@@ -67,6 +67,29 @@ public sealed record Objective(string Id, string Seat, string? Audience, string 
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? ProgressKinds { get; init; }
+
+    // 只描述这版目标已明示的数量，不参与任务结算。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryCondition[]? PublicCounts { get; init; }
+
+    // 随当前目标一起替换。关联只用于页面提示，不授予互动资格。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? InteractionIds { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? DoorIds { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? TokenRefs { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ObjectiveFinish[]? Finishes { get; init; }
+}
+
+public sealed record ObjectiveFinish(string InteractionId)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Damage { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryCondition? When { get; init; }
 }
 public sealed record StoryOpeningAlly(string[]? RequiredUnitDefIds = null, bool UnusedOnly = false,
     bool LoanIfUnowned = false, bool Disabled = false, bool SplitCost = false, string? StorybookId = null)
@@ -232,6 +255,8 @@ public sealed record StoryInteraction(string Id, StoryInteractionTarget Target, 
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool PublicWhileHidden { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RequiresHeldCards { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryCondition? When { get; init; }

@@ -75,7 +75,7 @@ internal sealed record ShopOffer(string Tier, string[] CardDefIds)
     public bool SearchOnly { get; init; }
 }
 internal sealed record PreparationTrade(OwnedCard Card, string Resource, string? PayingHero, int Delta, bool Bought,
-    bool RemovedFromShop = false);
+    bool RemovedFromShop = false, int? SoldIndex = null);
 internal sealed record PreparationLog(DateTimeOffset At, string Seat, string Text, string? Audience = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -318,7 +318,7 @@ internal static class PreparationRules
         return BeginClass(campaign with { Preparation = prep with { Round = round } }, "p2");
     }
 
-    private static Campaign BeginClass(Campaign campaign, string seat)
+    internal static Campaign BeginClass(Campaign campaign, string seat)
     {
         var story = campaign.Story!;
         var prep = campaign.Preparation!;
@@ -347,7 +347,7 @@ internal static class PreparationRules
         if (seat == "p1")
         {
             var updated = campaign with { Preparation = prep with { Round = round } };
-            return round.DrawAgendaAtCommanderStart ? PreparationEffects.BeginCommander(updated) : updated;
+            return round.DrawAgendaAtCommanderStart ? PreparationEffects.BeginAgenda(updated) : updated;
         }
         var upgrade = round.PendingShop!;
         var tiers = upgrade.ShopTiers;
@@ -515,7 +515,8 @@ internal static class PreparationRules
         var removedFromShop = shopCard && campaign.Preparation!.SoldShopCards.Add(card.CardDefId);
         if (classItem)
             campaign.Preparation!.SoldClassCards.Add(card.CardDefId);
-        var trade = new PreparationTrade(card, "credits", null, amount, false, removedFromShop);
+        var trade = new PreparationTrade(card, "credits", null, amount, false, removedFromShop,
+            Array.FindIndex(campaign.OwnedCards, item => item.Id == card.Id));
         round.Trades.Add(trade);
         Note(campaign, seat, $"出售「{ContentName.Display(definition.Name, definition.NameZh)}」", card,
             transaction: Ledger("sell", trade, amount));
@@ -574,7 +575,9 @@ internal static class PreparationRules
             prep.SoldClassCards.Remove(card.CardDefId);
         if (trade.RemovedFromShop)
             prep.SoldShopCards.Remove(card.CardDefId);
-        var cards = trade.Bought ? campaign.OwnedCards.Where(item => item.Id != card.Id).ToArray() : [.. campaign.OwnedCards, card];
+        var at = Math.Min(trade.SoldIndex ?? campaign.OwnedCards.Length, campaign.OwnedCards.Length);
+        var cards = trade.Bought ? campaign.OwnedCards.Where(item => item.Id != card.Id).ToArray()
+            : [.. campaign.OwnedCards[..at], card, .. campaign.OwnedCards[at..]];
         if (trade.Bought && campaign.Story!.EarnedVillains.Any(item => item.SourceCardId == card.Id))
             campaign = campaign with { Story = campaign.Story with
             {
@@ -610,7 +613,7 @@ internal static class PreparationRules
         Note(campaign, seat, "完成整备");
         var updated = campaign with { Preparation = prep with { Round = round.InProgress ? round : null } };
         if (seat == "p2" && round.InProgress && round.AgendaOffers.Length == 0)
-            updated = BeginClass(updated, "p1");
+            updated = PreparationEffects.BeginCommander(updated);
         return updated;
     }
 

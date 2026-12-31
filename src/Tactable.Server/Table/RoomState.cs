@@ -90,6 +90,8 @@ internal sealed record BoardState(MapDef Map, int Round, string Initiative)
     public int ClaimedSupplyCrates { get; set; }
     // 旧桌面只记录总数。无法确认领取人的箱子仍参与结算。
     public Dictionary<string, int> SupplyCratesByHero { get; init; } = [];
+    // 历史随快照回退，不能从最近 200 条日志或剩余箱数反推。
+    public List<OpenedSupply> OpenedSupplies { get; init; } = [];
     public List<TrackerView> Trackers { get; init; } = [];
     public List<RollView> Rolls { get; init; } = [];
     internal void RecordRoll(RollView roll, RuleBatchContext? rules = null)
@@ -190,14 +192,14 @@ internal sealed record RoomState(
     }
 
     public TableView View(Guid player, HashSet<Guid> connected,
-        Func<StatusDeploymentOrder, bool>? canCompleteDeployment = null)
+        Func<StatusDeploymentOrder, DeploymentPreview>? previewDeployment = null)
     {
         var seat = SeatOf(player);
-        return SkirmishOpening.ForViewer(this, seat).Project(seat, connected, canCompleteDeployment);
+        return SkirmishOpening.ForViewer(this, seat).Project(seat, connected, previewDeployment);
     }
 
     private TableView Project(string? seat, HashSet<Guid> connected,
-        Func<StatusDeploymentOrder, bool>? canCompleteDeployment)
+        Func<StatusDeploymentOrder, DeploymentPreview>? previewDeployment)
     {
         var visibleTokens = Board.Story is null ? TokenFaces.View(this, seat) : StoryVisibility.Tokens(this, seat);
         var tokens = visibleTokens.Select(token => token with
@@ -253,7 +255,13 @@ internal sealed record RoomState(
         var rolls = Board.Rolls.Where(roll => StoryVisibility.CanSeeRoll(Board, roll, seat))
             .Select(roll => roll with { Seed = null, TargetInstanceId = null, TargetAudience = null, Steps = roll.Steps?.For(seat) }).ToArray();
         var log = StoryVisibility.Log(this, seat, rolls.Select(roll => roll.Id).ToHashSet());
-        var action = ActionProjection.Create(this, seat, canCompleteDeployment);
+        // 两个窗口共用一次试算，动作的可选组和面板上的价格必须一致。
+        var deployment = seat == "p1" && Mode == "campaign" && previewDeployment is not null
+            && (Board.Phase == BoardState.StatusPhase || Board.Story?.DeploymentWindowOpen == true)
+            && Board.Story?.ResultId is null && CampaignTaskStatus != SettledTask
+            ? StatusDeployment.View(this, previewDeployment) : null;
+        var storyView = StoryVisibility.View(this, seat);
+        var action = ActionProjection.Create(this, seat, deployment, storyView);
         var undo = UndoSteps(seat).ToArray();
         var pending = figures.FirstOrDefault(figure => PendingBatch?.PendingDefeats.Contains(figure.Id) != true
             && FigureDamage.CanConfirmDefeat(this, Board, figure));
@@ -277,7 +285,7 @@ internal sealed record RoomState(
         return new(RoomId, Code, Name, Mode, Package.Id, ScenarioId, Seq, Board.Round, Board.Initiative,
             seat, SeatViews(connected), DoorObjects.MapView(Board, DoorObjects.Groups(this, Board)), groups, projectedFigures, projectedTokens,
             zones, Board.Trackers.Where(tracker => StoryVisibility.CanSeeTracker(this, tracker, seat))
-                .Select(tracker => tracker with { Value = EffectRuntime.TrackerValue(Board, tracker.Id) }).ToArray(), rolls, log, Chat, CampaignId, CampaignTaskStatus, StoryVisibility.View(this, seat),
+                .Select(tracker => tracker with { Value = EffectRuntime.TrackerValue(Board, tracker.Id) }).ToArray(), rolls, log, Chat, CampaignId, CampaignTaskStatus, storyView,
             CampaignVersion ?? (CampaignId is null ? null : 0), Board.Activation, pending is null ? null : new(pending.Id))
         {
             FreeSetup = FreeSetup,
@@ -308,9 +316,7 @@ internal sealed record RoomState(
             UndoTarget = undo.FirstOrDefault()?.ViewFor(seat!),
             UndoPoints = undo.Select(step => new UndoPointView(step.TargetId, step.Seq,
                 StoryVisibility.Allows(step.Audience, seat) ? step.Seat : null)).ToArray(),
-            StatusDeployment = seat == "p1" && Mode == "campaign" && Board.Phase == BoardState.StatusPhase
-                && Board.Story?.ResultId is null && canCompleteDeployment is not null
-                ? StatusDeployment.View(this, canCompleteDeployment) : null
+            StatusDeployment = deployment
         };
     }
 
