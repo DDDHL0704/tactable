@@ -1913,10 +1913,8 @@ public sealed class SkirmishOpeningTests
         {
             var choice = view.Action.Choice!;
             Assert.Contains(choice.Options!, option => option.Id == optionId);
-            var result = await player.Do(new { type = "choice.resolve", choiceId = choice.Id, optionId,
+            return await player.Apply(new { type = "choice.resolve", choiceId = choice.Id, optionId,
                 seq = view.Seq, requestId = Guid.NewGuid().ToString("N") }, Token);
-            Assert.True(result.Ok, result.Error);
-            return await player.View(v => v.Seq == result.Seq && v.Action.Choice?.Id != choice.Id, Token);
         }
 
         public async ValueTask DisposeAsync()
