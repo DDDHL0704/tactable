@@ -11,11 +11,12 @@ internal sealed partial class EffectExecution
     {
         // 被携带的标记跟着棋子走，不参与换位。
         bool Free(EffectTarget item) => item.Kind == "token" && !Board.Interaction.Carriers.ContainsKey(item.Id);
-        var firstLimit = TargetSpecFor("target").WithoutMark is null ? "" : "尚未移动的";
-        var secondLimit = TargetSpecFor("with").WithoutMark is null ? "" : "尚未移动的";
+        var partnerSpec = TargetSpecFor("with");
+        var firstLimit = TargetSpecFor("target")?.WithoutMark is null ? "" : "尚未移动的";
+        var secondLimit = partnerSpec?.WithoutMark is null ? "" : "尚未移动的";
         var optional = Read<bool>("optional");
         var skip = optional ? "可跳过" : "";
-        var partners = TargetCandidates(TargetSpecFor("with"), Free);
+        var partners = TargetCandidates(partnerSpec, Free);
         if (Target(legal: item => Free(item) && partners.Any(partner => partner.Id != item.Id), prompt: $"交换哪枚{firstLimit}标记的位置？{skip}",
                 optional: optional) is not { } first
             || Target("with", item => Free(item) && item.Id != first.Id, $"让{first.Label}和哪枚{secondLimit}其他标记交换位置？") is not { } second)
