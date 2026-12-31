@@ -457,6 +457,11 @@ internal sealed partial class EffectExecution
         var terrain = spec.Terrain is null ? null : TableGeometry.Terrain(Board, rules.Room.Package, actor: null);
         var underSight = spec.AttackSightThrough is null ? null : BoardActions.AttackSightCells(rules, state.Window.AttackId,
             pool.Where(item => item.Kind is "token" or "damageable").Select(item => item.Point.Cell).ToArray());
+        // 从同一底座枚举范围内的空格只扩散一次。物件、门等有自己的端点规则，仍然逐个量。
+        var spaces = spec.ObjectKind == "space" && spec.Range is { } range && anchor is { Figure: not null, Cells: null }
+            ? geometry!.CellsByDistance(anchor.Point).TakeWhile(item => item.Distance <= range)
+                .ToDictionary(item => item.Cell, item => (int?)item.Distance)
+            : null;
         var result = pool.Where(item =>
                 MatchesMapCells(spec, item.Figure) &&
                 (underSight is null || underSight.Contains(item.Point.Cell) == spec.AttackSightThrough) &&
@@ -569,7 +574,9 @@ internal sealed partial class EffectExecution
             return Points(anchor).Any(from => Points(target).Any(to => geometry!.IsAdjacent(from, to)));
         }
 
-        int? Distance(EffectTarget target) => TestTeamDistance(anchor!, target) ??
+        int? Distance(EffectTarget target) => spaces is not null && target.Kind == "space"
+            ? spaces.GetValueOrDefault(target.Point.Cell)
+            : TestTeamDistance(anchor!, target) ??
             (from origin in Points(anchor!)
              from destination in Points(target)
              select geometry!.Distance(origin, destination)).Min()

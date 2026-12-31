@@ -103,6 +103,7 @@
 | `QueryReach(figureId, mp)` | `{cells: [{x, y, cost, canEnd, difficultExtra, enemyExtra, previous?: {x, y}}]}` | 移动辅助，不改状态 |
 | `QueryMeasure(from, to)` | `Measure` | 测量。`from` / `to` 是 `{figureId}` 或 `{x, y}` |
 | `QueryInteractionPreview(request)` | `InteractionPreview` | 本席互动前只读查询，无推送 |
+| `QueryLanding({figureId, x, y})` | `{viewOrder, attackTargetIds: string[], effects: {id, label, targetIds: string[]}[]}` | 悬停落点时查询普攻和攻击能力，不推送 |
 | `QueryAttackPreview(request)` | `AttackPreview` | 仅向攻击方返回攻击预览，无推送 |
 | `QueryCommandPlays(plays)` | `{viewOrder, canSubmit, reason, cards}` | 遭遇战主动出牌预览，只返回给调用的本席，不改状态、不推送 |
 | `Activity(kind)` | 无 | 可选。仅接受当前行动席在公开行动阶段且没有待选、撤销请求或剧情部署时发送的 `move`、`attack`、`none`，其余静默丢弃。 |
@@ -145,6 +146,8 @@ type InteractionPreview = {
 ```
 
 顺序和名称同 `interact.choose`，单项也返回。暗面标记默认只提示互动。剧本标明公开时显示互动名和检定，仍然不发结果。按正面确定检定时列出所有不同的属性和难度组合，按属性、难度排序，不指出实际分支。当同一互动有多种可能检定时返回 `undecided: true`，各项只作说明，不让玩家选择。普通多选不发。`result` 只说明已公开的用途。免检时省略 `check`。成功数按骰面合并，扣除检定难度后再加上次保留值和额外修正。`pass`、`p` 是 0 到 1 的概率，`successMean` 是累计成功数的期望，`keeps` 表示未通过时是否保留成功。可选付费和重掷只在 `notes` 提示，无法确定分布时 `odds=null`。
+
+`QueryLanding` 的坐标是当前朝向的底座左上格。普通移动由页面从可达格中选，查询只检查能否停留，不扣移动点，不检查剩余行动数。只按操作席可见的棋子和标记计算，已不能攻击、不能停留或无权操作时两列都为空。`attackTargetIds` 对应站在该处的普通攻击。`effects` 沿用 `effect.activate` 按钮的编号和名称，合并各合法落点能接着攻击的目标。不列没有目标或要先掷骰、由他人决定的能力。正在选择攻击前的放置或移动格时，只在 `attackTargetIds` 返回接下来那次攻击的目标。页面以 `viewOrder` 和当前悬停位置丢弃过期结果。
 
 `QueryAttackPreview` 在桌面副本上按声明攻击的规则校验，不扣行动、不改变选择、也不写入房间。仅已入座的攻击方可查。请求对应的视图或选项已改变时丢弃旧结果。不能声明时只读 `canSubmit=false` 和 `reason`。目标有多个合法占格时传所选格。需要选骰时返回 `needsDiceChoice` 和 `odds=null`，选齐后把整组 `attackDice` 带上重查。
 

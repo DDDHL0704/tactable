@@ -11,7 +11,7 @@ using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Tests;
 
-public sealed class EffectRuntimeTests
+public sealed partial class EffectRuntimeTests
 {
     [Fact]
     public void PowerSummaryUsesOnlyTheFinalSelection()

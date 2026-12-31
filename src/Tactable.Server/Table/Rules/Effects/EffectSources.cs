@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Content;
@@ -70,11 +71,24 @@ internal static partial class EffectRuntime
         };
     }
 
+    // 同一包的定义不会原地改写。保留包内序号，用于同时触发时排序；换包后旧索引随数组释放。
+    private static readonly ConditionalWeakTable<EffectDef[], Dictionary<string, (EffectDef Effect, int Order)[]>> Timings = new();
+
+    private static (EffectDef Effect, int Order)[] EffectsAt(PackageDef package, string timing) =>
+        package.Effects is not { Length: > 0 } effects ? [] : Timings.GetValue(effects, static definitions =>
+            definitions.SelectMany((effect, order) => effect.Timing.Distinct().Select(time => (time, effect, order)))
+                .GroupBy(item => item.time)
+                .ToDictionary(group => group.Key, group => group.Select(item => (item.effect, item.order)).ToArray()))
+            .GetValueOrDefault(timing) ?? [];
+
     internal static IEnumerable<ActiveEffect> Discover(RuleBatchContext rules, RuleTrigger trigger,
         bool offerActivated = false, bool offerActivationChoices = false)
     {
         var board = rules.Board;
         var package = rules.Room.Package;
+        var definitions = EffectsAt(package, trigger.Timing);
+        if (definitions.Length == 0)
+            yield break;
         var window = ReadWindow(rules, trigger);
         var departingFigure = trigger.Timing == RuleTiming.FigureDefeated ? window.FigureId : null;
         var figures = board.Figures.Where(figure => window.Participates(figure) || figure.Id == departingFigure)
@@ -102,9 +116,7 @@ internal static partial class EffectRuntime
         var surgeProvider = !controlled && attacker is not null && trigger.Timing is (RuleTiming.AttackSurgeSpend
             or RuleTiming.AttackSurgeResolve or RuleTiming.AttackSurgeAfter)
             ? BoardActions.CompanionSurgeProvider(board, attacker) : null;
-        var definitions = package.Effects ?? [];
-        var includeCopies = rules.Room.Mode == "skirmish" && definitions.Any(e =>
-            e.Source.CommandResponse is not null && e.Timing.Contains(trigger.Timing));
+        var includeCopies = rules.Room.Mode == "skirmish" && definitions.Any(e => e.Effect.Source.CommandResponse is not null);
         // 弃牌区只提供本次刚弃的实例，不能唤醒之前弃掉的同名牌。
         var cards = board.Zones.Where(zone => !zone.Disabled && (zone.Kind is "play" or "hand"
                 || zone.Kind == "discard" && trigger.Timing == RuleTiming.CardDiscard))
@@ -116,12 +128,10 @@ internal static partial class EffectRuntime
         IReadOnlyList<OwnedCard>? ownedCards = null;
         HashSet<(string Seat, string Name)>? responses = null;
 
-        for (var order = 0; order < definitions.Length; order++)
+        foreach (var (effect, order) in definitions)
         {
-            var effect = definitions[order];
             var onDeclaration = OffersOnDeclaration(effect, trigger.Timing);
-            if (!effect.Timing.Contains(trigger.Timing) ||
-                window.EffectId is { } selected && selected != effect.Id && !selected.StartsWith(IdPrefix, StringComparison.Ordinal) ||
+            if (window.EffectId is { } selected && selected != effect.Id && !selected.StartsWith(IdPrefix, StringComparison.Ordinal) ||
                 effect.Mode == "activated" && window.EffectId is null && window.PurchasedEffectId is null
                     && !offerActivated && !offerActivationChoices && !onDeclaration && effect.Fallback != "manual")
                 continue;
@@ -424,14 +434,14 @@ internal static partial class EffectRuntime
                                     "afterSpecial" when window.Seat == seat
                                         => board.Figures.Find(f => f.Id == window.FigureId),
                                     "effectUser" when window.Seat == seat
-                                        && definitions.Any(d => d.Id == Text(values.GetValueOrDefault("effect.id"))
+                                        && package.Effects!.Any(d => d.Id == Text(values.GetValueOrDefault("effect.id"))
                                             && d.Source.Kind == "unit" && d.Mode == "activated")
                                         => board.Figures.Find(f => f.Id == Text(values.GetValueOrDefault("effect.figure"))),
                                     "exchange" when window.Seat == seat
                                         && Text(values.GetValueOrDefault("effect.target")) is { } payment
                                         && board.Zones.Any(z => z.Id == $"{seat}-discard" && !z.Disabled
                                             && z.Cards.Any(c => c.Id == payment && c.FaceUp && !c.Disabled && c.SecretOwner is null))
-                                        && definitions.Any(d => d.Id == Text(values.GetValueOrDefault("effect.id"))
+                                        && package.Effects!.Any(d => d.Id == Text(values.GetValueOrDefault("effect.id"))
                                             && d.Completion?.TargetRef == "exchange.payment")
                                         => board.Figures.Find(f => f.Id == Text(values.GetValueOrDefault("effect.figure"))),
                                     // 部署也可能触发推离，只有移动落点允许移动者响应。
