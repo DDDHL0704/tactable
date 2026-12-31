@@ -1208,7 +1208,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   const pressedEarly = useRef(false);
   // 打大型单位：瞄准哪一格在确认面板里选好了，占格直接用它，不再问一遍。挑好的攻击骰同样照着答。
   // 上一步的结果还没看清时键锁着，代答也等到那时候；同一问只答一次。
-  const metChoice = useRef<string | null>(null);
+  const metChoice = useRef<string | undefined>(undefined);
   useEffect(() => {
     const cell = aimed.current;
     if (!myChoice || early || metChoice.current === myChoice.id) return;
