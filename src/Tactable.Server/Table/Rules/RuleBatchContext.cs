@@ -413,6 +413,11 @@ internal sealed partial class RuleBatchContext
         OperationOrder = order ?? NextOrder();
     }
 
+    // 用支付当时的点数。后续响应或自动结束激活会改变余额。
+    internal string? MovementSummary { get; set; }
+    internal ReportPrompt? Prompt { get; set; }
+    internal string? ActivationProgress { get; set; }
+
     // 部署可以直接返回操作文本，也可以在选完落点后单列明细。只关联本次返回的文本实例。
     private (string Text, string Summary)? placement;
 
@@ -429,6 +434,8 @@ internal sealed partial class RuleBatchContext
             && stack[^1].Continuation.Effect.TryGetProperty("resultOrder", out var key) && key.ValueKind == JsonValueKind.Number)
             resultOrder = key.GetInt32();
         var entry = new StoryLog(type, text, audience, movement, kind, rollId, changes, order, summary ?? PlacementSummary(text), resultOrder);
+        if (type == "figure.move")
+            entry = DescribeMovement(entry);
         // 房间入口会合并两种日志。剧本房间统一使用一份列表，保留实际执行顺序。
         if (Story is { } story)
             story.RecordLog(entry);
@@ -621,12 +628,23 @@ internal sealed partial class RuleBatchContext
         return queued;
     }
 
+    internal string[] DeployingHeroes()
+    {
+        // 规则参考手册第 18 页。只提前确定谁要摆位，开场效果仍在原窗口执行。
+        var start = batch.PendingMissionStart!;
+        var story = Board.Story!;
+        var window = EffectRuntime.ReadWindow(this, start);
+        var returns = EffectRuntime.Discover(this, start).SelectMany(source =>
+            new EffectExecution(this, new(source, start, window)).OpeningReturns(story));
+        return [.. story.HeroGroups.Except(returns)];
+    }
+
     internal void DeferMissionStart()
     {
         var start = batch.PendingMissionStart!;
         // 部署后换批次也要记得已处理的开场效果，否则会再选一次组。
         Board.Story!.StartAfterHeroPlacement = new(start,
-            [.. batch.Scheduled.Where(h => h.Timing == start.Timing && h.TriggerKey == start.Key)]);
+            [.. batch.Scheduled.Where(h => h.Timing == start.Timing && h.TriggerKey == start.Key)], DeployingHeroes());
         batch.PendingMissionStart = null;
     }
 
@@ -639,7 +657,7 @@ internal sealed partial class RuleBatchContext
             opening.StartAfterHeroPlacement = null;
             batch.PendingMissionStart = pending.Start;
             batch.Scheduled.AddRange(pending.Scheduled.Except(batch.Scheduled).ToArray());
-            Story!.BeginOpeningHeroes(this);
+            Story!.BeginOpeningHeroes(this, pending.DeployingHeroes);
             return true;
         }
 

@@ -6,7 +6,7 @@ namespace Tactable.Server.Stories;
 
 internal sealed record HeroRole(string FigureId, string Label, bool BlockDeclarationWhenGuarded = false);
 
-internal sealed record OpeningContinuation(RuleTrigger Start, RuleHookKey[] Scheduled);
+internal sealed record OpeningContinuation(RuleTrigger Start, RuleHookKey[] Scheduled, string[]? DeployingHeroes = null);
 
 internal sealed record StoryState(string StorybookId, string MissionId, int MissionNo)
 {
@@ -135,4 +135,15 @@ internal sealed record StoryClaim(int Sequence, string StageId, int X, int Y);
 internal sealed record StoryReveal(string Id, long Seq, List<StoryLog> Actions);
 internal sealed record StoryLog(string Type, string Text, string? Audience = null, Table.MovementView? Movement = null,
     string? Kind = null, string? RollId = null, Table.LogChange[]? Changes = null, int? Order = null,
-    string? Summary = null, int? ResultOrder = null);
+    string? Summary = null, int? ResultOrder = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CommanderText { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CommanderSummary { get; init; }
+
+    // 只在本次生成战报时使用。只有已经点名的结果才替代起步行。
+    [JsonIgnore]
+    internal string? NamedMoverId { get; init; }
+}

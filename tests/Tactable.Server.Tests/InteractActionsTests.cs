@@ -401,6 +401,9 @@ public sealed class InteractActionsTests
         var resumed = await restored.Connect(roomId, "守卫", token);
         Assert.Equal(seq, resumed.Seq);
         Assert.Equal(choiceId, resumed.Action.Choice?.Id);
+        var request = Assert.Single(resumed.Log, row => row.Seq == seq && row.Text.Contains("请求选择互动"));
+        Assert.NotEqual("", request.Summary);
+        Assert.Null(request.Prompt);
         Assert.Equal(1, resumed.Action.ActionsLeft);
         var option = Assert.Single(resumed.Action.Choice!.Options!, option => option.Label.StartsWith("打开"));
         var finished = await restored.Apply(new
@@ -411,6 +414,8 @@ public sealed class InteractActionsTests
         Assert.Null(finished.Action.Choice);
         Assert.Equal(1, finished.Action.ActionsLeft);
         Assert.Equal(new[] { RuleTiming.InteractAfter, RuleTiming.AfterAction }, timings);
+        Assert.Equal("", Assert.Single(finished.Log, row => row.Text == request.Text).Summary);
+        Assert.Contains(finished.Log, row => row.Seq == seq && row.Text.Contains("打开") && row.Summary != "");
         Assert.True(Assert.Single(finished.Map.Edges, edge => edge.Id == doorId).Open);
 
         var undone = await restored.Apply(new { type = "undo" }, token);

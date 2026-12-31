@@ -670,6 +670,12 @@ internal sealed partial class EffectExecution
             ?? SpatialObject(id);
         if (target is not null)
             return target;
+        // 仅明置开场常驻牌绑定的持有人可作为自身目标，仍不向其他效果枚举离图棋子。
+        if (state.Trigger.Timing == RuleTiming.MissionStart && Definition is { Mode: "passive", Source.Kind: "card" }
+            && id == Source.FigureId && Board.Figures.Find(f => f.Id == id && f.X is null && !f.Defeated
+                && !f.IsWithdrawn && Board.Story?.HeroGroups.Contains(f.GroupId) == true) is { } holder)
+            return new(id, GroupDisplay.InSentence(rules.Room, Board, holder), "hero", holder.Owner, default,
+                EffectRuntime.FigureTags(rules.Room, Board, holder), holder, UnitDefId: holder.UnitDefId);
         // 费用还未确认，待部署棋子没有落点。仅改价操作可引用它。
         if (state.Trigger.Timing == RuleTiming.DeployCost && state.Steps.FirstOrDefault()?.Operation.Type == "modifyCost"
             && id == Reference("deploy.figure") && StoryVisibility.CanSeeFigure(Board, id, Seat) && Board.Figures.Find(figure => figure.Id == id) is { } deployment)

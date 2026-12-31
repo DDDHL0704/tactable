@@ -376,7 +376,8 @@ public sealed class StoryPlacementTests
         var package = await StoryDataTests.StoryPackage(http);
         var script = package["scenarios"]![0]!["script"]!;
         script["regions"] = JsonNode.Parse("""
-            [{"id":"yard","name":"货场","cells":[[0,0],[1,0],[0,1],[1,1],[3,0]]}]
+            [{"id":"yard","name":"货场","cells":[[0,0],[1,0],[0,1],[1,1],[3,0]]},
+             {"id":"red","name":"red","cells":[[0,0]],"deployment":{"seat":"p1","active":false}}]
             """);
         script["events"] = JsonNode.Parse("""
             [{"id":"arrival","name":"增援抵达","when":{"type":"round","timing":"end","rounds":[1]},
@@ -408,6 +409,21 @@ public sealed class StoryPlacementTests
         Assert.Equal(new[] { "0,1", "1,1" }, third.Action.Choice!.Options!.Select(option => option.Id));
         var placed = await guard.Apply(Resolve(third, "0,1"), token);
         Assert.Null(placed.Action.Choice);
+        const string cells = "落在第 1 行第 1 列、第 1 行第 2 列、第 2 行第 1 列";
+        var report = Assert.Single(placed.Log, line => line.Text.Contains(cells));
+        var label = Assert.Single(placed.Groups, g => g.Owner == "p1").Label;
+        Assert.Contains("从红色部署点进场，" + cells, report.Text);
+        Assert.Equal($"部署 {label} ×3，从红色部署点进场", report.Summary);
+        Assert.Null(report.CommanderSummary);
+        foreach (var session in new[] { hero, observer })
+        {
+            var view = await session.View(v => v.Seq == placed.Seq && v.Action.Choice is null, token);
+            var visible = Assert.Single(view.Log, line => line.Text.Contains(cells));
+            Assert.Equal($"部署 {label} ×3", visible.Summary);
+            Assert.DoesNotContain("红色部署点", visible.Text);
+            Assert.Null(visible.CommanderSummary);
+            Assert.Null(visible.CommanderText);
+        }
         Assert.Equal(new (int?, int?)[] { (0, 0), (1, 0), (0, 1) },
             placed.Figures.Where(figure => figure.Owner == "p1").Select(figure => (figure.X, figure.Y)));
         Assert.Equal(status.Trackers.Single(item => item.Id == "threat").Value,
@@ -428,6 +444,7 @@ public sealed class StoryPlacementTests
             """, configure: package =>
         {
             var script = package["scenarios"]![0]!["script"]!;
+            script["doors"]![0]!["name"] = "北门";
             script["doors"]![0]!["edgeIds"]!.AsArray().Add("v:6,5");
             script["regions"]![0]!["cells"] = JsonNode.Parse("[[5,4],[6,4],[5,5],[6,5],[8,4]]");
             var doorEdge = package["maps"]![0]!["edges"]!.AsArray()
@@ -447,10 +464,67 @@ public sealed class StoryPlacementTests
         var second = await guard.Apply(Resolve(first, "5,5"), token);
         var third = await guard.Apply(Resolve(second, "6,5"), token);
         var placed = await guard.Apply(Resolve(third, "5,4"), token);
+        var report = Assert.Single(placed.Log, line => line.Text.Contains("从北门进场"));
+        Assert.EndsWith("×3，从北门进场", report.Summary);
+        Assert.DoesNotContain("仓库", report.Text);
         Assert.Null(placed.Action.Choice);
         Assert.Equal(new (int?, int?)[] { (5, 5), (6, 5), (5, 4) },
             placed.Figures.Where(figure => figure.Owner == "p1").Select(figure => (figure.X, figure.Y)));
         Assert.All(placed.Map.Edges.Where(edge => edge.Id is "v:6,4" or "v:6,5"), edge => Assert.False(edge.Open));
+    }
+
+    [Theory]
+    [InlineData("openedDoor", "北门")]
+    [InlineData("token", "红色部署点")]
+    [InlineData(null, null)]
+    public async Task DeploymentReportsTheOriginInsteadOfTheLimitingRegion(string? kind, string? origin)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        await Import(http, """
+            {"id":"opened","name":"增援抵达","when":{"type":"door","doorId":"north","state":"opened"},
+             "actions":[{"type":"deploy","groupRef":"guard","placement":{"seat":"p1","regionId":"depot"}}]}
+            """, configure: package =>
+        {
+            package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p1-unit-1")!["figures"] = 1;
+            var scenario = package["scenarios"]![0]!;
+            var script = scenario["script"]!;
+            script["doors"]![0]!["name"] = "北门";
+            script["regions"]![0]!["cells"] = JsonNode.Parse("[[5,4]]");
+            if (kind is null)
+                return;
+            var placement = script["events"]![0]!["actions"]![0]!["placement"]!;
+            placement["nearest"] = true;
+            placement["origin"] = new JsonObject { ["kind"] = kind };
+            if (kind == "token")
+            {
+                scenario["tokens"] = JsonNode.Parse("""
+                    [{"defId":"beacon","ref":"signal","x":6,"y":4,"faceUp":true,"audience":"p1","name":"红色部署点"}]
+                    """);
+                placement["origin"]!["ref"] = "signal";
+            }
+        });
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await guard.Join(room, "守卫", "p1", token);
+        var view = await hero.Apply(new { type = "door.toggle", doorId = "north" }, token);
+        var commander = await guard.View(v => v.Seq == view.Seq, token);
+        var summary = $"部署 {commander.Groups.Single(g => g.Owner == "p1").Label} ×1";
+        foreach (var table in new[] { commander, view })
+        {
+            var line = Assert.Single(table.Log, e => e.Text.Contains("落在第 5 行第 6 列"));
+            var point = kind == "token" && table == view ? null : origin;
+            Assert.Equal(point is null ? summary : $"{summary}，从{point}进场", line.Summary);
+            Assert.DoesNotContain("仓库", line.Text);
+            if (point is null)
+                Assert.DoesNotContain("进场", line.Text);
+            else
+                Assert.Contains($"从{point}进场", line.Text);
+        }
     }
 
     [Fact]
@@ -573,6 +647,14 @@ public sealed class StoryPlacementTests
         var restored = await rejoined.Connect(room, "守卫", token);
         Assert.Equal(new[] { "9,1", "10,1", "10,1:turn" }, restored.Action.Choice!.Options!.Select(option => option.Id));
         var placed = await rejoined.Apply(Resolve(restored, "10,1:turn"), token);
+        var report = Assert.Single(placed.Log, line => line.Text.Contains("从东门进场"));
+        Assert.Equal($"部署 {placed.Groups.Single(g => g.Owner == "p1").Label} ×2，从东门进场", report.Summary);
+        Assert.Contains("第 1 行第 11 列、第 2 行第 11 列", report.Text);
+        Assert.DoesNotContain("货场", report.Text);
+        await using var viewer = new TableSession(restarted, heroId);
+        var publicView = await viewer.Connect(room, "运输队", token);
+        Assert.DoesNotContain(publicView.Log, line => line.Text.Contains("东门"));
+        Assert.Contains(publicView.Log, line => line.Text.Contains("第 1 行第 11 列、第 2 行第 11 列"));
         Assert.Contains(placed.Figures, f => f is { Owner: "p1", X: 10, Y: 1, W: 1, H: 2 });
         Assert.Null(placed.Action.Choice);
         Assert.Equal(new (int?, int?)[] { (10, 0), (10, 1) },

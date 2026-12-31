@@ -309,7 +309,10 @@ internal sealed partial class BoardActions
             .Where(figure => figure.Id != active.FigureId && !active.DoneFigureIds.Contains(figure.Id));
 
     internal static string StartFigureLog(RoomState room, BoardState board, FigureView figure, int index, int total) =>
-        $"{GroupDisplay.InSentence(room, board, figure)}开始行动" + (total > 1 ? $"（本组第 {index}/{total} 个）" : "");
+        $"{GroupDisplay.InSentence(room, board, figure)}开始行动" + FigureProgress(index, total);
+
+    internal static string FigureProgress(int index, int total) =>
+        total > 1 ? $"（本组第 {index}/{total} 个）" : "";
 
     private ActivationView CurrentActivation()
     {

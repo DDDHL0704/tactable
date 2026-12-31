@@ -12,9 +12,19 @@ internal sealed partial class EffectExecution
     {
         var name = GroupDisplay.InSentence(rules.Room, Board, figure);
         var changes = rules.TakeChanges(figure.Id);
-        var summary = type == "effect.result" && Step.Operation.Type is "damage" or "strain" or "recover"
-                or "applyCondition" or "removeCondition" or "move" or "place"
-            ? BattleReport.Figure(name, figure, ActionEngine.Unit(rules.Room, figure), changes, movement, ConditionLogName) : null;
+        var summary = Step.Operation.Type switch
+        {
+            "extraMovement" when movement is not null => BattleReport.Walk(name, movement),
+            "damage" or "strain" or "recover" or "applyCondition" or "removeCondition" or "move" or "place"
+                when type == "effect.result" => BattleReport.Figure(name, figure, ActionEngine.Unit(rules.Room, figure),
+                    changes, movement, ConditionLogName),
+            _ => null
+        };
+        if (Step.Operation.Type == "recover" && summary is null && changes is null)
+            summary = name + (ArgText("resource") switch
+            {
+                "damage" => "伤害未变", "strain" => "疲劳未变", _ => "疲劳和伤害未变"
+            });
         rules.Log(type, $"{EffectLabel}，{name}{detail}", StoryVisibility.Intersect(Audience, FigureDamage.Audience(Board, figure.Id)),
             movement, changes: changes, summary: summary, resultOrder: ResultOrder(summary));
     }

@@ -128,7 +128,7 @@ internal sealed partial class EffectExecution
                 entry.Zone.Cards[entry.Index] = CardLifecycle.Exhaust(CampaignCards.Lifecycle(Board, entry.Zone, entry.Card)).Card;
             var action = cost.ExhaustForTask ? "耗尽" : "横置";
             rules.Log("effect.cost", $"使用{EffectLabel}，{action}来源牌。", Audience,
-                summary: BattleReport.Readiness("来源牌", true, cost.ExhaustForTask));
+                summary: BattleReport.Readiness(EffectLabel, true, cost.ExhaustForTask));
         }
         if (payer is not null && cost.Strain is { } paidStrain && !strainAsDamage)
         {

@@ -179,6 +179,6 @@ internal sealed partial class StoryEngine
 
         var region = Regions.FirstOrDefault(item => item.Id == regionId)
             ?? throw new OperationError("当前地图找不到效果指定的部署区");
-        return PlaceGroup(group, region.Cells, PublicDestination(region), choose);
+        return PlaceGroup(group, region.Cells, region, choose);
     }
 }
