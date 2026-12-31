@@ -309,6 +309,7 @@ internal sealed partial class EffectExecution
             FaceUp = destination.Visibility == "all", AttachedToGroupId = null, CommandAttachment = false, CommandReturnSeat = null
         };
         destination.Cards.Add(discarded);
+        rules.FinishInstance(entry.Card.Id, destination, null, Audience);
         if (destination.Kind == "discard")
             EffectRuntime.EnqueueDiscard(rules, destination.Owner ?? Seat, discarded, entry.Zone.Id);
         state.Changed = true;
@@ -355,6 +356,7 @@ internal sealed partial class EffectExecution
                 };
         }
         destination.Cards.Add(moved);
+        rules.FinishInstance(entry.Card.Id, destination, "bottom", Audience);
         EffectRuntime.EnqueueCardMove(rules, entry.Zone, destination, moved);
         // 从弃牌堆抽回才是一次新抽牌。英雄之间转交同一实例不能再次触发。
         if (moved.Supply == true && entry.Zone.Kind == "discard"
@@ -435,6 +437,7 @@ internal sealed partial class EffectExecution
         destination.Cards.Add(moved);
         if (shuffle)
             ShuffleDeck(destination);
+        rules.FinishInstance(moving.Id, destination, shuffle ? "shuffle" : "bottom", Audience);
         EffectRuntime.EnqueueCardMove(rules, source, destination, moved);
         if (source.Kind == "hand" && source.Owner is "p1" or "p2" && destination.Kind == "discard")
             LogCards(source.Owner, 1, false, CommandPlay.IsCommand(rules.Room, moved),
@@ -679,7 +682,8 @@ internal sealed partial class EffectExecution
                 hand.Cards.Add(card with { FaceUp = false, SecretOwner = null, Exhausted = false });
                 EffectRuntime.EnqueueDraw(rules, $"search:{state.Trigger.Key}:{Source.Id}", Seat, selected, deck.Id);
                 var label = matches.Single(option => option.Id == selected).Label;
-                rules.Log(RuleTiming.CardDraw, $"抽取并展示指令牌「{label}」");
+                rules.Log(RuleTiming.CardDraw, $"抽取并展示指令牌「{label}」",
+                    changes: [LogChange.Reveal(card.DefId, "hand")]);
             }
         }
         ShuffleDeck(deck);
@@ -736,10 +740,13 @@ internal sealed partial class EffectExecution
 
         const string key = "commandTop";
         if (!state.Selections.ContainsKey(key))
-            rules.Log("effect.result", $"{rules.Room.Seats[Seat].Label}展示{label}。");
+            state.PendingRevealId = rules.ShowCard("effect.result", $"{rules.Room.Seats[Seat].Label}展示{label}。",
+                top.Deck.Cards[0].DefId);
         if (Pick(key, options.ToArray(), $"怎么处理{label}？") is not { } action)
             return;
         state.Changed = true;
+        rules.FinishReveal(state.PendingRevealId, action switch { "return" => "top", "draw" => "hand", _ => "discard" });
+        state.PendingRevealId = null;
         if (action == "return")
         {
             state.Details.Add($"将{label}放回牌堆顶。");
@@ -1202,7 +1209,7 @@ internal sealed partial class EffectExecution
         };
         // 查看和放回都要续跑这一步，只在第一次展示时公开牌名。
         if (Read<bool>("reveal") && !state.Selections.ContainsKey("peekDeck.card"))
-            rules.Log("effect.result", $"展示牌堆顶牌「{label}」。");
+            state.PendingRevealId = rules.ShowCard("effect.result", $"展示牌堆顶牌「{label}」。", definition?.Id);
         if (Pick("peekDeck.card", [new(deck.Cards[0].Id, label)], "查看牌堆顶牌", always: true, hideOptionCount: true,
                 choosingSeat: chooser) is null || rules.IsPaused)
             return;
@@ -1210,6 +1217,9 @@ internal sealed partial class EffectExecution
             "把牌放回哪里？", always: true, choosingSeat: chooser, hideOptionCount: true);
         if (position is null || rules.IsPaused)
             return;
+        // 展示牌面不公开由哪一端放回，只有放牌人能看去向。
+        rules.FinishReveal(state.PendingRevealId, position, Stories.StoryVisibility.Only(chooser));
+        state.PendingRevealId = null;
         if (position == "bottom")
         {
             var card = deck.Cards[0];
@@ -1300,6 +1310,8 @@ internal sealed partial class EffectExecution
         var viewer = visibility is "p1" or "p2" ? visibility : Seat;
         if (FindCard(reference) is { } entry)
         {
+            if (visibility == "all" && (entry.Zone.Visibility != "all" || !entry.Card.FaceUp || entry.Card.SecretOwner is not null))
+                rules.ShowInstance(entry.Card);
             if (entry.Zone.Visibility == "all" && visibility == "all")
                 entry.Zone.Cards[entry.Index] = entry.Card with { FaceUp = true, SecretOwner = null };
             else
@@ -1328,6 +1340,10 @@ internal sealed partial class EffectExecution
         }
 
         var deck = Board.Zones.Find(zone => zone.Id == id && zone.Kind == "deck" && zone.Owner == Seat);
+        // 整叠公开只发牌面，不能通过战报的顺序还原牌堆。
+        if (deck is not null && visibility == "all")
+            foreach (var card in deck.Cards.OrderBy(card => card.DefId, StringComparer.Ordinal))
+                rules.ShowInstance(card);
         if (deck is not null)
             foreach (var card in deck.Cards.ToArray())
             {
@@ -1358,6 +1374,7 @@ internal sealed partial class EffectExecution
         {
             FaceUp = zone.Visibility == "all", SecretOwner = origin.SecretOwner, AttachedToGroupId = null
         });
+        rules.FinishInstance(entry.Card.Id, zone, position, Audience);
         Board.Effects.CardOrigins.Remove(entry.Card.Id);
         state.Changed = true;
     }

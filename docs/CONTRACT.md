@@ -1405,8 +1405,14 @@ type TableView = {
     rollId?: string; undoneSeq?: number; undoneToSeq?: number; order?: number; summary?: string;
     changes?: ({
       kind: "damage" | "heal" | "strain" | "condition.add" | "condition.remove" | "defeat" | "wound"
-          | "deploy" | "reinforce" | "token.remove" | "token.destroy" | "door.open" | "door.destroy" | "interact" | "supply";
+          | "deploy" | "reinforce" | "token.remove" | "token.destroy" | "door.open" | "door.destroy" | "interact" | "supply"
+          | "reveal" | "actionTurn" | "ruling";
       cardId?: string; used?: boolean; revealed?: string[];
+      revealId?: string; destination?: "top" | "bottom" | "discard" | "shuffle" | "hand" | "stay";
+      event?: "insert" | "additional" | "replace" | "resume" | "end"; from?: TurnView; to?: TurnView;
+      subject?: "damage" | "defeat"; reason?: "immune" | "replace" | "redirect" | "defer";
+      toResource?: "strain" | "zero"; toTarget?: { kind: string; id: string }; until?: "activationEnd";
+      sourceLabel?: string;
       figureId?: string; tokenId?: string; doorId?: string;
       amount?: number; conditionId?: string; sourceFigureId?: string; pathIndex?: number; order?: number;
       hpBefore?: number; hpAfter?: number;
@@ -1417,7 +1423,13 @@ type TableView = {
   }[];
   chat: { at: string; seat: Seat | null; nickname: string; text: string }[];             // 最近 50 条
 };
+type TurnView = {
+  activationId: string | null; seat: Seat; groupId: string; figureId: string | null;
+  actionsLeft: number; movementPoints: number; sourceLabel?: string;
+};
 type ActionContext = {
+  suspended?: TurnView[];
+  insertedActor?: TurnView;
   phase: "setup" | "activation" | "status" | "resolution" | "ended";
   activeSeat: Seat | null;
   activationId: string | null;
@@ -1543,6 +1555,12 @@ type Roll = {
 战报的 `changes` 列出本条的变化。有对应明细的挂在明细上，其余挂在操作摘要上。摘要仍排在明细前。对象用棋子、标记或门的实例编号。伤害、治疗的 `amount` 是实际点数（正数），疲劳增减带正负号。状态得失给 `conditionId`。先受伤后治疗分两项。仅在有公开来源棋子时给 `sourceFigureId`。途中触发的变化用 `pathIndex` 指明走到第几步，离开起点的第一步为 1。路径仍读 `movement`，骰卡仍读 `rollId`。
 
 开箱的 `{ kind: "supply", figureId, cardId, used, revealed?, order }` 中，`figureId` 是英雄棋子实例编号，`cardId` 是抽到的补给牌定义编号。留在英雄牌区时 `used: false`，当场用掉时 `used: true`。若展示部署手牌，`revealed` 按亮牌顺序给出 `unitDefId`，同一种两张就列两次，空手给 `[]`，未展示时省略。预备区仍按原规则写进文字战报。续答时同一步可能补上开箱结果，按 `order` 播放，先显示开箱再演出换轮。
+
+`reveal` 表示一次公开展示，`cardId` 是牌定义，部署牌用 `revealed` 按展示顺序列单位定义，可重复。按同一 `batchId` 和 `revealId` 更新原项，续答只补去向，不再翻一次。去向可为牌顶、牌底、弃置、洗回、手牌、留在原处。看不到去向或仍在待选时省略，不能猜。开场检索和按标签检索后展示入手只发选中牌的定义与 `hand`，不发实例号。附组或手动公开后留场的议程记 `stay`。私看不发公开项。开箱仍只播一次 `supply`。
+
+`actionTurn` 只在实际交接时记，`from/to` 是当时的行动者。临时接手用 `insert`，同一激活追加行动用 `additional`，换人用 `replace`，交还用 `resume`，没有接手者用 `end`。候选、放弃、无合法选项不算交接。重连按 `action.suspended` 从外到内画暂停者。单次移动或攻击可能保留原激活，这时当前临时行动者读 `action.insertedActor`，其余读 `activation`。宣告前出牌待选已经算接手，正式宣告不重复记。交还时 `from` 取内层结束时的余额。可见来源用 `sourceLabel`，缺失时不补。
+
+`ruling` 仅说明已触发的裁定。伤害免疫、改零或转疲劳、转移分别为 `damage` 的 `immune/replace/redirect`。转移时原目标用原编号，新目标用 `toTarget`。击败被替代或推迟是 `defeat` 的 `replace/defer`，`activationEnd` 指该棋子激活结束。已扣生命照常显示。`amount` 只表示受裁定影响的点数，实际扣减只按原伤害和疲劳变化播。未命中、格挡或生命封底不推断裁定。旧记录缺字段时沿用原文，跳过已撤销的批次，重连不重播。
 
 流血实际增加的 `strain` 和转成的 `damage` 也可带 `conditionId`，用内容包原编号。只有触发来源唯一且公开才带。行动费用、其他伤害和恢复不借用身上的状态。完全抵消时没有这笔变化。先按 `kind` 判断，只有 `condition.remove` 表示解除。
 

@@ -370,10 +370,17 @@ public sealed class CampaignSupplyTests
         Assert.Contains(other.Log, entry => entry.Text == line.Text);
         foreach (var view in new[] { taken, other })
         {
+            var shows = view.Log.SelectMany(l => l.Changes ?? []).Where(c => c.Kind == "reveal");
             if (direct)
+            {
                 Assert.Null(view.Story!.SupplyCrates);
+                var revealed = Assert.Single(shows).Revealed;
+                Assert.NotNull(revealed);
+                Assert.Equal(["p1-unit-3"], revealed);
+            }
             else
             {
+                Assert.Empty(shows);
                 var claim = SupplyChange(view, taken.Seq);
                 Assert.Equal("field-kit", claim.CardId);
                 Assert.Equal(scout.Id, claim.FigureId);

@@ -4937,6 +4937,17 @@ public sealed class AttackPipelineTests
         var roll = Assert.Single(current.Rolls);
         Assert.Equal(1, roll.Tally!.NetDamage);
         Assert.Equal(replaceDamage ? 0 : 1, roll.DamageSuffered);
+        var rulings = current.Log.SelectMany(l => l.Changes ?? []).Where(c => c.Kind == "ruling");
+        if (replaceDamage)
+        {
+            var ruling = Assert.Single(rulings);
+            Assert.Equal("replace", ruling.Reason);
+            Assert.Equal("zero", ruling.ToResource);
+            Assert.Equal(primary, ruling.FigureId);
+            Assert.Equal(1, ruling.Amount);
+        }
+        else
+            Assert.Empty(rulings);
         var steps = Assert.IsType<AttackSteps>(roll.Steps);
         Assert.Equal(roll.DamageSuffered, steps.Target!.Before - steps.Target.After);
         Assert.Equal(replaceDamage ? 0 : 7, steps.Others.Where(o => o.FigureId == adjacent).Sum(o => o.Damage));
@@ -5054,6 +5065,10 @@ public sealed class AttackPipelineTests
         var target = settled.Figures.Single(figure => figure.Id == defender.Id);
         Assert.True(observed);
         Assert.Equal(expectedDamage, Assert.Single(settled.Rolls).DamageSuffered);
+        var ruling = Assert.Single(settled.Log.SelectMany(l => l.Changes ?? []), c => c.Kind == "ruling");
+        Assert.Equal("replace", ruling.Reason);
+        Assert.Equal("strain", ruling.ToResource);
+        Assert.Equal(3, ruling.Amount);
         Assert.Equal(expectedStrain, target.Strain);
         Assert.Equal(wounded, target.IsWounded);
         Assert.Equal(wounded ? 0 : expectedDamage, target.Damage);
@@ -5685,6 +5700,9 @@ public sealed class AttackPipelineTests
         var seen = await hero.View(view => view.Seq == done.Seq, token);
         var log = Assert.Single(seen.Log, item => item.Text.Contains("展示部署牌"));
         Assert.Contains(selected.Label, log.Text);
+        var reveal = Assert.Single(log.Changes!, c => c.Kind == "reveal");
+        Assert.Equal("stay", reveal.Destination);
+        Assert.Equal(selection == "reserve" ? "p1-unit-2" : "p1-unit-3", Assert.Single(reveal.Revealed!));
         Assert.DoesNotContain(seen.Groups, group => group.UnitDefId is "p1-unit-2" or "p1-unit-3");
         var target = seen.Figures.Single(figure => figure.Id == defender.Id);
         Assert.Equal(selection == "reserve", target.Markers?.Any(marker => marker.Id == "charge") == true);

@@ -361,12 +361,24 @@ public sealed class InstanceMarkerTests
         Assert.NotNull(choice.Action.Choice);
         var inserted = await Resolve(red, choice, "activate", token);
         Assert.Equal(companion.Id, inserted.Activation!.GroupId);
-        var resumed = await red.Apply(new { type = "activation.end" }, token);
+        var paused = Assert.Single(inserted.Action.Suspended!);
+        Assert.Equal(host.Id, paused.GroupId);
+        Assert.Equal("随行激活", paused.SourceLabel);
+        await using var returning = new TableSession(app, red.PlayerId);
+        var current = await returning.Connect(room, "红方", token);
+        Assert.Equal(paused, Assert.Single(current.Action.Suspended!));
+        var moved = await returning.Apply(new { type = "action.move" }, token);
+        var resumed = await returning.Apply(new { type = "activation.end" }, token);
+        Assert.Null(resumed.Action.Suspended);
+        var resume = Assert.Single(resumed.Log.SelectMany(l => l.Changes ?? []),
+            c => c.Event == "resume" && c.From?.GroupId == companion.Id && c.To?.GroupId == host.Id);
+        Assert.Equal(moved.Activation!.ActionsLeft, resume.From!.ActionsLeft);
+        Assert.Equal(moved.Action.MovementPoints, resume.From.MovementPoints);
         Assert.Equal(host.Id, resumed.Activation!.GroupId);
         Assert.Equal(second, resumed.Activation.FigureId);
         Assert.Equal(host.FigureIds[..1], resumed.Activation.DoneFigureIds);
         Assert.Equal(2, resumed.Activation.ActionsLeft);
-        var finished = await red.Apply(new { type = "activation.end" }, token);
+        var finished = await returning.Apply(new { type = "activation.end" }, token);
         Assert.Null(finished.Action.Choice);
         Assert.Null(finished.Activation);
         Assert.True(finished.Groups.Single(group => group.Id == host.Id).Activated);

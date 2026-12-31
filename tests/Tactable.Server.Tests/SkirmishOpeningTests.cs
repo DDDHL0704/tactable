@@ -335,7 +335,14 @@ public sealed class SkirmishOpeningTests
         Assert.Equal(mode == "match", other.Log.Any(e => e.Text.Contains("展示指令牌「整备」")));
         if (mode == "match")
         {
-            Assert.Single(Zone(done, "hand").Cards, c => c.DefId == searchId);
+            var selected = Assert.Single(Zone(done, "hand").Cards, c => c.DefId == searchId);
+            var reveal = Assert.Single(other.Log.SelectMany(l => l.Changes ?? []), c => c.Kind == "reveal");
+            Assert.Equal(searchId, reveal.CardId);
+            Assert.NotEqual(selected.Id, reveal.CardId);
+            Assert.NotNull(reveal.RevealId);
+            Assert.True(reveal.Order > 0);
+            Assert.Equal("hand", reveal.Destination);
+            Assert.Null(reveal.Revealed);
             Assert.Contains(done.Log, e => e.Text.Contains("抽取 2 张指令牌"));
         }
         var undone = await game.Red.Apply(new { type = "undo" }, game.Token);

@@ -72,6 +72,7 @@ public sealed class CommandSearchDrawTests
                 Assert.Equal(normal, Zone(view, "hand").Count);
                 var other = await game.Restart();
                 Assert.Null(other.Action.Choice!.Options);
+                Assert.DoesNotContain(other.Log.SelectMany(line => line.Changes ?? []), c => c.Kind == "reveal");
                 Assert.All(Zone(other, "hand").Cards, c => Assert.Null(c.DefId));
                 view = await game.Pending(game.Red, other);
             }
@@ -111,6 +112,12 @@ public sealed class CommandSearchDrawTests
             Assert.Equal(2, Zone(other, "hand").Cards.Length);
             Assert.All(Zone(other, "hand").Cards, c => Assert.Null(c.DefId));
             Assert.Single(other.Log, l => l.Text.Contains("展示指令牌"));
+            var reveal = Assert.Single(other.Log.SelectMany(l => l.Changes ?? []), c => c.Kind == "reveal");
+            Assert.Equal("p1-card-05", reveal.CardId);
+            Assert.NotNull(reveal.RevealId);
+            Assert.True(reveal.Order > 0);
+            Assert.Equal("hand", reveal.Destination);
+            Assert.Null(reveal.Revealed);
         }
         var undo = await game.Red.Apply(new { type = "undo" }, game.Token);
         Assert.Equal(count, Zone(undo, "deck").Count);

@@ -93,7 +93,8 @@ internal static class SkirmishCommandCards
             rules.Board.Effects.CardOrigins.TryAdd(card.Id, new(deck.Id, index, card.SecretOwner));
             var definition = rules.Room.Package.Cards.Single(c => c.Id == id);
             var label = ContentName.Display(definition.Name, definition.NameZh);
-            rules.Log("card.reveal", $"{rules.Room.Seats[seat].Label} 展示指令牌「{label}」并加入手牌");
+            rules.Log("card.reveal", $"{rules.Room.Seats[seat].Label} 展示指令牌「{label}」并加入手牌",
+                changes: [LogChange.Reveal(card.DefId, "hand")]);
         }
         return Math.Max(0, count);
     }
