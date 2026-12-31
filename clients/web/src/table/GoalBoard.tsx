@@ -5,6 +5,7 @@ import { otherSeat, type Seat, type TableView, type Token, type TokenDef } from 
 import { storyZh } from "../campaign/story";
 import { breakables, countedBy, type guarded, woundedHeroes } from "./goals";
 import { tokenLook, tokenName } from "./labels";
+import { moving } from "./skin";
 import { iconInk, TOKEN_ICONS, tokenIconKind } from "./tokenIcons";
 import { assetUrl } from "../api/rest";
 
@@ -28,12 +29,12 @@ function Glyph({ token, def }: { token: Token | undefined; def: TokenDef | undef
   );
 }
 
-/** 数字比上次大了就是 true，闪完用 done 收掉。刚打开桌面时已经有的进度不算。 */
+/** 数字比上次大了就是 true，闪完用 done 收掉；新的演法里少了也亮。刚打开桌面时已经有的进度不算。 */
 export function useRise(now: number) {
   const was = useRef(now);
   const [up, setUp] = useState(false);
   useEffect(() => {
-    if (now > was.current) setUp(true);
+    if (now > was.current || (moving() && now < was.current)) setUp(true);
     was.current = now;
   }, [now]);
   return { up, done: () => setUp(false) };

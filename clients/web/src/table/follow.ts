@@ -195,8 +195,9 @@ export class Follower {
       } else if (play.moments || play.thrown.length) {
         // 这一步没有动静（开始激活、确认）就让上一步接着演完。
         const at = (play.at = this.now());
-        // 排队时门的时刻是从这一步开头数的，放出来才知道是几点。
-        play.moments &&= carryOver(this.play?.moments ?? null, { ...play.moments, at, doors: play.moments.doors.map((d) => ({ ...d, at: at + d.at })) });
+        // 排队时门和闪光的时刻是从这一步开头数的，放出来才知道是几点。
+        const later = <T extends { at: number }>(list: T[]) => list.map((x) => ({ ...x, at: at + x.at }));
+        play.moments &&= carryOver(this.play?.moments ?? null, { ...play.moments, at, doors: later(play.moments.doors), lights: later(play.moments.lights ?? []) });
         this.play = play;
       }
     }

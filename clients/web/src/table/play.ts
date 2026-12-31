@@ -16,6 +16,8 @@ export const THROW_MS = 420;
 export const AGAIN_MS = 280;
 /** 骰子落定后，距离、抵掉的电、挡掉的伤害、减血依次隔这么久。 */
 export const BEAT_MS = 120;
+/** 换轮那一道亮出来要这么久，之后它自己淡掉，不挡后面的。 */
+const ROUND_MS = 500;
 /** 一项变化演多久。 */
 const CHANGE_MS: Record<LogChange["kind"], number> = {
   damage: 320, heal: 320, strain: 320, "condition.add": 320, "condition.remove": 320,
@@ -160,5 +162,5 @@ export function playOf(prev: TableView, next: TableView, lines: LogEntry[] | nul
   const moments = onMap(prev, next, cues, diffMoments(prev, next, 0, { walk: WALK_MAX, step: WALK_STEP, after: land }));
   // 旧记录没有明细时，至少把看得出的走动演完。
   const walked = Math.max(0, ...(moments?.moved ?? []).map((m) => m.ms));
-  return { at: 0, ms: Math.max(walked, ...cues.map((c) => c.at + c.ms)), cues, thrown, moments };
+  return { at: 0, ms: Math.max(walked, next.round > prev.round ? ROUND_MS : 0, ...cues.map((c) => c.at + c.ms)), cues, thrown, moments };
 }

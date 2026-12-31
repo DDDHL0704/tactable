@@ -1066,6 +1066,24 @@ button.duel-die.empty {
     opacity: 0.75;
   }
 }
+/* 新的演法：从谁指向谁的一道线，框住一件东西。 */
+.map-light {
+  fill: none;
+  stroke: var(--danger);
+  stroke-width: 6;
+  stroke-linecap: round;
+  opacity: 0;
+  animation: map-light 0.24s ease-out;
+}
+rect.map-light {
+  stroke: #ffb340;
+}
+@keyframes map-light {
+  from,
+  40% {
+    opacity: 1;
+  }
+}
 .burst-text {
   animation: burst-rise 1.5s ease-out both;
 }
@@ -1120,7 +1138,8 @@ button.duel-die.empty {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .burst-flash {
+  .burst-flash,
+  .map-light {
     animation: none;
   }
   .burst-text {

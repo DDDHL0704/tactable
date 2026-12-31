@@ -15,7 +15,7 @@ const vite = await createServer({
 after(() => vite.close());
 const { cuesOf, landings, newLines, PLAY_MAX, playOf, thrownIn, WALK_MAX } = await vite.ssrLoadModule("/src/table/play.ts");
 const { Follower } = await vite.ssrLoadModule("/src/table/follow.ts");
-const { diffMoments, jumped } = await vite.ssrLoadModule("/src/table/moments.ts");
+const { along, diffMoments, jumped } = await vite.ssrLoadModule("/src/table/moments.ts");
 const { nextRecap } = await vite.ssrLoadModule("/src/table/recap.ts");
 const { foeTurn, foeView } = await vite.ssrLoadModule("/src/table/foeFixture.ts");
 
@@ -77,6 +77,60 @@ test("再远的路、再多的事，一份推送也在 1.2 秒里演完", () => 
   assert.equal(cues.length, 7);
   assert.ok(cues.at(-1).at + cues.at(-1).ms <= PLAY_MAX + 2);
   cues.slice(1).forEach((c, i) => assert.ok(Math.abs(c.at - cues[i].at - cues[i].ms) <= 2));
+});
+
+const base = foeView("p2");
+/** 前后两份桌面、新添的战报，落到地图上是什么样。 */
+const played = (lines, next, prev = base) => playOf(prev, { ...prev, seq: prev.seq + 1, log: [...prev.log, ...lines], ...next }, lines).moments;
+const swap = (id, change) => ({ figures: base.figures.map((f) => (f.id === id ? { ...f, ...change } : f)) });
+
+test("路上挨了打：走到那一格停住，字冒在那一格，再接着走", () => {
+  const f = base.figures.find((x) => x.x !== null && !x.defeated);
+  const path = [0, 1, 2, 3].map((i) => ({ x: f.x + i, y: f.y, w: f.w, h: f.h }));
+  const lines = [line(base.seq + 1, "移动", { order: 1, movement: { figureId: f.id, mode: "move", path, cost: 3 } }), line(base.seq + 1, "埋伏", { changes: [{ kind: "damage", figureId: f.id, amount: 1, pathIndex: 2, order: 2 }] })];
+  const m = played(lines, swap(f.id, { x: f.x + 3, damage: f.damage + 1 }));
+  const [slide] = m.moved;
+  assert.deepEqual(slide.trail.map(([x]) => x), [-3, -2, -1, -1, 0]);
+  assert.equal(slide.times[3] - slide.times[2], 320);
+  // 停着的那一段一直在那一格上。
+  assert.deepEqual(along(slide, (slide.times[2] + 160) / slide.ms), [-1, 0]);
+  assert.deepEqual(along(slide, 1), [0, 0]);
+  const [hurt] = m.marks;
+  assert.deepEqual([hurt.kind, hurt.text, hurt.x, hurt.delay], ["hurt", "-1", f.x + 2, slide.times[2]]);
+});
+
+test("先伤后治写两下；没写明细的（手动修正）还照前后的差写", () => {
+  const [a, b] = base.figures.filter((x) => x.x !== null && !x.defeated);
+  const lines = [line(base.seq + 1, "", { changes: [{ kind: "damage", figureId: a.id, amount: 3, sourceFigureId: b.id, order: 1 }, { kind: "heal", figureId: a.id, amount: 2, order: 2 }] })];
+  const m = played(lines, { figures: base.figures.map((f) => (f.id === a.id ? { ...f, damage: f.damage + 1 } : f.id === b.id ? { ...f, strain: f.strain + 1 } : f)) });
+  assert.deepEqual(m.marks.map((x) => `${x.id === a.id ? "a" : "b"} ${x.text}`), ["a -3", "a +2", "b 疲劳 +1"]);
+  assert.ok(m.marks[1].delay >= m.marks[0].delay + 320);
+  // 谁让它掉的血，先从那边闪一道线过来。
+  assert.equal(m.lights.filter((l) => l.line).length, 1);
+});
+
+test("开枪从开火的指向目标闪一道；面板里演过的那一下伤害只闪不写，重掷不再闪", () => {
+  const [a, b] = base.figures.filter((x) => x.x !== null && !x.defeated);
+  const die = { dieId: "red", pool: "attack", face: 1, rerolled: false };
+  const roll = { id: "shot", seq: base.seq + 1, seat: "p1", kind: "attack", automatic: true, applied: true, attackerFigureId: a.id, targetFigureId: b.id, target: { kind: "figure", id: b.id }, dice: [die] };
+  const lines = [line(base.seq + 1, "攻击", { rollId: "shot", order: 1 }), line(base.seq + 1, "伤害", { changes: [{ kind: "damage", figureId: b.id, amount: 2, sourceFigureId: a.id, order: 2 }] })];
+  const hurt = { figures: base.figures.map((f) => (f.id === b.id ? { ...f, damage: f.damage + 2 } : f)) };
+  const m = played(lines, { ...hurt, rolls: [...base.rolls, roll] });
+  assert.deepEqual(m.marks.map((x) => x.text), [""]);
+  assert.deepEqual(m.lights.find((l) => l.line).line, [[a.x + a.w / 2, a.y + a.h / 2], [b.x + b.w / 2, b.y + b.h / 2]]);
+  const before = { ...base, rolls: [...base.rolls, { ...roll, applied: false }] };
+  const again = played([line(base.seq + 1, "重掷", { rollId: "shot", order: 1 })], { rolls: [...base.rolls, { ...roll, applied: false, dice: [{ ...die, rerolled: true, rerollCount: 1 }] }] }, before);
+  assert.equal(again.lights.length, 0);
+});
+
+test("直接放过去的在终点落下，不滑；换了行动的棋子框一下，换人回答不算", () => {
+  const [a] = base.figures.filter((x) => x.x !== null && !x.defeated);
+  const to = { x: a.x + 5, y: a.y, w: a.w, h: a.h };
+  const m = played([line(base.seq + 1, "放到", { order: 1, movement: { figureId: a.id, mode: "place", path: [{ x: a.x, y: a.y, w: a.w, h: a.h }, to], cost: 0 } })], swap(a.id, { x: to.x }));
+  assert.deepEqual([m.moved.length, m.placed], [0, [a.id]]);
+  const action = { ...base.action, activationId: "n1", figureId: a.id };
+  assert.equal(played([line(base.seq + 1, "开始激活")], { action }).lights.filter((l) => l.box).length, 1);
+  assert.equal(played([line(base.seq + 1, "请求")], { action: { ...action, waitingFor: "p2" } }, { ...base, action }), null);
 });
 
 /** 新的演法的队列，时间自己拨。 */

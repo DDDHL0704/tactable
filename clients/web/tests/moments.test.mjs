@@ -200,8 +200,8 @@ test("走得越远用时越长，但有上限；没走完又挪，从看到的�
   assert.ok(far(30).ms < 2000);
   const s = resumed(far(1), [-0.5, 0]);
   assert.deepEqual(s.trail, [[-1.5, 0], [-1, 0], [0, 0]]);
-  assert.deepEqual(along(s.trail, 0), [-1.5, 0]);
-  assert.deepEqual(along(s.trail, 1), [0, 0]);
+  assert.deepEqual(along(s, 0), [-1.5, 0]);
+  assert.deepEqual(along(s, 1), [0, 0]);
   assert.equal(resumed(far(1), null).trail.length, 2);
 });
 

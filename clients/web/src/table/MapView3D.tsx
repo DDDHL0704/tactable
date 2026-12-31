@@ -14,6 +14,7 @@ import { around, clears, closeUp, frameMap, type Head, type Placed, READ_CELL, r
 import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
 import { extraTags } from "./moveCost";
 import type { DoorObject } from "./objects";
+import { moving } from "./skin";
 import { DOOR_GRIP, onLitCell } from "./tap";
 import { TOKEN_ICONS, iconInk, tokenIconKind } from "./tokenIcons";
 
@@ -1137,7 +1138,7 @@ class Board3D {
   private stepGlide(now: number) {
     const g = this.gliding;
     if (!g) return;
-    const p = Math.min(1, Math.max(0, (now - g.start) / 420));
+    const p = Math.min(1, Math.max(0, (now - g.start) / (moving() ? 300 : 420)));
     const e = p * p * (3 - 2 * p);
     this.camera.position.lerpVectors(g.from[0], g.to[0], e);
     this.controls.target.lerpVectors(g.from[1], g.to[1], e);
@@ -2610,7 +2611,7 @@ class Board3D {
       if (!g || this.down?.pick?.id === s.id) return;
       const before = this.slides.get(s.id);
       const now = performance.now();
-      const next = resumed(s, before ? along(before, Math.min(1, (now - before.start) / before.ms)) : null);
+      const next = resumed(s, before ? along(before, Math.min(1, Math.max(0, now - before.start) / before.ms)) : null);
       this.slides.set(s.id, { ...next, start: now + late, drop });
       const [x, z] = next.trail[0];
       g.position.copy(g.userData.at as THREE.Vector3).add(new THREE.Vector3(x, drop, z));

@@ -1111,6 +1111,23 @@
   .desk-squad.far .desk-mate.now {
     box-shadow: inset 0 0 0 2px var(--seat);
   }
+  /* 新的演法：地图上谁挨了打、好了些，这边的牌同一刻亮一下；轮到谁，框先亮满再收成一圈。 */
+  .desk-mate > .desk-lit {
+    position: absolute;
+    inset: 0;
+    background: var(--amber);
+    opacity: 0;
+    animation: desk-lit 0.32s ease-out;
+  }
+  .desk-mate > .desk-lit:is(.hurt, .down) {
+    background: var(--red);
+  }
+  .desk-mate > .desk-lit:is(.heal, .rest) {
+    background: var(--hp-high);
+  }
+  &[data-motion="on"] .desk-mate.now {
+    animation: desk-turn 0.26s ease-out;
+  }
   .desk-mate.chosen:not(.now) {
     box-shadow: inset 0 0 0 1px var(--lit);
   }
@@ -2144,6 +2161,16 @@
     border-radius: 4px;
     animation: desk-goal 1.8s ease-out;
   }
+  /* 新的演法：三分之一秒里涨完，亮着的一秒多就退。 */
+  &[data-motion="on"] {
+    .desk-goal .goal-bar i {
+      transition-duration: 0.36s;
+    }
+    .desk-goal :is(.goal-count.up, .goal-new),
+    .desk-tally.up {
+      animation-duration: 1.2s;
+    }
+  }
   .desk-tally {
     font: 700 16px/1 var(--font-num);
     color: var(--amber);
@@ -2176,6 +2203,10 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
+    .desk-mate > .desk-lit,
+    .desk-mate.now {
+      animation: none;
+    }
     .desk-call {
       animation-name: desk-call-still;
     }
@@ -2211,6 +2242,16 @@
   }
   100% {
     opacity: 0;
+  }
+}
+@keyframes desk-lit {
+  from {
+    opacity: 0.85;
+  }
+}
+@keyframes desk-turn {
+  from {
+    box-shadow: inset 0 0 0 30px var(--amber);
   }
 }
 @keyframes desk-banner {

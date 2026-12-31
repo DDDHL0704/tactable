@@ -2087,7 +2087,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             </>
           )}
         />
-        {recapOn && <RoundRecap key={`${recap.round} ${recap.at}`} recap={recap} pkg={pkg} units={units} seat={view.you} seatName={bridge ? (s) => (s === view.you ? "你" : seatName(s)) : seatName} book={storyBook} topInset={hudBottom} onDone={closeRecap} />}
+        {recapOn && <RoundRecap key={`${recap.round} ${recap.at}`} recap={recap} pkg={pkg} units={units} seat={view.you} seatName={bridge ? (s) => (s === view.you ? "你" : seatName(s)) : seatName} book={storyBook} topInset={hudBottom} quick={follow?.motion} onDone={closeRecap} />}
         <StoryLayer
           view={live}
           pkg={pkg}
