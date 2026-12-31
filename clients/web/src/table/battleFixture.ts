@@ -248,8 +248,7 @@ export function beginBattle(v: TableView, a: { attackerFigureId: string; target:
   return settle(spent, roll, st, "宣告攻击");
 }
 
-/** 选了待选里的一项。rest 是花电一次排好的后面几项。 */
-/** rest 是排在后面一起交的，交了（空的也算）就和服务器一样不再问余下的电。 */
+/** 选了待选里的一项。rest 是花电一次排好的后面几项，交了（空的也算）就和服务器一样不再问余下的电。 */
 export function answerBattle(v: TableView, optionId: string, rest?: string[]): TableView {
   const choice = v.action?.choice;
   const roll = v.rolls.find((r) => r.id === choice?.rollId);
