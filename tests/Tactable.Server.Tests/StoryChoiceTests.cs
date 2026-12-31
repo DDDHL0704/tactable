@@ -28,7 +28,7 @@ public sealed class StoryChoiceTests
         script["regions"]!.AsArray().Add(JsonNode.Parse("""{"id":"hidden","name":"暗区","cells":[[8,4]],"hidden":true}"""));
         script["events"] = JsonNode.Parse("""
             [{"id":"plan","name":"选择方案","when":{"type":"round","timing":"end"},
-              "choice":{"seat":"p2","options":["look","give","repair","place","secure","apart","hidden-place","private-place","both"]}},
+              "choice":{"seat":"p2","options":["look","give","repair","place","secure","lock","apart","hidden-place","private-place","both"]}},
              {"id":"look","name":"查看","mode":"manual","when":{"type":"manual"},"hint":{"text":"查看"},
               "actions":[{"type":"token.flip","ref":"crate"}]},
              {"id":"give","name":"交给守卫","mode":"manual","when":{"type":"manual"},"hint":{"text":"交给守卫"},
@@ -37,6 +37,8 @@ public sealed class StoryChoiceTests
               "actions":[{"type":"figure.adjust","groupRef":"guard","damage":-1}]},
              {"id":"place","name":"设置","mode":"manual","when":{"type":"manual"},"hint":{"text":"设置"},
               "actions":[{"type":"token.place","ref":"signal","defId":"beacon","x":5,"y":4}]},
+             {"id":"lock","name":"关门","mode":"manual","when":{"type":"manual"},"hint":{"text":"关门"},
+              "actions":[{"type":"object.set","target":{"kind":"door","doorId":"north"},"locked":true}]},
              {"id":"secure","name":"门边设岗","mode":"manual","when":{"type":"manual"},"hint":{"text":"门边设岗"},
               "actions":[{"type":"token.place","ref":"post","defId":"beacon","x":5,"y":4},
                          {"type":"object.set","target":{"kind":"door","doorId":"north"},"locked":true}]},
@@ -80,6 +82,10 @@ public sealed class StoryChoiceTests
         var secure = options.Single(o => o.Id == "secure");
         Assert.Equal(place.Cell, secure.Cell);
         Assert.Null(secure.TokenId);
+        Assert.Null(secure.Target);
+        var door = options.Single(o => o.Id == "lock");
+        Assert.Equal("door", door.Target?.Kind);
+        Assert.Equal("north", door.Target?.Id);
         Assert.Null(options.Single(o => o.Id == "apart").Cell);
         Assert.Null(options.Single(o => o.Id == "hidden-place").Cell);
         Assert.Null(options.Single(o => o.Id == "private-place").Cell);

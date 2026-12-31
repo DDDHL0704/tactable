@@ -56,7 +56,7 @@ internal sealed partial class StoryEngine
         {
             var cells = DoorObjects.Cells(board, door);
             if (cells.Length > 0 && targets.All(a => ChoiceDoor(a) == doorId))
-                return option with { Cell = cells[0] };
+                return option with { Cell = cells[0], Target = new("door", door.Id) };
             // 门边放标记并修改同一扇门时，指向标记落格，不任取门的一侧。
             if (targets.Length == 2 && targets.FirstOrDefault(a => a.Type == "token.place") is { } placement
                 && ChoiceOrigin(placement, choice.Seat) is { } cell && cells.Contains(cell))

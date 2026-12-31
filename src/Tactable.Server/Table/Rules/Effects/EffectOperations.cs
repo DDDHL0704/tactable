@@ -1141,7 +1141,7 @@ internal sealed partial class EffectExecution
                     $"第 {item.Index + 1} 颗，{ContentName.Display(die.Name, die.NameZh)}") { DieId = die.Id };
             }).ToArray();
             var choice = Pick($"removeDie.{selected.Count}", options, $"移除哪颗{poolName}骰？",
-                always: true, optional: mode == "optional");
+                always: true, optional: mode == "optional", purpose: "removeDie");
             if (rules.IsPaused)
                 return;
             if (choice is null)
@@ -1166,7 +1166,7 @@ internal sealed partial class EffectExecution
             var candidates = PreviewAttackDicePool(pool).Where(die => from is null || die == from).Distinct()
                 .Select(id => DieOption(rules.Room.Package.Dice.Single(die => die.Id == id))).ToArray();
             from = Pick("replaceDie.from", candidates, "换掉哪颗骰？",
-                always: true, optional: mode == "optional");
+                always: true, optional: mode == "optional", purpose: "replaceFrom");
             if (rules.IsPaused || from is null)
                 return;
         }
@@ -1177,7 +1177,7 @@ internal sealed partial class EffectExecution
             var differentFrom = Arg("differentFrom").ValueKind == JsonValueKind.True;
             var options = rules.Room.Package.Dice.Where(die => die.Pool == pool && (!differentFrom || die.Id != from))
                 .Select(DieOption).ToArray();
-            var selected = Pick("replaceDie.to", options, "换成哪种骰？", always: true);
+            var selected = Pick("replaceDie.to", options, "换成哪种骰？", always: true, purpose: "replaceTo");
             if (rules.IsPaused || selected is null)
                 return;
             to = JsonSerializer.SerializeToElement(selected, Database.Json);

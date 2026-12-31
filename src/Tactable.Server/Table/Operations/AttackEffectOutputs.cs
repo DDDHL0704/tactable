@@ -233,7 +233,7 @@ internal sealed partial class BoardActions
         var die = CurrentAttackRoll.Dice[index];
         return Definition(die.DieId).Faces.Select((_, face) => face)
             .Where(face => includeCurrent || face != die.Face)
-            .Select(face => Option(face, DiceText([die with { Face = face }], showResult: true)) with { DieId = die.DieId }).ToArray();
+            .Select(face => Option(face, DiceText([die with { Face = face }], showResult: true)) with { DieId = die.DieId, Face = face }).ToArray();
     }
 
     internal void SetAttackDieFace(RuleBatchContext rules, int index, int face, bool consumesReroll,

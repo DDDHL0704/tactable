@@ -115,6 +115,13 @@ public sealed class AttackPipelineTests
         }
         var old = JsonSerializer.Deserialize<ChoiceOptionView>("""{"id":"finish","label":"结束"}""", Database.Json)!;
         Assert.Null(old.SurgeCost);
+        Assert.Null(old.Face);
+        Assert.Null(old.SurgeLabel);
+        Assert.Null(old.SurgeOnly);
+        Assert.Equal("pierce", BoardActions.SoleSurgeBenefit(new(Pierce: 1)));
+        Assert.Equal("accuracy", BoardActions.SoleSurgeBenefit(new(Accuracy: 2)));
+        Assert.Equal("accuracyPierce", BoardActions.SoleSurgeBenefit(new(Accuracy: 2, Pierce: 1)));
+        Assert.Null(BoardActions.SoleSurgeBenefit(new(Accuracy: 2, Damage: 1)));
         Assert.DoesNotContain("surgeCost", JsonSerializer.Serialize(old, Database.Json));
         Assert.Contains("\"surgeCost\":0", JsonSerializer.Serialize(new ChoiceOptionView("0", "试用") { SurgeCost = 0 }, Database.Json));
     }
@@ -5899,6 +5906,7 @@ public sealed class AttackPipelineTests
         var items = view.Action.Choice!.Options!.Where(o => o.Id != "finish").ToArray();
         Assert.Equal(2, items.Length);
         Assert.All(items, item => Assert.Equal(1, item.SurgeCost));
+        Assert.All(items, item => Assert.Equal($"花 1 点：{item.SurgeLabel}", item.Label));
         Assert.Null(Assert.Single(view.Action.Choice.Options!, item => item.Id == "finish").SurgeCost);
         Assert.Contains("第 1 项", items[0].Label);
         Assert.Contains("第 2 项", items[1].Label);

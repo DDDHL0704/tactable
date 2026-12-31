@@ -660,6 +660,10 @@ public sealed class InteractActionsTests
         var ready = Assert.Single(ActionProjection.Create(room, "p2").Available, item => item.Type == "interact");
         Assert.True(ready.Enabled);
         Assert.Equal(area.Id, Assert.Single(ready.TargetRegions!).Id);
+        Assert.Equal(2, ready.TargetRegions![0].MovementPointCost);
+        Assert.Equal("互动：工区", ready.TargetRegions[0].ActionLabel);
+        foreach (var seat in new string?[] { "p1", null })
+            Assert.All(ActionProjection.Create(room, seat).Available, item => Assert.Null(item.TargetRegions));
         Assert.Null(ready.RegionShortfalls);
     }
 
@@ -986,6 +990,9 @@ public sealed class InteractActionsTests
         var payload = new { figureId = figure.Id, target = new { kind = "token", id = room.Board.Tokens[0].Id } };
         var preview = Preview(room, payload);
         var check = Assert.IsType<CheckPreview>(Assert.Single(preview.Options).Check);
+        var action = Assert.Single(preview.Options);
+        Assert.NotNull(action.ActionLabel);
+        Assert.StartsWith(action.ActionLabel + "（", action.Label);
         Assert.NotNull(check.Dice[1].Source);
         Assert.Empty(room.Board.Rolls);
         Apply(room, "interact", payload);

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Tactable.Geometry;
+using Tactable.Server.Campaigns;
 using Tactable.Server.Stories;
 using Tactable.Server.Table.Rules.Effects;
 
@@ -31,7 +32,11 @@ internal sealed record PendingChoice(string Id, string Seat, string Kind, string
     public bool HideOptionCount { get; init; }
 
     public ChoiceView View(string? seat) => (seat == Seat
-        ? new ChoiceView(Options.Length, Id, Kind, Prompt, Options) { OpenGroups = OpenGroups, Purpose = Purpose, Placement = Placement, MovingTokenId = MovingTokenId, FigureId = FigureId }
+        ? new ChoiceView(Options.Length, Id, Kind, Prompt, Options) {
+            OpenGroups = OpenGroups, Purpose = Purpose, Placement = Placement, MovingTokenId = MovingTokenId, FigureId = FigureId,
+            GrantId = Kind == CampaignRewards.RewardChoice && Data is { ValueKind: JsonValueKind.String } grant
+                ? grant.GetString() : null
+        }
         // 数量也可能暴露手牌或私有目标。
         : new(HideOptionCount || Options.Any(option => option.CardId is not null) ? 0 : Options.Length)
             { WaitText = OpenGroups is null ? null : "选开放组" })

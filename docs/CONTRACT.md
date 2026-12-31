@@ -126,6 +126,7 @@ type InteractionPreview = {
   undecided?: true
   viewOrder: number; canSubmit: boolean; reason?: string | null; notes: string[]
   options: {
+    actionLabel?: string; // 检定互动的动作名，未追加费用和检定括注。按 label 相同的公开范围给出。
     optionId?: string; // 对应真正的多项互动待选。暗面列举可能检定时不给。仅在同一 viewOrder 下有效，提交前核对收到的候选。
     label: string; result?: string | null
     check?: {
@@ -1192,6 +1193,13 @@ type AttackSteps = {
 
 只有回答席收到选项和 `purpose`。通用待选可用它区分重掷、改骰和防御骰处理。指向格子的选项给本席可见的 `cell`。互动选项指向在地标记时另带 `tokenId`，被携带的标记和棋子目标不带这个字段。选已掷出的骰时，`dieIndex` 从 0 起，对应关联骰卡的 dice，横置牌改面也带这个序号。挑骰种或骰面时 `dieId` 指骰种。掷前移骰、选换出或换入的骰子时，能确定单一骰种的只给 `dieId`，不给 `dieIndex`。选面时数字 id 为从 0 起的面号。付款、放弃、跳过、结束不带骰子字段。电能力给出实际 `surgeCost`，免费也给 0，结束项省略。仍按原选项 id 作答。旧待选可缺这些字段。
 
+以下信息只给回答席。字段缺省时仍可显示原文。
+
+- `kind: "surge"` 的 `surgeCost` 单位是电。`surgeLabel` 是不含费用前缀的能力名，保留同名项的区分文字。仅加距离、仅加穿透、只加这两项时，`surgeOnly` 分别为 `accuracy`、`pierce`、`accuracyPierce`。不确定或另有收益时省略，不能据此判断白花。
+- 掷前移骰、换出、换入分别用 `purpose: "removeDie" | "replaceFrom" | "replaceTo"`。选已掷骰时用 `rollId` 和 `dieIndex` 找到原骰及其 `pool`。换骰重掷时 `dieId` 指换入的骰种。指定骰面时 `face` 是从 0 起的目标面号，含横置牌改面。重掷的 `finish` 表示结束。
+- `campaign.reward` 的 `grantId` 对应本次结算 `rewardPreview.cardGrants` 或 `resourceGrants` 中的 `id`，包括选牌和决定领取方式。
+- 互动、剧情选项唯一指向本席可见的一扇门时，用 `target.kind = "door"` 和 `target.id` 定位，无需按格子猜门名。
+
 待选沿用 `choice.resolve`。客户端按 `action.choice.kind` 展示目标（`attack.target`）、占格或攻击位置（`attack.cell`）、重掷（`attack.reroll`）、花电（`surge`）或顺劈（`attack.cleave`）。重连会收到当前待选和保存的骰面。整批撤销会撤回掷骰、花费、伤害和状态。自动攻击的骰面结果由服务器结算。
 
 宣告完成后、准备骰池前，持有强化标记的攻击者和防守棋子依次选择。每个参战棋子可花费一枚标记，给本次攻击结果增加一项对应数值。待选 `kind` 为 `attack.powerMarker`。提交服务器给出的选项编号。自身原样花费的选项编号仍为标记编号，`finish` 表示不花费。选择随当前攻击批次保存，可重连和整批撤销。
@@ -1397,12 +1405,16 @@ type ActionOption = {
   baseCost?: number; description?: string; cost?: string;
 };
 type ChoiceView = {
-  purpose?: "reroll" | "setFace" | "defense"; waitText?: string; rollId?: string;
+  purpose?: "reroll" | "setFace" | "defense" | "removeDie" | "replaceFrom" | "replaceTo";
+  waitText?: string; rollId?: string; grantId?: string;
   movingTokenId?: string;
   figureId?: string;   // 这次选择是替哪枚棋子做的，可在图上标出来
   optionCount: number; id?: string; kind?: string; prompt?: string;
   options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number }; w?: number; h?: number; cardId?: string;
-              tokenId?: string; dieIndex?: number; dieId?: string; surgeCost?: number;
+              tokenId?: string; dieIndex?: number; dieId?: string; face?: number;
+              surgeCost?: number; surgeLabel?: string; surgeOnly?: "accuracy" | "pierce" | "accuracyPierce";
+              target?: {kind: string; id: string};
+              region?: {id: string; label: string; cells: {x: number; y: number}[]; actionLabel?: string; movementPointCost?: number};
               maxDamage?: number;
               blastTargets?: { kind: "figure" | "door" | "token"; id: string }[];
               cleaveTargets?: { kind: "figure" | "door" | "token"; id: string }[];
@@ -2124,7 +2136,7 @@ type StoryRoute = {
 - 战役里有定义的标记，只有剧本写了互动规则、效果写了检定、事件或结局在等 `interacted`，或任务效果使用 `interact.before`、`interact.after` 且没有点名别的目标时，才列入 `interact` 的 `targetIds`。只等某一方的事件只对那一方算数。提交其他标记会被拒，不扣行动。看不到正面的标记按整个任务判断，不会从名单看出哪一枚是空的。没有 `defId` 的手放标记不过滤。
 - 区域互动用 `target: {kind: "region", ref: 区域编号}`，区域须在至少一个地图阶段存在。棋子在当前阶段已公开的区域格内，或距其中任一格 1 格时可以互动。物件互动距离加成不适用。检定进度按区域编号和互动规则保留，换人或换图后可在同编号区域接着检定。检定未通过不触发 `interact.after`。成功后 `interact.targetKind` 为 `region`，`interact.target` 为区域编号，`interact.origin` 为当前区域各格。
 - 互动行动的 `regionShortfalls?: {id: string, label: string, cost: number, missing: number}[]` 只给行动席。棋子已经站在可见区域里，其他条件都满足，只差移动点时，列出区域编号、区域名、总费用和还差几点。这些提示不算可选目标，不能据此提交。没有可选目标时仍给提示，`enabled` 仍为 false。没有差额就省略。
-- 互动行动的 `targetRegions` 只列可选区域，每项有 `id`、`label` 和 `cells`（每格为 `{x,y}`）。选择时提交 `target: {kind: "region", id: 区域编号}`。多项待选中的区域选项用 `region` 给出同样的信息。没有区域时省略相应字段。
+- 互动行动的 `targetRegions` 只列可选区域，每项有 `id`、`label` 和 `cells`（每格为 `{x,y}`）。选择时提交 `target: {kind: "region", id: 区域编号}`。多项待选中的区域选项用 `region` 给出同样的信息。没有区域时省略相应字段。 唯一动作可带 `actionLabel?: string`（追加费用前的名字）和 `movementPointCost?: number`（本次移动点费用，0 表示免费，省略不代表免费）。同一区域有多项动作时，这两项只在各选项的 `region` 上给出。
 - 指向单个标记（`target.kind = token` 且指定 `ref`）时也可填 `actorRegionId`。除原有互动距离外，棋子占当前地图阶段该区域任一格也满足距离要求。不能和 `requireSameSpace` 或 `requireAdjacent` 同用。其他资格和费用照常检查。
 - 门互动可填 `actorRegionId`。棋子占当前地图阶段该区域内任一格，或占与门共边的格，即满足距离要求。区域须与门出现在至少一个相同阶段。设置 `keepDoorClosed: true` 后，可对关闭的门发起互动，成功后门继续关闭，锁定状态照旧。
 - `actor` 可写 `{seat?, groupRef?, unitDefId?, hero?, wounded?, incapacitated?, carries?, carriesNoneOf?, markerCount?, reservationIds?}`，须同时满足已填条件。`incapacitated: false` 可排除失能棋子。`reservationIds` 是非空的预留批次 ID 列表。棋子所在部署组属于其中任一批即满足，按部署组实例匹配。`carries` 是任务标记 `ref` 的列表。棋子携带其中任一枚即满足。`carriesNoneOf` 也用任务标记 `ref` 的列表。棋子未携带其中任何一枚时满足。`markerCount: {markerId, min?, max?}` 比较该棋子上指定标记的数量。标记不存在时按 0 处理。上下限都包含边界，至少填一个，且下限不能大于上限。多条规则可放行不同棋子。需要共用累计检定时，用非空的 `actors` 数组代替 `actor`。数组每项与 `actor` 写法相同，满足任一项即可。检定进度和通过后停用状态由这些棋子共用。可加 `noNearby: {distance, figure}`，`figure` 用同样的筛选写法。目标任一占格到任一符合条件的在场棋子距离不超过 `distance` 时，该规则不可用。按普通数格规则计算。只要排除相邻棋子时可填 `noAdjacent: {seat?, ...}`，筛选写法同 `actor`。同格不算相邻。

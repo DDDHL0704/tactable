@@ -64,7 +64,7 @@ internal sealed partial class BoardActions
         // 不同面可能有完全相同的结果。只列出与当前结果不同的选项。
         return Enumerable.Range(0, faces.Length).Where(i => faces[i] != faces[die.Face])
             .DistinctBy(i => faces[i])
-            .Select(i => Option(i, DiceText([die with { Face = i }], showResult: true)) with { DieId = die.DieId }).ToArray();
+            .Select(i => Option(i, DiceText([die with { Face = i }], showResult: true)) with { DieId = die.DieId, Face = i }).ToArray();
     }
 
     internal void RemoveRerolledResult(RuleBatchContext context, string rollId, int index)
