@@ -148,7 +148,7 @@ internal sealed partial class EffectExecution
     {
         CampaignCards.Reveal(Board, owned, placeIfMissing: false);
         Board.AgendaEffects.Add(new(owned, "reveal", influence));
-        var reveal = LogChange.Reveal(owned.CardDefId, "stay");
+        var reveal = LogChange.Reveal(owned.CardDefId, null);
         state.AgendaRevealId = reveal.RevealId;
         rules.Log("agenda.reveal", $"公开议程「{Source.Label}」。", kind: "agenda.reveal", changes: [reveal]);
     }

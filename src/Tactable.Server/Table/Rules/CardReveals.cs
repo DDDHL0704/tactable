@@ -12,6 +12,29 @@ internal sealed partial class RuleBatchContext
         return change.RevealId!;
     }
 
+    // 普通亮牌和去向可能分属两次效果，只在本批次内按牌实例关联。
+    internal void ShowInstance(CardView card)
+    {
+        var change = LogChange.Reveal(card.DefId, null);
+        (batch.ShownCards ??= [])[card.Id] = change.RevealId!;
+        Note(change);
+    }
+
+    internal void FinishInstance(string instanceId, ZoneState zone, string? position, string? audience)
+    {
+        if (batch.ShownCards is not { } shown || !shown.Remove(instanceId, out var revealId))
+            return;
+        var destination = zone.Kind switch
+        {
+            "discard" or "hand" => zone.Kind,
+            "deck" when position is "top" or "bottom" or "shuffle" => position,
+            "play" => "stay",
+            _ => null
+        };
+        if (destination is not null)
+            FinishReveal(revealId, destination, audience);
+    }
+
     internal void FinishReveal(string? id, string destination, string? audience = null)
     {
         if (id is not null)

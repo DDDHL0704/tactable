@@ -33,13 +33,14 @@ internal sealed partial class RuleBatchContext
         batch.PendingSupplies.Add(new(tokenId, card.HeroId!, card.Id, change));
     }
 
-    internal void RevealSupplyHand(string cardId, string[] units)
+    internal bool RevealSupplyHand(string cardId, string[] units)
     {
         var index = batch.PendingSupplies.FindLastIndex(item => item.InstanceId == cardId);
         if (index < 0)
-            return;
+            return false;
         var claim = batch.PendingSupplies[index];
         batch.PendingSupplies[index] = claim with { Change = claim.Change with { Revealed = units } };
+        return true;
     }
 
     internal void FinishSupply(string instanceId)

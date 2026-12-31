@@ -133,6 +133,8 @@ internal sealed record RuleBatch(string Id)
     public bool InsertedAttack { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TurnView? InsertedActor { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? ShownCards { get; set; }
     public Dictionary<string, int> TransferredAttachmentCosts { get; init; } = [];
     public Dictionary<string, long> DefeatPointReductions { get; init; } = [];
     public HashSet<string> HalfVictoryPointGroups { get; init; } = [];
