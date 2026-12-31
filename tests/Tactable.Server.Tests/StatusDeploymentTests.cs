@@ -1584,7 +1584,7 @@ public sealed class StatusDeploymentTests
         Assert.Equal(otherGroup.Id, Assert.Single(defeated.StatusDeployment!.DeployableGroupIds));
         var unaffordable = await commander.Do(new { type = "status.deploy", groupId = group.Id }, token);
         Assert.False(unaffordable.Ok);
-        Assert.Contains("需要 7", unaffordable.Error);
+        Assert.Equal("还差2威胁，需要7，现有5", unaffordable.Error);
 
         await using var restarted = new TactableApp(app.DataPath);
         await using var restored = new TableSession(restarted, commander.PlayerId);
