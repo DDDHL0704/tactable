@@ -239,7 +239,14 @@ internal static partial class EffectRuntime
                             yield return Entry(attacker.Id, GroupDisplay.InSentence(rules.Room, board, attacker), attacker.Owner, attacker.Id, hidden:
                                 !StoryVisibility.CanSeeGroup(board, attacker.GroupId, Opponent(attacker.Owner)));
                         }
-                        foreach (var figure in figures[source.Ref].Where(CanUseUnitEffect))
+                        // 开场收起棋子和转交激活的剧本仍由原英雄触发。普通能力只认在场棋子。
+                        var unitMembers = figures[source.Ref];
+                        if (trigger.Timing == RuleTiming.MissionStart && definition.Mode == "script"
+                            && definition.Operations.Any(op => op.Type is "returnGroup" or "replaceActivation"))
+                            unitMembers = unitMembers.Concat(board.Figures.Where(f => f.UnitDefId == source.Ref
+                                && board.Story?.HeroGroups.Contains(f.GroupId) == true
+                                && f.X is null && !f.Defeated && !f.IsWithdrawn));
+                        foreach (var figure in unitMembers.Where(CanUseUnitEffect))
                             yield return Entry(figure.Id, GroupDisplay.InSentence(rules.Room, board, figure), figure.Owner, figure.Id, hidden:
                                 !StoryVisibility.CanSeeGroup(board, figure.GroupId, Opponent(figure.Owner)));
                         break;

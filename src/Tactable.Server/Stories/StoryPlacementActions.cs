@@ -15,9 +15,11 @@ internal sealed partial class StoryEngine
         string? FollowUpChoiceId = null, JsonElement? MapMoves = null, int EventNumber = 0, string? Reason = null,
         string? ChoiceSeat = null, int? PathIndex = null);
     private sealed record PlacementChoice(PlacementFrame[] Frames, ChoiceContinuation Signals,
-        FigureView[] Figures, Cell[] Selected, Cell[] Candidates, Cell? SelectedOrigin = null);
+        FigureView[] Figures, Cell[] Selected, Cell[] Candidates, Cell? SelectedOrigin = null,
+        Dictionary<string, Cell>? GroupOrigins = null);
 
     private readonly List<PlacementFrame> placementFrames = [];
+    private Dictionary<string, Cell>? groupOrigins;
 
     // 动态部署即便只写了区域或坐标，也要选朝向。开局固定摆位仍按原图。
     private StoryAction WithDeploymentPlacement(StoryAction action, PlacementFrame frame)
@@ -44,6 +46,7 @@ internal sealed partial class StoryEngine
     public void ResumePlacement(string option, JsonElement data)
     {
         var pending = data.Deserialize<PlacementChoice>(Database.Json)!;
+        groupOrigins = pending.GroupOrigins;
         RestoreChoiceSignals(pending.Signals);
         placementFrames.AddRange(pending.Frames);
         var frame = placementFrames[^1];
@@ -67,7 +70,7 @@ internal sealed partial class StoryEngine
             ? ReplaceFigure(action, frame.Timing, cell, turn)
             : ChoosesDeploymentOrigin(action) && pending.SelectedOrigin is null
             ? ContinuePlacement(action, pending.Figures, selected, frame.Timing, cell)
-            : SelectPlacement(action, pending.Figures, cell, ref selected)
+            : SelectPlacement(action, pending.Figures, cell, ref selected, pending.SelectedOrigin)
                 ?? ContinuePlacement(action, pending.Figures, selected, frame.Timing,
                     StartsNextGroup(action, pending.Figures, selected.Length) ? null : pending.SelectedOrigin);
         if (entry is not null)
@@ -175,6 +178,7 @@ internal sealed partial class StoryEngine
 
     private StoryLog? StartPlacement(StoryAction action, string? audience, string? timing)
     {
+        groupOrigins = null;
         var placement = action.Placement!;
         if (batch is null || !StoryVisibility.Allows(audience, placement.Seat))
             throw new OperationError("当前事件不能发出放置待选");
@@ -316,7 +320,7 @@ internal sealed partial class StoryEngine
             }
             if (fits is not null)
                 figures[selected.Length] = figure = fits[0].Orient(figure!);
-            var log = SelectPlacement(action, figures, candidates[0], ref selected);
+            var log = SelectPlacement(action, figures, candidates[0], ref selected, selectedOrigin);
             if (log is not null)
                 return log;
             if (StartsNextGroup(action, figures, selected.Length))
@@ -372,7 +376,7 @@ internal sealed partial class StoryEngine
         var options = poses ?? candidates.Select(cell => cell == stay ? new ChoiceOptionView(PlacementOptionId(cell), "停在这里")
             : new ChoiceOptionView(PlacementOptionId(cell), CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
         var data = new PlacementChoice([.. placementFrames], SaveChoiceSignals(timing),
-            figures, selected, candidates.Distinct().ToArray(), selectedOrigin);
+            figures, selected, candidates.Distinct().ToArray(), selectedOrigin, groupOrigins);
         // 选起点时还没有 Placement。起点和朝向都按这一枚所属组判断。
         if (selected.Length < figures.Length && !StoryVisibility.CanSeeGroup(board, figures[selected.Length].GroupId, null))
             hideOptionCount = true;
@@ -395,7 +399,25 @@ internal sealed partial class StoryEngine
             state.Tokens[token.Id].Audience);
     }
 
-    private StoryLog? SelectPlacement(StoryAction action, FigureView[] figures, Cell cell, ref Cell[] selected)
+    private StoryRegion? DeploymentPoint(StoryPlacementDef placement, Cell? origin, Cell landing)
+    {
+        // 按任务指定的起点找名字。最近合法格可能已经在起点区域外。
+        if (origin is { } point)
+            return Regions.FirstOrDefault(r => r.Deployment?.Seat == placement.Seat
+                && (placement.Origin?.RegionIds?.Contains(r.Id) ?? state.ActiveRegions.Contains(r.Id))
+                && r.Cells.Any(c => c[0] == point.X && c[1] == point.Y));
+        if (placement.Origin is { Kind: "cell", Cell: [var x, var y] })
+            return Regions.Where(r => r.Deployment is not null || r.PrivateName)
+                .Where(r => r.Cells.Any(c => c[0] == x && c[1] == y)).MinBy(r => r.Cells.Length);
+        if (placement.ActiveDeployment == true)
+            return Regions.FirstOrDefault(r => r.Deployment?.Seat == placement.Seat && state.ActiveRegions.Contains(r.Id)
+                && r.Cells.Any(c => c[0] == landing.X && c[1] == landing.Y));
+        var id = placement.Origin is { Kind: "region" } area ? area.Ref : placement.RegionId;
+        return Regions.FirstOrDefault(r => r.Id == id);
+    }
+
+    private StoryLog? SelectPlacement(StoryAction action, FigureView[] figures, Cell cell, ref Cell[] selected,
+        Cell? selectedOrigin)
     {
         if (action.Type == "token.place")
             return PlaceToken(action.Ref, action.DefId!, cell.X, cell.Y, action.FaceUp ?? true, action.Audience,
@@ -404,6 +426,9 @@ internal sealed partial class StoryEngine
         if (action.Type == "token.move")
             return MoveStoryToken(ObjectToken(action.Ref!)!, action.Ref!, cell);
 
+        // 分组挑起点时，手选落格可能跨好几次待选。不能用最后一组的起点描述整批。
+        if (action.Placement?.Origin?.PerGroup == true && selectedOrigin is { } origin)
+            (groupOrigins ??= [])[figures[selected.Length].GroupId] = origin;
         selected = [.. selected, cell];
         if (selected.Length < figures.Length)
             return null;
@@ -428,11 +453,18 @@ internal sealed partial class StoryEngine
         if (action.Type == "hero.place" && action.Damage is > 0)
             foreach (var figure in figures)
                 FigureDamage.ApplyDamage(batch!, figure.Id, action.Damage.Value);
-        var verb = IsDeployment(action) ? "部署" : "放置";
-        var names = string.Join("、", figures.Select(figure => GroupDisplay.InSentence(room, board, figure)));
-        return new(action.Type, $"{verb} {names}{LogLocation.To(room, board, selected)}",
-            Changes: IsDeployment(action) ? figures.Select(figure =>
-                new LogChange(newlyDeployed.Contains(figure.GroupId) ? "deploy" : "reinforce", figure.Id)).ToArray() : null);
+        string Names(IEnumerable<FigureView> items) =>
+            string.Join("、", items.Select(figure => GroupDisplay.InSentence(room, board, figure)));
+        if (!IsDeployment(action))
+            return new(action.Type, $"放置 {Names(figures)}{LogLocation.To(room, board, selected)}");
+
+        var reports = figures.Zip(selected)
+            .GroupBy(pair => groupOrigins?.GetValueOrDefault(pair.First.GroupId) ?? selectedOrigin)
+            .Select(group => DeploymentReport(Names(group.Select(pair => pair.First)),
+                DeploymentPoint(action.Placement!, group.Key, group.First().Second), group.Select(pair => pair.Second),
+                group.Select(pair => new LogChange(newlyDeployed.Contains(pair.First.GroupId) ? "deploy" : "reinforce",
+                    pair.First.Id)).ToArray())).ToArray();
+        return CombineDeployments(action.Type, reports);
     }
 
     internal void CompleteGroupDeployment(string groupId)

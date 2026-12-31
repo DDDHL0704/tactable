@@ -46,7 +46,8 @@ internal static class StoryVisibility
         {
             var definition = definitions[item.Id];
             return new StoryEventView(item.Id, item.Seq, new(definition.Name, definition.NameZh), definition.Story,
-                item.Actions.Where(action => Allows(action.Audience, seat)).Select(action => action.Text).ToArray())
+                item.Actions.Where(action => Allows(action.Audience, seat))
+                    .Select(action => seat == "p1" ? action.CommanderText ?? action.Text : action.Text).ToArray())
                 { OnlySeat = definition.Audience switch { "p1" or "only:p1" => "p1", "only:p2" => "p2", _ => null } };
         }).ToArray();
 
@@ -108,6 +109,8 @@ internal static class StoryVisibility
             var summary = BattleReport.ForSeat(entry, changes, movement, reported);
             return entry with
             {
+                Text = seat == "p1" ? entry.CommanderText ?? entry.Text : entry.Text,
+                CommanderText = null,
                 Audience = null,
                 Changes = changes,
                 Summary = summary,

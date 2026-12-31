@@ -4,6 +4,30 @@ namespace Tactable.Geometry.Tests;
 
 public class SightTests
 {
+    [Fact]
+    public void SharedSpaceConnectsDistinctTargetsButNeverTheSameFigureOrBareCell()
+    {
+        var shared = new Cell(1, 0);
+        var board = new BoardGeometry(3, 1, ["..."], [],
+            [new("wide", "p1", [new(0, 0), shared]) { Massive = true },
+             new("other", "p2", [shared, new(2, 0)])]);
+        var from = MeasureTarget.ForFigure("wide");
+        var token = MeasureTarget.ForObject(shared, "marker");
+        foreach (var target in new[] { token, MeasureTarget.ForFigure("other"), MeasureTarget.ForFigureCell("other", shared) })
+        {
+            var measure = board.Measure(from, target);
+            Assert.Equal(0, measure.Distance);
+            Assert.True(measure.Los);
+            Assert.All(measure.LosLines!, line => Assert.Equal(1, line[0]));
+            Assert.True(board.HasSight(target, from));
+            Assert.Empty(board.CellsUnderSight(from, target, [shared]));
+        }
+        Assert.True(board.HasSight(token, MeasureTarget.ForObject(shared, "second")));
+        Assert.False(board.HasSight(token, token));
+        Assert.False(board.HasSight(from, MeasureTarget.ForFigureCell("wide", shared)));
+        Assert.False(board.HasSight(MeasureTarget.ForFigureCell("wide", shared), MeasureTarget.At(shared)));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

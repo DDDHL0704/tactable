@@ -58,7 +58,8 @@ internal static class OpeningHeroPlacement
             return null;
         var placements = room.Package.Scenarios.Single(s => s.Id == room.ScenarioId).Script?.Setup?.FixedHeroPlacements;
         var cells = new HashSet<Cell>();
-        foreach (var (_, index, cell) in FixedHeroes(board, placements, [.. story.HeroGroups]))
+        var deploying = story.StartAfterHeroPlacement.DeployingHeroes ?? [.. story.HeroGroups];
+        foreach (var (_, index, cell) in FixedHeroes(board, placements, [.. deploying]))
         {
             var hero = board.Figures[index];
             cells.UnionWith(new MovementFootprint(cell, hero.W, hero.H).Cells());
@@ -66,9 +67,9 @@ internal static class OpeningHeroPlacement
         return cells;
     }
 
-    internal static string[] PlaceFixed(RuleBatchContext rules, StoryFixedHeroPlacement[]? placements)
+    internal static string[] PlaceFixed(RuleBatchContext rules, StoryFixedHeroPlacement[]? placements, string[] deploying)
     {
-        var remaining = rules.Board.Story!.HeroGroups.ToList();
+        var remaining = deploying.ToList();
         foreach (var (group, index, cell) in FixedHeroes(rules.Board, placements, remaining))
         {
             var figure = rules.Board.Figures[index];
@@ -78,7 +79,7 @@ internal static class OpeningHeroPlacement
             rules.Board.Figures[index] = figure with { X = cell.X, Y = cell.Y };
             BoardActions.DeploymentPush(rules, figure);
             rules.Note(new("deploy", figure.Id));
-            rules.Log("deploy", $"部署英雄 {group.Label}。", changes: rules.TakePlacements());
+            rules.Log("deploy", $"部署英雄 {group.Label}，落在{CellLabel.For(cell.X, cell.Y)}。", changes: rules.TakePlacements());
         }
         return [.. remaining];
     }
@@ -151,7 +152,14 @@ internal static class OpeningHeroPlacement
             rules.Note(new("deploy", figure.Id));
         }
         var group = rules.Board.Groups.Single(item => item.Id == placement.GroupId);
-        rules.Log("deploy", $"部署英雄 {group.Label}{LogLocation.To(rules.Room, rules.Board, selected)}。", changes: rules.TakePlacements());
+        var points = StoryDeploymentCells.ResolveRegions(StoryDeploymentCells.CurrentStage(rules.Room, rules.Board), rules.Board)
+            .Where(r => !r.PrivateLocation && (r.Id == "entrance" || r.Deployment?.Seat == Seat)
+                && r.Cells.Any(c => deployment.Origins.Contains(new(c[0], c[1])))).ToArray();
+        var point = points.FirstOrDefault(r => r.Cells.Any(c => selected.Contains(new(c[0], c[1]))))
+            ?? (points.Length == 1 ? points[0] : null);
+        var origin = point is not null ? $"从{LogLocation.PointName(point)}进场，"
+            : EntranceTokens(rules).Length > 0 ? "从入口进场，" : "";
+        rules.Log("deploy", $"部署英雄 {group.Label}，{origin}落在{LogLocation.Cells(selected)}。", changes: rules.TakePlacements());
         OfferNext(rules, placement.RemainingGroupIds);
     }
 

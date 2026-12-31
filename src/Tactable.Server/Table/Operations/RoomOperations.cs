@@ -763,6 +763,7 @@ internal sealed partial class RoomService
         {
             BatchId = batchId,
             Audience = detail.Audience,
+            CommanderText = detail.CommanderText,
             Summary = detail.Summary,
             ResultOrder = detail.ResultOrder,
             Kind = detail.Kind,

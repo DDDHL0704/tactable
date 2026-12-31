@@ -1094,6 +1094,9 @@ public sealed class StoryDeploymentTests
         Assert.Contains("east", placed.Story!.ActiveRegions!);
         Assert.Equal(new[] { 8, 9, perGroup ? 2 : 10 }, placed.Figures.Where(figure =>
             figure.GroupId == scoutGroup.Id || figure.GroupId == techGroup.Id).Select(figure => figure.X!.Value));
+        var report = Assert.Single(placed.Log, e => e.Text.Contains("从东门进场")).Text;
+        Assert.Contains("从东门进场，落在第 1 行第 9 列、第 1 行第 10 列", report);
+        Assert.Equal(perGroup, report.Contains("从西门进场，落在第 1 行第 3 列"));
         Assert.All(placed.Figures.Where(figure => figure.GroupId == backup.Id), figure => Assert.Null(figure.X));
 
         var visible = await hero.View(view => view.Seq == placed.Seq && view.Groups.Any(group => group.Id == scoutGroup.Id), token);

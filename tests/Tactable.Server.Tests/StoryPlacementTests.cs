@@ -376,7 +376,8 @@ public sealed class StoryPlacementTests
         var package = await StoryDataTests.StoryPackage(http);
         var script = package["scenarios"]![0]!["script"]!;
         script["regions"] = JsonNode.Parse("""
-            [{"id":"yard","name":"货场","cells":[[0,0],[1,0],[0,1],[1,1],[3,0]]}]
+            [{"id":"yard","name":"货场","cells":[[0,0],[1,0],[0,1],[1,1],[3,0]]},
+             {"id":"red","name":"red","cells":[[0,0]],"deployment":{"seat":"p1","active":false}}]
             """);
         script["events"] = JsonNode.Parse("""
             [{"id":"arrival","name":"增援抵达","when":{"type":"round","timing":"end","rounds":[1]},
@@ -408,6 +409,7 @@ public sealed class StoryPlacementTests
         Assert.Equal(new[] { "0,1", "1,1" }, third.Action.Choice!.Options!.Select(option => option.Id));
         var placed = await guard.Apply(Resolve(third, "0,1"), token);
         Assert.Null(placed.Action.Choice);
+        Assert.Contains(placed.Log, line => line.Text.Contains("从红色部署点进场，落在第 1 行第 1 列、第 1 行第 2 列、第 2 行第 1 列"));
         Assert.Equal(new (int?, int?)[] { (0, 0), (1, 0), (0, 1) },
             placed.Figures.Where(figure => figure.Owner == "p1").Select(figure => (figure.X, figure.Y)));
         Assert.Equal(status.Trackers.Single(item => item.Id == "threat").Value,
@@ -573,6 +575,13 @@ public sealed class StoryPlacementTests
         var restored = await rejoined.Connect(room, "守卫", token);
         Assert.Equal(new[] { "9,1", "10,1", "10,1:turn" }, restored.Action.Choice!.Options!.Select(option => option.Id));
         var placed = await rejoined.Apply(Resolve(restored, "10,1:turn"), token);
+        var report = Assert.Single(placed.Log, line => line.Text.Contains("从东门进场"));
+        Assert.Contains("第 1 行第 11 列、第 2 行第 11 列", report.Text);
+        Assert.DoesNotContain("货场", report.Text);
+        await using var viewer = new TableSession(restarted, heroId);
+        var publicView = await viewer.Connect(room, "运输队", token);
+        Assert.DoesNotContain(publicView.Log, line => line.Text.Contains("东门"));
+        Assert.Contains(publicView.Log, line => line.Text.Contains("第 1 行第 11 列、第 2 行第 11 列"));
         Assert.Contains(placed.Figures, f => f is { Owner: "p1", X: 10, Y: 1, W: 1, H: 2 });
         Assert.Null(placed.Action.Choice);
         Assert.Equal(new (int?, int?)[] { (10, 0), (10, 1) },
