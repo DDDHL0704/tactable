@@ -16,6 +16,7 @@ public sealed class CampaignSupplyTests
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var start = await game.Open();
+        await game.Activate(start);
         var claimed = await game.Hero.Apply(new
         {
             type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = Hero(start, "scout").Id
@@ -27,14 +28,17 @@ public sealed class CampaignSupplyTests
             type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = Hero(start, "scout").Id
         }, token);
         Assert.Equal(kit.Id, Assert.Single(HeroZone(again).Cards, card => card.Supply == true).Id);
-        // 旧档的补给与私有牌都有归属标记。
+        // 旧档没有逐箱记录，补给与私有牌都有归属标记。
         var room = Assert.Single(game.Store.LoadActive());
+        room.Board.OpenedSupplies.Clear();
         var zone = room.Board.Zones.Single(z => z.Id == HeroZone(claimed).Id);
         for (var i = 0; i < zone.Cards.Count; i++)
             zone.Cards[i] = zone.Cards[i] with { SecretOwner = "p2" };
         game.Store.Save(room);
 
         var restored = await game.ReconnectHero();
+        Assert.Equal(1, restored.Story!.SupplyCrates!.Total);
+        Assert.Empty(restored.Story.SupplyCrates.Opened);
         Assert.True(HeroZone(restored).Cards.Length > 1);
         Assert.Equal(kit.Id, Assert.Single(HeroZone(game.OfficerStart!).Cards).Id);
     }
@@ -61,6 +65,7 @@ public sealed class CampaignSupplyTests
                 """);
         });
         var scoutCard = Assert.Single(HeroZone(start).Cards, c => c.Supply == true);
+        await game.Activate(start);
         var claimed = await game.Hero.Apply(new
         {
             type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = Hero(start, "scout").Id
@@ -83,10 +88,9 @@ public sealed class CampaignSupplyTests
         Assert.Equal(pay ? 355 : 325, Credits(preview.Sides));
         Assert.Equal(pay ? 0 : 1, game.SavedBoard().SupplyCratesByHero["scout"]);
         Assert.Equal(1, restored.Story!.SupplyCrates!.Total);
-        if (pay)
-            Assert.Null(ended.Story.SupplyCrates);
-        else
-            Assert.Equal(1, ended.Story.SupplyCrates!.ByHero["scout"]);
+        Assert.Equal(pay ? 0 : 1, ended.Story.SupplyCrates!.Total);
+        Assert.Equal(pay ? 0 : 1, ended.Story.SupplyCrates.ByHero["scout"]);
+        Assert.False(Assert.Single(ended.Story.SupplyCrates.Opened).Used);
     }
 
     [Theory]
@@ -123,9 +127,9 @@ public sealed class CampaignSupplyTests
         string[] Order() => game.SavedBoard().Zones.Single(zone => zone.Id == "supply-deck").Cards.Select(c => c.Id).ToArray();
         var original = Order();
         TableView waiting;
+        var active = await game.Activate(start);
         if (direct)
         {
-            var active = await game.Hero.Apply(new { type = "activation.start", groupId = hero.GroupId }, token);
             var effect = Assert.Single(active.Action.Available, option => option.Type == "effect.activate"
                 && option.Label == "领取物品");
             waiting = await game.Hero.Apply(new { type = "effect.activate", effectId = effect.Id }, token);
@@ -196,6 +200,7 @@ public sealed class CampaignSupplyTests
         });
         string[] Order() => game.SavedBoard().Zones.Single(zone => zone.Id == "supply-deck").Cards.Select(c => c.Id).ToArray();
         var original = Order();
+        await game.Activate(start);
         var waiting = await game.Hero.Apply(new
         {
             type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = Hero(start, "scout").Id
@@ -260,12 +265,12 @@ public sealed class CampaignSupplyTests
                 """);
         });
         var scout = Hero(start, "scout");
+        await game.Activate(start);
         var held = await game.Hero.Apply(new
         {
             type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = scout.Id
         }, token);
         var kit = Assert.Single(HeroZone(held).Cards, c => c.Supply == true);
-        await game.Hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, token);
         var paid = await game.Hero.Apply(new { type = "action.strainMove" }, token);
         Assert.Equal(0, Hero(paid, "scout").Strain);
         Assert.Equal(2, paid.Action.MovementPoints);
@@ -351,9 +356,9 @@ public sealed class CampaignSupplyTests
         });
         var scout = Hero(start, "scout");
         TableView taken;
+        var active = await game.Activate(start);
         if (direct)
         {
-            var active = await game.Hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, token);
             var effect = Assert.Single(active.Action.Available, item => item.Type == "effect.activate" && item.Label == "领取物品");
             taken = await game.Hero.Apply(new { type = "effect.activate", effectId = effect.Id }, token);
         }
@@ -365,6 +370,19 @@ public sealed class CampaignSupplyTests
         Assert.Contains(other.Log, entry => entry.Text == line.Text);
         foreach (var view in new[] { taken, other })
         {
+            if (direct)
+                Assert.Null(view.Story!.SupplyCrates);
+            else
+            {
+                var claim = SupplyChange(view, taken.Seq);
+                Assert.Equal("field-kit", claim.CardId);
+                Assert.Equal(scout.Id, claim.FigureId);
+                Assert.True(claim.Used);
+                Assert.NotNull(claim.Revealed);
+                Assert.Equal(["p1-unit-3"], claim.Revealed);
+                var opened = Assert.Single(view.Story!.SupplyCrates!.Opened);
+                Assert.Equal(("scout", "field-kit", true), (opened.HeroId, opened.CardId, opened.Used));
+            }
             Assert.Contains(view.Log, entry => entry.Text.Contains("使用补给牌「急修包」"));
             Assert.Contains(view.Log, entry => entry.Text.Contains("弃置补给牌「急修包」"));
         }
@@ -403,6 +421,8 @@ public sealed class CampaignSupplyTests
         var scout = Hero(start, "scout");
         var guard = officerStart.Figures.First(figure => figure.Owner == "p1");
         var claim = new { type = "token.claimSupply", tokenId = crate.Id, figureId = scout.Id };
+        Assert.Equal("先让一个单位行动", (await game.Hero.Do(claim, token)).Error);
+        await game.Activate(start);
         Assert.False((await game.Officer.Do(claim, token)).Ok);
         Assert.False((await game.Hero.Do(claim with { figureId = guard.Id }, token)).Ok);
         Assert.False((await game.Hero.Do(claim with { tokenId = start.Tokens[2].Id }, token)).Ok);
@@ -411,9 +431,20 @@ public sealed class CampaignSupplyTests
         var claimed = await game.Hero.Apply(claim, token);
         var publicView = await game.Officer.View(view => view.Seq == claimed.Seq && view.Action.Choice is null, token);
         Assert.DoesNotContain(claimed.Tokens, item => item.Id == crate.Id);
+        Assert.Equal(1, claimed.Activation!.ActionsLeft);
         AssertHiddenDeck(claimed, 0);
         var drawn = Assert.Single(HeroZone(claimed).Cards, card => card.Supply == true);
         Assert.Equal("field-kit", drawn.DefId);
+        foreach (var view in new[] { claimed, publicView })
+        {
+            var change = SupplyChange(view, claimed.Seq);
+            Assert.Equal(drawn.DefId, change.CardId);
+            Assert.Equal(scout.Id, change.FigureId);
+            Assert.False(change.Used);
+            Assert.Null(change.Revealed);
+            var opened = Assert.Single(view.Story!.SupplyCrates!.Opened);
+            Assert.Equal(("scout", "field-kit", false), (opened.HeroId, opened.CardId, opened.Used));
+        }
         Assert.Equal(manual ? "manual" : null, drawn.Fallback);
         Assert.Contains(drawn, HeroZone(publicView).Cards);
         Assert.True(drawn.FaceUp);
@@ -439,6 +470,7 @@ public sealed class CampaignSupplyTests
         Assert.Equal(start.Tokens, restored.Tokens);
         Assert.DoesNotContain(HeroZone(restored).Cards, card => card.Supply == true);
         Assert.Equal(0, restored.Trackers.Single(tracker => tracker.Id == "threat").Value);
+        Assert.Null(restored.Story!.SupplyCrates);
         var replayed = await game.Hero.Apply(claim, token);
         Assert.Contains(drawn, HeroZone(replayed).Cards);
         var exhausted = await game.Hero.Apply(new { type = "card.exhaust", cardId = drawn.Id }, token);
@@ -449,6 +481,7 @@ public sealed class CampaignSupplyTests
             Assert.Equal(manual, line.Text.Contains("按牌面手动处理"));
         }
         var discarded = await game.Hero.Apply(new { type = "card.move", cardId = drawn.Id, toZoneId = "p2-discard" }, token);
+        Assert.False(Assert.Single(discarded.Story!.SupplyCrates!.Opened).Used);
         Assert.Contains(drawn with { Exhausted = true }, discarded.Zones.Single(zone => zone.Id == "p2-discard").Cards);
         Assert.Contains((await game.Officer.View(view => view.Seq == discarded.Seq, token)).Log,
             entry => entry.Seq == discarded.Seq && entry.Text.Contains("急修包"));
@@ -479,6 +512,7 @@ public sealed class CampaignSupplyTests
                     """));
         });
         var scout = Hero(start, "scout");
+        await game.Activate(start);
         var claimed = await game.Hero.Apply(new
         {
             type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = scout.Id
@@ -725,8 +759,11 @@ public sealed class CampaignSupplyTests
         var scout = Hero(start, "scout");
         var crate = start.Tokens[1];
         await game.Hero.Apply(new { type = "figure.move", figureId = scout.Id, crate.X, crate.Y, reason = "布置桌面" }, token);
+        await game.Activate(start);
         var received = await game.Hero.Apply(new { type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = scout.Id }, token);
         var carrier = Assert.Single(received.Figures, figure => figure.UnitDefId == "carrier");
+        await game.Hero.Apply(new { type = "round.end" }, token);
+        await game.Officer.Apply(new { type = "round.statusDone" }, token);
         var active = await game.Hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, token);
         Assert.Equal(carrier.Id, active.Activation!.FigureId);
         var pickup = operation == "interact"
@@ -927,6 +964,7 @@ public sealed class CampaignSupplyTests
         });
         var crate = start.Tokens[0];
         var scout = Hero(start, "scout");
+        await game.Activate(start);
         var result = await game.Hero.Apply(new { type = "token.claimSupply", tokenId = crate.Id, figureId = scout.Id }, token);
 
         Assert.Null(result.Action.Choice);
@@ -956,6 +994,7 @@ public sealed class CampaignSupplyTests
         });
         var scout = Hero(start, "scout");
         var claim = new { type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = scout.Id };
+        await game.Activate(start);
         var first = await game.Hero.Apply(claim, token);
         var firstCard = Assert.Single(HeroZone(first).Cards, card => card.Supply == true);
         var reminder = Assert.IsType<JsonObject>(Assert.Single(await game.ActiveChoices(game.Officer.PlayerId)));
@@ -975,15 +1014,22 @@ public sealed class CampaignSupplyTests
         Assert.Equal(second.Seq, restored.Seq);
         Assert.True(JsonNode.DeepEquals(reminder, Assert.Single(await game.ActiveChoices(game.Officer.PlayerId))));
         Assert.Empty(await game.ActiveChoices(game.Hero.PlayerId));
+        Assert.Single(restored.Story!.SupplyCrates!.Opened);
+        Assert.DoesNotContain(restored.Log.Where(l => l.Seq == second.Seq).SelectMany(l => l.Changes ?? []),
+            change => change.Kind == "supply");
         var response = await Respond(restored, "activate");
         Assert.Contains(response.Zones.SelectMany(zone => zone.Cards), card => card.Id == secondCard.Id);
         var resolved = await game.Hero.View(view => view.Seq == response.Seq && view.Action.Choice is null, token);
 
+        Assert.True(SupplyChange(resolved, second.Seq).Used);
+        Assert.False(SupplyChange(resolved, first.Seq).Used);
+        Assert.Equal([false, true], resolved.Story!.SupplyCrates!.Opened.Select(item => item.Used));
         Assert.Equal(firstCard, Assert.Single(HeroZone(resolved).Cards, card => card.Supply == true));
         Assert.Equal(secondCard, Assert.Single(resolved.Zones.Single(zone => zone.Id == "p2-discard").Cards));
         Assert.Equal(1, resolved.Trackers.Single(tracker => tracker.Id == "scrap").Value);
         Assert.Equal(2, game.SavedBoard().ClaimedSupplyCrates);
         var undone = await game.Hero.Apply(new { type = "undo" }, token);
+        Assert.False(Assert.Single(undone.Story!.SupplyCrates!.Opened).Used);
         Assert.Equal(firstCard, Assert.Single(HeroZone(undone).Cards, card => card.Supply == true));
         Assert.Empty(undone.Zones.Single(zone => zone.Id == "p2-discard").Cards);
         AssertHiddenDeck(undone, 1);
@@ -1020,6 +1066,7 @@ public sealed class CampaignSupplyTests
         });
         var scout = Hero(start, "scout");
         var crate = start.Tokens[1];
+        await game.Activate(start);
         var held = await game.Hero.Apply(new
         {
             type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = scout.Id
@@ -1029,7 +1076,6 @@ public sealed class CampaignSupplyTests
         {
             type = "figure.move", figureId = scout.Id, x = crate.X - distance, crate.Y, reason = "布置互动桌面"
         }, token);
-        await game.Hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, token);
         var interact = new { type = "interact", figureId = scout.Id, target = new { kind = "token", id = crate.Id } };
         if (inRange)
         {
@@ -1059,6 +1105,7 @@ public sealed class CampaignSupplyTests
                 JsonNode.Parse("""{"woundedSpeed":2,"woundedEndurance":1}""");
         });
         var figureId = Hero(start, "scout").Id;
+        await game.Activate(start);
         var held = await game.Hero.Apply(new { type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId }, token);
         Assert.Equal(5, Hero(held, "scout").Speed);
         var pay = new { type = "figure.strain", figureId, amount = 4, mode = "pay" };
@@ -1100,6 +1147,7 @@ public sealed class CampaignSupplyTests
                     """);
         });
         var figureId = Hero(start, "scout").Id;
+        await game.Activate(start);
         await game.Hero.Apply(new { type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId }, token);
         await game.Hero.Apply(new { type = "figure.strain", figureId, amount = 4, mode = "pay" }, token);
         await game.Hero.Apply(new { type = "figure.adjust", figureId, damage = 20 }, token);
@@ -1253,12 +1301,15 @@ public sealed class CampaignSupplyTests
         await using var game = new SupplyGame(token);
         var start = await game.Open();
         var hero = Hero(start, "scout");
+        await game.Activate(start);
         var claimed = await game.Hero.Apply(new
         {
             type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = hero.Id
         }, token);
         var cards = HeroZone(claimed).Cards;
         var supply = Assert.Single(cards, card => card.Supply == true);
+        await game.Hero.Apply(new { type = "round.end" }, token);
+        await game.Officer.Apply(new { type = "round.statusDone" }, token);
         var item = Assert.Single(cards, card => card.DefId == "hero-start");
         await game.Hero.Apply(new { type = "card.setExhausted", cardId = supply.Id, exhausted = true }, token);
         await game.Hero.Apply(new { type = "card.setExhausted", cardId = item.Id, exhausted = true }, token);
@@ -1279,6 +1330,7 @@ public sealed class CampaignSupplyTests
         await using var game = new SupplyGame(token);
         var start = await game.Open();
         var claim = new { type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = Hero(start, "scout").Id };
+        await game.Activate(start);
         var claimed = await game.Hero.Apply(claim, token);
         var card = Assert.Single(HeroZone(claimed).Cards, item => item.Supply == true);
         await game.Hero.Apply(new { type = "card.removeInstance", cardId = card.Id }, token);
@@ -1351,6 +1403,7 @@ public sealed class CampaignSupplyTests
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var start = await game.Open();
+        await game.Activate(start);
         await game.Hero.Apply(new { type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = Hero(start, "scout").Id }, token);
         await game.Hero.Apply(new { type = "undo" }, token);
         var ended = await game.Officer.Apply(new { type = "story.end", resultId = "done" }, token);
@@ -1565,6 +1618,7 @@ public sealed class CampaignSupplyTests
                 package["effects"] = effects;
             }
         });
+        await game.Activate(start);
         var claimed = await game.Hero.Apply(new
         {
             type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = Hero(start, "scout").Id
@@ -1586,6 +1640,7 @@ public sealed class CampaignSupplyTests
             var retained = Assert.Single(HeroZone(next).Cards, c => c.Supply == true);
             Assert.Contains(retained, HeroZone(game.OfficerStart!).Cards);
             Assert.Equal(Assert.Single(HeroZone(claimed).Cards, c => c.Supply == true).DefId, retained.DefId);
+            await game.Activate(next, "hero-2");
             await game.Hero.Apply(new
             {
                 type = "token.claimSupply", tokenId = next.Tokens[0].Id, figureId = Hero(next, "hero-2").Id
@@ -1629,6 +1684,107 @@ public sealed class CampaignSupplyTests
         });
     }
 
+    private static LogChange SupplyChange(TableView view, long seq)
+    {
+        var line = Assert.Single(view.Log, entry => entry.Seq == seq && entry.Changes?.Any(c => c.Kind == "supply") == true);
+        var claim = Assert.Single(line.Changes!, c => c.Kind == "supply");
+        var removal = Assert.Single(line.Changes!, c => c.Kind == "token.remove");
+        Assert.True(claim.Order > removal.Order);
+        return claim;
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task LastActionKeepsTheRevealedHandAndOpensHistory(int copies)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open(customize: package =>
+        {
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"inspect","schemaVersion":1,"source":{"kind":"card","ref":"field-kit"},
+                  "mode":"triggered","visibility":"owner","timing":["interact.supplyDraw"],
+                  "conditions":{"type":"compare","ref":"source.isDrawnSupply","operator":"eq","value":true},
+                  "operations":[{"type":"showDeploymentRoster"},{"type":"discard","card":"self"}]}]
+                """);
+            package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p1-unit-3")!["deploymentCopies"] = 2;
+        });
+        for (var i = 0; i < copies; i++)
+            await game.Officer.Apply(new { type = "group.create", owner = "p1", unitDefId = "p1-unit-3" }, token);
+        var scout = Hero(start, "scout");
+        foreach (var group in start.Groups)
+        {
+            var actor = group.Owner == "p1" ? game.Officer : game.Hero;
+            var used = group.ActivationTokens - (group.Id == scout.GroupId ? 1 : 0);
+            for (var i = group.ActivationsUsed; i < used; i++)
+                await actor.Apply(new { type = "group.setActivated", groupId = group.Id, activated = true }, token);
+        }
+        await game.Activate(start);
+        await game.Hero.Apply(new { type = "activation.setActions", actionsLeft = 1, reason = "补记已花的行动" }, token);
+        if (scout.Endurance is int limit)
+            await game.Hero.Apply(new { type = "figure.adjust", figureId = scout.Id, strain = limit, reason = "补记已付疲劳" }, token);
+        var taken = await game.Hero.Apply(new { type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = scout.Id }, token);
+        Assert.Equal("status", taken.Phase);
+        var change = SupplyChange(taken, taken.Seq);
+        Assert.True(change.Used);
+        Assert.NotNull(change.Revealed);
+        Assert.Equal(Enumerable.Repeat("p1-unit-3", copies), change.Revealed);
+        var restored = await game.ReconnectHero();
+        Assert.Equal(change.Revealed, SupplyChange(restored, taken.Seq).Revealed);
+        Assert.True(Assert.Single(restored.Story!.SupplyCrates!.Opened).Used);
+        Assert.Null((await game.Hero.Apply(new { type = "undo" }, token)).Story!.SupplyCrates);
+    }
+
+    [Fact]
+    public async Task SupplyHistorySurvivesLogRotationAndRestart()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open();
+        await game.Activate(start);
+        var claimed = await game.Hero.Apply(new
+        {
+            type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = Hero(start, "scout").Id
+        }, token);
+        var opened = Assert.Single(claimed.Story!.SupplyCrates!.Opened);
+        for (var i = 0; i < 200; i++)
+            await game.Officer.Apply(new { type = "tracker.adjust", trackerId = "threat", delta = i % 2 == 0 ? 1 : -1 }, token);
+        var restored = await game.ReconnectHero();
+        Assert.DoesNotContain(restored.Log, line => line.Seq == claimed.Seq);
+        Assert.Equal(opened, Assert.Single(restored.Story!.SupplyCrates!.Opened));
+    }
+
+    [Fact]
+    public async Task StatusDoesNotAllowInteractionOrClaimWithoutAnActiveFigure()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open();
+        var status = await game.Hero.Apply(new { type = "round.end" }, token);
+        var guard = status.Figures.First(f => f.Owner == "p1");
+        var scout = Hero(status, "scout");
+        foreach (var target in status.Tokens)
+        {
+            var rejected = await game.Officer.Do(new { type = "token.interact", tokenId = target.Id, figureId = guard.Id }, token);
+            Assert.Equal("先让一个单位行动", rejected.Error);
+        }
+        var crate = start.Tokens[0];
+        var claim = await game.Hero.Do(new { type = "token.claimSupply", tokenId = crate.Id, figureId = scout.Id }, token);
+        Assert.Equal("先让一个单位行动", claim.Error);
+        var reopened = await game.ReconnectHero();
+        Assert.Equal(status.Seq, reopened.Seq);
+        Assert.Equal(status.Log.Select(l => l.Text), reopened.Log.Select(l => l.Text));
+        Assert.Equal(0, game.SavedBoard().ClaimedSupplyCrates);
+        AssertHiddenDeck(reopened, 1);
+        Assert.Contains(reopened.Tokens, t => t.Id == crate.Id);
+        var corrected = await game.Hero.Apply(new { type = "token.remove", tokenId = crate.Id, reason = "claimed" }, token);
+        Assert.DoesNotContain(corrected.Tokens, t => t.Id == crate.Id);
+    }
+
     private static double Credits(CampaignSides sides) => sides.P2.Values.Single(value => value.Resource == "credits").Value;
 
     private static double SavedCredits(JsonObject campaign) => (double)campaign["sides"]!["p2"]!["values"]!.AsArray()
@@ -1644,6 +1800,9 @@ public sealed class CampaignSupplyTests
         public TableSession Officer { get; private set; } = null!;
         public TableSession Hero { get; private set; } = null!;
         public TableView? OfficerStart { get; private set; }
+
+        public Task<TableView> Activate(TableView view, string hero = "scout") =>
+            Hero.Apply(new { type = "activation.start", groupId = CampaignSupplyTests.Hero(view, hero).GroupId }, token);
 
         public async Task<TableView> Open(bool configured = true, bool markCrate = false, Action<JsonObject>? customize = null)
         {

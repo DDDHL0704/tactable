@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Tactable.Server.Table;
 
 namespace Tactable.Server.Tests;
 
@@ -191,7 +192,13 @@ public sealed class StoryTokenFacesTests
                 await hero.Apply(new { type = "group.setActivationTokens", groupId = helpers[0].GroupId, tokens = 2 }, token);
             }
             if (automatic)
-                await hero.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+            {
+                var active = await hero.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+                var landing = await hero.Invoke<LandingView>("QueryLanding", [new { figureId = attackerId, x = 2, y = 0 }], token);
+                Assert.Contains(targetId, landing.AttackTargetIds);
+                Assert.Equal(Assert.Single(active.Action.Available, a => a.Type == "attack").TargetIds, landing.AttackTargetIds);
+                Assert.All(active.Tokens, t => Assert.Null(t.DefId));
+            }
         }
 
         await using var restarted = new TactableApp(storage.DataPath);

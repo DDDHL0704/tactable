@@ -28,20 +28,19 @@ internal sealed partial class EffectExecution
         if (Board.Story is not { } story || rules.Room.Mode != "campaign")
             return;
 
-        // 开放组和效果预留组共用隐藏名单。只报告牌名，保留同名副本，不改变原组的可见性和部署资格。
-        var hand = new List<string>();
+        // 只报告亮出的牌面，保留同名副本，不改变原组的可见性和部署资格。
+        var hand = new List<UnitDef>();
         var reserve = new List<string>();
         foreach (var group in Board.Groups.Where(group => group.Owner == "p1" && !group.SeatCompanion))
         {
             var unit = rules.Room.Package.Units.Single(item => item.Id == group.UnitDefId);
-            var name = ContentName.Display(unit.Name, unit.NameZh);
             if (story.UnrevealedReserveGroups.ContainsKey(group.Id)
                 && story.OpenDeploymentGroups?.Contains(group.Id) != true
                 && !story.AdditionalOpenDeploymentGroups.Contains(group.Id))
-                reserve.Add(name);
+                reserve.Add(ContentName.Display(unit.Name, unit.NameZh));
             else if (StatusDeployment.Options(Board, rules.Room.Package, group, unit,
                          Board.Figures.Where(f => f.GroupId == group.Id).ToArray()).Deploy)
-                hand.Add(name);
+                hand.Add(unit);
         }
 
         // 剧本预备组在首次进场前没有组实例。
@@ -54,9 +53,13 @@ internal sealed partial class EffectExecution
             reserve.Add(ContentName.Display(unit.Name, unit.NameZh));
         }
 
+        // 预备区仍按原规则写入文字。弹出的手牌只列本次实际亮出的手牌，空手也要记录。
+        if (state.Trigger.Timing == RuleTiming.SupplyDraw && state.Window.CardId is { } cardId)
+            rules.RevealSupplyHand(cardId, hand.Select(unit => unit.Id).ToArray());
+        var handNames = hand.Select(unit => ContentName.Display(unit.Name, unit.NameZh)).ToList();
         static string Names(List<string> names) => names.Count == 0 ? "无" : string.Join("、", names);
         rules.Log("effect.showDeploymentRoster",
-            $"{rules.Room.Seats["p1"].Label}展示部署牌。手牌区「{Names(hand)}」，预备区「{Names(reserve)}」。");
+            $"{rules.Room.Seats["p1"].Label}展示部署牌。手牌区「{Names(handNames)}」，预备区「{Names(reserve)}」。");
         state.Changed = true;
     }
 
@@ -64,7 +67,7 @@ internal sealed partial class EffectExecution
     {
         var groups = RevealableGroups().ToArray();
         var options = groups.Select(group => new ChoiceOptionView(group.Id, group.Label)).ToArray();
-        if (Pick("revealDeploymentGroup", options, "展示哪组的部署牌？", always: true) is not { } selected)
+        if (Pick("revealDeploymentGroup", options, "展示哪组的部署牌？", always: true, hideOptionCount: true) is not { } selected)
             return;
 
         var unitId = groups.Single(group => group.Id == selected).UnitDefId;
@@ -97,7 +100,7 @@ internal sealed partial class EffectExecution
     {
         var candidates = AttackDiceSourceGroups().ToArray();
         var options = candidates.Select(item => new ChoiceOptionView(item.Target.Id, item.Target.Label)).ToArray();
-        if (Pick("replaceAttackDiceFromOpenGroup", options, "选备战区哪张部署牌？", always: true) is not { } selected)
+        if (Pick("replaceAttackDiceFromOpenGroup", options, "选备战区哪张部署牌？", always: true, hideOptionCount: true) is not { } selected)
             return;
 
         var profile = candidates.Single(item => item.Target.Id == selected).Attack;

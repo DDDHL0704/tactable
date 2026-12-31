@@ -291,17 +291,17 @@ internal sealed partial class EffectExecution
         Cell? origin = null;
         if (plan.Origins is { } origins)
         {
-            origin = PickCell("temporaryPoint", origins, "用哪个部署点？");
+            origin = PickCell("temporaryPoint", origins, "用哪个部署点？", hideOptionCount: true);
             if (origin is null)
                 return;
         }
         var cells = BoardActions.FreeDeploymentCells(rules.Room, Board, plan.Figure, 0, origin);
-        if (PickFit("temporaryCell", plan.Figure.W, cells, $"把{plan.Figure.Label}部署在哪格？") is not { } fit)
+        if (PickFit("temporaryCell", plan.Figure.W, cells, $"把{plan.Figure.Label}部署在哪格？", hideOptionCount: true) is not { } fit)
             return;
         string? linkedId = null;
         if (plan.Links.Length > 0)
         {
-            linkedId = Pick("temporaryLink", plan.Links, ArgText("prompt")!);
+            linkedId = Pick("temporaryLink", plan.Links, ArgText("prompt")!, hideOptionCount: true);
             if (linkedId is null)
                 return;
         }
@@ -331,17 +331,18 @@ internal sealed partial class EffectExecution
     {
         var candidates = FreeDeploymentCandidates();
         var options = candidates.Select(group => new ChoiceOptionView(group.Id, GroupDisplay.Group(Board, group))).ToArray();
-        if (Pick("freeDeploymentGroup", options, ArgText("prompt")!, choosingSeat: "p1") is not { } groupId)
+        if (Pick("freeDeploymentGroup", options, ArgText("prompt")!, choosingSeat: "p1", hideOptionCount: true) is not { } groupId)
             return;
 
         var figures = Board.Figures.Where(figure => figure.GroupId == groupId).ToArray();
+        var hidden = !StoryVisibility.CanSeeGroup(Board, groupId, null);
         var origins = BoardActions.FreeDeploymentOrigins(rules);
         Cell? origin = null;
         if (origins is not null)
         {
             var usable = origins.Where(point => BoardActions.FreeDeploymentCells(rules.Room, Board,
                 figures[0], figures.Length - 1, point).Length > 0).ToArray();
-            origin = PickCell("freeDeploymentPoint", usable, "用哪个部署点？", choosingSeat: "p1");
+            origin = PickCell("freeDeploymentPoint", usable, "用哪个部署点？", choosingSeat: "p1", hideOptionCount: hidden);
             if (origin is null)
                 return;
         }
@@ -354,7 +355,7 @@ internal sealed partial class EffectExecution
             var cells = BoardActions.FreeDeploymentCells(rules.Room, planned, figure, figures.Length - index - 1, origin);
             if (PickFit($"freeDeploy:{figure.Id}", figure.W, cells, "部署在哪格？",
                 new(figure.Id, GroupDisplay.InSentence(rules.Room, Board, figure, Seat), index + 1, figures.Length, [.. selected]),
-                choosingSeat: "p1") is not { } fit)
+                choosingSeat: "p1", hideOptionCount: hidden) is not { } fit)
                 return;
             var cell = fit.Cell;
             figures[index] = fit.Orient(figure);
@@ -369,23 +370,25 @@ internal sealed partial class EffectExecution
     }
 
     private MovementFootprint? PickFit(string key, int width, MovementFootprint[] fits, string prompt,
-        PlacementChoiceView? placement = null, string? choosingSeat = null)
+        PlacementChoiceView? placement = null, string? choosingSeat = null, bool hideOptionCount = false)
     {
         // 续跑时已按存档里的待选验证过编号。旧存档允许的原朝向落点不一定仍是两种朝向中最近的。
         if (state.Selections.TryGetValue(key, out var saved) && TryCell(saved, out var cell)
             && fits.FirstOrDefault() is { } shape && shape.W != shape.H)
             return new(cell, width, shape.W == width ? shape.H : shape.W);
         var options = fits.Select(fit => fit.Option(width, $"cell:{fit.Cell.X}:{fit.Cell.Y}")).ToArray();
-        return Pick(key, options, prompt, placement, choosingSeat: choosingSeat, deploymentCell: true) is { } id
+        return Pick(key, options, prompt, placement, choosingSeat: choosingSeat, hideOptionCount: hideOptionCount,
+            deploymentCell: true) is { } id
             ? fits[Array.FindIndex(options, option => option.Id == id)] : null;
     }
 
     private Cell? PickCell(string key, Cell[] candidates, string prompt, PlacementChoiceView? placement = null,
-        string? choosingSeat = null, bool deploymentCell = false)
+        string? choosingSeat = null, bool deploymentCell = false, bool hideOptionCount = false)
     {
         var options = candidates.Select(cell => new ChoiceOptionView(
             $"cell:{cell.X}:{cell.Y}", CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
-        return Pick(key, options, prompt, placement, choosingSeat: choosingSeat, deploymentCell: deploymentCell) is { } id
+        return Pick(key, options, prompt, placement, choosingSeat: choosingSeat, hideOptionCount: hideOptionCount,
+            deploymentCell: deploymentCell) is { } id
             && TryCell(id, out var cell)
             ? cell : null;
     }

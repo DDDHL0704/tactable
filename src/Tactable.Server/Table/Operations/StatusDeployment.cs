@@ -10,10 +10,28 @@ namespace Tactable.Server.Table;
 internal sealed record StatusDeploymentOrder(string GroupId, bool Reinforce, JsonElement Cells, string? RegionId)
 {
     public string CostKind => Reinforce ? "reinforce" : "deploy";
+    public int? PrintedCost(UnitDef unit) => Reinforce ? unit.ReinforceCost : unit.Cost;
+    public int? BaseCost(UnitDef unit, StoryWindowCosts? costs) =>
+        (Reinforce ? costs?.Reinforce : costs?.Deploy) ?? PrintedCost(unit);
+
     public bool ChooseCells { get; init; }
     public bool PreviewWithoutPlacement { get; init; }
 
     internal static StatusDeploymentOrder Automatic(string groupId, bool reinforce) => new(groupId, reinforce, default, null);
+}
+
+internal sealed class DeploymentError(string code, string message, long? shortfall = null) : OperationError(message)
+{
+    internal string Code { get; } = code;
+    internal long? Shortfall { get; } = shortfall;
+}
+
+internal sealed record DeploymentPreview(long? ActualCost = null, long? Shortfall = null, bool CostPending = false,
+    string? ReasonCode = null, string? Reason = null)
+{
+    public bool Available => ReasonCode is null;
+    public static DeploymentPreview Blocked(string reason, string code = "restricted") =>
+        new(ReasonCode: code, Reason: reason);
 }
 
 internal sealed partial class BoardActions
@@ -96,7 +114,7 @@ internal sealed partial class BoardActions
         if (seat != "p1")
             throw new OperationError("仅指挥官方可以部署或增援");
         if (!reinforce && !storyWindow && !surgeFunded && board.Story?.BlockStatusDeployment == true)
-            throw new OperationError("本次状态阶段不能部署");
+            throw new DeploymentError("restricted", "本次状态阶段不能部署");
 
         var group = board.Groups[GroupIndex(order.GroupId)];
         var unit = Find(room.Package.Units, group.UnitDefId, definition => definition.Id, "单位");
@@ -112,7 +130,7 @@ internal sealed partial class BoardActions
 
         FigureView[] placing = reinforce ? [figures.First(figure => figure.IsGroupVacancy)] : figures;
         var costs = surgeFunded ? null : window?.WindowCosts;
-        var baseCost = reinforce ? costs?.Reinforce ?? unit.ReinforceCost!.Value : costs?.Deploy ?? unit.Cost;
+        var baseCost = order.BaseCost(unit, costs)!.Value;
         var targetId = placing[0].Id;
         var optionalDeployment = !reinforce && !surgeFunded && (!storyWindow || window?.OptionalDeployment == true);
         if (!surgeFunded && !finish && rules is not null)
@@ -133,6 +151,7 @@ internal sealed partial class BoardActions
             && unit.Tags?.Any(discount.TagsAny.Contains) == true)
             price = price with { Delta = price.Delta - discount.Amount };
         var cost = price.Total;
+        int? surgesLeft = null;
         var additionalSurges = surgeFunded ? baseCost - surgeAlreadyPaid!.Value : 0;
         if (surgeFunded)
         {
@@ -141,13 +160,17 @@ internal sealed partial class BoardActions
             var available = remainingSurges ?? FinalAttackResolution().Surges.Remaining;
             if (available < additionalSurges)
                 throw new OperationError($"部署还差{additionalSurges - available}电");
+            surgesLeft = available - additionalSurges;
         }
         var index = Index(board.Trackers, ModePreset.Threat, tracker => tracker.Id, "威胁计数器");
         var threat = board.Trackers[index];
+        if (!surgeFunded && rules is { IsPreview: true })
+            rules.PreviewDeploymentCost = cost;
         if (!surgeFunded && cost > threat.Value)
-            throw new OperationError($"还差{cost - threat.Value}威胁，需要{cost}，现有{threat.Value}");
+            throw new DeploymentError("shortfall", $"还差{cost - threat.Value}威胁，需要{cost}，现有{threat.Value}",
+                cost - threat.Value);
         if (!surgeFunded && window?.MaxTotalCost is { } maximum && cost > maximum - window.SpentThreat)
-            throw new OperationError($"超过本次部署剩余费用上限 {maximum - window.SpentThreat}");
+            throw new DeploymentError("limit", $"超过本次部署剩余费用上限 {maximum - window.SpentThreat}");
         var pending = new StatusPlacementOrder(group.Id, placing, reinforce, cost, [], OptionalDeployment: optionalDeployment);
         var script = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId).Script;
         var anywhere = !surgeFunded && requiredRegion is null && board.Story is not null && script?.StatusPlacementAnywhere == true;
@@ -159,10 +182,10 @@ internal sealed partial class BoardActions
                 var excluded = optionalDeployment ? StoryDeploymentCells.NearHeroes(room, board, placing[0]) : null;
                 var available = StoryPlacement.Fits(room, board, new("p1"), null, [], placing[0], deploy: true, excluded: excluded);
                 if (!available.Any(cell => CanFitRemaining(available, cell, placing.Length - 1)))
-                    throw new OperationError("没有足够的合法部署格");
+                    throw new DeploymentError("noSpace", "没有足够的合法部署格");
             }
             else if (RankedStatusCells(pending, requiredRegion, automatic: true)([]).Length == 0)
-                throw new OperationError("部署区放不下全部棋子");
+                throw new DeploymentError("noSpace", "部署区放不下全部棋子");
             return "";
         }
 
@@ -194,7 +217,7 @@ internal sealed partial class BoardActions
         {
             var choices = cells(selected);
             if (choices.Length == 0)
-                throw new OperationError(window?.StrictRegion == true
+                throw new DeploymentError("noSpace", window?.StrictRegion == true
                     ? "指定部署区放不下全部棋子" : "部署区附近放不下全部棋子，请指定落点");
             var figure = placing[selected.Count];
             var fit = chooseOrientation ? chooseFit!(figure, choices) : choices[0];
@@ -207,7 +230,7 @@ internal sealed partial class BoardActions
             return "";
         PlaceSelected(placing, selected);
         var log = PayForStatusPlacement(group, placing.Length, reinforce, cost, index, baseCost, price.Delta,
-            payThreat: !surgeFunded, costCards: price.Cards, optionalDeployment: optionalDeployment);
+            surgesLeft: surgesLeft, costCards: price.Cards, optionalDeployment: optionalDeployment);
         foreach (var member in placing)
             rules?.Note(new(reinforce ? "reinforce" : "deploy", member.Id));
         if (surgeFunded)
@@ -219,8 +242,9 @@ internal sealed partial class BoardActions
     }
 
     private string PayForStatusPlacement(GroupView group, int count, bool reinforce, long cost, int index,
-        long baseCost, long delta, bool payThreat = true, string[]? costCards = null, bool optionalDeployment = false)
+        long baseCost, long delta, int? surgesLeft = null, string[]? costCards = null, bool optionalDeployment = false)
     {
+        var payThreat = surgesLeft is null;
         var threat = board.Trackers[index];
         var window = board.Story?.DeploymentWindow;
         var exhaust = window?.ExhaustGroups == true;
@@ -249,9 +273,9 @@ internal sealed partial class BoardActions
         var text = payThreat
             ? $"{(reinforce ? "增援" : "部署")} {group.Label} ×{count}，基础费用 {baseCost}{adjustment}。"
                 + $"花费 {cost} 点威胁，{threat.Value} → {board.Trackers[index].Value}。"
-            : $"{(reinforce ? "增援" : "部署")} {group.Label} ×{count}，花 {cost} 点电。";
+            : $"{(reinforce ? "增援" : "部署")} {group.Label} ×{count}，花 {cost} 点电，剩余 {surgesLeft} 点电。";
         rules?.ReportPlacement(text, BattleReport.Deployment(group.Label, reinforce, count, baseCost, cost,
-            payThreat ? threat.Value : null, board.Trackers[index].Value));
+            payThreat ? threat.Value : null, surgesLeft ?? board.Trackers[index].Value));
         return text;
     }
 
@@ -333,25 +357,46 @@ internal sealed partial class BoardActions
 
 internal static class StatusDeployment
 {
-    public static StatusDeploymentView View(RoomState room, Func<StatusDeploymentOrder, bool>? canComplete = null)
+    public static StatusDeploymentView View(RoomState room, Func<StatusDeploymentOrder, DeploymentPreview>? preview = null)
     {
         if (room.PendingBatch is not null)
             return new([], []);
+        var board = room.Board;
+        var storyWindow = board.Story?.DeploymentWindowOpen == true;
+        var window = storyWindow ? board.Story!.DeploymentWindow : null;
+        var checkDistance = window?.OptionalDeployment == true && room.Package.Scenarios
+            .Single(item => item.Id == room.ScenarioId).Script?.OptionalDeploymentMinHeroDistance is not null;
         var units = room.Package.Units.ToDictionary(unit => unit.Id);
-        var figures = room.Board.Figures.ToLookup(figure => figure.GroupId);
-        var deployable = new List<string>();
-        var reinforceable = new List<string>();
-        foreach (var group in room.Board.Groups.Where(group => group.Owner == "p1"))
+        var figures = board.Figures.ToLookup(figure => figure.GroupId);
+        var candidates = new List<DeploymentOptionView>();
+        var unavailable = new List<DeploymentOptionView>();
+        foreach (var group in board.Groups.Where(group => group.Owner == "p1" && !group.SeatCompanion))
         {
-            var (canDeploy, canReinforce) = Options(room.Board, room.Package, group, units[group.UnitDefId],
-                figures[group.Id].ToArray());
-            // 剧本窗口可手选落点，常规状态阶段的候选对应默认落点的请求。
-            if (canDeploy && (canComplete is null || canComplete(StatusDeploymentOrder.Automatic(group.Id, reinforce: false))))
-                deployable.Add(group.Id);
-            if (canReinforce && (canComplete is null || canComplete(StatusDeploymentOrder.Automatic(group.Id, reinforce: true))))
-                reinforceable.Add(group.Id);
+            var unit = units[group.UnitDefId];
+            var members = figures[group.Id].ToArray();
+            if (unit.Side == "p2" || members.Length == 0)
+                continue;
+            var onMap = members.Count(IsOnMap);
+            var order = StatusDeploymentOrder.Automatic(group.Id, reinforce: onMap > 0) with
+            {
+                // 剧本限区可手选落点，有限距的部署和普通状态阶段沿用完整试放。
+                PreviewWithoutPlacement = storyWindow && (!checkDistance || onMap > 0)
+            };
+            var result = Restriction(board, room.Package, group, unit, members, onMap)
+                ?? preview?.Invoke(order) ?? new DeploymentPreview();
+            var option = new DeploymentOptionView(group.Id, unit.Id, order.CostKind, ModePreset.Threat,
+                onMap, members.Length, order.PrintedCost(unit), order.BaseCost(unit, window?.WindowCosts))
+            {
+                ActualCost = result.ActualCost, Shortfall = result.Shortfall, CostPending = result.CostPending,
+                ReasonCode = result.ReasonCode, Reason = result.Reason, RegionId = window?.RegionId
+            };
+            (result.Available ? candidates : unavailable).Add(option);
         }
-        return new(deployable.ToArray(), reinforceable.ToArray());
+        return new(candidates.Where(item => item.Kind == "deploy").Select(item => item.GroupId).ToArray(),
+            candidates.Where(item => item.Kind == "reinforce").Select(item => item.GroupId).ToArray())
+        {
+            Candidates = candidates.ToArray(), Unavailable = unavailable.ToArray()
+        };
     }
 
     public static bool Placed(BoardState before, BoardState after, StatusDeploymentOrder order)
@@ -365,31 +410,52 @@ internal static class StatusDeployment
     public static (bool Deploy, bool Reinforce) Options(BoardState board, PackageDef package, GroupView group, UnitDef unit,
         FigureView[] figures)
     {
-        if (group.Owner != "p1" || group.SeatCompanion || group.SetAside || unit.Side == "p2" || figures.Length == 0
-            || board.Story is { } story && story.UnrevealedReserveGroups.ContainsKey(group.Id)
-                && story.OpenDeploymentGroups?.Contains(group.Id) != true
-                && !story.AdditionalOpenDeploymentGroups.Contains(group.Id)
-            || unit.Unique && board.DefeatedUniqueUnits.Contains(unit.Name))
-            return (false, false);
-
         var onMap = figures.Count(IsOnMap);
-        var missing = figures.Count(figure => figure.IsGroupVacancy);
+        if (Restriction(board, package, group, unit, figures, onMap) is not null)
+            return (false, false);
+        return (onMap == 0, onMap > 0);
+    }
+
+    private static DeploymentPreview? Restriction(BoardState board, PackageDef package, GroupView group, UnitDef unit,
+        FigureView[] figures, int onMap)
+    {
+        if (group.Owner != "p1" || group.SeatCompanion || unit.Side == "p2" || figures.Length == 0)
+            return DeploymentPreview.Blocked("这组不能参加部署或增援");
+        if (group.SetAside || board.Story is { } story && story.UnrevealedReserveGroups.ContainsKey(group.Id)
+            && story.OpenDeploymentGroups?.Contains(group.Id) != true && !story.AdditionalOpenDeploymentGroups.Contains(group.Id))
+            return DeploymentPreview.Blocked("本关尚未开放这组");
+        if (unit.Unique && board.DefeatedUniqueUnits.Contains(unit.Name))
+            return DeploymentPreview.Blocked("该唯一单位已被击败");
+        if (onMap == figures.Length)
+            return DeploymentPreview.Blocked($"已满编（{onMap}/{figures.Length}）", "full");
+
         var window = board.Story?.DeploymentWindow;
         if (board.Story?.DeploymentWindowOpen == true)
         {
-            if (window?.Allows(unit.Id) == false || onMap > 0 && window?.AllowReinforcement != true)
-                return (false, false);
+            if (window?.Allows(unit.Id) == false)
+                return DeploymentPreview.Blocked("本次窗口不允许这组上场");
+            if (onMap > 0 && window?.AllowReinforcement != true)
+                return DeploymentPreview.Blocked("本次窗口不能增援");
         }
+        var missing = figures.Count(figure => figure.IsGroupVacancy);
         if (onMap > 0)
-            return (false, unit.ReinforceCost is not null && missing > 0
-                && AllowsReturn(board, group.Id, reinforce: true));
+        {
+            if (unit.ReinforceCost is null)
+                return DeploymentPreview.Blocked("这组没有增援费用，不能增援");
+            if (missing == 0)
+                return DeploymentPreview.Blocked("这组没有可补回的成员");
+            return AllowsReturn(board, group.Id, reinforce: true) ? null : DeploymentPreview.Blocked("这组当前不能增援");
+        }
 
-        var anotherUniqueInPlay = unit.Unique && board.Groups.Any(other => other.Id != group.Id && other.Owner == "p1"
+        if (unit.Unique && board.Groups.Any(other => other.Id != group.Id && other.Owner == "p1"
             && package.Units.Any(definition => definition.Id == other.UnitDefId && definition.Unique && definition.Name == unit.Name)
-            && board.Figures.Any(figure => figure.GroupId == other.Id && IsOnMap(figure)));
-        var allowsRedeploy = !unit.Unique && AllowsReturn(board, group.Id, reinforce: false);
-        return (!anotherUniqueInPlay && !figures.Any(figure => board.Story?.EvacuatedFigures.Contains(figure.Id) == true)
-            && (missing == 0 || missing == figures.Length && allowsRedeploy), false);
+            && board.Figures.Any(figure => figure.GroupId == other.Id && IsOnMap(figure))))
+            return DeploymentPreview.Blocked("该唯一单位已在场");
+        if (figures.Any(figure => board.Story?.EvacuatedFigures.Contains(figure.Id) == true))
+            return DeploymentPreview.Blocked("这组已有成员撤离");
+        if (missing != 0 && (missing != figures.Length || unit.Unique || !AllowsReturn(board, group.Id, reinforce: false)))
+            return DeploymentPreview.Blocked("这组当前不能重新部署");
+        return null;
     }
 
     internal static bool AllowsReturn(BoardState board, string groupId, bool reinforce) =>
