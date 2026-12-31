@@ -187,6 +187,14 @@ internal sealed partial class RoomService
                             ? GroupDisplay.InSentence(start, previous, figure) : GroupDisplay.Group(previous, group);
                         text = $"改由{name}行动";
                     }
+                    // 只有交棒或阶段切换时合为一行，真正的触发效果保留自己的受众和顺序。
+                    else if (type == "activation.end" && input.OptionalBool("endRemaining") == true
+                        && storyActions is [{ Type: "activation.turn" or "round.status" } transition])
+                    {
+                        text += $"，{transition.Text}";
+                        kind = transition.Kind;
+                        storyActions = [];
+                    }
                     movement = rules.OperationMovement;
                     order = rules.OperationOrder;
                     changes = rules.TakeChanges();

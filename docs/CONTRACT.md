@@ -38,8 +38,9 @@
 - 地图可加 `interiorCells: [[x,y], ...]` 标出室内格。坐标必须是图内有效格。战役中巨型棋子的完整底座不得进入这些格，遭遇战不受此限制。没标的格按室外处理。
 - 地图可加 `lookoutCells: [[x,y], ...]` 标出瞭望格。视线或数格的任一端在瞭望格上时，忽略墙和沿途棋子。门、阻挡边和阻挡地形照常。只影响视线和距离，隔着墙的格仍不相邻，也走不过去。普通近战、默认互动、爆炸、标记控制，以及内容里写 1 格的距离，都按“同格或相邻”判，不能隔墙。延伸近战、远程和写 2 格以上的按数格。
 - 地图可加 `terrainOverrides: [{cells, terrain, seat?, unitDefIds?, trackerId?, minValue?, movementOnly?}]`。每格写 `[x,y]`，须在地图内且原地形可用。覆盖值可用 `.`、`~`、`x`、`#`。同格有多个匹配项时取最后一项。开启 `movementOnly` 时只影响移动。后续阶段地图同样支持。
-- 边可加 `passThrough: [{seat?, unitDefIds?, trackerId?, minValue?, adjacent?, adjacentGroup?, tokenDefIds?, movementOnly?}]`。任一条匹配时可穿过该边，门的开关状态仍按原字段记录。`trackerId` 指双方各一份的计数器时，看发起棋子那一方的数值。`adjacent: true` 要求发起棋子占据该边任一侧的格子。移动按每一步出发前的占格检查，数格和视线按发起棋子当前占格检查。
+- 边可加 `passThrough: [{seat?, unitDefIds?, trackerId?, minValue?, adjacent?, adjacentGroup?, openForAll?, tokenDefIds?, movementOnly?}]`。任一条匹配时可穿过该边，门的开关状态仍按原字段记录。`trackerId` 指双方各一份的计数器时，看发起棋子那一方的数值。`adjacent: true` 要求发起棋子占据该边任一侧的格子。移动按每一步出发前的占格检查，数格和视线按发起棋子当前占格检查。
 - 多段门可在各段的 `passThrough` 中填写相同的 `adjacentGroup`（本图内非空分组名），仅限 `kind: "door"` 且 `adjacent: true`。发起棋子贴着组内任一段，即满足相邻要求。阵营、标记物等其他限制仍按所穿过的门段判定。省略时只看本段。
+- 门的相邻规则可加 `openForAll: true`。指定一方只要有一枚在场棋子贴着该门，所有人移动、数格、判断视线和落点时都视作门已打开。省略时仍检查发起棋子。
 - `tokenDefIds` 是非空的标记物定义 ID 数组。边两侧的格子须各有一枚同定义的公开正面标记，且该定义在数组中。两方都能看见、正面朝上的标记才生效。标记的移动、翻面和移除会即时更新条件，同时控制移动、推动、数格、相邻和视线。
 - `movementOnly: true` 只放行移动和推动，数格、相邻和视线仍被这条边挡住。
 - 两种例外里的 `seat` 和 `unitDefIds` 限定发起棋子的座位和单位定义 ID，可同时使用。用 `trackerId` 时要一起给整数 `minValue`，规则仅在该公开计数器达到阈值时启用。从坐标发起的测量只使用无棋子限制的规则。
@@ -103,6 +104,7 @@
 | `QueryReach(figureId, mp)` | `{cells: [{x, y, cost, canEnd, difficultExtra, enemyExtra, previous?: {x, y}}]}` | 移动辅助，不改状态 |
 | `QueryMeasure(from, to)` | `Measure` | 测量。`from` / `to` 是 `{figureId}` 或 `{x, y}` |
 | `QueryInteractionPreview(request)` | `InteractionPreview` | 本席互动前只读查询，无推送 |
+| `QueryLanding({figureId, x, y})` | `{viewOrder, attackTargetIds: string[], effects: {id, label, targetIds: string[]}[]}` | 悬停落点时查询普攻和攻击能力，不推送 |
 | `QueryAttackPreview(request)` | `AttackPreview` | 仅向攻击方返回攻击预览，无推送 |
 | `QueryCommandPlays(plays)` | `{viewOrder, canSubmit, reason, cards}` | 遭遇战主动出牌预览，只返回给调用的本席，不改状态、不推送 |
 | `Activity(kind)` | 无 | 可选。仅接受当前行动席在公开行动阶段且没有待选、撤销请求或剧情部署时发送的 `move`、`attack`、`none`，其余静默丢弃。 |
@@ -145,6 +147,8 @@ type InteractionPreview = {
 ```
 
 顺序和名称同 `interact.choose`，单项也返回。暗面标记默认只提示互动。剧本标明公开时显示互动名和检定，仍然不发结果。按正面确定检定时列出所有不同的属性和难度组合，按属性、难度排序，不指出实际分支。当同一互动有多种可能检定时返回 `undecided: true`，各项只作说明，不让玩家选择。普通多选不发。`result` 只说明已公开的用途。免检时省略 `check`。成功数按骰面合并，扣除检定难度后再加上次保留值和额外修正。`pass`、`p` 是 0 到 1 的概率，`successMean` 是累计成功数的期望，`keeps` 表示未通过时是否保留成功。可选付费和重掷只在 `notes` 提示，无法确定分布时 `odds=null`。
+
+`QueryLanding` 的坐标是当前朝向的底座左上格。普通移动由页面从可达格中选，查询只检查能否停留，不扣移动点，不检查剩余行动数。只按操作席可见的棋子和标记计算，已不能攻击、不能停留或无权操作时两列都为空。`attackTargetIds` 对应站在该处的普通攻击。`effects` 沿用 `effect.activate` 按钮的编号和名称，合并各合法落点能接着攻击的目标。不列没有目标或要先掷骰、由他人决定的能力。正在选择攻击前的放置或移动格时，只在 `attackTargetIds` 返回接下来那次攻击的目标。页面以 `viewOrder` 和当前悬停位置丢弃过期结果。
 
 `QueryAttackPreview` 在桌面副本上按声明攻击的规则校验，不扣行动、不改变选择、也不写入房间。仅已入座的攻击方可查。请求对应的视图或选项已改变时丢弃旧结果。不能声明时只读 `canSubmit=false` 和 `reason`。目标有多个合法占格时传所选格。需要选骰时返回 `needsDiceChoice` 和 `odds=null`，选齐后把整组 `attackDice` 带上重查。
 
@@ -212,6 +216,7 @@ type AttackPreview = {
 | `WatchingChanged` | `{kind, batchId?, index?, total?}`，仅同房对席接收。`{kind: null}` 表示清空 |
 | `Pinged` | `{seat, x, y}` |
 | `RoomArchived` | `{roomId}`，归档成功后通知该房间的所有在线连接。排在该连接此前已入队的推送之后 |
+| `SeatTransferred` | `{campaignId, roomId}`，只通知这场战役中原席主的旧连接。收到后关闭该连接，停止重连和补发，处理见第 12 节 |
 
 ### 对方的播放进度
 
@@ -1057,7 +1062,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `activation.start` | `groupId, figureId?` | 轮到的一方开始激活本方可激活的组，同时只能激活一个组。可指定本次可行动的棋子。省略时取第一个可行动棋子。有共享同伴可行动时，省略后等待用 `activation.figure` 选择首枚棋子。每枚初始剩 2 个行动。英雄开始激活时复位自己 `p2-hero-<heroId>` 区里的职业、装备和奖励牌。补给牌按牌面使用 |
 | `activation.figure` | `figureId` | 选择本次尚未激活的棋子，含本次登记的共享同伴。标有 `reselect` 时直接换人。否则当前棋子仍在激活时，先结束它的激活并放弃余点。结束钩子处理完才开始下一枚，下一枚有 2 个行动 |
 | `activation.setActions` | `actionsLeft, reason?` | 手动修正剩余行动，范围 0～2。可填修正理由，双方日志可见。普通操作由服务器扣减 |
-| `activation.end` | 无 | 结束当前棋子的激活并放弃余点。等待选择下一枚棋子时请用 `activation.figure`。组内可激活棋子都结束后用掉一个激活标记，再按下文规则交棒。若结束响应打开部署窗口，关闭后才交棒或进入状态阶段 |
+| `activation.end` | `endRemaining?: boolean` | 默认结束当前棋子的激活并放弃余点。等待选择下一枚棋子时请用 `activation.figure`。传 `endRemaining: true` 可在当前棋子行动中或等选组内棋子时结束本组。余下棋子按组内顺序逐枚激活，不执行行动。每枚的开始、结束响应照常提问，答完继续。合记一步、一条留守记录、一个撤销点，触发的效果另记。组内可激活棋子都结束后用掉一个激活标记，再按下文规则交棒。若响应打开部署窗口，留守暂停。部署或跳过并关窗后，才继续处理下一枚、交棒或进入状态阶段 |
 | `activation.pass` | 无 | 遭遇战常规让过，或剧本允许的让过。交给对方，不消耗激活标记 |
 | `activation.passTurn`、`activationTurn.set` | `seat, reason` | 两次组激活之间，手动交给仍有可激活组的一方。须填写理由，记日志，可撤销 |
 | `action.move` | 无 | 当前棋子花 1 个行动，获得当前速度对应的移动点 |
@@ -1116,7 +1121,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `undo.answer` | `undoRequestId, accept: boolean` | 只有另一席可答。一次同意撤销目标和之后的所有步骤，返回 `undoStatus: "undone"`。拒绝返回 `"declined"` |
 | `undo.cancel` | `undoRequestId` | 只有发起席可收回，返回 `undoStatus: "cancelled"` |
 
-同一房间同时只有一条撤销请求。答复和收回传 `undoRequest.requestId` 作为 `undoRequestId`，操作自己的 `requestId` 仍另取。断线保留座位和请求，重连后可答。新桌面操作成功或换席后原请求失效。请求、拒绝、收回都只更新视图，不增加 `seq`、战报或快照，请按 `viewOrder` 接收。真正撤销才写战报。对席从答复结果知道处理情况，发起席单独收到 `undoResult`，下一次桌面操作清除。请求的 `seq` 是目标步号，`steps` 按有效快照计数，跳过已撤步骤和撤销记录。摘要写明回到第几步之前。多步只报步数，单步有公开说明时再附说明。旁观者不收到请求和结果。
+同一房间同时只有一条撤销请求。答复和收回传 `undoRequest.requestId` 作为 `undoRequestId`，操作自己的 `requestId` 仍另取。断线保留座位和请求，重连后可答。新桌面操作成功或换席后原请求失效。同席用恢复码换设备是例外，撤销请求保留，沿用原 `undoRequest.requestId`。请求、拒绝、收回都只更新视图，不增加 `seq`、战报或快照，请按 `viewOrder` 接收。真正撤销才写战报。对席从答复结果知道处理情况，发起席单独收到 `undoResult`，下一次桌面操作清除。请求的 `seq` 是目标步号，`steps` 按有效快照计数，跳过已撤步骤和撤销记录。摘要写明回到第几步之前。多步只报步数，单步有公开说明时再附说明。旁观者不收到请求和结果。
 
 巨型棋子部署时，普通棋子占格若能全部推离，仍可作为部署落点。遇到其他巨型棋子、禁止推动的棋子或没有合法推离空位时排除该落点。自动部署按完整底座到部署点的最小格距取最近合法位置，固定坐标仍限于剧本给出的范围。推离沿用 `figure.massivePush` 待选，部署、扣费与推离同批撤销。
 
@@ -1425,6 +1430,8 @@ type ActionContext = {
   strainMoveUses: number;
   strainMoveRemaining: number;
   available: ActionOption[];
+  objectiveInteractions?: ObjectiveInteraction[];
+  targetDistances?: Record<string, number>; // 当前棋子到公开标记的格距，键为标记实例编号
   waitingFor: Seat | null;
   deploymentWindowSeat?: Seat | null;
   choice?: ChoiceView | null;
@@ -1436,7 +1443,21 @@ type Movement = MovementCost & {
   figureId: string; mode: "move" | "push" | "place";
   path: { x: number | null; y: number | null; w: number; h: number }[];
 };
+type ObjectiveInteraction = {
+  objective: true; wins?: true; enabled: boolean;
+  objectiveId: string; seat: Seat; figureId: string; label: string;
+  target: { kind: "token" | "figure" | "region" | "door"; id: string };
+  distance: number | null;
+  shortfalls: {
+    kind: "distance" | "unreachable" | "count" | "nearby" | "adjacentEnemy" | "adjacent"
+        | "action" | "movement" | "activate" | "activationSpent" | "waiting" | "blocked";
+    current: number | null; limit: number | null; missing: number | null;
+    regionId: string | null; regionLabel: string | null; seat: Seat | null;
+  }[];
+};
 type ActionOption = {
+  objective?: true; wins?: true;
+  objectiveTargetIds?: string[]; winningTargetIds?: string[];
   reasonKind?: "range" | "blocked"; // 互动灰显时，range 表示附近没有合适目标，blocked 表示费用、条件或行动受限。最近目标只算本席可见的对象。双面公开的物件翻面后仍写物件名。看不到正面时只写公开种类，没填种类时写“暗面标记”。不要按 reason 原文判断。
   id: string; type: string; label: string; enabled: boolean; reason?: string | null; reselect?: true;
   targetIds?: string[] | null; targetLabels?: Record<string, string>; cellOptions?: [number, number][] | null;
@@ -1565,7 +1586,13 @@ type Roll = {
 
 剧情效果通过 `choose` 的固定选项指定范围中心时，若该中心是选择席可见的在地标记，选项带它的 `cell` 和 `tokenId`。范围内有多少受影响的棋子不影响定位。
 
-无待选时 `choice` 为 null。暂停时 `available` 为空，`activeSeat` 指向选择方。所有连接都收到 `choice.optionCount`。选手牌，或普通效果选标记、可受伤物件、按标记距离筛选的目标、可能含未公开组的名单时，另一方和旁观者收到 0，表示数量保密。选择方另收到待选的 `id`、类别 `kind`、中文 `prompt` 和 `options[]`，每项有 `id` 和中文 `label`。另一方及旁观者使用 `waitingFor` 显示正在等该座位选择。仅支付疲劳的效果确认可在支付选项的 `label` 中显示付款棋子、疲劳变化和耐力上限。目标改向的选项用一基行列显示位置，地图准星取选项的 `cell` 零基坐标。
+无待选时 `choice` 为 null。暂停时 `available` 为空，`activeSeat` 指向选择方。选择方收到实际的 `choice.optionCount`。另一方和旁观者看得到公开选择的数量。以下待选的数量保密，等待方收到 `optionCount: 0`，仍按 `waitingFor` 等待答复。
+
+- 未公开组的名单、减费、部署点、逐枚落点和朝向。普通部署、免费部署、用电部署和剧情部署都按这条处理。组公开后，普通补员选位照常给数量。
+- 手牌、从私有牌堆筛牌、按暗牌决定的支付选项、含私有来源的效果排序，以及等待方看不到的效果、剧情或检定。
+- 暗放标记、涉及私有标记的互动，以及普通效果选标记、可受伤物件或按标记距离筛选的目标。
+
+选择方另收到待选的 `id`、类别 `kind`、中文 `prompt` 和 `options[]`，每项有 `id` 和中文 `label`。另一方及旁观者使用 `waitingFor` 显示正在等该座位选择。仅支付疲劳的效果确认可在支付选项的 `label` 中显示付款棋子、疲劳变化和耐力上限。目标改向的选项用一基行列显示位置，地图准星取选项的 `cell` 零基坐标。
 
 `choice.source` 写明这次待选从哪来，例如 `{"kind": "card", "id": "card-field-kit", "label": "野战工具包"}`。`kind` 是 `card`（卡）、`unit`（单位）、`condition`（状态）或 `mission`（任务），`id` 是对应的内容编号，任务用剧本编号，`label` 可以直接显示。同一种单位有几枚时，`label` 带编号。各选项来自不同的牌或单位时，写在每项的 `options[].source`，例如先结算哪个效果、打哪张手牌、花电买哪项效果和插入行动里的能力。“跳过”一类选项，还有单位和武器自带的电没有来源。规则本身的询问（选武器、选攻击格、重掷次数等）和升级前存下的待选也没有来源，两个字段都可能省略。
 
@@ -1845,7 +1872,7 @@ type Roll = {
 - `zone.self` 和 `zone.opponent` 是内建编号，指当前结算方和对方的部署区。开局换过部署区时按换后的归属。
 - 任务效果引用的区域不存在时，导入会报错。可引用的有场景 `regions`、地图板块编号和这两个内建编号。
 - 只要有棋子在区域内就得分，用 `hasTargets` 配 `region` 目标；要独占才得分，用 `regionControlled`。
-- 一个编号点位可配成一格或几格的区域。掷骰后按数值分支，把标记放进对应区域；区域有多个格子时由当前结算方选。`roll` 默认只有掷骰方看得到，任务掷骰要填 `visibility: "all"`。
+- 一个编号点位可配成一格或几格的区域。掷骰后按数值分支，把标记放进对应区域；区域有多个格子时由当前结算方选。效果的 `roll` 默认跟随效果的可见范围，显式指定的 `visibility` 只能进一步缩小范围。
 
 例如进入大厅得 6 分，再由先手掷骰决定补给箱的位置：
 
@@ -2201,6 +2228,10 @@ type StoryRoute = {
 - `movementPointCost` 可设为非负整数。省略时花一次互动行动，填 0 时免费。配置该字段的场景在选中互动方式时扣费，只列出当前激活棋子付得起的选项。移动点互动不耗行动，也不触发行动后时点。行动用完后，只要当前棋子还有付得起的互动，`action.available` 仍启用互动并列出对应目标。行动和移动点用尽时，若仍有免费互动，可先互动再结束激活。
 - `firstFreePerActivation: true` 写在互动规则上。当前棋子每次激活首次使用该规则不花行动，同次激活再用花一个行动。开始互动即记次，检定失败也算。整条规则的目标和属性共用这一次免费机会，服务端只列当次适用的费用。激活外不享受这次减免。不能同时指定 `movementPointCost` 或在规则、检定上设 `oncePerActivation: true`。
 - 互动名后面由服务端补上费用。`movementPointCost` 大于 0 补“（N 移动点）”，等于 0 补“（不花行动）”，`label` 里已经写了“移动点”的不重复补。例如 `{"id":"leave","label":"撤离","movementPointCost":1}` 显示为“撤离（1 移动点）”。
+- 剧本里的 `action.available` 仍只有一个普通 `interact` 入口。有可做的目标互动才带 `objective: true` 和 `objectiveTargetIds`，其中一步即胜的再带 `wins: true` 和 `winningTargetIds`。不要给同一按钮下的其他物件加标。检定、待选、轮末结算和暗面结果不预报胜利。互动前只要还可能询问响应，双方均不带 `wins`，也不在缺口里透露响应或牌名。响应不再可用后，按当前局面重新判断。字段缺省表示没有相应提示。
+- 常驻目标用 `action.objectiveInteractions`。用 `objectiveId` 对应当前目标，按 `figureId` 和 `target.kind/id` 区分棋子和物件。显示 `label`，按 `wins` 突出一步即胜。双方公开的机会可在对方页面提示，行内 `enabled` 指该棋子此时能做。实际提交仍要求本席的 `available` 可用且目标在其名单里。用原 `interact` 提交该目标，不自动代选。同一物件有多项可选时沿用选择流程。
+- 不可用时逐项读 `shortfalls`。距离、行动、移动点分别是 `distance/action/movement`，`current/limit/missing` 分别给现值、要求和缺口。人数 `count` 给区域编号、名字、阵营、现值、上限和超出数。一枚棋子只算一次。`nearby/adjacentEnemy` 给阻拦人数和范围，`adjacent` 要求相邻。`activate` 需先激活，`activationSpent` 表示本轮激活已用尽，`waiting` 表示当前流程未结束，`unreachable` 表示无法量到，其他情况为 `blocked`。有指定行动者时，结束激活仍可显示其缺口。
+- 详情用 `action.targetDistances[token.id]`，目标条目用该行的 `distance`。按可见占格的最近距离量，多格物件包括共同受击的各部分，以及由完整矩形外围界定的机身。相邻为 1，同格为 0。格距不代表移动费用，缺值时不自行按图标补算。
 - `interact` 的 `targetLabels` 按目标编号给出互动名，标记、门、区域和棋子都有。只有一种互动可选时提交就直接结算，前端要在点之前显示它。有多种互动时会弹待选，不给名字。看不到正面的标记也不给，免得从名字看出是什么。
 - 战役里有定义的标记，只有剧本写了互动规则、效果写了检定、事件或结局在等 `interacted`，或任务效果使用 `interact.before`、`interact.after` 且没有点名别的目标时，才列入 `interact` 的 `targetIds`。只等某一方的事件只对那一方算数。提交其他标记会被拒，不扣行动。看不到正面的标记按整个任务判断，不会从名单看出哪一枚是空的。没有 `defId` 的手放标记不过滤。
 - 区域互动用 `target: {kind: "region", ref: 区域编号}`，区域须在至少一个地图阶段存在。棋子在当前阶段已公开的区域格内，或距其中任一格 1 格时可以互动。物件互动距离加成不适用。检定进度按区域编号和互动规则保留，换人或换图后可在同编号区域接着检定。检定未通过不触发 `interact.after`。成功后 `interact.targetKind` 为 `region`，`interact.target` 为区域编号，`interact.origin` 为当前区域各格。
@@ -2219,6 +2250,9 @@ type StoryRoute = {
 - `check.requiredSuccessesDelta` 可用整数或 `{trackerId, multiplier}`，按提交时计数器值调整基础门槛。基础门槛为 0 时最低为 0，其余最低为 1。累计成功数按原规则保留。
 - 标记物检定可填 `check.targetAdjacentModifiers`，例如 `[{"figure":{"hero":true},"delta":1},{"figure":{"groupRef":"guard"},"delta":-2}]`。以标记物为中心检查相邻，排除发起棋子。单项加 `includeSameSpace: true` 时也计入底座覆盖标记物所在格的棋子。每项只要有一枚符合条件的在场棋子就生效一次。先合并各项，正数加入本次成功修正，负数计入本次扣分，不扣以前保留的进度。
 - 剧本场景的暗面标记可填 `tokens[].publicKind?: string`。只填双方已知的种类，同类统一，不含正面、颜色或编号。可见实例带同名字段，看不到正面的席位以它作 `label`，未填仍为“暗面标记”。正面权限不变。
+- 初始目标和 `objective.set` 的 `objective` 可填 `interactionIds`（脚本互动编号数组）、`doorIds`（普通门）、`tokenRefs`（无专用规则的普通标记）。只写本阶段已公开的动作。缺少 `interactionIds` 时，可由未换过目标的同名互动，或由已触发的公开换目标事件和同名自动胜利结果共同指向的唯一互动推导。指挥官私有目标不标。目标改写、移除后不沿用旧关联。
+- 明确的一步互动、最后一次公开翻面或移除，由服务端对照结局条件判断。经事件获胜时可补 `finishes: [{ interactionId, when? }]`。导入时须能从无检定的关联互动追到自动公开事件，再追到本方自动结局。支持互动直接触发，或区域互动经场景效果发出对应信号。结局须由该事件、行动者撤离或固定增量达到公开计数器阈值来证明。计数须写 `when`，限制为同一计数器在互动前等于目标值减增量。
+- 提示时再核对现场的触发条件、可触发次数、撤离人和位置、计数及实际结局顺序。不执行剧情。无法证明的关联只写 `interactionIds`。仅凭固定伤害 `damage` 无法证明受伤对象，导入拒绝此类声明。旧房间里的无效声明只保留目标提示。关联字段不发到目标正文，也不改变互动和结局规则。
 - 只有简报已经写明的互动才可在 `script.interactions[]` 填 `publicWhileHidden: true`。必须用 `target.kind="token"` 和 `ref` 指定，另填公开的 `label`，不能把正面、结果或只对特定正面成立的条件写进去。多项中有一项未公开时，预览仍只写互动。
 - 标记物的检定可用 `byTokenDef: { [defId]: {attribute, requiredSuccesses} }` 代替 `attributes, requiredSuccesses`。须列出该标记可能使用的定义。服务器用实际定义选骰池。暗面未揭示时，棋子须具备各候选属性，待选只显示暗面标记。
 - 标记物检定可写 `reveal: "before"`，发起座位开始检定时可见正面。`reveal: "beforePublic"` 在掷骰前翻到正面并产生 `flipped` 信号，检定失败也保持正面。标记物原有可见范围仍生效。`reveal: "passed"` 会在通过时公开翻面并产生 `flipped` 信号，标记物原有可见范围仍生效。通过后仍产生常规互动信号。
@@ -2301,7 +2335,7 @@ type StoryResultDef = {
 
 可提前公开的事件用 `earlyReveal` 写给双方看的触发条件和规则。任务简报和结果由各自的字段定义。选定后，`story.revealedEvents` 返回 `{id, seq, title, text}`，其中 `text` 来自 `earlyReveal`。正常触发的记录仍由 `story.events` 提供，按原有可见范围投影。提前公开随原批次保存与撤销。
 
-必须当场选择的剧情在自动事件上写 `choice`。事件执行自身动作后，服务器按 `options` 的顺序列出当前时点满足条件的手动事件。至少有一项时暂停本批次。`action.choice` 使用 `kind: "story.event"`，指定座位看到事件名和选项，其他连接看到 `action.waitingFor`。用 `choice.resolve` 提交其中一项，只有选中的事件执行，随后在同一时点续跑。换轮、激活等操作要等待选完成。待选和原批次一起恢复与撤销。
+必须当场选择的剧情在自动事件上写 `choice`。事件执行自身动作后，服务器按 `options` 的顺序列出当前时点满足条件的手动事件。至少有一项时暂停本批次。`action.choice` 使用 `kind: "story.event"`，指定座位看到事件名和选项，其他连接看到 `action.waitingFor`。用 `choice.resolve` 提交其中一项，只有选中的事件执行，随后在同一时点续跑。换轮、激活等操作要等待选完成。待选和原批次一起恢复与撤销。英雄方作答后，两席应读到的结果写在选中事件的 `story`，手动事件的 `hint` 不作公开结果。跳过或结果仅指挥官方可读时，英雄方只收到自己的简短回执。
 
 `options` 填同一剧本中的手动事件编号，每项只填一次。选项事件只从 `action.choice` 提交，普通手动事件仍由指挥官方从 `story.pending` 触发。自动触发事件和选项事件均通过本组待选定义调度，`event.run` 只调用其他事件。换图使用原手动换图入口。
 
@@ -2450,7 +2484,7 @@ type StoryResultDef = {
 | `group.changeUnit` | `groupRef, unitDefId`。给已在场的剧情组换一张部署牌，例如组内一名棋子被击败后，剩下的改按精英单位算。棋子留在原地，编号、伤害、状态、携带物和激活标记都不变，生命上限和攻防按新单位算，剧本加的生命照旧保留。两种单位的人数和底座必须一致。组里没有在场棋子时跳过。 |
 | `group.setActivated` | `groupRef, activated`。 |
 | `heroCards.hold` | `decks?: string[]`、`cardDefIds?: string[]`（至少填一项）。将各英雄个人区内、来自指定牌堆或指定定义 ID 的可用正面牌翻至暗面并停用，可同时填写两者。 |
-| `heroCards.release` | 在标记物或棋子的互动事件中使用。只将本次发起互动的英雄被暂扣的牌翻回正面并恢复使用。即使没有暂扣牌，也登记该英雄已完成取回互动。用 `figure` 条件的 `state: "heroCardsReleased"` 配合 `selector: {heroes: true, match: "all"}` 判断开局登记的英雄是否全部完成。只允许英雄选择器。重复互动只记一次，下次暂扣时清空登记。 |
+| `heroCards.release` | 在标记物或棋子的互动事件中使用。只将本次发起互动的英雄被暂扣的牌翻回正面并恢复使用。默认即使没有暂扣牌，也登记该英雄已完成取回互动。互动可加 `requiresHeldCards: true`，没有暂扣牌时不提供该互动，暂扣时没有物品的英雄直接视为已取回。取回时恢复装备的常驻生命、速度和耐力加成，横置不取消这些加成。用 `figure` 条件的 `state: "heroCardsReleased"` 配合 `selector: {heroes: true, match: "all"}` 判断开局登记的英雄是否全部完成。只允许英雄选择器。重复互动只记一次，下次暂扣时清空登记。 |
 | `objective.set`、`objective.remove` | 增改用 `objective`，移除用 `objectiveId`。 |
 | `event.run`、`event.skip` | `eventId`。立即跟进或跳过一次性事件。被调用的手动事件进入等待。 |
 | `mission.end` | `resultId`。按指定结果结束任务。 |
@@ -2557,6 +2591,9 @@ type StoryResultDef = {
 - `story.protectedFigureId?: string` 指向公开且唯一的保护对象。用该棋子的有效生命上限减去伤害显示剩余生命，不从目标文字猜。无法确定时省略。
 - `story.result.reasonText?: string` 是自动判定时记录的公开原因。优先写保护对象被击败或轮末超时。能公开归因为达成目标，且胜方当时只有一条公开目标时，写“达成目标：目标原文”。未能公开区分或旧记录缺失时仍按 `reason` 和结局正文显示。
 - `story.roundLimit?: number` 是当前结局条件里的轮末截止轮。多轮可满足的窗口不算。初始上限已在简报公开。随事件改期时，未公开的事件正文不给出新期限。
+- `story.objectives[].counts?` 是当前这条公开目标的数量数组。每项带 `kind, label, current, target, op, direction, missing`。例如清空仓库时，`current: 3, target: 0, op: "eq", direction: "down", missing: 3`。上限用 `lte`，下限用 `gte`，恰好等于用 `eq`。`up` 表示还要增加，`down` 表示还要减少。达标时差额为零。多项分别展示，不能据此判定胜负、猜测与或关系或跳过后续互动。
+  - `tracker` 可带 `trackerId`，`removed` 带地面上的 `tokenIds`。`wounded` 含已退出的英雄。`inside`、`adjacent`、`deployed` 和 `wounded` 给 `figureIds`，按棋子计数，大底座只计一次。`cells` 是区域格 `[x,y][]`，`adjacent` 只数在区域外且相邻的英雄。可另带 `seat, regionId, regionLabel`。互动目标还可带 `tokenIds` 和行动者可站的 `actorCells`。人数超限时 `shortfalls` 的 `count` 直接读同一项。目标明确公开周边限制时可用 `progressKinds: ["nearby"]`，对应 `noNearby` 或 `noAdjacent`。此时 `nearby` 或 `adjacentEnemy` 的人数目标为零，原缺口的 `limit` 仍是范围格数。检定次数用 `checked`，累计成功数用 `retainedSuccesses`。
+  - 仅取当前双方已知的目标及条件。已有明确 `progressKinds` 的公开结局和已关联的公开区域互动可直接给数。不能唯一推导时，作者可在该版目标用 `publicCounts` 列出正文已公开的计数条件，语法与剧本条件相同。支持公开计数器、标记移除、全员负伤、区域人数和在场人数。默认双方可读的英雄目标只按显式声明给数。声明随 `objective.set` 替换，不发给页面，也不参与判胜。未公开、无法辨认或不能确定时整项省略。没有可给的项时省略 `counts`，原进度字段不变。
 - `story.progress?: { objectiveId?: string; seat: "p1" | "p2"; label: { text: string; textZh?: string }; done: number; total: number; trackerId?: string; tokenIds?: string[] }[]`。seat 为取胜方。目标或 `objective.set` 的 `progressKinds` 明确标出这一阶段公开哪些结局计数（`removed` 含领取、`wounded`、`tracker`、`checked`、`retainedSuccesses`）。只取本席可见、唯一对应的目标。私有计数器、隐藏标记和不能确定的数量省略。任一和全部条件各项分列，不能相加推断胜负。
   - 数公开计数器时，`trackerId` 对应本席 `trackers[].id`。数移除或领取标记时，`tokenIds` 对应本席 `tokens[].id`，只列仍在地面上的实例。符合条件的已移走标记只计入 `done`。整组已知但没有在地标记时给空数组。总数读 `total`，不能从数组长度反推。
   - 只按当前公开的目标、计数类型和结局条件关联。同席同类目标无法唯一配对时不猜。标记还没出现、或本席还不能辨认整组归属时省略整个 `tokenIds`，看到背面或公开种类不算看到正面。负伤、检定等其他进度不带这两个字段。
@@ -2768,6 +2805,26 @@ type StoryMapMoves = {
 
 ## 12. 战役整备、场景物件受击与存档版本
 
+### 故事书战役恢复码
+
+每场战役每个已绑定的席位一串码。建档、战役页入席、提前入席挑支线、房间内第一次坐下时发码。旧档启动时自动补齐。自由战役和遭遇战不发码。
+
+以下请求都用本机现有的 `X-Player-Id`。成功返回 200，响应均为 `Cache-Control: private, no-store`。只在下列专用接口的正文传码，不放到网址、本地存储、日志、战报、普通存档或推送中。
+
+| 方法 | 路径 | 请求和结果 |
+|---|---|---|
+| GET | `/api/campaigns/{id}/recovery-code` | 无正文。返回本人 `{seat, code}`，`seat` 为 `p1` 或 `p2`，`code` 为带横线的 4-4 字符串 |
+| POST | `/api/campaigns/{id}/recovery-code/rotate` | 无正文。仅换本席的码，返回新的 `{seat, code}`。旧码立即失效 |
+| POST | `/api/campaigns/recover` | 大厅提交 `{code}`。战役链接提交 `{campaignId, code}`，必须属于该战役。返回 `{campaignId, seat, activeRoomId}`，没有活动房时 `activeRoomId` 为 null |
+
+码由 `23456789ABCDEFGHJKMNPQRSTUVWXYZ` 中的 8 个字符组成。输入忽略大小写、空格和横线。可重复使用。恢复只换目标战役这一席的绑定，同一席重试直接成功。已经绑定对席的编号不能恢复本席，临时旁观也一样。
+
+- 缺少有效玩家编号返回 400，`code: "invalid_player"`。非席主看码或换码返回 403，`code: "seat_required"`。
+- 恢复失败（含码错、战役不符、已坐对席）统一返回 403，`{code:"recovery_failed", error:"无法恢复席位"}`。按服务端直连来源地址跨战役计数，不读取代理转发的地址。同一来源 1 分钟内第 30 次失败起暂停 1 分钟。此时返回 429，`code: "recovery_limited"`，`Retry-After` 响应头为剩余秒数。错误正文均带中文 `error`。
+- 战役页按 `story.you` 提供查看、复制、确认换码。大厅始终可输码。战役链接打不开时也可输码，和加入空席的 `/join` 分开。成功后清空待发操作，重读战役，有活动房时新建连接，将本地记录的 `viewOrder` 清零，再用本机编号调用 `JoinRoom`。
+- 换席不动步号、版本、待选、撤销请求和原有回执。新设备按最新视图继续回答或处理撤销。普通断线后仍在本席时沿用原请求号和步号补发。
+- 旧设备收到 `SeatTransferred`，或原先有席但重连后 `you` 为空、重读战役返回 403 时，停止操作和自动重连，关闭这条连接，清空待发操作和私密画面，忽略迟到响应。显示“席位已在另一台设备上打开”，可再输码换回，换回时也须新建连接并从零比较 `viewOrder`。
+
 ### 战役整备
 
 故事书可加 `preparation`。配置随书和内容包版本一起固定在存档中。启用的牌堆只列本书允许使用的卡。已有 `cards[].deck` 继续用于目录分组，允许同一目录混有多本书的卡。
@@ -2831,7 +2888,7 @@ type OwnedCard = {
 - 故事结果奖励可用 `kind: "earnedVillain"` 把指定 `unitDefId` 永久加入同一名单。确认任务结算后才入账，单位定义须属于 `p1` 且可用于战役，重复奖励只保留一条。此奖励不带来源牌编号，因此撤销购牌不会影响它。
 - 持有的卡可加 `preparation.effect`。下列效果的费用与数量填正整数。
   - `{op: "payToDiscard", cost, resource: "agendaDraw" | "influence", amount}` 用于持续议程。任务后整备开始时，英雄方可以支付 `cost` 团队信用点。跳过时，指挥官方获得 `amount` 张额外议程候选或 `amount` 点影响力。两种选择均弃置该持有实例。
-  - `{op: "payToDiscardAtCommanderStart", cost, resource: "agendaDraw" | "influence", amount}` 用于持续议程。英雄方完成本轮整备后，指挥官方查看和抽取议程前，由英雄方回应 `campaign.preparation` 待选。付 `cost` 团队信用点时弃置该牌。跳过时保留该牌，指挥官方获得 `amount` 张额外议程候选或 `amount` 点影响力。余额不足时直接按跳过结算，继续处理后续议程。余额足够时由英雄方决定是否支付。英雄方回应时，其整备状态仍为 `finished`，`choiceRequired` 为真。
+  - `{op: "payToDiscardAtCommanderStart", cost, resource: "agendaDraw" | "influence", amount}` 用于持续议程。英雄方完成本轮整备后，指挥官方开始升级、花经验前，由英雄方回应 `campaign.preparation` 待选。付 `cost` 团队信用点时弃置该牌。跳过时保留该牌，指挥官方获得 `amount` 张额外议程候选或 `amount` 点影响力。余额不足时直接按跳过结算，继续处理后续议程。余额足够时由英雄方决定是否支付。英雄方回应时，其整备状态仍为 `finished`，`choiceRequired` 为真。
   - `{op: "orderAgenda", amount}` 用于持续议程。在指挥官方抽本轮议程前，私下查看牌堆顶最多 `amount` 张。依次选牌放回堆顶，最先选择的牌在最上方。完成时弃置未选牌，再继续处理抽牌。额外候选和普通候选一起抽取。
   - `{op: "replaceSide", cost}` 用于秘密议程。指挥官方整备期间可支付 `cost` 点影响力，弃置一张已翻开的支线并从支线堆顶翻开替代牌。弃置此议程实例，双方看到新支线。
   - `{op: "addShopOffer", creditsPerHero}` 用于不可出售的英雄方牌。英雄方本轮尚未购买物品时，可从当前档位选择一张未发出、未持有且可售的牌加入商店，并弃置此持有实例。团队本轮第一笔物品购买减免 `creditsPerHero` 乘以本战役登记英雄人数，实际价格最低为零。多个减免相加。撤销该笔购买时恢复折扣。

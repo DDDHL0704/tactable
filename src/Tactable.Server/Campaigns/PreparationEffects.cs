@@ -184,6 +184,16 @@ internal static class PreparationEffects
 
     public static Campaign BeginCommander(Campaign campaign)
     {
+        // 付款和整理牌顶都在职业升级前。这里只看牌顶，实际抽牌仍由结束升级后的 BeginAgenda 处理。
+        var round = campaign.Preparation!.Round!;
+        return AdvanceCommander(campaign, round with
+        {
+            ClassSeat = "p1", CommanderSources = [], Start = new("p1", round.CommanderSources)
+        });
+    }
+
+    public static Campaign BeginAgenda(Campaign campaign)
+    {
         var round = campaign.Preparation!.Round!;
         if (round.CommanderSources.Length == 0)
             return PreparationRules.DrawAgenda(campaign);
@@ -271,6 +281,8 @@ internal static class PreparationEffects
         var start = round.Start;
         if (start is null || start.Sources.Length == 0)
         {
+            if (round.ClassSeat == "p1")
+                return PreparationRules.BeginClass(WithRound(campaign, round with { Start = null }), "p1");
             var updated = WithRound(campaign, round with { Start = null, DrawAgendaAtCommanderStart = false });
             return PreparationRules.DrawAgenda(updated);
         }

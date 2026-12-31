@@ -215,7 +215,8 @@ internal sealed partial class BoardActions
 
         InteractionBatch.Ask(seat, InteractionChoice, "要做哪项互动？",
             candidates.Select(InteractionOptionView).ToArray(),
-            InteractionChoice, JsonSerializer.SerializeToElement(choices, Database.Json));
+            InteractionChoice, JsonSerializer.SerializeToElement(choices, Database.Json),
+            hideOptionCount: candidates.Any(PrivateInteraction));
     }
 
     private string StartInteraction(FigureView figure, AttackTarget[] targets, bool requested)
@@ -244,7 +245,8 @@ internal sealed partial class BoardActions
 
         InteractionBatch.Ask(seat, InteractionChoice, "要做哪项互动？",
             candidates.Select(InteractionOptionView).ToArray(),
-            InteractionChoice, JsonSerializer.SerializeToElement(choices, Database.Json));
+            InteractionChoice, JsonSerializer.SerializeToElement(choices, Database.Json),
+            hideOptionCount: candidates.Any(PrivateInteraction));
         return "请求选择互动";
     }
 
@@ -267,6 +269,9 @@ internal sealed partial class BoardActions
 
     private string InteractionChoiceLabel(InteractionCandidate candidate) => candidate.Target.Kind == "token"
         ? TokenFaces.ChoiceLabel(board, seat, candidate.Target.Id, candidate.Label) : candidate.Label;
+
+    private bool PrivateInteraction(InteractionCandidate candidate) =>
+        candidate.Target.Kind == "token" && TokenInteractionAudience(candidate.Target.Id) is not (null or "all");
 
     private ChoiceOptionView InteractionOptionView(InteractionCandidate candidate, int index)
     {
@@ -313,6 +318,8 @@ internal sealed partial class BoardActions
                         : InteractionCostReason(figure, candidate);
                 return false;
             }).ToArray();
+        if (ExplainActions)
+            selectableInteractions = candidates;
         var areas = candidates.Select(candidate => candidate.Region).OfType<InteractionRegionView>()
             .GroupBy(region => region.Id)
             .Select(group => group.Count() == 1 ? group.First() : group.First() with { MovementPointCost = null, ActionLabel = null })
@@ -562,6 +569,7 @@ internal sealed partial class BoardActions
         var choices = new List<(InteractionRule Rule, string Label)>();
         var needsAdjacent = false;
         var publicRange = false;
+        var nothingToRecover = false;
         foreach (var definition in definitions)
         {
             if (definition.CarriedByActor != carried)
@@ -591,6 +599,11 @@ internal sealed partial class BoardActions
             if (definition.RequireAdjacent && !geometry.IsAdjacent(MeasureTarget.ForFigure(actor.Id), position.TokenEndpoint!.Value))
             {
                 needsAdjacent = true;
+                continue;
+            }
+            if (definition.RequiresHeldCards && !StoryEngine.HasHeldCards(board, actor.GroupId))
+            {
+                nothingToRecover = true;
                 continue;
             }
             // 只列当前应付的费用。首次免费也在开始互动时记次，检定失败后再试就要付费。
@@ -682,6 +695,14 @@ internal sealed partial class BoardActions
         {
             var extended = !needsAdjacent && CampaignSupply.Bonuses(room, board, actor).Any(item => item.ObjectRange > 1);
             throw new OperationError(extended ? "标记不在互动范围内" : "要走到标记旁边才能互动");
+        }
+        if (nothingToRecover && choices.Count == 0 && SeesFace(target.Id))
+        {
+            const string reason = "没有可取回的物品";
+            if (strict)
+                throw new OperationError(reason);
+            if (ExplainActions)
+                interactionBlock ??= reason;
         }
         if (strict && choices.Count == 0)
             throw new OperationError("当前棋子不符合互动条件");
@@ -1196,7 +1217,8 @@ internal sealed partial class BoardActions
         var choosingSeat = context.Board.Story is { } story && ids.All(id => !StoryVisibility.CanSeeToken(story, id, owner))
             ? "p1" : owner;
         context.Ask(choosingSeat, DropChoice, "任务标记掉在哪格？", options, DropChoice,
-            JsonSerializer.SerializeToElement(new DropSelection(figureId, ids, cells), Database.Json));
+            JsonSerializer.SerializeToElement(new DropSelection(figureId, ids, cells), Database.Json),
+            hideOptionCount: context.Board.Story is { } state && ids.Any(id => !StoryVisibility.CanSeeToken(state, id, null)));
     }
 
     private static void ResolveDropChoice(RuleBatchContext context, string option, JsonElement? data)

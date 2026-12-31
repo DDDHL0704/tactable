@@ -168,9 +168,14 @@ internal static class ModePreset
             threatLog = level == 0 ? $"威胁保持 {updated.Value} 点"
                 : ThreatChange(board, threat.Value, updated.Value, "按威胁等级");
         }
+        if (rules is not null && board.Story is { AllyThreatPayments: > 0 })
+        {
+            rules.Log(RuleTiming.RoundStatus, threatLog + "。");
+            threatLog = "";
+        }
         if (GrantAllyThreat(room, board, rules))
-            return threatLog;
-        var text = $"{EnterDeploymentPhase(board)}，{threatLog}。";
+            return $"第 {board.Round} 回合等待盟友威胁结算";
+        var text = EnterDeploymentPhase(board) + (threatLog.Length == 0 ? "。" : $"，{threatLog}。");
         if (rules is not null)
             EnqueueStatusForStandaloneRoom(rules);
         return text;

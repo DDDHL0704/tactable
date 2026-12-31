@@ -9,7 +9,7 @@ using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Campaigns;
 
-internal sealed class CampaignStore(Database database, PackageStore packages, ILogger<CampaignStore> logger)
+internal sealed partial class CampaignStore(Database database, PackageStore packages, ILogger<CampaignStore> logger)
 {
     // 旧服务器可能已把重复任务写进存档。启动时一次性清掉空闲存档中的旧候选。
     public void RepairForcedQueues()
@@ -107,6 +107,8 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         BindCampaign(command, campaign);
         command.ExecuteNonQuery();
         SaveIndex(connection, campaign, transaction);
+        if (campaign.Story is not null)
+            IssueCode(transaction, campaign.Id, request.Seat!);
         transaction.Commit();
         return campaign;
     }
@@ -182,6 +184,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             throw PreparationRules.Forbidden(sideDeckOnly ? "英雄方座位已绑定" : "战役座位已绑定");
 
         story.Players.Add(seat, participant);
+        IssueCode(transaction, id, seat);
         campaign = Save(transaction, campaign with { UpdatedAt = DateTimeOffset.UtcNow });
         transaction.Commit();
         logger.LogInformation("战役存档 {CampaignId} 座位 {Seat} 执行 {Operation}", id, seat,
@@ -372,6 +375,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         if (story.Players.ContainsKey(seat) || story.SeatOf(player) is not null)
             throw new CampaignException(StatusCodes.Status409Conflict, "座位已绑定");
         story.Players.Add(seat, player);
+        IssueCode(transaction, campaign.Id, seat);
         return Save(transaction, campaign with { UpdatedAt = room.UpdatedAt }).Version;
     }
 
@@ -756,8 +760,14 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         {
             if (index is not null)
                 result.Add(index);
-            else if (Read(connection, campaignId) is { } campaign)
-                result.Add(SaveIndex(connection, campaign));
+            else
+            {
+                // 换席不改 updated_at，不能让并发补索引把旧编号写回来。
+                using var transaction = connection.BeginTransaction();
+                if (Read(connection, campaignId, transaction) is { } campaign)
+                    result.Add(SaveIndex(connection, campaign, transaction));
+                transaction.Commit();
+            }
         }
         return result;
     }
@@ -767,7 +777,6 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         var index = CampaignIndex.From(campaign);
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        // 补写时存档可能刚被改过或删掉。更新时间照读到的那份写，对不上的下次再重算。
         command.CommandText = """
             INSERT INTO campaign_index (id, updated_at, document)
             SELECT id, $updatedAt, $document FROM campaigns WHERE id = $id

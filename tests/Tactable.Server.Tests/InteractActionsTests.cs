@@ -1107,6 +1107,66 @@ public sealed class InteractActionsTests
             Assert.False(Assert.Single(ActionProjection.Create(room, "p2").Available, item => item.Type == "interact").Enabled);
     }
 
+    [Fact]
+    public void InteractBeforeSuppressesVictoryForBothSeatsUntilTheResponseIsSpent()
+    {
+        var room = WithMissionRules(NewRoom(2), new("send", new("token", "controls"), null, null, null));
+        var board = room.Board;
+        var actor = board.Figures[0];
+        board.Activation = new(actor.GroupId, "p2", actor.Id, 2, []) { Id = "activation" };
+        board.ActionState = new() { BaseActions = 2 };
+        board.Zones.Add(new("gear", "p2", "play", "装备", "all", [new("tool-instance", "tool", true, false)]));
+        var effect = new EffectDef("lever-assist", 1, new("card", "tool"), "activated", [RuleTiming.InteractBefore],
+            JsonSerializer.Deserialize<EffectOp[]>("""
+                [{"type":"exhaust","card":"source.card"},
+                 {"type":"test","target":{"kind":"context","selector":"interact.figure"},"attribute":"skill",
+                  "difficulty":2,"onSuccess":[{"type":"waiveInteractionAction"}]}]
+                """, Database.Json)!) { Name = "隐蔽工具" };
+        var scene = Assert.Single(room.Package.Scenarios);
+        var goal = new Objective("send", "p2", "all", "送出信号", null);
+        board.Story!.Objectives.Add(goal);
+        var script = scene.Script! with
+        {
+            Objectives = [goal],
+            Results = [new("sent", new("token") { State = "interacted", Refs = ["controls"] },
+                null, "p2", new("完成", null), null)]
+        };
+        room = room with { Package = room.Package with { Effects = [effect], Scenarios = [scene with { Script = script }] } };
+        EffectValidation.Validate(room.Package, room.Package.Dice.ToDictionary(die => die.Id));
+        Verify(false);
+
+        // 在另一处实际用掉装备。这次响应结束后，目标互动才可以直接完成。
+        var batch = new RuleBatch("开门");
+        Apply(room, "interact", new { type = "interact", figureId = actor.Id,
+            target = new { kind = "door", id = board.Map.Edges[0].Id } }, batch).Drain();
+        Assert.Equal("p2", Assert.IsType<PendingChoice>(batch.Choice).Seat);
+        var context = Context(room, batch);
+        context.Resolve("activate");
+        context.Drain();
+        Assert.True(Assert.Single(board.Zones.Single(z => z.Id == "gear").Cards).Exhausted);
+        Verify(true);
+
+        // 旧房间中若声明了无法由本次事件证明的结局，只认目标关联。
+        board.Story.Objectives[0] = goal with { Finishes = [new("send") { Damage = 5 }] };
+        Verify(false);
+
+        void Verify(bool wins)
+        {
+            foreach (var seat in new[] { "p2", "p1" })
+            {
+                var action = ActionProjection.Create(room, seat);
+                var hint = Assert.Single(action.ObjectiveInteractions!);
+                Assert.True(hint.Enabled);
+                Assert.Empty(hint.Shortfalls);
+                Assert.DoesNotContain("隐蔽工具", System.Text.RegularExpressions.Regex.Unescape(JsonSerializer.Serialize(hint)));
+                Assert.Equal(wins, hint.Wins);
+                var button = Assert.Single(action.Available, a => a.Type == "interact");
+                Assert.Equal(seat == "p2", button.Objective);
+                Assert.Equal(seat == "p2" && wins, button.Wins);
+            }
+        }
+    }
+
     // 对方在互动前作完选择，互动仍由原来那一方继续，花的是原来那一方的行动。
     [Fact]
     public void InteractBeforeContinuesForTheActingSeatAfterTheOpponentChooses()
@@ -2484,7 +2544,7 @@ public sealed class InteractActionsTests
     public void InteractingHeroRecoversOnlyTheirOwnHeldCards()
     {
         var room = WithMissionRules(NewRoom(surge: 1),
-            new("recover", new("token", "controls"), new("p2", null, null, true, null), null, null));
+            new("recover", new("token", "controls"), new("p2", null, null, true, null), null, null) { RequiresHeldCards = true });
         var scene = Assert.Single(room.Package.Scenarios);
         var hold = new StoryEventDef("hold", "暂扣工具", null, new("manual"), null, "manual", null, null, null,
             [new("heroCards.hold") { Decks = ["工具牌"] }]);
@@ -2494,7 +2554,12 @@ public sealed class InteractActionsTests
         scene = scene with { Script = scene.Script! with { Events = [hold, release] } };
         room = room with { Package = room.Package with { Scenarios = [scene] } };
         var board = room.Board;
-        var carrier = board.Figures[0];
+        var carrier = board.Figures[0] = board.Figures[0] with { Health = 15 };
+        room = room with { Package = room.Package with
+        {
+            Effects = [new("kit", 1, new("card", "tool"), "passive", ["mission.start"],
+                [JsonSerializer.Deserialize<EffectOp>("""{"type":"modifyStat","stat":"health","delta":3,"duration":{"type":"task"},"target":{"kind":"self"}}""", Database.Json)!])]
+        } };
         board.Story!.HeroIdsByGroup.Add(carrier.GroupId, "mechanic");
         board.Zones.Add(new("p2-hero-mechanic", "p2", "play", "技师", "all",
             [new("tool-a", "tool", true, true), new("disabled-tool", "tool", true, false) { Disabled = true }]));
@@ -2511,6 +2576,26 @@ public sealed class InteractActionsTests
         Assert.True(restored[0].FaceUp);
         Assert.False(restored[0].Disabled);
         Assert.True(restored[0].Exhausted);
+        Assert.Equal(18, room.Board.Figures[0].Health);
+        var stats = room.Board.Effects.Stats;
+        var index = stats.FindIndex(item => item.SourceCardId == restored[0].Id);
+        stats[index] = stats[index] with { SourceCardId = null };
+        EffectRuntime.RestoreEquipmentSources(room, room.Board);
+        EffectRuntime.RestoreEquipmentSources(room, room.Board);
+        Assert.Equal(restored[0].Id, stats[index].SourceCardId);
+        Assert.Equal(18, room.Board.Figures[0].Health);
+        for (var i = 0; i < 3; i++)
+        {
+            EffectRuntime.SyncEquipment(room, room.Board, room.Board.Zones[^2], restored[0] with { FaceUp = false });
+            Assert.Equal(15, room.Board.Figures[0].Health);
+            EffectRuntime.SyncEquipment(room, room.Board, room.Board.Zones[^2], restored[0]);
+            Assert.Equal(18, room.Board.Figures[0].Health);
+        }
+        Assert.False(StoryEngine.HasHeldCards(room.Board, carrier.GroupId));
+        room.Board.Activation = new(carrier.GroupId, "p2", carrier.Id, 2, []);
+        var payload = new { type = "interact", figureId = carrier.Id, target = new { kind = "token", id = room.Board.Tokens[0].Id } };
+        Assert.Equal("没有可取回的物品", Assert.Throws<OperationError>(() => Preview(room, payload)).Message);
+        Assert.Equal("没有可取回的物品", Assert.Throws<OperationError>(() => InteractInStory(room, payload)).Message);
         Assert.True(restored[1].Disabled);
         var stillHeld = Assert.Single(room.Board.Zones[^1].Cards);
         Assert.False(stillHeld.FaceUp);

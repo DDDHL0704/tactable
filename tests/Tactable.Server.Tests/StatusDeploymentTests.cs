@@ -5,6 +5,8 @@ using Microsoft.Data.Sqlite;
 using Tactable.Server.Storage;
 using Tactable.Server.Table;
 
+using Tactable.Server.Table.Rules;
+
 namespace Tactable.Server.Tests;
 
 public sealed class StatusDeploymentTests
@@ -288,6 +290,16 @@ public sealed class StatusDeploymentTests
         }
         var choice = await commander.Apply(new { type = "status.deploy", groupId, chooseCells = true }, token);
         Assert.Equal(new[] { "0,0", "11,0" }, choice.Action.Choice!.Options!.Select(o => o.Id).Order());
+        Assert.Equal(2, choice.Action.Choice.OptionCount);
+        await using var spectator = new TableSession(app);
+        var observing = await spectator.Connect(room, "旁观", token);
+        var waiting = await hero.View(view => view.Seq == choice.Seq && view.Action.Choice is not null, token);
+        foreach (var view in new[] { waiting, observing })
+        {
+            Assert.Equal("p1", view.Action.WaitingFor);
+            Assert.Equal(new ChoiceView(0), view.Action.Choice);
+            Assert.DoesNotContain(view.Groups, group => group.Id == groupId);
+        }
         var next = await commander.Apply(new { type = "choice.resolve", choiceId = choice.Action.Choice.Id, seq = choice.Seq, requestId = Guid.NewGuid(), optionId = "11,0" }, token);
         Assert.Equal(new[] { "10,0", "10,1", "11,1" }, next.Action.Choice!.Options!.Select(o => o.Id).Order());
         var last = await commander.Apply(new { type = "choice.resolve", choiceId = next.Action.Choice.Id, seq = next.Seq, requestId = Guid.NewGuid(), optionId = "10,1" }, token);
@@ -297,6 +309,8 @@ public sealed class StatusDeploymentTests
         Assert.Equal(3, Threat(placed));
         var third = await commander.Apply(new { type = "undo" }, token);
         Assert.Equal(last.Action.Choice.Id, third.Action.Choice?.Id);
+        await using var rejoined = new TableSession(app);
+        Assert.Equal(new ChoiceView(0), (await rejoined.Connect(room, "旁观", token)).Action.Choice);
         Assert.Equal(Threat(choice), Threat(third));
         var second = await commander.Apply(new { type = "undo" }, token);
         Assert.Equal(next.Action.Choice.Id, second.Action.Choice?.Id);
@@ -331,6 +345,9 @@ public sealed class StatusDeploymentTests
         Assert.NotNull(options.Action.Choice);
         Assert.Contains(options.Action.Choice.Options!, option => option.Id == "11,0");
         Assert.Contains(options.Action.Choice.Options!, option => option.Id == "1,0");
+        // 同一组落地后已公开，补员照常显示数量。
+        var watching = await spectator.View(view => view.Seq == options.Seq && view.Action.Choice is not null, token);
+        Assert.Equal(new ChoiceView(options.Action.Choice.Options!.Length), watching.Action.Choice);
         await commander.Apply(new { type = "undo" }, token);
         var byRegion = await commander.Apply(new { type = "status.reinforce", groupId, regionId = "depot" }, token);
         Assert.Contains(byRegion.Figures, f => f.Id == figureId && f.X == 1 && f.Y == 0);
@@ -379,7 +396,10 @@ public sealed class StatusDeploymentTests
 
         Assert.Equal(expected, ModePreset.ThreatPerRound(room));
         Assert.Equal(1, board.Story.AllyThreatPayments);
-        ModePreset.StartStatus(room, board);
+        var rules = new RuleBatchContext(room, board, "p1", null, new RuleHooks(), new("status"));
+        ModePreset.StartStatus(room, board, rules);
+        Assert.Contains(skipRegular ? "跳过" : "威胁", rules.Logs[0].Text);
+        Assert.Contains("盟友威胁", rules.Logs[1].Text);
         Assert.Equal(expected, board.Trackers[0].Value - before);
         Assert.Equal(0, board.Story.AllyThreatPayments);
     }
@@ -1244,6 +1264,7 @@ public sealed class StatusDeploymentTests
 
         var waiting = await commander.Apply(new { type = "status.deploy", groupId = group.Id }, token);
         Assert.DoesNotContain(waiting.Action.Choice!.Options!, option => option.Id == occupiedId);
+        Assert.Equal(new ChoiceView(0), (await hero.Connect(room, "巡查员", token)).Action.Choice);
         Assert.Equal("story.placeCell", waiting.Action.Choice.Kind);
         Assert.Equal(8, Threat(waiting));
         var chosen = new[] { "0,0", "1,0", "2,0" };
@@ -1336,6 +1357,9 @@ public sealed class StatusDeploymentTests
         await using var restored = new TableSession(restarted, commander.PlayerId);
         var persisted = await restored.Connect(room, "指挥员", token);
         Assert.Equal(choice.Id, persisted.Action.Choice!.Id);
+        Assert.Equal(1, persisted.Action.Choice.OptionCount);
+        await using var observer = new TableSession(restarted);
+        Assert.Equal(0, (await observer.Connect(room, "旁观", token)).Action.Choice!.OptionCount);
         var selection = new { type = "choice.resolve", choiceId = choice.Id, optionId = group.FigureIds[0], seq = waiting.Seq,
             requestId = "resume-deploy" };
         var deployed = await restored.Apply(selection, token);

@@ -48,7 +48,9 @@ internal sealed partial class EffectExecution
         var before = StatValue(figure, stat);
         Board.Effects.Stats.Add(new(figure.Id, stat, delta, duration, period)
         {
-            Origin = stat == "accuracy" ? ChoiceSource : null
+            Origin = stat == "accuracy" ? ChoiceSource : null,
+            SourceCardId = duration == "task" && state.Trigger.Timing == RuleTiming.MissionStart
+                && stat is "health" or "speed" or "strain" ? Source.CardId : null
         });
         if (stat == "health")
             EffectRuntime.RefreshHealth(rules.Room, Board, figure.Id);
@@ -565,7 +567,7 @@ internal sealed partial class EffectExecution
         var selected = Read<TargetSpec>("source") is { } source
             ? TokenPlacementFromSources(source, destination, count, optional, occupied, label)
             : TokenPlacementCells(TargetCandidates(destination).Where(item => !occupied.Contains(item.Point.Cell)).ToList(),
-                count, optional, destination.Kind == "playerChoice", label);
+                count, optional, destination.Kind == "playerChoice", label, MayIncludePrivateTargets(destination));
         if (rules.IsPaused)
             return;
         // 数量对得上才算移动，否则仍分开写移除和放置。
@@ -635,13 +637,13 @@ internal sealed partial class EffectExecution
     }
 
     private List<EffectTarget> TokenPlacementCells(List<EffectTarget> candidates, int count, bool optional,
-        bool alwaysChoose, string label)
+        bool alwaysChoose, string label, bool hideOptionCount)
     {
         var selected = new List<EffectTarget>();
         for (var index = 0; index < count && candidates.Count > 0; index++)
         {
             var id = Pick($"destination:{index}", candidates.Select(TargetOption).ToArray(),
-                $"把{label}放到哪格？", always: alwaysChoose, optional: optional);
+                $"把{label}放到哪格？", always: alwaysChoose, optional: optional, hideOptionCount: hideOptionCount);
             if (rules.IsPaused)
                 return [];
             if (id is null)
@@ -678,7 +680,7 @@ internal sealed partial class EffectExecution
                 })
                 .ToArray();
             var id = Pick($"source:{index}", sourceOptions, $"以哪枚标记为准放置{label}？",
-                always: source.Kind == "playerChoice", optional: optional);
+                always: source.Kind == "playerChoice", optional: optional, hideOptionCount: true);
             if (rules.IsPaused)
                 return [];
             if (id is null)
@@ -688,7 +690,7 @@ internal sealed partial class EffectExecution
             var cells = origin.Cells.Where(cell => !reserved.Contains(cell.Point.Cell))
                 .Take(destination.Limit ?? int.MaxValue).ToArray();
             var cellId = Pick($"destination:{index}", cells.Select(cell => new ChoiceOptionView(cell.Id, cell.Label)
-                { Cell = cell.Point.Cell }).ToArray(), $"把{label}放到哪格？", always: destination.Kind == "playerChoice");
+                { Cell = cell.Point.Cell }).ToArray(), $"把{label}放到哪格？", always: destination.Kind == "playerChoice", hideOptionCount: true);
             if (rules.IsPaused)
                 return [];
 
@@ -927,7 +929,8 @@ internal sealed partial class EffectExecution
             throw new OperationError("当前房间没有剧本部署组");
         var reference = Reference(ArgText("groupRef")) ?? ArgText("groupRef")!;
         var result = rules.Story.DeployFromEffect(reference, ArgText("regionId"),
-            (figure, fits) => PickFit($"deploy:{figure.Id}", figure.W, fits, "部署在哪格？", choosingSeat: figure.Owner));
+            (figure, fits) => PickFit($"deploy:{figure.Id}", figure.W, fits, "部署在哪格？", choosingSeat: figure.Owner,
+                hideOptionCount: !StoryVisibility.CanSeeGroup(Board, figure.GroupId, null)));
         if (result is null)
             return;
         if (result.Audience is not null)
@@ -1033,7 +1036,7 @@ internal sealed partial class EffectExecution
         var options = available.Select(unit => new ChoiceOptionView(unit.Id,
             $"{ContentName.Display(unit.Name, unit.NameZh)}（{unit.Cost}）")).ToArray();
         var choice = Pick("openDeploymentGroup", options, ArgText("prompt")!,
-            optional: Arg("optional").ValueKind == JsonValueKind.True, choosingSeat: "p1");
+            optional: Arg("optional").ValueKind == JsonValueKind.True, choosingSeat: "p1", hideOptionCount: true);
         if (choice is null)
             return;
         var sharedUnits = Arg("shareFirstDeployDiscount").ValueKind == JsonValueKind.True
@@ -1056,7 +1059,7 @@ internal sealed partial class EffectExecution
         var available = story.AvailableAdditionalOpenDeploymentUnits(ids, maxCopies: 1);
         var options = available.Select(unit => new ChoiceOptionView(unit.Id,
             $"{ContentName.Display(unit.Name, unit.NameZh)}（{unit.Cost}）")).ToArray();
-        if (Pick("addEarnedVillainOpenGroup", options, ArgText("prompt")!, choosingSeat: "p1") is not { } choice)
+        if (Pick("addEarnedVillainOpenGroup", options, ArgText("prompt")!, choosingSeat: "p1", hideOptionCount: true) is not { } choice)
             return;
         var result = story.AddOpenDeploymentGroup(available.Single(unit => unit.Id == choice), 0, null);
         rules.Log(result.Type, result.Text, result.Audience);
@@ -1159,19 +1162,21 @@ internal sealed partial class EffectExecution
             throw new OperationError("只能在当前攻击中花电时部署");
         var groupId = Reference(ArgText("groupRef")) ?? throw new OperationError("找不到部署组");
         var reinforce = ArgText("costKind") == "reinforce";
+        var hidden = !StoryVisibility.CanSeeGroup(Board, groupId, null);
         Cell? deploymentPoint = null;
         if (Arg("chooseDeploymentPoint").ValueKind == JsonValueKind.True)
         {
             var points = BoardActions.EligibleSurgeDeploymentPoints(rules, groupId, reinforce, PaidSurges);
             if (points.Length == 0)
                 throw new OperationError("这个组没有可用的电部署点");
-            deploymentPoint = PickCell("surgeDeploymentPoint", points, "用哪个部署点？", choosingSeat: "p1");
+            deploymentPoint = PickCell("surgeDeploymentPoint", points, "用哪个部署点？", choosingSeat: "p1", hideOptionCount: hidden);
             if (deploymentPoint is null)
                 return;
         }
 
         var log = BoardActions.DeployUsingSurges(rules, groupId, reinforce, PaidSurges, deploymentPoint,
-            (figure, fits) => PickFit($"surgeFit:{figure.Id}", figure.W, fits, "部署在哪格？", choosingSeat: "p1"));
+            (figure, fits) => PickFit($"surgeFit:{figure.Id}", figure.W, fits, "部署在哪格？", choosingSeat: "p1",
+                hideOptionCount: hidden));
         if (log.Length == 0)
             return;
         state.Details.Add(log);
@@ -1322,6 +1327,73 @@ internal static partial class EffectRuntime
     internal static bool IsMobile(BoardState board, FigureView figure) =>
         board.Effects.Stats.Any(item => item.Stat == "mobile"
             && (item.FigureId == figure.Id || item.GroupId == figure.GroupId));
+
+    // 暂扣的装备错过了开局时点。取回或换主时只重建常驻属性，不重放其他开局效果。
+    internal static void SyncEquipment(RoomState room, BoardState board, ZoneState zone, CardView card)
+    {
+        if (board.Story is not { ResultId: null })
+            return;
+        var stats = board.Effects.Stats;
+        var refresh = stats.Where(item => item.SourceCardId == card.Id && item.Stat == "health")
+            .Select(item => item.FigureId).ToHashSet();
+        stats.RemoveAll(item => item.SourceCardId == card.Id);
+        foreach (var item in EquipmentStats(room, board, zone, card))
+        {
+            stats.Add(item);
+            if (item.Stat == "health")
+                refresh.Add(item.FigureId);
+        }
+        foreach (var id in refresh)
+            RefreshHealth(room, board, id);
+    }
+
+    // 旧存档已经算过属性。按本局原牌和持有人逐笔认领已有加成，不补数值，不重放开局。
+    internal static void RestoreEquipmentSources(RoomState room, BoardState board)
+    {
+        var stats = board.Effects.Stats;
+        if (board.Story is null || !stats.Any(item => item is { SourceCardId: null, Scope: "task" }))
+            return;
+        foreach (var zone in board.Zones)
+        foreach (var card in zone.Cards)
+        {
+            if (stats.Any(item => item.SourceCardId == card.Id))
+                continue;
+            foreach (var expected in EquipmentStats(room, board, zone, card))
+            {
+                var index = stats.IndexOf(expected with { SourceCardId = null });
+                if (index >= 0)
+                    stats[index] = expected;
+            }
+        }
+    }
+
+    private static IEnumerable<EffectStat> EquipmentStats(RoomState room, BoardState board, ZoneState zone, CardView card)
+    {
+        var story = board.Story!;
+        const string prefix = "p2-hero-";
+        if (card.FaceUp && !card.Disabled && !zone.Disabled && zone.Id.StartsWith(prefix, StringComparison.Ordinal)
+            && board.Figures.Find(f => story.HeroIdsByGroup.GetValueOrDefault(f.GroupId) == zone.Id[prefix.Length..]) is { } hero)
+        {
+            foreach (var effect in room.Package.Effects ?? [])
+            {
+                if (effect.Source.Kind != "card" || effect.Source.Ref != card.DefId || effect.Mode != "passive"
+                    || !effect.Timing.Contains(RuleTiming.MissionStart) || effect.Conditions is not null
+                    || effect.Cost is not null || effect.Fallback == "manual")
+                    continue;
+                foreach (var operation in effect.Operations)
+                {
+                    if (operation.Type != "modifyStat" || operation.Arguments is not { } args
+                        || Text(args.GetValueOrDefault("stat")) is not ("health" or "speed" or "strain")
+                        || !args.TryGetValue("duration", out var duration) || duration.GetProperty("type").GetString() != "task"
+                        || !args.TryGetValue("target", out var target) || target.GetProperty("kind").GetString() != "self"
+                        || !args.TryGetValue("delta", out var delta) || delta.ValueKind != JsonValueKind.Number)
+                        continue;
+                    var stat = args["stat"].GetString()!;
+                    yield return new(hero.Id, stat, delta.GetInt32(), "task", "task") { SourceCardId = card.Id };
+                }
+            }
+        }
+    }
 
     internal static void RefreshHealth(RoomState room, BoardState board, string id)
     {

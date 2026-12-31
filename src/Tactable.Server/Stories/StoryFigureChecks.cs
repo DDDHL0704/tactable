@@ -125,7 +125,7 @@ internal sealed partial class StoryEngine
                 figure.Id, figureIds[(index + 1)..]);
             batch!.Ask(figure.Owner, FigureTestTargetChoiceKind, $"{GroupDisplay.InSentence(room, board, figure, figure.Owner)}要对哪处进行检定？也可跳过", options,
                 FigureTestTargetChoiceKind, JsonSerializer.SerializeToElement(data, Database.Json), source: ChoiceSource.Mission(room),
-                figureId: figure.Id);
+                figureId: figure.Id, hideOptionCount: true);
             return true;
         }
 

@@ -307,6 +307,9 @@ internal sealed partial class StoryEngine
                     figure is null ? null : new(figure.Id, GroupDisplay.InSentence(room, board, figure, placement.Seat), selected.Length + 1, figures.Length, selected),
                     // “至多几格”拆成一格一格问，当前这格就是不再推。
                     deploymentCell: deploy && figure is not null,
+                    hideOptionCount: action.Audience is not (null or "all") || action.FaceUp == false
+                        || movingToken is not null && (!StoryVisibility.CanSeeToken(state, movingToken.Id, null) || !movingToken.FaceUp)
+                        || placement.Origin?.Kind == "token",
                     poses: fits?.Select(fit => fit.Option(figure!.W)).ToArray(),
                     stay: placement.PushSpaces is not null && movingToken is not null ? new(movingToken.X, movingToken.Y) : null);
                 return null;
@@ -364,16 +367,22 @@ internal sealed partial class StoryEngine
 
     private void AskPlacement(string seat, string prompt, FigureView[] figures, Cell[] selected, Cell[] candidates,
         string? timing, Cell? selectedOrigin = null, PlacementChoiceView? figurePlacement = null, Cell? stay = null,
-        ChoiceOptionView[]? poses = null, bool deploymentCell = false)
+        ChoiceOptionView[]? poses = null, bool deploymentCell = false, bool hideOptionCount = false)
     {
         var options = poses ?? candidates.Select(cell => cell == stay ? new ChoiceOptionView(PlacementOptionId(cell), "停在这里")
             : new ChoiceOptionView(PlacementOptionId(cell), CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
         var data = new PlacementChoice([.. placementFrames], SaveChoiceSignals(timing),
             figures, selected, candidates.Distinct().ToArray(), selectedOrigin);
+        // 选起点时还没有 Placement。起点和朝向都按这一枚所属组判断。
+        if (selected.Length < figures.Length && !StoryVisibility.CanSeeGroup(board, figures[selected.Length].GroupId, null))
+            hideOptionCount = true;
         batch!.Ask(seat, PlacementChoiceKind, prompt, options, PlacementChoiceKind,
             JsonSerializer.SerializeToElement(data, Database.Json), figurePlacement, source: ChoiceSource.Mission(room),
-            deploymentCell: deploymentCell);
+            deploymentCell: deploymentCell, hideOptionCount: hideOptionCount || PrivatePlacementEvent());
     }
+
+    private bool PrivatePlacementEvent() => placementFrames.Any(frame => frame.EventId is { } id
+        && script.Events.Any(item => item.Id == id && item.Audience is not (null or "all")));
 
     private StoryLog MoveStoryToken(TokenView token, string reference, Cell cell)
     {

@@ -78,7 +78,11 @@ public sealed class TemporaryDeploymentTests
             type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId = id,
             seq = view.Seq, requestId = Guid.NewGuid().ToString()
         }, token);
+        var observing = await hero.View(view => view.Seq == waiting.Seq && view.Action.Choice is not null, token);
+        Assert.Equal(0, observing.Action.Choice!.OptionCount);
         var linking = await Choose(waiting, "cell:1:1");
+        await using var watcher = new TableSession(app);
+        Assert.Equal(0, (await watcher.Connect(room, "旁观", token)).Action.Choice!.OptionCount);
         Assert.Equal("选择关联棋子", linking.Action.Choice!.Prompt);
         Assert.DoesNotContain(linking.Groups, g => g.UnitDefId == "p1-unit-2");
         var deployed = await Choose(linking, ids[1]);

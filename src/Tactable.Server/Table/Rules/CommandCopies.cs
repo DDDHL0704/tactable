@@ -126,7 +126,7 @@ internal static partial class CommandPlay
             if (options.Length == 0)
                 throw new OperationError(NoCopy);
             rules.Ask(batch.Seat, "effect", "复制哪张指令牌？", options, CopyChoice,
-                JsonSerializer.SerializeToElement(new CopyRequest(batch, i), Database.Json), resumeSeat: rules.Seat);
+                JsonSerializer.SerializeToElement(new CopyRequest(batch, i), Database.Json), resumeSeat: rules.Seat, hideOptionCount: true);
             return;
         }
         Reveal(rules, batch);
