@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { assetUrl } from "../api/rest";
 import type { ContentPackage, Seat, TableView, UnitDef } from "../api/types";
 import { CardFace } from "./CardArea";
@@ -59,8 +59,13 @@ export function CrateReveal({ crate, view, pkg, units, seatName, flip = null, mo
   const shown = crate.revealed;
   const [turn] = useState(() => {
     const now = performance.now();
-    return flip && flip.at + flip.ms > now ? { wait: Math.round(flip.at - now), ms: flip.ms, from: flip.at } : { wait: 0, ms: 0, from: now };
+    return flip && flip.at + flip.ms > now ? { born: now, wait: Math.round(flip.at - now), ms: flip.ms, from: flip.at } : { born: now, wait: 0, ms: 0, from: now };
   });
+  // 动画默认从画出第一帧起算，机器一卡就比放行晚：钉在同一个时刻上，卡过去了就直接是翻完的样子，不会键亮了牌还在翻。
+  const box = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    for (const a of box.current?.getAnimations({ subtree: true }) ?? []) a.startTime = turn.born;
+  }, []);
   const done = useRef(onDone);
   done.current = onDone;
   const linger = more ? NEXT : mine ? null : shown ? LINGER_SHOWN : LINGER;
@@ -76,6 +81,7 @@ export function CrateReveal({ crate, view, pkg, units, seatName, flip = null, mo
   const far = figure && figure.x !== null && figure.y !== null ? [figure.x * 2 + figure.w > view.map.width ? "at-left" : "at-right", figure.y * 2 + figure.h > view.map.height ? "at-top" : "at-low"] : ["at-right", "at-top"];
   return (
     <section
+      ref={box}
       className={["crate-reveal", shown && "wide", !turn.ms && "still", ...far].filter(Boolean).join(" ")}
       style={{ "--wait": `${turn.wait}ms`, "--flip": `${turn.ms}ms` } as CSSProperties}
       role="status"
