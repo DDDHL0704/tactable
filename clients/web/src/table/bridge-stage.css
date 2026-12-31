@@ -839,21 +839,6 @@
     outline: 3px solid var(--sky);
     outline-offset: 2px;
   }
-  /* 排上别的以后，“选了会怎样”那句就不准了：不写，位置留着，键不缩。 */
-  .stacked .bt-key.power:not(.idle) small {
-    visibility: hidden;
-  }
-  /* 换成“为什么不能点”时，原来那句还占着地方：键一样大，不重新排行。 */
-  .bt-key .held {
-    display: grid;
-  }
-  .bt-key .held i {
-    grid-area: 1 / 1;
-    font-style: normal;
-  }
-  .bt-key .held [aria-hidden] {
-    visibility: hidden;
-  }
   .bt-keys {
     max-width: 100%;
     display: flex;
@@ -926,12 +911,22 @@
     min-width: 150px;
     background: linear-gradient(#ffd48b, var(--amber) 60%, #d98a1d);
   }
+  /* 花电的键多宽只看上面那行，小字换成什么都不撑宽；两行小字的高也先留好。排一项、拿一项，键都不挪。 */
   .bt .surge .bt-key {
-    min-height: 56px;
+    min-width: 140px;
+    min-height: 62px;
+    padding: 3px 10px;
   }
-  /* 结束键换了字也一样宽，同一排的键不跟着挪。 */
-  .bt .surge .bt-key:not(.power) {
-    min-width: 150px;
+  .bt .surge .bt-key small {
+    width: 0;
+    min-width: 100%;
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+  .bt .surge .bt-key small b {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
   }
   .bt .bt-key.power {
     background: linear-gradient(#ffe6a6, #f6c04d);

@@ -578,12 +578,13 @@ button.duel-die.empty {
   display: grid;
   justify-items: start;
   gap: 2px;
-  min-width: 132px;
+  min-width: 140px;
+  min-height: 64px;
+  align-content: center;
   text-align: left;
   border-color: color-mix(in srgb, var(--accent) 60%, transparent);
 }
 .duel-options.surge button.pass {
-  align-content: center;
   border-color: var(--line-2);
 }
 .duel-options.surge span {
@@ -596,10 +597,26 @@ button.duel-die.empty {
   font-style: normal;
   color: var(--accent);
 }
+/* 按钮多宽只看上面那行，小字换成什么都不撑宽，两行小字的高也先留好：排一项、拿一项，按钮都不挪。 */
 .duel-options.surge small {
-  font-size: 12px;
+  width: 0;
+  min-width: 100%;
+  font-size: 13px;
+  line-height: 1.25;
   color: var(--text-2);
   white-space: normal;
+}
+.duel-options.surge small b {
+  display: block;
+}
+.duel-options.surge .primary small {
+  color: inherit;
+}
+/* 刚改了单子，新的预计没回来：旧数字压暗。很快就回来的不闪这一下。 */
+.surge.stale button:not(.go, .pass) small,
+.surge.stale small b {
+  opacity: 0.45;
+  transition: opacity 0.15s 0.2s;
 }
 .duel-options i {
   display: inline-flex;
@@ -979,6 +996,8 @@ button.duel-die.empty {
   .duel-rows.battle .duel-bar i.keep {
     transition: none;
   }
+  .surge.stale small,
+  .surge.stale small b,
   .duel-rows.stale .duel-m,
   .duel-rows.stale .duel-v {
     transition: none;

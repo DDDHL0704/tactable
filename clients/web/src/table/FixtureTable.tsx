@@ -3,7 +3,7 @@ import type { TableView } from "../api/types";
 import type { Ping } from "./MapView";
 import { Table, type TableActions } from "./Table";
 import { attackMeasure, attackPackage, attackPreview, attackView, type AttackScene } from "./attackFixture";
-import { answerBattle, beginBattle } from "./battleFixture";
+import { answerBattle, beginBattle, surgePreview } from "./battleFixture";
 import { answerCheck, beginCheck, checkPreview, checkView, forcedChecks } from "./checkFixture";
 import { foePackage, foeTurn, foeView } from "./foeFixture";
 import { applyFixtureOp, fixtureCampaignView, fixtureInsertedView, fixturePackage, fixtureView } from "./fixture";
@@ -169,6 +169,7 @@ export function FixtureTable() {
     queryMeasure: async (from, to) => (scene ? attackMeasure(latest.current, from, to) : { distance: null, adjacent: false, los: false, losLines: null }),
     queryCommandPlays: async () => ({ viewOrder: 0, canSubmit: false, cards: [] }),
     queryAttackPreview: async (request) => (scene && scene[1] !== "old" ? attackPreview(latest.current, request) : null),
+    querySurgePreview: async (request) => surgePreview(latest.current, request),
     queryInteractionPreview: async (request) => (check && check[1] !== "old" ? checkPreview(latest.current, request) : null),
     ping: (x, y) => {
       const id = Date.now();

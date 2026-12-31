@@ -808,6 +808,21 @@ export type Measure = {
 /** 站到某一格能打到谁（QueryLanding）：attackTargetIds 站在那里直接能打，effects 是还得用哪个特殊行动。都按落点算，不看还剩几个行动。 */
 export type LandingTargets = { viewOrder: number; attackTargetIds: string[]; effects: { id: string; label: string; targetIds: string[] }[] };
 
+/** 花电试排的提问（QuerySurgePreview）：surgeIds 是排好的几项，按先后，不带已经花掉的和“结束”。 */
+export type SurgePreviewRequest = { choiceId: string; surgeIds: string[] };
+/**
+ * 花电试排：estimate 是这一组花完打出去会怎样，options 里每项是再加上它以后的总结果，不能再加的写着原因。只读，不花电。
+ * ok 是 false 时（待选过期、正在商量撤销）别的都没有。
+ * possible 是有人可能插一手。现在战役里每次都是 true，写出来等于没说，页面先不显示。
+ */
+export type SurgePreview = {
+  viewOrder: number;
+  ok: boolean;
+  estimate: Roll["estimate"];
+  possible: boolean;
+  options: { id: string; canSelect: boolean; reason: string | null; estimate: Roll["estimate"]; possible: boolean }[] | null;
+};
+
 /** 攻击预览的提问（QueryAttackPreview）：cell 是大型目标瞄准的那一格，attackDice 是要自己挑骰时已经挑好的。 */
 export type AttackPreviewRequest = { attackerFigureId: string; target: AttackTarget; weaponCardId?: string; cell?: { x: number; y: number }; attackDice?: string[] };
 /** 骰子和修正来自哪里：source 是专注、改装、技能这些的名字，单位和武器本身的不带。 */

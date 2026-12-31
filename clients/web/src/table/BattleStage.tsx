@@ -1,13 +1,13 @@
 import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
-import type { ChoiceView, Roll, Seat, TableView } from "../api/types";
+import type { ChoiceView, Roll, Seat, SurgePreview, SurgePreviewRequest, TableView } from "../api/types";
 import { IconMelee, IconRanged } from "../ui/icons";
 import { playCue } from "../ui/sound";
 import { Side } from "./AttackConfirm";
 import { blockParts, combatant, nobody, removedDice, roller, unquoted, type Lookup } from "./attackPlan";
-import { conclusion, currentBattle, damageTerms, fallOf, fateNote, hitLine, isCounted, isStaged, LAST_STEP, lifeChange, outlook, pierceOf, suffered, surgeLine, trackSeen, verdict } from "./battle";
+import { conclusion, currentBattle, damageTerms, fallOf, fateNote, foretold, hitLine, isCounted, isStaged, LAST_STEP, lifeChange, outlook, pierceOf, suffered, surgeLine, trackSeen, verdict } from "./battle";
 import { Bolts, BRIDGE_PACE, BridgeCard, BridgeFrame, CounterBoard, GoOn, HOLD, Key, QUICK_PACE, StageLip, TrayDice, Verdict } from "./BridgeStage";
 import { CheckStage } from "./CheckStage";
-import { optionParts, surgeCostOf, surgeEnd, surgeResult } from "./choiceText";
+import { optionParts, surgeCostOf, surgeEnd } from "./choiceText";
 import { counters, idleSurge } from "./counters";
 import type { Follower } from "./follow";
 import { faceText, useRollAnimation, weaponName, type RollAnim } from "./DicePanel";
@@ -152,6 +152,8 @@ export type BattleStageProps = {
   hints: string[];
   sending: boolean;
   onResolve: Resolve;
+  /** 花电排好的一组、再加某一项，打出去会怎样。 */
+  querySurge: (request: SurgePreviewRequest) => Promise<SurgePreview | null>;
   name: (seat: Seat) => string;
   /** 刚从确认面板接过来：原地变，不再弹一次。 */
   still: boolean;
@@ -167,7 +169,7 @@ export function BattleStage(p: BattleStageProps) {
   return r.test ? <CheckStage {...p} key={r.id} roll={r} /> : <Stage {...p} key={r.id} roll={r} />;
 }
 
-function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, still, onGuard, skin, roll: r }: BattleStageProps & { roll: Roll }) {
+function Stage({ look, battle, choice, panel, hints, sending, onResolve, querySurge, name, still, onGuard, skin, roll: r }: BattleStageProps & { roll: Roll }) {
   const { view, pkg } = look;
   const me = roller(r, look);
   const foe = foeOf(r, look, battle.before);
@@ -202,7 +204,7 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
   const surging = ask.mine?.kind === "surge";
   const pick = usePickedDie(ask);
   const left = surge.left;
-  const order = useSurgeOrder(surging ? ask.mine : null, left);
+  const order = useSurgeOrder(surging ? ask.mine : null, left, querySurge, view.viewOrder ?? view.seq);
   // 排好的有一项买不成了，服务器停下来重问。
   const again = surging && Boolean(ask.mine!.nextSurgeIds?.length) && "排好的有一项用不了了，重新排一下";
 
@@ -325,13 +327,13 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
               </Key>
             ))}
             {done && surging && (
-              <span className={order.picked.length ? "duel-options surge stacked" : "duel-options surge"}>
+              <span className={`duel-options surge${order.picked.length ? " stacked" : ""}${order.stale ? " stale" : ""}`}>
                 {(ask.mine!.options ?? []).map((o) => {
                   const cost = surgeCostOf(o);
-                  const off = order.blocked(o);
+                  const { off, why, estimate } = order.next(o);
                   return cost === null ? (
                     order.picked.length > 0 ? (
-                      <Key key={o.id} tone="go" note={order.left > 0 && surgeEnd(o.label, order.left)} disabled={sending} onClick={() => spend(order, onResolve)}>
+                      <Key key={o.id} tone="go" note={<Total roll={r} order={order} end={o.label} />} disabled={sending} onClick={() => spend(order, onResolve)}>
                         就这么花
                       </Key>
                     ) : (
@@ -340,7 +342,7 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
                       </Key>
                     )
                   ) : (
-                    <Key key={o.id} tone="power" idle={off ?? idleSurge(o, r)} note={o.preview && surgeResult(o.preview)} disabled={sending || off !== null} onClick={() => (order.add ?? onResolve)(o.id)}>
+                    <Key key={o.id} tone="power" idle={why ?? idleSurge(o, r)} note={estimate && foretold(r, estimate)} disabled={sending || off} onClick={() => (order.add ?? onResolve)(o.id)}>
                       {cost === 0 ? <em>免费</em> : <Bolts n={cost} />}
                       {unquoted(optionParts(o, false)[1])}
                     </Key>
@@ -384,7 +386,7 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
             <>
               {again && <p className="duel-hint">{again}</p>}
               {order.picked.length > 0 && <SurgeList order={order} sending={sending} />}
-              <SurgeButtons choice={ask.mine!} left={r.steps?.surge.left} order={order} sending={sending} onResolve={onResolve} />
+              <SurgeButtons choice={ask.mine!} roll={r} order={order} sending={sending} onResolve={onResolve} />
             </>
           )}
         </StageRow>
@@ -461,27 +463,41 @@ const Details = ({ lines }: { lines: Roll["attackDetails"] }) =>
 /** 排好的一组一次交：头一项当答案，后面几项按先后跟着。 */
 const spend = ({ picked: [first, ...rest] }: SurgeOrder, onResolve: Resolve) => onResolve(first.id, { nextSurgeIds: rest.map((o) => o.id) });
 
-/** 花电的按钮：花几点、换什么，下面写选了以后会怎样；排上别的以后那句就不准了，不写。 */
-function SurgeButtons({ choice, left, order, sending, onResolve }: { choice: ChoiceView; left: number | undefined; order: SurgeOrder; sending: boolean; onResolve: Resolve }) {
-  const stacked = order.picked.length > 0;
+/** “就这么花”下面写的：整组打出去会怎样，还放弃几点电。 */
+const Total = ({ roll, order, end }: { roll: Roll; order: SurgeOrder; end: string }) => (
+  <>
+    {order.total && <b>{foretold(roll, order.total)}</b>}
+    {order.left > 0 && surgeEnd(end, order.left)}
+  </>
+);
+
+/** 花电的按钮：花几点、换什么，下面写照排好的再加它会怎样。 */
+function SurgeButtons({ choice, roll: r, order, sending, onResolve }: { choice: ChoiceView; roll: Roll; order: SurgeOrder; sending: boolean; onResolve: Resolve }) {
   return (
-    <span className="duel-options surge">
+    <span className={order.stale ? "duel-options surge stale" : "duel-options surge"}>
       {(choice.options ?? []).map((o) => {
         const cost = surgeCostOf(o);
-        const off = order.blocked(o);
-        if (cost === null && stacked)
-          return (
+        if (cost === null)
+          return order.picked.length > 0 ? (
             <button key={o.id} type="button" className="primary pass" disabled={sending} onClick={() => spend(order, onResolve)}>
-              就这么花{order.left > 0 && `，${surgeEnd(o.label, order.left)}`}
+              <span>就这么花</span>
+              <small>
+                <Total roll={r} order={order} end={o.label} />
+              </small>
+            </button>
+          ) : (
+            <button key={o.id} type="button" className="pass" disabled={sending} onClick={() => onResolve(o.id)}>
+              <span>{surgeEnd(o.label, r.steps?.surge.left)}</span>
             </button>
           );
+        const { off, why, estimate } = order.next(o);
         return (
-          <button key={o.id} type="button" className={cost === null ? "pass" : undefined} disabled={sending || off !== null} onClick={() => (cost === null ? onResolve : (order.add ?? onResolve))(o.id)}>
+          <button key={o.id} type="button" disabled={sending || off} onClick={() => (order.add ?? onResolve)(o.id)}>
             <span>
-              {cost === 0 ? <em>免费</em> : cost !== null && <Cost n={cost} />}
-              {cost === null ? surgeEnd(o.label, left) : unquoted(optionParts(o, false)[1])}
+              {cost === 0 ? <em>免费</em> : <Cost n={cost} />}
+              {unquoted(optionParts(o, false)[1])}
             </span>
-            {(off ?? (!stacked && o.preview)) && <small>{off ?? surgeResult(o.preview!)}</small>}
+            {(why || estimate) && <small>{why ?? foretold(r, estimate!)}</small>}
           </button>
         );
       })}
