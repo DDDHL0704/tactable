@@ -1103,6 +1103,7 @@
   /* 对方的目标收成一行：数留住，原文短了截。 */
   .desk-goal:not(.open) .goal-side + .goal-side .goal-tell.main {
     display: flex;
+    flex-wrap: nowrap;
     justify-content: space-between;
     gap: 8px;
   }
@@ -1198,6 +1199,20 @@
     left: var(--edge);
     bottom: calc(var(--dock-h) + 14px);
     max-height: calc(100% - var(--dock-h) - var(--edge) - 286px);
+  }
+  /* 窗口够高，目标那块多给一行；不够高，上一手只写一行，不露半截字。 */
+  @media (min-width: 601px) and (min-height: 780px) {
+    .desk-goal:not(.open) {
+      max-height: 300px;
+    }
+    .desk-squad.near {
+      max-height: calc(100% - var(--dock-h) - var(--edge) - 314px);
+    }
+  }
+  @media (min-width: 601px) and (max-height: 779px) {
+    .desk-goal:not(.open) .desk-last > span {
+      -webkit-line-clamp: 1;
+    }
   }
   /* 带着盟友，五个人：目标那块让一点，最后一个不被切掉。再多就在队伍里滚。 */
   @media (min-width: 601px) {
@@ -2088,7 +2103,7 @@
       display: block;
     }
     .solo .desk-name {
-      inset: 0 50% 0 var(--art-w);
+      inset: 0 40% 0 var(--art-w);
       padding: 0 8px;
     }
     .solo .desk-art {
@@ -2103,7 +2118,7 @@
       gap: 12px;
     }
     .solo > .desk-meters {
-      inset: 0 0 0 50%;
+      inset: 0 0 0 60%;
       padding: 3px 12px;
     }
     .desk-meter {
