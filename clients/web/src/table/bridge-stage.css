@@ -1279,6 +1279,16 @@
     .bt-card.fell {
       --jolt: 4px;
     }
+    /* 往上让开状态小牌。 */
+    .bt-impact {
+      top: -6%;
+    }
+    .bt-muzzle {
+      top: 12%;
+    }
+    .bt-muzzle.slash {
+      top: 0;
+    }
     .bt-muzzle .wide,
     .bt-notch.more {
       display: none;
