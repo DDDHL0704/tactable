@@ -42,6 +42,14 @@ public sealed partial class EffectRuntimeTests
         var far = (await Place(blue, "p2", 9, 2, token)).FigureIds[0];
         await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
         var before = await red.Apply(new { type = "action.move" }, token);
+        var reason = await red.Invoke<TargetReasonView>("QueryTargetReason",
+            [new { figureId, action = "attack", target = new { kind = "figure", id = near } }], token);
+        Assert.Equal(before.ViewOrder, reason.ViewOrder);
+        Assert.True(reason.Ok);
+        var abilityId = Assert.Single(before.Action.Available, a => a.Type == "effect.activate" && a.Label == "近击").Id;
+        var ability = await red.Invoke<TargetReasonView>("QueryTargetReason",
+            [new { figureId, action = "effect.activate", effectId = abilityId, target = new { kind = "figure", id = near } }], token);
+        Assert.True(ability.Ok);
         Task<LandingView> Ask(TableSession who, int x, int y) =>
             who.Invoke<LandingView>("QueryLanding", [new { figureId, x, y }], token);
 

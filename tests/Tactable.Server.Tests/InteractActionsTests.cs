@@ -679,6 +679,32 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void TargetReasonDistinguishesCheckUsesAndPublicCosts()
+    {
+        var room = WithMissionRules(NewRoom(1), new("inspect", new("token", "controls"), null, null,
+            new(["strength"], 1)) { Label = "检查终端" });
+        var b = room.Board;
+        var actor = b.Figures[0];
+        b.Activation = new(actor.GroupId, "p2", actor.Id, 2, []) { Id = "turn" };
+        var request = new TargetReasonRequest(actor.Id, "interact", new("token", b.Tokens[0].Id));
+        TargetReason? Ask() => RoomService.ExplainTarget(room, "p2", 1, request).Reason;
+        Assert.Equal("check", Ask()!.Code);
+        Assert.Equal("strength", Ask()!.Attribute);
+        room = WithMissionRules(room, new("inspect", new("token", "controls"), null, null, null)
+            { MovementPointCost = 2, Label = "检查终端", OncePerActivation = true });
+        b = room.Board;
+        b.ActionState = b.ActionState with { MovementPoints = 1 };
+        var cost = Ask()!;
+        Assert.Equal("movement", cost.Code);
+        Assert.Equal("检查终端", cost.SourceLabel);
+        Assert.Equal(1, cost.Missing);
+        b.ActionState = b.ActionState with { MovementPoints = 2 };
+        Assert.Null(Ask());
+        b.Interaction.ActivationUses[$"{actor.Id.Length}:{actor.Id}{MissionInteractions.ProgressId("inspect")}"] = "turn";
+        Assert.Equal("used", Ask()!.Code);
+    }
+
+    [Fact]
     public void OnlyTheActorInsideAVisibleRegionSeesItsMissingPoints()
     {
         var room = WithMissionRules(NewRoom(surge: 1),
@@ -695,6 +721,8 @@ public sealed class InteractActionsTests
 
         var hidden = Assert.Single(ActionProjection.Create(room, "p2").Available, item => item.Type == "interact");
         Assert.Null(hidden.RegionShortfalls);
+        var request = new TargetReasonRequest(actor.Id, "interact", new("region", area.Id));
+        Assert.Equal("unavailable", RoomService.ExplainTarget(room, "p2", 1, request).Reason!.Code);
         board.Story!.RevealedRegions.Add(area.Id);
         var blocked = Assert.Single(ActionProjection.Create(room, "p2").Available, item => item.Type == "interact");
         Assert.False(blocked.Enabled);

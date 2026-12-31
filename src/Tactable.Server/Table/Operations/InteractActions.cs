@@ -579,7 +579,12 @@ internal sealed partial class BoardActions
                 continue;
             var normallyAllowed = MissionInteractions.Allows(room, board, geometry, actor, position.Cells, definition);
             if (!normallyAllowed && !MissionInteractions.Allows(room, board, geometry, actor, position.Cells, definition, allowHero: true))
+            {
+                if (explainTarget && definition.RequireSameSpace && MissionInteractions.Allows(room, board, geometry,
+                    actor, position.Cells, definition with { RequireSameSpace = false }))
+                    ExplainRange(geometry, actor, position, 0, null);
                 continue;
+            }
             var ruleId = MissionInteractions.ProgressId(definition.Id);
             var once = definition.OncePerActivation || definition.Check?.OncePerActivation == true;
             var free = false;
@@ -588,7 +593,11 @@ internal sealed partial class BoardActions
             {
                 var used = board.Interaction.ActivationUses.GetValueOrDefault(ActivationUseKey(actor.Id, ruleId)) == activationId;
                 if (once && used)
+                {
+                    if (explainTarget)
+                        interactionFailure ??= new("used", SourceLabel: definition.Label);
                     continue;
+                }
                 free = definition.FirstFreePerActivation && !used;
             }
             if (definition.Check is { } usage && (usage.OncePassed || usage.OncePerTarget)
@@ -672,6 +681,8 @@ internal sealed partial class BoardActions
             var baseRequired = check.RequiredSuccesses.GetValueOrDefault();
             var required = (int)Math.Clamp(baseRequired + delta, baseRequired == 0 ? 0 : 1, int.MaxValue);
             var attributes = check.Attributes!;
+            if (explainTarget && (check.CombineAttributes ? !attributes.All(CanUseAttribute) : !attributes.Any(CanUseAttribute)))
+                interactionFailure ??= new("check", Attribute: attributes.First(a => !CanUseAttribute(a)), SourceLabel: definition.Label);
             if (check.CombineAttributes)
             {
                 if (attributes.All(CanUseAttribute))
@@ -802,6 +813,8 @@ internal sealed partial class BoardActions
         var figure = new Figure(actor.Id, actor.Owner, []);
         var range = CampaignSupply.Bonuses(room, board, actor).Select(item => item.ObjectRange).DefaultIfEmpty(1).Max();
         var legal = InteractionEngine.LegalInteractions(geometry, figure, [candidate], choices.Select(choice => choice.Rule).ToArray(), range);
+        if (explainTarget && legal.Count == 0 && (needsAdjacent || choices.Length != 0))
+            ExplainRange(geometry, actor, candidate, needsAdjacent ? 1 : range, choices.FirstOrDefault().Rule);
         // 明确要求相邻的互动已在组装选项时跳过，仍要和其他目标一起比较距离。
         if (ExplainActions && legal.Count == 0)
             ExplainInteraction(geometry, actor, target, candidate,
