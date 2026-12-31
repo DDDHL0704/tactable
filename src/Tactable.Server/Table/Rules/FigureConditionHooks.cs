@@ -399,10 +399,8 @@ internal static class FigureConditionHooks
         if (result.SufferStrain != 0)
         {
             context.Log("figure.strain", $"{GroupDisplay.InSentence(context.Room, context.Board, figure)}因流血承受 {result.SufferStrain} 点疲劳", audience);
-            var bleeding = figure.Conditions.First(id =>
-                ConditionEngine.CanonicalId(context.Room.Package, id) == ConditionEngine.Bleeding);
-            SkirmishStrain.Suffer(context, figure, result.SufferStrain,
-                new(new("condition", bleeding, ConditionName(context.Room.Package, bleeding)), audience));
+            SkirmishStrain.Suffer(context, figure, result.SufferStrain, result.StrainConditionId is { } id
+                ? new(new("condition", id, ConditionName(context.Room.Package, id)), audience) : null);
         }
     }
 

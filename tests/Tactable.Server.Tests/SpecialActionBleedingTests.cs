@@ -69,6 +69,10 @@ public sealed class SpecialActionBleedingTests
         }
         Assert.Equal(1, view.Action.ActionsLeft);
         Assert.Equal(3, view.Figures.Single(f => f.Id == actor).Strain);
+        var strain = view.Log.SelectMany(line => line.Changes ?? [])
+            .Where(c => c.FigureId == actor && c.Kind == "strain").ToArray();
+        Assert.Null(Assert.Single(strain, c => c.Amount == 2).ConditionId);
+        Assert.Equal("bleeding", Assert.Single(strain, c => c.Amount == 1).ConditionId);
         Assert.Equal(0, view.Figures.Single(f => f.Id == ally).Strain);
         if (response is "attack" or "self")
             Assert.Equal(response == "self" ? actor : ally, Assert.Single(view.Rolls).AttackerFigureId);
