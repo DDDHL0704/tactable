@@ -229,7 +229,7 @@ internal sealed partial class RoomService(
         return true;
     });
 
-    private RoomState Save(RoomState room, string? operation = null, long? undoneSeq = null,
+    private RoomState Save(RoomState room, string? operation = null, IReadOnlyList<OwnedCard>? restoredAgendas = null,
         CampaignSettlement? settlement = null, (string Seat, Guid Player)? binding = null,
         IReadOnlyList<StoryLog>? storyActions = null, AgendaChange? agenda = null, bool updateTime = true,
         bool refreshRewards = false)
@@ -237,7 +237,7 @@ internal sealed partial class RoomService(
         if (updateTime)
             room = room with { UpdatedAt = DateTimeOffset.UtcNow };
         var previousBoard = rooms.GetValueOrDefault(room.RoomId)?.Board;
-        room = store.Save(room, operation, undoneSeq, settlement, binding, storyActions, agenda, previousBoard, refreshRewards);
+        room = store.Save(room, operation, restoredAgendas, settlement, binding, storyActions, agenda, previousBoard, refreshRewards);
         rooms[room.RoomId] = room;
         return room;
     }

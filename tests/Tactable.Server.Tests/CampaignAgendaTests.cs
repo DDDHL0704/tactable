@@ -817,7 +817,7 @@ public sealed class CampaignAgendaTests
             await other.Connect(room, "守卫", game.Token);
             Assert.Equal("requested", (await hero.Do(new { type = "undo" }, game.Token)).UndoStatus);
             var request = (await other.View(v => v.UndoRequest != null, game.Token)).UndoRequest!;
-            Assert.Equal($"已为{group.Label}选好 {size - 1} 枚棋子的落点，撤销后重新选盟友", request.Summary);
+            Assert.Equal($"回到第 {request.Seq} 步之前，已为{group.Label}选好 {size - 1} 枚棋子的落点，撤销后重新选盟友", request.Summary);
             Assert.Equal(request, (await hero.View(v => v.UndoRequest != null, game.Token)).UndoRequest);
             if (size == 3)
             {
@@ -2928,6 +2928,7 @@ public sealed class CampaignAgendaTests
                 Assert.Contains(Cards(selected, "p1-play"), card => card.OwnedCardId == ownedId);
                 var first = await officer.Apply(new { type = "activation.figure", figureId = group.FigureIds[1] }, game.Token);
                 Assert.Equal(group.FigureIds[1], first.Activation?.FigureId);
+                await officer.Apply(new { type = "activation.end" }, game.Token);
                 var next = await officer.Apply(new { type = "activation.figure", figureId = group.FigureIds[0] }, game.Token);
                 Assert.Equal(group.FigureIds[0], next.Activation?.FigureId);
                 Assert.Contains(Cards(next, "p1-play"), card => card.OwnedCardId == ownedId);
@@ -3437,7 +3438,8 @@ public sealed class CampaignAgendaTests
         Assert.Equal(undone.CampaignVersion + 1, discarded.CampaignVersion);
         Assert.DoesNotContain(Cards(discarded, "p1-play"), card => card.OwnedCardId == secretId);
         Assert.DoesNotContain(secretId, (await game.Read(game.HeroHttp))["ownedCards"]!.ToJsonString());
-        var restored = await hero.Apply(new { type = "undo" }, game.Token);
+        await officer.Apply(new { type = "card.shuffle", zoneId = "p1-hand" }, game.Token);
+        var restored = await hero.Apply(new { type = "undo", undoTargetId = discarded.UndoTarget!.Id }, game.Token);
         Assert.Equal(discarded.CampaignVersion + 1, restored.CampaignVersion);
         AssertPublicInHand(restored);
         Assert.Equal(secretId, OwnedId(await game.Read(game.HeroHttp), "secret-agenda"));

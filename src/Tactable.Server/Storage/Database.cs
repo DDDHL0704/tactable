@@ -32,6 +32,17 @@ internal sealed class Database
         using var reader = new StreamReader(schema);
         command.CommandText = reader.ReadToEnd();
         command.ExecuteNonQuery();
+
+        // SQLite 的 ADD COLUMN 不能单独重跑。持有写事务检查列后再加，重复启动安全。
+        using var transaction = connection.BeginTransaction();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT 1 FROM pragma_table_info('room_operations') WHERE name = 'undone_to_seq'";
+        if (command.ExecuteScalar() is null)
+        {
+            command.CommandText = "ALTER TABLE room_operations ADD COLUMN undone_to_seq INTEGER";
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
     }
 
     public string DataPath { get; }

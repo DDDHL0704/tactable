@@ -39,9 +39,7 @@ internal static class SkirmishOpening
                 Zones = board.Zones.Select(z => z.Owner == seat ? z : z with { Cards = [] }).ToList()
             },
             Log = room.Log.Where(entry => seat is not null && entry.Seat == seat
-                && entry.Audience == StoryVisibility.Only(seat)).ToList(),
-            UndoSnapshots = seat is not null && room.UndoSnapshots.LastOrDefault() is { } step && step.Seat == seat
-                ? [step] : []
+                && entry.Audience == StoryVisibility.Only(seat)).ToList()
         };
     }
 

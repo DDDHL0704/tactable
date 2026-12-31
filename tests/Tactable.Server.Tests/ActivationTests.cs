@@ -276,7 +276,7 @@ public sealed class ActivationTests
         var request = (await officer.View(v => v.UndoRequest != null, token)).UndoRequest!;
         Assert.Contains(group.Label + "从第", request.Summary);
         Assert.DoesNotContain(figure.Label, request.Summary);
-        Assert.Equal($"{walk.Text}，撤销退回 {strain} 点疲劳", request.Summary);
+        Assert.Equal($"回到第 {request.Seq} 步之前，{walk.Text}，撤销退回 {strain} 点疲劳", request.Summary);
         var accepted = await officer.Apply(new { type = "undo.answer", undoRequestId = request.RequestId, accept = true }, token);
         var undone = await hero.View(v => v.Seq == accepted.Seq && v.UndoRequest is null, token);
         var before = undone.Figures.Single(f => f.Id == figureId);
