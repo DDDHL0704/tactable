@@ -1,4 +1,4 @@
-import { otherSeat, type ActionOption, type Activation, type ContentPackage, type Figure, type Group, type Seat, type TableView, type UnitDef } from "../api/types";
+import { otherSeat, type ActionOption, type Activation, type ContentPackage, type Figure, type Group, type Op, type Seat, type TableView, type UnitDef } from "../api/types";
 import { heldWeapons, unarmedAttack, type Face } from "./weapons";
 
 /**
@@ -93,6 +93,12 @@ export function nextFigures(view: TableView): Figure[] {
     .map((id) => view.figures.find((f) => f.id === id))
     .filter((f): f is Figure => Boolean(f) && !f!.defeated && f!.x !== null && !done.has(f!.id) && f!.id !== a.figureId);
 }
+
+/** 正在行动的这枚刚选上、什么都没做：这时发 activation.figure 是换人，它还算没动过，不是结束它。 */
+export const swapping = (view: TableView): boolean => Boolean(view.activation?.figureId && option(view, "activation.figure")?.reselect);
+
+/** 正在行动的这枚到此为止，接着轮到 next。会被当成换人时先单独结束它，下一枚等下一步再叫。 */
+export const endInto = (view: TableView, next: Figure | undefined): Op => (next && !swapping(view) ? { type: "activation.figure", figureId: next.id } : { type: "activation.end" });
 
 /**
  * 轮到哪一方激活：有组正在激活就是它那一方；否则先手方先激活，之后双方轮流，按用掉的激活标记数比；
