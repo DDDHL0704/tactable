@@ -194,14 +194,15 @@ export class Follower {
         this.play = null;
       } else if (play.moments || play.thrown.length) {
         // 这一步没有动静（开始激活、确认）就让上一步接着演完。
-        play.at = this.now();
-        play.moments &&= carryOver(this.play?.moments ?? null, { ...play.moments, at: play.at });
+        const at = (play.at = this.now());
+        // 排队时门的时刻是从这一步开头数的，放出来才知道是几点。
+        play.moments &&= carryOver(this.play?.moments ?? null, { ...play.moments, at, doors: play.moments.doors.map((d) => ({ ...d, at: at + d.at })) });
         this.play = play;
       }
     }
     // 中间那些没动静的步（开始激活、确认）不顶掉正在说的这一句；自己动手和撤销才收起。
     if (beat || all) this.beat = beat;
-    const ms = this.motion ? (beat?.ms ?? play?.ms ?? 0) : (beat?.ms ?? 0) * (this.queue.length > 4 ? 0.5 : 1);
+    const ms = cut ? 0 : this.motion ? (beat?.ms ?? play?.ms ?? 0) : (beat?.ms ?? 0) * (this.queue.length > 4 ? 0.5 : 1);
     this.until = this.now() + Math.max(GAP, ms);
     this.changed();
     this.plan();

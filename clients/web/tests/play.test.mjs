@@ -131,6 +131,7 @@ test("断线回来、切回这一页、撤销：直接摆最新的，不演也�
   assert.equal(diffMoments(first, f.view, 0), null);
   f.lose("offline", false);
 
+  wait(50);
   f.push(steps[1]);
   assert.ok(f.play);
   f.push(steps[2]);
@@ -171,6 +172,19 @@ test("看结果时对方走了很多步：前面的直接到位，停在下一�
   f.skip();
   assert.equal(f.view, v);
   assert.equal(f.play, null);
+});
+
+test("排队的开门从放出来那一刻开始演", (t) => {
+  const first = foeView("p2");
+  const { f, wait } = quick(t, { ...first, map: { ...first.map, edges: [...first.map.edges, { id: "h:0,0", kind: "door", open: false }] } });
+  const a = step(f.view, "p1", "突击兵 1 移动 3 格");
+  f.push(a);
+  f.push(step(a, "p1", "突击兵 1 开门", { map: { ...a.map, edges: a.map.edges.map((e) => (e.id === "h:0,0" ? { ...e, open: true } : e)) } }));
+  wait(1300);
+  const { moments } = f.play;
+  assert.equal(moments.doors.length, 1);
+  assert.equal(moments.doors[0].at, moments.at);
+  assert.ok(moments.at > 1600);
 });
 
 test("我自己动手马上演，不排队", (t) => {
