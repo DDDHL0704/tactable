@@ -2161,6 +2161,10 @@
       font-size: 0;
       gap: 6px;
     }
+    /* 又多了剩几格：小灯只留一盏认得出是行动，数在旁边；不然能力要多换一行，压住上面的头像。 */
+    .desk-top:has(.desk-steps):has(.hud-effects > :nth-child(2)) .desk-pips i ~ i {
+      display: none;
+    }
     :is(.desk-pips, .desk-steps) b {
       font-size: 18px;
     }

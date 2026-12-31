@@ -2011,6 +2011,8 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
           /** 亮着的目标物件占着这一格的是哪个。 */
           const goalAt = (x: number, y: number) => deed?.targets.find((t) => deedCells(t).some((c) => c.x === x && c.y === y));
           const calling = [...pickFigures, ...nextUp].map((f) => f.id);
+          // 正问要不要付疲劳走过去的那一格：框着等答复，问句盖住了地图就让开。
+          const strainBase = strainAsk ? baseAt(stops.find((s) => s.x === strainAsk.x && s.y === strainAsk.y)) : undefined;
           const swapIds = swapTo.map((f) => f.id);
           const showToken = (id: string) => {
             setSelectedId(null);
@@ -2047,14 +2049,14 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
             // 待选要点的格子（落点、准星）、挑先动棋子时的候选，都没有时是正在交战的双方：被状态条、骰卡或详情盖住时地图让开，免得要先拖地图才看得见。
             // 都没有时是自己正在行动的棋子：缩放过地图的，刚激活时状态条多一行会压住它。
             // 选板块时指着的那块排在最前：板块按钮多，待选区会盖住半张图。
-            focus: broughtCells ? broughtCells : seekFocus ? seekMarks : hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceFocus.length ? choiceFocus : targetFocus ? targetFocus : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn && !coming ? moverFocus : (beatCells ?? fightCells ?? moverFocus ?? (acting && ((bridge && details) || view.activation?.seat === view.you) ? figureCells(acting) : undefined)),
+            focus: broughtCells ? broughtCells : strainBase ? [{ x: strainBase.x, y: strainBase.y }, { x: strainBase.x + strainBase.w - 1, y: strainBase.y + strainBase.h - 1 }] : seekFocus ? seekMarks : hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceFocus.length ? choiceFocus : targetFocus ? targetFocus : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn && !coming ? moverFocus : (beatCells ?? fightCells ?? moverFocus ?? (acting && ((bridge && details) || view.activation?.seat === view.you) ? figureCells(acting) : undefined)),
             focusSpan: seekFocus || hotTile.length || choiceCells.length || choiceFocus.length ? undefined : targetSpan,
             bring: broughtCells !== null,
             glide,
             // 该自己动了、又没在跟着看：跟着看时挪开、放大的地图这时放回来。
             // 指挥舱点开详情也会让，关掉就放回来。
-            settled: !glide && awaitingMe(live) !== null && !(bridge && details),
-            focusWide: seekFocus || hotTile.length || choiceCells.length || choiceFocus.length || targetFocus || pickMarks.length || askedFor || (fightCells && !walkOn) || !mover || !walkCells ? undefined : [...walkCells, ...(fightCells ?? [])],
+            settled: !glide && !strainBase && awaitingMe(live) !== null && !(bridge && details),
+            focusWide: strainBase || seekFocus || hotTile.length || choiceCells.length || choiceFocus.length || targetFocus || pickMarks.length || askedFor || (fightCells && !walkOn) || !mover || !walkCells ? undefined : [...walkCells, ...(fightCells ?? [])],
             topInset: hudBottom + rows,
             hudSpace: hudBase + rows,
             // 指挥舱底下的机壳和两边的队伍一直在，整图适配时把地方留出来。
@@ -2062,7 +2064,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
             sideInset: bridge ? space.side : undefined,
             fine: bridge,
             // 跟着对方看时，播报换了一句、冒了新的字也再让一次。
-            dock: { key: glide ? [dock.key, beatOn && foeStep?.key, Boolean(follow?.left), hits.at].join(" ") : dock.key, measure: dock.measure },
+            dock: { key: glide ? [dock.key, beatOn && foeStep?.key, Boolean(follow?.left), hits.at].join(" ") : strainBase ? `${dock.key} 问` : dock.key, measure: dock.measure },
             refitKey: `${view.round}:${view.phase ?? ""}`,
             // 没人在行动时的待选（开局放英雄、状态阶段部署）选完了也放回来，不然轮到自己激活时地图还停在让位的地方。
             turnKey: view.action?.figureId ?? (view.action?.choice ? "choice" : ""),
@@ -2078,7 +2080,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
               : stops.length && !choiceCells.length && !targeting && !interacting && !doorMode && !tokenOn
                 ? (x, y) => baseAt(spotAt(stops, { x, y }, occupied))
                 : undefined,
-            landed: ready ?? whyStep ?? (strainAsk ? baseAt(stops.find((s) => s.x === strainAsk.x && s.y === strainAsk.y)) : undefined),
+            landed: ready ?? whyStep ?? strainBase,
             onLand: lookFrom,
             // 点了打不了的：只留说原因的那条线，不和从落点打得到谁的线搅在一起。
             strikes: whyShown ? whyShown.marks.line && [whyShown.marks.line] : strikes,
@@ -2899,7 +2901,7 @@ function dockRect(el: HTMLElement | null) {
   return { left: Math.round(Math.min(...kids.map((k) => k.left)) - b.left), top: Math.round(Math.min(...kids.map((k) => k.top)) - b.top) };
 }
 
-/** 地图下沿被盖住的几块（见 MapViewProps.dock）：右下角的骰卡和详情，左下角对方那一步的播报。 */
+/** 地图下沿被盖住的几块（见 MapViewProps.dock）：右下角的骰卡和详情，左下角对方那一步的播报，指挥舱里等着答的那一问。 */
 function coversOf(el: HTMLElement | null): Cover[] {
   const board = el?.parentElement;
   const dock = dockRect(el);
@@ -2912,7 +2914,8 @@ function coversOf(el: HTMLElement | null): Cover[] {
         return r.width && r.height ? [{ left: Math.round(r.left - b.left), right: Math.round(r.right - b.left), top: Math.round(r.top - b.top), ...(bottom < b.height - 4 ? { bottom } : {}) }] : [];
       })
     : [];
-  if (b && desk.length && beat?.width) desk.push({ left: Math.round(beat.left - b.left), right: Math.round(beat.right - b.left), top: Math.round(beat.top - b.top) });
+  if (b && desk.length)
+    for (const r of [beat, board!.querySelector('.desk-strip > .hud-spare[role="alert"]')?.getBoundingClientRect()]) if (r?.width) desk.push({ left: Math.round(r.left - b.left), right: Math.round(r.right - b.left), top: Math.round(r.top - b.top) });
   if (desk.length) return dock ? [...desk, { ...dock, right: Infinity }] : desk;
   return [
     ...(dock ? [{ ...dock, right: Infinity }] : []),
