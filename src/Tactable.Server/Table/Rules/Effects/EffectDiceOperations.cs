@@ -352,6 +352,63 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private bool TryChooseRerollDie(string chooser)
+    {
+        // 老存档已经回答的选池仍走原分支。只折叠同席、免费、没有其他步骤的二选一。
+        if (state.Trigger.Timing != RuleTiming.AttackRoll || Definition.Timing.Length != 1
+            || Definition.Mode != "triggered" || Definition.Cost is not null || state.Changed
+            || Definition.Source.SecretAgenda || Definition.Source.CommandResponse is not null
+            || chooser != Seat || state.Selections.ContainsKey("choose") || Step.AbilityId is not null
+            || state.Steps is not [_, var first, var second]
+            || Step.Operation.Arguments!.Keys.Any(k => k is not ("choiceId" or "source" or "prompt" or "required"))
+            || Arg("required").ValueKind != JsonValueKind.False
+            || Arg("source") is not { ValueKind: JsonValueKind.Array } source || source.GetArrayLength() != 2
+            || source[0].ValueKind != JsonValueKind.String || source[1].ValueKind != JsonValueKind.String)
+            return false;
+
+        var key = "choice." + ArgText("choiceId");
+        if (SingleDieBranch(first.Operation, key) is not { } a || SingleDieBranch(second.Operation, key) is not { } b
+            || a.Pool == b.Pool || a.Id == b.Id
+            || !(source[0].ValueEquals(a.Id) && source[1].ValueEquals(b.Id)
+                || source[0].ValueEquals(b.Id) && source[1].ValueEquals(a.Id))
+            || Board.Attack is not { ResultsLocked: false } attack || attack.Id != state.Window.AttackId)
+            return false;
+
+        var options = BoardActions.ResumeAttack(rules).CombinedRerollOptions(chooser);
+        if (options.Length == 0)
+            return false;
+        var selected = Pick("poolDie", options, "免费重掷哪一颗？", always: true, optional: true,
+            hideOptionCount: true, purpose: "reroll");
+        if (rules.IsPaused)
+            return true;
+
+        // 到这里才替代原来的两个条件分支。跳过不记发动，不消耗次数。
+        state.Steps.RemoveRange(1, 2);
+        if (selected is not null)
+            Output("rerollDie", ("pool", "attackOrDefense"), ("count", 1), ("selectedOption", selected));
+        return true;
+    }
+
+    private static (string Id, string Pool)? SingleDieBranch(EffectOp branch, string key)
+    {
+        if (branch is not { Type: "if", Arguments: { Count: 2 } args }
+            || args.GetValueOrDefault("condition") is not { ValueKind: JsonValueKind.Object } condition
+            || condition.EnumerateObject().Count() != 4
+            || condition.Deserialize<ConditionExpr>(Database.Json) is not
+                { Type: "compare", Operator: "eq", Ref: var reference, Value: { ValueKind: JsonValueKind.String } value }
+            || reference != key || args.GetValueOrDefault("then") is not { ValueKind: JsonValueKind.Array } then
+            || then.GetArrayLength() != 1)
+            return null;
+
+        // 限定三个参数。指定骰种、改由对方选或重掷整池都必须按原分支执行。
+        if (then[0].Deserialize<EffectOp>(Database.Json) is not { Type: "rerollDie", Arguments: { Count: 3 } reroll }
+            || reroll.GetValueOrDefault("count") is not { ValueKind: JsonValueKind.Number } count || count.GetInt32() != 1
+            || EffectRuntime.Text(reroll.GetValueOrDefault("choose")) != "required")
+            return null;
+        var pool = EffectRuntime.Text(reroll.GetValueOrDefault("pool"));
+        return pool is "attack" or "defense" ? (value.GetString()!, pool) : null;
+    }
+
     private void RerollDice()
     {
         var pool = ArgText("pool");

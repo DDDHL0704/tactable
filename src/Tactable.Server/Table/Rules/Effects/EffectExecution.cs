@@ -1327,7 +1327,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             if (options.Length == 1 && (choosingSeat ?? Seat) == Seat)
                 prompt = BlastPrompt(prompt, options[0]);
         }
-        else if (optional && key == "choose"
+        else if (optional && key is "choose" or "poolDie"
             && BoardActions.ChoiceMaxDamage(rules, state, choosingSeat ?? Seat) is { } maxDamage)
             options = options.Select(o => o with { MaxDamage = maxDamage }).ToArray();
         if (optional)
