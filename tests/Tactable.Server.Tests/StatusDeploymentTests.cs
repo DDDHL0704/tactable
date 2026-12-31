@@ -5,6 +5,8 @@ using Microsoft.Data.Sqlite;
 using Tactable.Server.Storage;
 using Tactable.Server.Table;
 
+using Tactable.Server.Table.Rules;
+
 namespace Tactable.Server.Tests;
 
 public sealed class StatusDeploymentTests
@@ -366,7 +368,10 @@ public sealed class StatusDeploymentTests
 
         Assert.Equal(expected, ModePreset.ThreatPerRound(room));
         Assert.Equal(1, board.Story.AllyThreatPayments);
-        ModePreset.StartStatus(room, board);
+        var rules = new RuleBatchContext(room, board, "p1", null, new RuleHooks(), new("status"));
+        ModePreset.StartStatus(room, board, rules);
+        Assert.Contains(skipRegular ? "跳过" : "威胁", rules.Logs[0].Text);
+        Assert.Contains("盟友威胁", rules.Logs[1].Text);
         Assert.Equal(expected, board.Trackers[0].Value - before);
         Assert.Equal(0, board.Story.AllyThreatPayments);
     }

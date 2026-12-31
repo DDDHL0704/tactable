@@ -38,8 +38,9 @@
 - 地图可加 `interiorCells: [[x,y], ...]` 标出室内格。坐标必须是图内有效格。战役中巨型棋子的完整底座不得进入这些格，遭遇战不受此限制。没标的格按室外处理。
 - 地图可加 `lookoutCells: [[x,y], ...]` 标出瞭望格。视线或数格的任一端在瞭望格上时，忽略墙和沿途棋子。门、阻挡边和阻挡地形照常。只影响视线和距离，隔着墙的格仍不相邻，也走不过去。普通近战、默认互动、爆炸、标记控制，以及内容里写 1 格的距离，都按“同格或相邻”判，不能隔墙。延伸近战、远程和写 2 格以上的按数格。
 - 地图可加 `terrainOverrides: [{cells, terrain, seat?, unitDefIds?, trackerId?, minValue?, movementOnly?}]`。每格写 `[x,y]`，须在地图内且原地形可用。覆盖值可用 `.`、`~`、`x`、`#`。同格有多个匹配项时取最后一项。开启 `movementOnly` 时只影响移动。后续阶段地图同样支持。
-- 边可加 `passThrough: [{seat?, unitDefIds?, trackerId?, minValue?, adjacent?, adjacentGroup?, tokenDefIds?, movementOnly?}]`。任一条匹配时可穿过该边，门的开关状态仍按原字段记录。`trackerId` 指双方各一份的计数器时，看发起棋子那一方的数值。`adjacent: true` 要求发起棋子占据该边任一侧的格子。移动按每一步出发前的占格检查，数格和视线按发起棋子当前占格检查。
+- 边可加 `passThrough: [{seat?, unitDefIds?, trackerId?, minValue?, adjacent?, adjacentGroup?, openForAll?, tokenDefIds?, movementOnly?}]`。任一条匹配时可穿过该边，门的开关状态仍按原字段记录。`trackerId` 指双方各一份的计数器时，看发起棋子那一方的数值。`adjacent: true` 要求发起棋子占据该边任一侧的格子。移动按每一步出发前的占格检查，数格和视线按发起棋子当前占格检查。
 - 多段门可在各段的 `passThrough` 中填写相同的 `adjacentGroup`（本图内非空分组名），仅限 `kind: "door"` 且 `adjacent: true`。发起棋子贴着组内任一段，即满足相邻要求。阵营、标记物等其他限制仍按所穿过的门段判定。省略时只看本段。
+- 门的相邻规则可加 `openForAll: true`。指定一方只要有一枚在场棋子贴着该门，所有人移动、数格、判断视线和落点时都视作门已打开。省略时仍检查发起棋子。
 - `tokenDefIds` 是非空的标记物定义 ID 数组。边两侧的格子须各有一枚同定义的公开正面标记，且该定义在数组中。两方都能看见、正面朝上的标记才生效。标记的移动、翻面和移除会即时更新条件，同时控制移动、推动、数格、相邻和视线。
 - `movementOnly: true` 只放行移动和推动，数格、相邻和视线仍被这条边挡住。
 - 两种例外里的 `seat` 和 `unitDefIds` 限定发起棋子的座位和单位定义 ID，可同时使用。用 `trackerId` 时要一起给整数 `minValue`，规则仅在该公开计数器达到阈值时启用。从坐标发起的测量只使用无棋子限制的规则。
@@ -1809,7 +1810,7 @@ type Roll = {
 - `zone.self` 和 `zone.opponent` 是内建编号，指当前结算方和对方的部署区。开局换过部署区时按换后的归属。
 - 任务效果引用的区域不存在时，导入会报错。可引用的有场景 `regions`、地图板块编号和这两个内建编号。
 - 只要有棋子在区域内就得分，用 `hasTargets` 配 `region` 目标；要独占才得分，用 `regionControlled`。
-- 一个编号点位可配成一格或几格的区域。掷骰后按数值分支，把标记放进对应区域；区域有多个格子时由当前结算方选。`roll` 默认只有掷骰方看得到，任务掷骰要填 `visibility: "all"`。
+- 一个编号点位可配成一格或几格的区域。掷骰后按数值分支，把标记放进对应区域；区域有多个格子时由当前结算方选。效果的 `roll` 默认跟随效果的可见范围，显式指定的 `visibility` 只能进一步缩小范围。
 
 例如进入大厅得 6 分，再由先手掷骰决定补给箱的位置：
 
@@ -2402,7 +2403,7 @@ type StoryResultDef = {
 | `group.changeUnit` | `groupRef, unitDefId`。给已在场的剧情组换一张部署牌，例如组内一名棋子被击败后，剩下的改按精英单位算。棋子留在原地，编号、伤害、状态、携带物和激活标记都不变，生命上限和攻防按新单位算，剧本加的生命照旧保留。两种单位的人数和底座必须一致。组里没有在场棋子时跳过。 |
 | `group.setActivated` | `groupRef, activated`。 |
 | `heroCards.hold` | `decks?: string[]`、`cardDefIds?: string[]`（至少填一项）。将各英雄个人区内、来自指定牌堆或指定定义 ID 的可用正面牌翻至暗面并停用，可同时填写两者。 |
-| `heroCards.release` | 在标记物或棋子的互动事件中使用。只将本次发起互动的英雄被暂扣的牌翻回正面并恢复使用。即使没有暂扣牌，也登记该英雄已完成取回互动。用 `figure` 条件的 `state: "heroCardsReleased"` 配合 `selector: {heroes: true, match: "all"}` 判断开局登记的英雄是否全部完成。只允许英雄选择器。重复互动只记一次，下次暂扣时清空登记。 |
+| `heroCards.release` | 在标记物或棋子的互动事件中使用。只将本次发起互动的英雄被暂扣的牌翻回正面并恢复使用。默认即使没有暂扣牌，也登记该英雄已完成取回互动。互动可加 `requiresHeldCards: true`，没有暂扣牌时不提供该互动，暂扣时没有物品的英雄直接视为已取回。取回时恢复装备的常驻生命、速度和耐力加成，横置不取消这些加成。用 `figure` 条件的 `state: "heroCardsReleased"` 配合 `selector: {heroes: true, match: "all"}` 判断开局登记的英雄是否全部完成。只允许英雄选择器。重复互动只记一次，下次暂扣时清空登记。 |
 | `objective.set`、`objective.remove` | 增改用 `objective`，移除用 `objectiveId`。 |
 | `event.run`、`event.skip` | `eventId`。立即跟进或跳过一次性事件。被调用的手动事件进入等待。 |
 | `mission.end` | `resultId`。按指定结果结束任务。 |
@@ -2781,7 +2782,7 @@ type OwnedCard = {
 - 故事结果奖励可用 `kind: "earnedVillain"` 把指定 `unitDefId` 永久加入同一名单。确认任务结算后才入账，单位定义须属于 `p1` 且可用于战役，重复奖励只保留一条。此奖励不带来源牌编号，因此撤销购牌不会影响它。
 - 持有的卡可加 `preparation.effect`。下列效果的费用与数量填正整数。
   - `{op: "payToDiscard", cost, resource: "agendaDraw" | "influence", amount}` 用于持续议程。任务后整备开始时，英雄方可以支付 `cost` 团队信用点。跳过时，指挥官方获得 `amount` 张额外议程候选或 `amount` 点影响力。两种选择均弃置该持有实例。
-  - `{op: "payToDiscardAtCommanderStart", cost, resource: "agendaDraw" | "influence", amount}` 用于持续议程。英雄方完成本轮整备后，指挥官方查看和抽取议程前，由英雄方回应 `campaign.preparation` 待选。付 `cost` 团队信用点时弃置该牌。跳过时保留该牌，指挥官方获得 `amount` 张额外议程候选或 `amount` 点影响力。余额不足时直接按跳过结算，继续处理后续议程。余额足够时由英雄方决定是否支付。英雄方回应时，其整备状态仍为 `finished`，`choiceRequired` 为真。
+  - `{op: "payToDiscardAtCommanderStart", cost, resource: "agendaDraw" | "influence", amount}` 用于持续议程。英雄方完成本轮整备后，指挥官方开始升级、花经验前，由英雄方回应 `campaign.preparation` 待选。付 `cost` 团队信用点时弃置该牌。跳过时保留该牌，指挥官方获得 `amount` 张额外议程候选或 `amount` 点影响力。余额不足时直接按跳过结算，继续处理后续议程。余额足够时由英雄方决定是否支付。英雄方回应时，其整备状态仍为 `finished`，`choiceRequired` 为真。
   - `{op: "orderAgenda", amount}` 用于持续议程。在指挥官方抽本轮议程前，私下查看牌堆顶最多 `amount` 张。依次选牌放回堆顶，最先选择的牌在最上方。完成时弃置未选牌，再继续处理抽牌。额外候选和普通候选一起抽取。
   - `{op: "replaceSide", cost}` 用于秘密议程。指挥官方整备期间可支付 `cost` 点影响力，弃置一张已翻开的支线并从支线堆顶翻开替代牌。弃置此议程实例，双方看到新支线。
   - `{op: "addShopOffer", creditsPerHero}` 用于不可出售的英雄方牌。英雄方本轮尚未购买物品时，可从当前档位选择一张未发出、未持有且可售的牌加入商店，并弃置此持有实例。团队本轮第一笔物品购买减免 `creditsPerHero` 乘以本战役登记英雄人数，实际价格最低为零。多个减免相加。撤销该笔购买时恢复折扣。

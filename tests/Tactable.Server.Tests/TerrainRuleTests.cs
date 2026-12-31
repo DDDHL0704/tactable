@@ -1048,6 +1048,21 @@ public sealed class TerrainRuleTests
     }
 
     [Fact]
+    public void AdjacentGuardOpensTheWholeDoorForEveryoneUntilLeaving()
+    {
+        var map = new MapDef("hall", "走廊", 5, 1, ["....."],
+            [new("v:2,0", "door", false) { PassThrough = [new() { Seat = "p2", Adjacent = true, OpenForAll = true }] }], null);
+        var mover = new FigureView("mover", "team", "p1", "guard", "守卫", 0, 0, 1, 1, 0, 0, [], [], false);
+        var board = new BoardState(map, 1, "p2") { Figures = [mover] };
+        Assert.Null(TableGeometry.TraversalOverride(board, mover, true));
+        board.Figures.Add(mover with { X = 1, Owner = "p2", Id = "other" });
+        Assert.True(TableGeometry.TraversalOverride(board, null, false)!("v:2,0", [new Cell(0, 0)]));
+        Assert.True(TableGeometry.TraversalOverride(board, mover, true)!("v:2,0", [new Cell(0, 0)]));
+        board.Figures[1] = board.Figures[1] with { X = 4 };
+        Assert.Null(TableGeometry.TraversalOverride(board, mover, true));
+    }
+
+    [Fact]
     public async Task TerrainUsesUnitScopeAndTracksPublicFaceUpMarkers()
     {
         await using var app = new TactableApp();

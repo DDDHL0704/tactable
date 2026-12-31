@@ -429,7 +429,12 @@ public sealed class StoryAutoTests
             order.Add(EffectRuntime.Field(trigger.Data, "values").GetProperty("mission.eventId").GetString()!));
         hooks.Register(RuleTiming.RoundEnd, RuleHookScope.P1, 0, "test.officer", (_, _) => order.Add("p1"));
         hooks.Register(RuleTiming.RoundEnd, RuleHookScope.P2, 0, "test.hero", (_, _) => order.Add("p2"));
-        hooks.Register(RuleTiming.FigureDefeated, RuleHookScope.P1, 0, "test.defeat", (_, _) => order.Add("defeat"));
+        hooks.Register(RuleTiming.FigureDefeated, RuleHookScope.P1, 0, "test.defeat", (rules, _) =>
+        {
+            order.Add("defeat");
+            rules.Enqueue("test.after-defeat", "follow-up", parentTiming: RuleTiming.FigureDefeated);
+        });
+        hooks.Register("test.after-defeat", RuleHookScope.Mission, 0, "test.deploy", (_, _) => order.Add("deploy"));
 
         await using var hero = new TableSession(app);
         await using var guard = new TableSession(app);
@@ -451,7 +456,8 @@ public sealed class StoryAutoTests
             optionId = choice.Options![0].Id, seq = observing.Seq, requestId = "choose-observer" }, token);
         Assert.Null(finished.Action.Choice);
         Assert.Equal(2, finished.Round);
-        Assert.Equal(["order", "inspect", "defeat", "inventory", "received", "p1", "p2"], order);
+        Assert.Equal(["order", "inspect", "defeat", "inventory", "received", "p1", "p2"], order.Where(id => id != "deploy"));
+        Assert.InRange(order.IndexOf("deploy"), order.IndexOf("defeat") + 1, order.IndexOf("p1") - 1);
     }
 
     [Fact]

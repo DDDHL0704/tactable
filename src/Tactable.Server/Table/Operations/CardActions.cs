@@ -101,6 +101,7 @@ internal sealed partial class BoardActions
             if (card.SupplyAttachment)
                 throw new OperationError("供应附属牌由小组效果更换或归还");
             zone.Cards.RemoveAt(index);
+            EffectRuntime.SyncEquipment(room, board, zone, card with { FaceUp = false });
             board.Interaction.ExhaustedCardIds.Remove(card.Id);
         }
         else

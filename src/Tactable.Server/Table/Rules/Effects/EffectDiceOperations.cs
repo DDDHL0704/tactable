@@ -42,7 +42,7 @@ internal sealed partial class EffectExecution
         var actions = new BoardActions(rules.Room, Board, Seat, default, rules);
         var rolls = dice.Select((id, index) => actions.CastAttackDie(id, "free", seed, index)).ToArray();
         var rollId = RoomState.NewId();
-        var audience = StoryVisibility.Intersect(RollAudience(ArgText("visibility")), Audience);
+        var audience = RollAudience(ArgText("visibility"));
         if (!StoryVisibility.CanSeeFigure(Board, figure.Id, "p2"))
             audience = StoryVisibility.Intersect(audience, StoryVisibility.Only("p1"));
         Board.Rolls.Add(new(rollId, rules.Sequence, figure.Owner, "free", "效果掷骰", figure.Id, null, null,
@@ -436,7 +436,10 @@ internal sealed partial class EffectExecution
     }
 
     private string? RollAudience(string? visibility) =>
-        visibility switch { "all" => Audience, "p1" or "p2" => visibility, _ => Seat };
+        StoryVisibility.Intersect(Audience, visibility switch
+        {
+            null or "all" => null, "p1" or "p2" => visibility, _ => Seat
+        });
 
     private Dictionary<string, int> SumRoll(RollDie[] dice)
     {

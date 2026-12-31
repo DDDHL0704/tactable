@@ -72,7 +72,7 @@ internal static class OpeningAllies
         var rule = Scenario(rules).Script?.OpeningAlly?.ForBook(rules.Board.Story!.StorybookId);
         if (campaign is null || rule?.Disabled == true)
             return false;
-        var origins = OpeningDeployment.For(rules, true, Origins).Origins;
+        var origins = OpeningDeployment.For(rules, true, OpeningHeroPlacement.Origins).Origins;
         if (origins.Length == 0 && rule?.RequiredUnitDefIds is null)
             return false;
 
@@ -124,7 +124,7 @@ internal static class OpeningAllies
             if (definition?.Preparation?.ExtraAllyUnitDefIds is not { } ids)
                 continue;
             offered.Add(reward.Id);
-            var origins = OpeningDeployment.For(rules, true, Origins).Origins;
+            var origins = OpeningDeployment.For(rules, true, OpeningHeroPlacement.Origins).Origins;
             var excluded = script.RosterExclusions?.GetValueOrDefault(Seat) ?? [];
             var options = rules.Room.Package.Units.Where(unit => ids.Contains(unit.Id) && !excluded.Contains(unit.Id)
                     && (!unit.Unique || !rules.Board.Groups.Any(group => group.UnitDefId == unit.Id))
@@ -151,7 +151,7 @@ internal static class OpeningAllies
     {
         var board = rules.Board;
         var figures = Figures(board, placement.GroupId);
-        var deployment = OpeningDeployment.For(rules, true, Origins);
+        var deployment = OpeningDeployment.For(rules, true, OpeningHeroPlacement.Origins);
         var selected = placement.Cells;
         var turned = placement.Turned ?? [];
         var cells = deployment.Next(rules, figures, ref selected, ref turned);
@@ -182,7 +182,7 @@ internal static class OpeningAllies
         var figures = Figures(board, group.Id);
         var cost = placement.RewardId is null
             ? DeploymentCost.Resolve(board, rules, group, figures[0].Id, "deploy", unit.Cost) : null;
-        var deployment = OpeningDeployment.For(rules, true, Origins);
+        var deployment = OpeningDeployment.For(rules, true, OpeningHeroPlacement.Origins);
         var selected = placement.Cells;
         var turned = placement.Turned ?? [];
         deployment.Next(rules, figures, ref selected, ref turned, laterHeroes: 0);
@@ -226,13 +226,6 @@ internal static class OpeningAllies
         }
         story.OpeningAllyDeploymentPending = true;
         GroupAttachments.Deployed(rules, group, cost.Cards);
-    }
-
-    private static Cell[] Origins(RuleBatchContext rules)
-    {
-        var points = StoryDeploymentCells.ActivePoints(rules.Room, rules.Board, Seat);
-        return points.Count > 0 ? [.. points] : Scenario(rules).Zones.Where(zone => zone.Seat == Seat)
-            .SelectMany(zone => zone.Cells).Select(cell => new Cell(cell[0], cell[1])).Distinct().ToArray();
     }
 
     private static FigureView[] Figures(BoardState board, string groupId) =>

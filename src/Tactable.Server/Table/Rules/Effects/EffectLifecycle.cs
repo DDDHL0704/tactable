@@ -93,6 +93,8 @@ internal static partial class EffectRuntime
     internal static bool EnqueueCardMove(RuleBatchContext rules, ZoneState from, ZoneState to, CardView card,
         string? userFigureId = null, bool asCommandAction = false)
     {
+        if (from.Id.StartsWith("p2-hero-", StringComparison.Ordinal) || to.Id.StartsWith("p2-hero-", StringComparison.Ordinal))
+            SyncEquipment(rules.Room, rules.Board, to, card);
         if (to.Kind == "discard")
             EnqueueDiscard(rules, to.Owner ?? rules.Seat, card, from.Id);
         if (rules.Room.Mode != "skirmish" || from.Kind != "hand" || to.Kind != "play"

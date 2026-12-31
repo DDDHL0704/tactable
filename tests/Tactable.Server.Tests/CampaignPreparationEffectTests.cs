@@ -60,7 +60,14 @@ public sealed class CampaignPreparationEffectTests
             var payment = Choice(hero);
             Assert.Equal(new[] { "pay", "skip" }, OptionIds(payment));
             Assert.Null(payment["agendaReturnOrder"]);
-            Assert.Null((await game.Read(game.OfficerHttp))["story"]!["choice"]);
+            var waiting = await game.Read(game.OfficerHttp);
+            Assert.Null(waiting["story"]!["choice"]);
+            if (commanderStart)
+            {
+                Assert.True((bool)waiting["preparation"]!["classUpgradePending"]!);
+                using var earlyUpgrade = await game.Post(game.OfficerHttp, "finish-class");
+                Assert.Equal(HttpStatusCode.Conflict, earlyUpgrade.StatusCode);
+            }
             using var denied = await game.Post(game.HeroHttp, "finish");
             Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
             hero = await Choose(game, game.HeroHttp, payment, decision);

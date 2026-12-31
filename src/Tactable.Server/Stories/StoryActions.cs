@@ -113,9 +113,14 @@ internal sealed partial class StoryEngine
         return new("moveAction.reducePoints", $"本次移动行动少获得 {reduction} 点移动");
     }
 
+    internal static bool HasHeldCards(BoardState board, string groupId) =>
+        board.Story is { } story && story.HeroIdsByGroup.TryGetValue(groupId, out var heroId) &&
+        board.Zones.Any(zone => zone.Id == $"p2-hero-{heroId}" && !zone.Disabled &&
+            zone.Cards.Any(card => !card.FaceUp && story.HeldHeroCards.Contains(card.Id)));
+
     private StoryLog HoldHeroCards(string[]? decks, string[]? cardDefIds)
     {
-        // 每次暂扣开启一轮新登记。没有符合牌堆的英雄也要亲自互动。
+        // 每次暂扣开启一轮新登记。默认仍须每名英雄亲自互动。
         state.ReleasedHeroGroups.Clear();
         var definitions = room.Package.Cards.Where(definition =>
                 decks?.Contains(definition.Deck) == true || cardDefIds?.Contains(definition.Id) == true)
@@ -129,8 +134,13 @@ internal sealed partial class StoryEngine
                     continue;
                 state.HeldHeroCards.Add(card.Id);
                 zone.Cards[index] = card with { FaceUp = false, Disabled = true };
+                EffectRuntime.SyncEquipment(room, board, zone, zone.Cards[index]);
             }
         }
+        // 只能取回自己的牌时，未暂扣任何牌的英雄不能成为事件的前置障碍。
+        if (script.Interactions?.Any(rule => rule.RequiresHeldCards) == true)
+            foreach (var groupId in state.HeroIdsByGroup.Keys.Where(id => !HasHeldCards(board, id)))
+                state.ReleasedHeroGroups.Add(groupId);
         return new("heroCards.hold", "暂扣英雄的指定卡牌");
     }
 
@@ -145,7 +155,10 @@ internal sealed partial class StoryEngine
         {
             var card = zone.Cards[index];
             if (state.HeldHeroCards.Remove(card.Id))
+            {
                 zone.Cards[index] = card with { FaceUp = true, Disabled = false };
+                EffectRuntime.SyncEquipment(room, board, zone, zone.Cards[index]);
+            }
         }
         state.ReleasedHeroGroups.Add(groupId);
         return new("heroCards.release", $"取回{zone.Name}的暂扣卡牌");

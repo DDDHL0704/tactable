@@ -183,6 +183,21 @@ internal static class PreparationEffects
 
     public static Campaign BeginCommander(Campaign campaign)
     {
+        // 开始升级时先结算英雄方的付款，整理议程仍在花完经验后、抽牌前。
+        var round = campaign.Preparation!.Round!;
+        var payments = round.CommanderSources.Where(id =>
+            Find(campaign, id) is { } source && source.Effect.Op == "payToDiscardAtCommanderStart").ToArray();
+        if (payments.Length == 0)
+            return PreparationRules.BeginClass(campaign, "p1");
+        return AdvanceCommander(campaign, round with
+        {
+            ClassSeat = "p1", CommanderSources = round.CommanderSources.Except(payments).ToArray(),
+            Start = new("p1", payments)
+        });
+    }
+
+    public static Campaign BeginAgenda(Campaign campaign)
+    {
         var round = campaign.Preparation!.Round!;
         if (round.CommanderSources.Length == 0)
             return PreparationRules.DrawAgenda(campaign);
@@ -268,6 +283,8 @@ internal static class PreparationEffects
         var start = round.Start;
         if (start is null || start.Sources.Length == 0)
         {
+            if (round.ClassSeat == "p1")
+                return PreparationRules.BeginClass(WithRound(campaign, round with { Start = null }), "p1");
             var updated = WithRound(campaign, round with { Start = null, DrawAgendaAtCommanderStart = false });
             return PreparationRules.DrawAgenda(updated);
         }
