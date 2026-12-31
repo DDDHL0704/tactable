@@ -22,7 +22,7 @@ const view = {
   rolls,
   log: [
     { seq: 1, text: "" }, { seq: 2, rollId: "old", text: "" }, { seq: 3, kind: "round.start", text: "" },
-    { seq: 5, rollId: "r1", text: "" }, { seq: 6, rollId: "r2", text: "" }, { seq: 8, rollId: "r3", batchId: "batch-3", text: "" },
+    { seq: 5, rollId: "r1", batchId: "batch-1", text: "" }, { seq: 6, rollId: "r2", batchId: "batch-2", text: "" }, { seq: 8, rollId: "r3", batchId: "batch-3", text: "" },
   ],
 };
 const none = { story: null, brief: false, roll: null, recap: false, step: null };
@@ -35,29 +35,38 @@ test("攻击报这一组本轮第几次，上一轮的、别的组的不算", ()
 
 test("最后一枪打完同一步换了轮，还是这一轮的第二枪；同一步掷的两枪分得清", () => {
   const index = (log, roll, more = {}) => watchingNow({ ...view, ...more, log }, { ...none, roll }).index;
-  const turned = [...view.log.slice(0, 5), { seq: 8, rollId: "r3", text: "" }, { seq: 8, kind: "round.start", text: "" }];
+  const turned = [...view.log.slice(0, 5), view.log[5], { seq: 8, kind: "round.start", text: "" }];
   assert.equal(index(turned, rolls[3]), 2);
   // 撤掉的换轮不算换过。
   assert.equal(index([...view.log.slice(0, 5), { seq: 7, kind: "round.start", text: "", undone: true }, view.log[5]], rolls[3]), 2);
   const pair = [shot("m", 9, "a"), shot("n", 9, "b")];
-  const both = [...view.log.slice(0, 3), { seq: 9, rollId: "m", text: "" }, { seq: 9, rollId: "n", text: "" }];
+  const both = [...view.log.slice(0, 3), { seq: 9, rollId: "m", batchId: "both", text: "" }, { seq: 9, rollId: "n", batchId: "both", text: "" }];
   assert.deepEqual(pair.map((r) => index(both, r, { rolls: pair })), [1, 2]);
 });
 
 test("前面打过几次说不准时只说在看攻击", () => {
   const index = (log) => watchingNow({ ...view, log }, { ...none, roll: rolls[3] }).index;
-  // 战报头上截掉了；早先一枪的骰卡已经不在；战报里没有这一枪。
+  // 战报头上截掉了；早先一枪的骰卡已经不在。
   assert.equal(index(view.log.slice(3)), undefined);
   assert.equal(index([...view.log.slice(0, 3), { seq: 4, kind: "attack.result", text: "" }, view.log[5]]), undefined);
-  assert.equal(index(view.log.slice(0, 5)), undefined);
+});
+
+test("战报里说不出是哪一批就不报；检定等结果写了再报", () => {
+  const roll = (r, log) => watchingNow({ ...view, log }, { ...none, roll: r });
+  assert.equal(roll(rolls[3], view.log.slice(0, 5)), null);
+  assert.equal(roll(rolls[3], [{ seq: 8, rollId: "r3", text: "" }]), null);
+  const check = { id: "c", seq: 9, kind: "test", automatic: true, test: {} };
+  const thrown = { seq: 9, rollId: "c", batchId: "batch-c", text: "掷骰" };
+  assert.equal(roll(check, [thrown]), null);
+  assert.deepEqual(roll(check, [thrown, { ...thrown, kind: "check.result" }]), { kind: "check", batchId: "batch-c", index: undefined });
 });
 
 test("盖着几层时报最上面那层；都没有就是看完了", () => {
   const step = { lines: [{ batchId: "m", movement: { mode: "move" } }] };
   assert.equal(watchingNow(view, { story: told(), brief: true, roll: rolls[3], recap: true, step }).kind, "attack");
-  assert.deepEqual(watchingNow(view, { ...none, story: told(), step }), { kind: "story", batchId: "batch-3" });
-  assert.deepEqual(watchingNow(view, { ...none, brief: true, step }), { kind: "story" });
-  assert.deepEqual(watchingNow(view, { ...none, step }), { kind: "move", batchId: "m" });
+  assert.deepEqual(watchingNow(view, { ...none, story: told(), step }), { kind: "story", batchId: "batch-3", index: undefined });
+  assert.deepEqual(watchingNow(view, { ...none, brief: true, step }), { kind: "briefing" });
+  assert.deepEqual(watchingNow(view, { ...none, step }), { kind: "move", batchId: "m", index: undefined });
   assert.equal(watchingNow(view, { ...none, step: { lines: [{ batchId: "m" }] } }), null);
   assert.equal(watchingNow(view, none), null);
 });
@@ -82,4 +91,5 @@ test("写给对方看的那句", () => {
   assert.equal(watchingText({ kind: "attack", index: 2 }), "对方在看第 2 次攻击");
   assert.equal(watchingText({ kind: "attack" }), "对方在看攻击");
   assert.equal(watchingText({ kind: "round" }), "对方在看换轮");
+  assert.equal(watchingText({ kind: "briefing" }), "对方在看任务简报");
 });

@@ -623,8 +623,8 @@ export type LogEntry = {
   order?: number;
   changes?: LogChange[];
 };
-/** 正在看的一段演出（#1571）：自己的用 Watching 报，对方的从 WatchingChanged 来。index 是第几次攻击。 */
-export type Watching = { kind: "attack" | "check" | "move" | "story" | "round"; batchId?: string; index?: number };
+/** 正在看的一段演出（#1571）：自己的用 Watching 报，对方的从 WatchingChanged 来。index 是第几次攻击。除了简报和换轮都要带批次，不带服务器当没在看。 */
+export type Watching = { kind: "attack" | "check" | "move" | "story" | "briefing" | "round"; batchId?: string; index?: number };
 /** 移动点花费：cost 是总数，已经含困难地形和穿过敌方占格多花的。 */
 export type MovementCost = { cost: number; difficultExtra: number; enemyExtra: number };
 /** 一次位移的路线：从起点开始每步一项，坐标是底座左上格。place（直接放置）只有起点和终点，备战区坐标为 null。 */
