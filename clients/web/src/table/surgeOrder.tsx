@@ -1,36 +1,40 @@
 // 花电一次排好一组再交（#1598）：排上了哪几项、还剩几点、还能再加哪项。
-// 能不能买照服务器给的 surgeCost、surgeUsesLeft 和余电数，命中、伤害不在这里算。
+// 再加哪项会怎样、为什么不能加、整组打出去多少伤害都问服务器，这里不算。
 
 import { useState } from "react";
-import type { ChoiceView } from "../api/types";
+import type { ChoiceView, Roll, SurgePreview, SurgePreviewRequest } from "../api/types";
 import { unquoted } from "./attackPlan";
 import type { ChoiceOption } from "./choiceDice";
 import { optionParts, surgeCostOf } from "./choiceText";
 import { Glyph } from "./glyphs";
+import { useAsked } from "./useAsked";
 
 const costOf = (o: ChoiceOption) => surgeCostOf(o) ?? 0;
 const buys = (options: ChoiceOption[]) => options.filter((o) => surgeCostOf(o) !== null);
 const totalOf = (options: ChoiceOption[], ids: string[]) => ids.reduce((n, id) => n + costOf(options.find((o) => o.id === id)!), 0);
 
-/** 已经排了 ids，这一项为什么不能再加；能加是 null。left 是还没排的时候有几点电。 */
-export function surgeBlock(options: ChoiceOption[], left: number, ids: string[], o: ChoiceOption): string | null {
-  const uses = o.surgeUsesLeft ?? 1;
-  if (ids.filter((id) => id === o.id).length >= uses) return uses > 1 ? "次数用完了" : "已经排上";
-  return costOf(o) > left - totalOf(options, ids) ? "电不够" : null;
-}
+/** 这几项照选项上写的费用和次数买不买得起。left 是还没排的时候有几点电。 */
+const fits = (options: ChoiceOption[], left: number, ids: string[]) =>
+  totalOf(options, ids) <= left && ids.every((id) => ids.filter((x) => x === id).length <= (options.find((o) => o.id === id)!.surgeUsesLeft ?? 1));
 
 /** 值不值得排：有两样以上可挑，买了一样还买得起另一样。不然点哪个就是哪个，不多一步确认。旧待选没写还能买几次，也一项一项问。 */
 export function canStack(options: ChoiceOption[], left: number): boolean {
   const list = buys(options);
-  return list.length > 1 && list.every((o) => o.surgeUsesLeft != null) && list.some((a) => list.some((b) => !surgeBlock(list, left, [a.id], b)));
+  return list.length > 1 && list.every((o) => o.surgeUsesLeft != null) && list.some((a) => list.some((b) => fits(list, left, [a.id, b.id])));
 }
 
 /** 买到一半重问时，服务器带回没买成的几项：还能买的照原来的先后留着，不能买的去掉。 */
 export const restored = (options: ChoiceOption[], left: number, ids: string[]): string[] =>
-  ids.reduce<string[]>((kept, id) => {
-    const o = buys(options).find((x) => x.id === id);
-    return o && !surgeBlock(options, left, kept, o) ? [...kept, id] : kept;
-  }, []);
+  ids.reduce<string[]>((kept, id) => (buys(options).some((o) => o.id === id) && fits(options, left, [...kept, id]) ? [...kept, id] : kept), []);
+
+/** 再加这一项会怎样：off 是不能加，why 是服务器说的原因，estimate 是加上以后整组的总结果。 */
+type Next = { off: boolean; why: string | null; estimate: Roll["estimate"] };
+
+/** 照服务器回的说。没回时 answer 是 null，只看费用和次数买不买得起：同一项连点两下，不排进两份。 */
+export function nextOf(answer: SurgePreview | null, id: string, affordable: boolean): Next {
+  const said = answer?.options?.find((x) => x.id === id);
+  return { off: !affordable || said?.canSelect === false, why: said?.reason ?? null, estimate: said?.estimate ?? null };
+}
 
 export type SurgeOrder = {
   /** 排好的几项，按先后；没排、或者不用排时是空的。 */
@@ -42,23 +46,34 @@ export type SurgeOrder = {
   drop: (at: number) => void;
   /** 和前一项对调。 */
   swap: (at: number) => void;
-  blocked: (o: ChoiceOption) => string | null;
+  /** 这一组花完打出去会怎样，服务器没回就是 null。 */
+  total: Roll["estimate"];
+  next: (o: ChoiceOption) => Next;
+  /** 上面三样还是改单子以前的，新的没回来。 */
+  stale: boolean;
 };
 
-/** 排好的单子跟着这一问走，换了待选就重来。没交成功时留着，不用重排。 */
-export function useSurgeOrder(choice: ChoiceView | null, left: number): SurgeOrder {
+/**
+ * 排好的单子跟着这一问走，换了待选就重来。没交成功时留着，不用重排。
+ * 每加一项、拿掉一项、换个先后都问一次服务器；问不到就没有预计，照样能交。version 是桌面的版本。
+ */
+export function useSurgeOrder(choice: ChoiceView | null, left: number, query: (request: SurgePreviewRequest) => Promise<SurgePreview | null>, version: number): SurgeOrder {
   const [mine, setMine] = useState<{ choice?: string; ids: string[] } | null>(null);
   const options = (choice?.kind === "surge" && choice.options) || [];
   const stack = canStack(options, left);
   const ids = !stack ? [] : mine && mine.choice === choice!.id ? mine.ids : restored(options, left, choice!.nextSurgeIds ?? []);
   const set = (next: string[]) => setMine({ choice: choice?.id, ids: next });
+  const choiceId = choice?.id ?? "";
+  const { answer, stale } = useAsked(query, options.length ? { choiceId, surgeIds: ids } : null, choiceId, version, "花电预计");
   return {
     picked: ids.map((id) => options.find((o) => o.id === id)!),
     left: left - totalOf(options, ids),
     add: stack ? (id) => set([...ids, id]) : null,
     drop: (at) => set(ids.filter((_, i) => i !== at)),
     swap: (at) => set(ids.map((id, i) => (i === at ? ids[at - 1] : i === at - 1 ? ids[at] : id))),
-    blocked: (o) => (stack ? surgeBlock(options, left, ids, o) : null),
+    total: answer?.estimate ?? null,
+    next: (o) => nextOf(answer, o.id, !stack || fits(options, left, [...ids, o.id])),
+    stale,
   };
 }
 

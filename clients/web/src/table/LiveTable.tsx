@@ -140,6 +140,7 @@ function Desk({ roomId, reviewOf, onMoved }: { roomId: string; reviewOf?: string
     queryMeasure: (from, to) => client.queryMeasure(from, to),
     queryCommandPlays: (plays) => client.queryCommandPlays(plays),
     queryAttackPreview: (request) => client.queryAttackPreview(request),
+    querySurgePreview: (request) => client.querySurgePreview(request),
     queryLanding: (figureId, x, y) => client.queryLanding(figureId, x, y),
     queryTargetReason: (ask) => client.queryTargetReason(ask),
     queryInteractionPreview: (request) => client.queryInteractionPreview(request),

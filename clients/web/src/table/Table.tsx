@@ -27,6 +27,8 @@ import type {
   Result,
   Roll,
   Seat,
+  SurgePreview,
+  SurgePreviewRequest,
   TableView,
   TargetAsk,
   TargetReason,
@@ -148,6 +150,8 @@ export type TableActions = {
   queryCommandPlays: (plays: CommandPlay[]) => Promise<CommandPlays>;
   /** 攻击前的命中率和伤害分布；给不出时是 null。 */
   queryAttackPreview: (request: AttackPreviewRequest) => Promise<AttackPreview | null>;
+  /** 花电排好的一组、再加某一项，打出去会怎样。 */
+  querySurgePreview: (request: SurgePreviewRequest) => Promise<SurgePreview | null>;
   /** 旧服务器没有这个接口时会失败，按不用确认处理。 */
   queryInteractionPreview: (request: InteractionPreviewRequest) => Promise<InteractionPreview | null>;
   /** 这枚棋子站到那一格（底座左上格）能打到谁。旧服务器没有。 */
@@ -2555,6 +2559,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
           hints={askHints}
           sending={choiceSending !== null}
           onResolve={resolveChoice}
+          querySurge={actions.querySurgePreview}
           name={seatName}
           still={performance.now() - struckAt.current < 3000}
           onGuard={pointGuard}

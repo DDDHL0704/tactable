@@ -7,6 +7,7 @@ import { TERMS, zhName } from "./labels";
 import type { Skin } from "./skin";
 import { BlockFrom, covered, Extras, LifeBar, PickDie, PoolDie, Portrait, StageRow, useDuelKeys } from "./stageParts";
 import { SurgeIcon } from "./UnitStats";
+import { useAsked } from "./useAsked";
 import { Word } from "./Words";
 
 type Cell = { x: number; y: number };
@@ -491,23 +492,6 @@ function useCells(cells: Cell[], from: string, query: AttackConfirmProps["queryM
  * request 是 null 就先不问。stale 是这一问的回话还没到。
  */
 function usePreview(query: AttackConfirmProps["queryPreview"], request: AttackPreviewRequest | null, order: number) {
-  const asking = JSON.stringify(request);
-  const key = `${order} ${asking}`;
-  const [got, setGot] = useState<{ asking: string; key: string; preview: AttackPreview | null } | null>(null);
-  useEffect(() => {
-    if (!request) return;
-    let live = true;
-    query(request).then(
-      (preview) => live && setGot({ asking, key, preview }),
-      (e) => {
-        console.info(`[tactable] 攻击预览没有拿到，面板只列骰子和距离：${e instanceof Error ? e.message : String(e)}`);
-        if (live) setGot({ asking, key, preview: null });
-      },
-    );
-    return () => {
-      live = false;
-    };
-    // key 就是这次提问的全部内容。
-  }, [key]);
-  return { preview: got?.asking === asking ? got.preview : null, stale: got?.key !== key };
+  const { answer, stale } = useAsked(query, request, JSON.stringify(request), order, "攻击预览（面板只列骰子和距离）");
+  return { preview: answer, stale };
 }
