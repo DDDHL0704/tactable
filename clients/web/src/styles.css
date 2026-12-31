@@ -3649,9 +3649,10 @@ button.initiative:hover {
   color: var(--danger);
   text-decoration: line-through;
 }
-/* 撤到这里：鼠标指着这一步才出来；手机上没有悬停，一直给，淡一点。 */
+/* 撤到这里：鼠标指着这一步才出来，那一角一直空着，指上去字不重排；手机上没有悬停，一直给，淡一点。 */
 .log-batch.cuttable {
   position: relative;
+  padding-right: 66px;
 }
 .log-cut-here {
   position: absolute;
