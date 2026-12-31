@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { canActivate, inStatusPhase } = await vite.ssrLoadModule("/src/table/activation.ts");
+const { canActivate, endInto, inStatusPhase } = await vite.ssrLoadModule("/src/table/activation.ts");
 
 const group = (extra) => ({ id: "g1", owner: "p1", unitDefId: "u-raider", label: "游击手", activated: false, activationTokens: 1, activationsUsed: 0, figureIds: ["f1"], ...extra });
 const view = { figures: [{ id: "f1", groupId: "g1", x: 0, y: 0, defeated: false }] };
@@ -31,4 +31,18 @@ test("同伴没有自己的激活，标记没用掉也不算能激活", () => {
 test("正在进状态阶段、开头的待选还没选完时，部署和增援还不放开", () => {
   assert.equal(inStatusPhase({ mode: "campaign", phase: "activation", statusStarting: true }), false);
   assert.equal(inStatusPhase({ mode: "campaign", phase: "status" }), true);
+});
+
+test("一枚没动就结束，不会变成换人", () => {
+  const ids = ["f1", "f2", "f3"];
+  const at = (figureId, done, fresh) => ({
+    groups: [group({ figureIds: ids })],
+    figures: ids.map((id) => ({ id, groupId: "g1", x: 0, y: 0, defeated: false })),
+    activation: { groupId: "g1", seat: "p1", figureId, doneFigureIds: done },
+    action: { available: [{ id: "figure", type: "activation.figure", label: "", enabled: true, ...(figureId && fresh ? { reselect: true } : {}), targetIds: ids.filter((id) => id !== figureId && !done.includes(id)) }] },
+  });
+  const [, second] = at("f1", [], true).figures;
+  assert.deepEqual(endInto(at("f1", [], true), second), { type: "activation.end" });
+  assert.deepEqual(endInto(at("f1", [], false), second), { type: "activation.figure", figureId: "f2" });
+  assert.deepEqual(endInto(at(null, ["f1"], false), second), { type: "activation.figure", figureId: "f2" });
 });
