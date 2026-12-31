@@ -3345,6 +3345,36 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void PublicInteractionEventBlocksAnotherUseOfThatTokenOnlyUntilNextRound()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1), new("use", new("token", "controls"), new("p2", null, null, null, null), null, null)
+        {
+            When = new("not") { Condition = new("event") { EventId = "used", Timing = "thisRound" } }
+        });
+        var scene = Assert.Single(room.Package.Scenarios);
+        var item = new StoryEventDef("used", "使用装置", null,
+            new("token") { State = "interacted", Refs = ["controls"], Seat = "p2" }, "perRound", null, "all", new("装置启动", null), null, []);
+        room = room with { Package = room.Package with { Scenarios = [scene with { Script = scene.Script! with { Events = [item] } }] } };
+        var board = room.Board;
+        var actor = board.Figures[0] = board.Figures[0] with { X = 3 };
+        board.Tokens[0] = board.Tokens[0] with { X = 3 };
+        board.Activation = new(actor.GroupId, "p2", actor.Id, 2, []);
+        var request = new { figureId = actor.Id, target = new { kind = "token", id = board.Tokens[0].Id } };
+        InteractInStory(room, request);
+        var before = board.Activation;
+        var blocked = ActionProjection.Create(room, "p2").Available.Single(a => a.Type == "interact");
+        Assert.False(blocked.Enabled);
+        Assert.Equal("这一轮已经用过", blocked.Reason);
+        Assert.Equal(blocked.Reason, Assert.Throws<OperationError>(() => Preview(room, request)).Message);
+        Assert.Equal(blocked.Reason, Assert.Throws<OperationError>(() => InteractInStory(room, request, 2)).Message);
+        Assert.Equal(before, board.Activation);
+
+        board.Round++;
+        Assert.True(ActionProjection.Create(room, "p2").Available.Single(a => a.Type == "interact").Enabled);
+        InteractInStory(room, request, 2);
+    }
+
+    [Fact]
     public void InteractionHintsDistinguishCostsFromDistanceAndHideUnknownFaces()
     {
         var room = WithMissionRules(NewRoom(surge: 1), new("inspect", new("token", "controls"), null, null, null)
