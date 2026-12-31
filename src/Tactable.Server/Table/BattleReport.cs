@@ -1,10 +1,82 @@
 using Tactable.Server.Content;
+using Tactable.Server.Stories;
 using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Table;
 
 internal static class BattleReport
 {
+    // 只整理本次写入战报的副本。触发顺序、操作流水和演出的 Order 都不动。
+    internal static void Summarize(List<LogEntry> log, string? operation, StoryLog[] details)
+    {
+        var head = log[^1];
+        if (operation == "effect.activate" && details.Any(line =>
+            line.Type is "effect.execute" or "effect.result" && (line.Audience is null || line.Audience == head.Audience)))
+            log[^1] = head with { Summary = "" };
+
+        for (var i = 0; i < details.Length; i++)
+        {
+            var line = details[i];
+            // 不能因为一席看到私有结果就把两席的提示都藏起来。
+            if (line.Audience is not null || head.Audience is not null)
+                continue;
+            if (operation == "activation.end" && line.Type == "activation.figure.end")
+            {
+                log[^1] = head with { Summary = line.Summary };
+                details[i] = line with { Summary = "" };
+                break;
+            }
+            if (operation == "activation.end" && line.Type == "activation.end"
+                || operation == "activation.figure" && line.Type == "activation.figure")
+            {
+                details[i] = line with { Summary = "" };
+                break;
+            }
+            if (operation is "status.deploy" or "status.reinforce" && line.Type == operation
+                && line.Summary is { Length: > 0 } && head.Summary is null)
+                log[^1] = head with { Summary = "" };
+
+            // 移动、换轮或互动有时要答完待选才写结果。只回看同批，不动旧快照。
+            ReportPrompt? prompt = line switch
+            {
+                { Type: "figure.move", NamedMoverId: { } id } => new("figure.move", id),
+                { Kind: "round.start" } => new("round.statusDone"),
+                { Type: "interact" or "token.pickup" or "token.claimSupply" } => new("interact"),
+                _ => null
+            };
+            if (prompt is not null)
+                for (var j = log.Count - 1; j >= 0 && log[j].BatchId == head.BatchId; j--)
+                    if (log[j] is { Audience: null, Undone: false } previous
+                        && previous.Prompt == prompt)
+                    {
+                        log[j] = previous with { Summary = "" };
+                        break;
+                    }
+        }
+    }
+
+    // 击败后可能先要选落点，答完才有攻击结论。只在同一批、同一受众的主目标行后插入。
+    internal static void OrderAttacks(List<LogEntry> log, int added)
+    {
+        for (var i = log.Count - added; i < log.Count; i++)
+        {
+            if (log[i] is not { Kind: "attack.result", RollId: { } id } result)
+                continue;
+            for (var j = i - 1; j >= 0 && log[j].BatchId == result.BatchId; j--)
+            {
+                var line = log[j];
+                if (line.Kind != "attack.primary" || line.RollId != id || line.Audience != result.Audience)
+                    continue;
+                if (j + 1 != i)
+                {
+                    log.RemoveAt(i);
+                    log.Insert(j + 1, result);
+                }
+                break;
+            }
+        }
+    }
+
     internal static string Cards(string seat, int count, bool draw, bool command, bool top) =>
         seat + (draw ? "抽了" : top ? "从牌堆顶弃了" : "弃了") + $"{count}张" + (command ? "指令牌" : "牌");
 
@@ -179,12 +251,15 @@ internal static class BattleReport
     private static string Life(int? start, int delta) =>
         start is int before ? $"，生命{before}→{Math.Max(0, before - delta)}" : "";
 
-    internal static string Damage(int start, int delta) =>
-        (delta > 0 ? $"受{delta}伤害" : $"恢复{-delta}伤害") + Life(start, delta);
+    internal static string Damage(int start, int delta, string? cause = null) =>
+        (delta > 0 ? $"受{delta}{cause}伤害" : $"恢复{-delta}伤害") + Life(start, delta);
 
     private static string Strain(int start, int delta) => $"疲劳{start}→{start + delta}";
 
-    private static string? Move(string name, MovementView move)
+    internal static string? Walk(string name, MovementView move) =>
+        Move(name, move) is { } route ? $"{route}，花{move.Cost}移动点{move.ExtraText()}" : null;
+
+    internal static string? Move(string name, MovementView move)
     {
         if (move.Path[^1] is not { X: int x, Y: int y })
             return null;
@@ -195,6 +270,9 @@ internal static class BattleReport
         var verb = move.Mode == "push" ? "被推到" : "移到";
         return $"{name}从第{fromY + 1}行第{fromX + 1}列{verb}第{y + 1}行第{x + 1}列";
     }
+
+    internal static string BuyPoints(string name, int count, int total) =>
+        $"{name}支付{count}疲劳，移动点{total - count}→{total}";
 
     internal static string Points(string name, int before, int points, bool stored) =>
         $"{name}{(stored ? "储存的" : "")}移动点{before}→{before + points}";
