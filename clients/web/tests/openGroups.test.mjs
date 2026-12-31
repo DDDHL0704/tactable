@@ -52,4 +52,6 @@ test("一张候选一张牌，写费用和枚数；没挑齐不能确认", () =>
   assert.equal(html.match(/og-seat empty/g).length, 3);
   assert.match(html, /disabled=""[^>]*>还差 3 组/);
   assert.match(html, /暗中带上 3 组/);
+  // 看地图和确认挨着，都在底下那一排。
+  assert.match(html, /<footer>.*先看地图<\/button><button class="primary"/s);
 });

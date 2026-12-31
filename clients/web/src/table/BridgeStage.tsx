@@ -8,10 +8,11 @@ import type { Counter, Counters } from "./counters";
 import { faceText, type RollAnim } from "./DicePanel";
 import type { DiceTray, DieSpot, TrayDie } from "./diceTray";
 import { Glyph } from "./glyphs";
-import { zhName } from "./labels";
+import { conditionTip, TERMS, zhName } from "./labels";
 import { reducedMotion } from "./moments";
 import { BEAT_MS } from "./play";
 import { StageDice, type PickedDie, type useStage } from "./StageShell";
+import { Word } from "./Words";
 import "./bridge-stage.css";
 
 // “指挥舱”的战斗画面。从确认到结果只有这一副：左边谁打、右边打谁、中间一块屏幕、下面一排键，位置都不变，只换屏幕里的东西。
@@ -87,9 +88,9 @@ export function BridgeCard({ who, foe, gear, dice, was, fate, busy, quick, hit, 
         {who.conditions.length > 0 && (
           <span className="bt-conds">
             {who.conditions.map((c) => (
-              <span key={c.id} style={{ ["--c" as string]: c.color }} title={c.textZh ?? undefined}>
+              <Word key={c.id} style={{ ["--c" as string]: c.color }} tip={conditionTip(c, true)}>
                 {zhName(c)}
-              </span>
+              </Word>
             ))}
           </span>
         )}
@@ -284,25 +285,33 @@ export function TrayDice(p: { roll: Roll; dice: DieDef[]; rolling: RollAnim | nu
 /** 一排最多画几个圆标记，再多就写“×几”。 */
 const MANY = 9;
 
-function Lane({ marks, name }: { marks: Counter[]; name: string }) {
+/** tip 是点开看的一句解释：头一回见电和大防御不知道是什么。 */
+function Lane({ marks, name, tip }: { marks: Counter[]; name: string; tip?: string }) {
   if (!marks.length) return null;
   const on = marks.filter((m) => m.state === "on").length;
-  if (marks.length > MANY)
-    return (
-      <span className="bt-lane" role="img" aria-label={`${name} ${on}`}>
+  const label = `${name} ${on}`;
+  const body =
+    marks.length > MANY ? (
+      <>
         <i className={`bt-mark ${marks[0].kind}`}>
           <Glyph kind={marks[0].kind} />
         </i>
         <b>×{on}</b>
-      </span>
-    );
-  return (
-    <span className="bt-lane" role="img" aria-label={`${name} ${on}`}>
-      {marks.map((m, i) => (
+      </>
+    ) : (
+      marks.map((m, i) => (
         <i key={`${m.kind}${i}`} className={`bt-mark ${m.kind} ${m.state}`} data-die={m.die ?? undefined}>
           <Glyph kind={m.kind} />
         </i>
-      ))}
+      ))
+    );
+  return tip ? (
+    <Word className="bt-lane" tip={tip} label={label}>
+      {body}
+    </Word>
+  ) : (
+    <span className="bt-lane" role="img" aria-label={label}>
+      {body}
     </span>
   );
 }
@@ -326,15 +335,15 @@ export function CounterBoard({ c, step, quick, children }: { c: Counters; step: 
               <span className={reach ? "bt-chip good" : "bt-chip bad"}>
                 <Glyph kind="accuracy" />
                 <span>
-                  距离 <b>{c.range.total}</b>，需要 <b>{c.range.need}</b>
+                  <Word tip={TERMS.距离}>距离</Word> <b>{c.range.total}</b>，需要 <b>{c.range.need}</b>
                   {!reach && `，差 ${c.range.need - c.range.total}`}
                 </span>
               </span>
             </span>
           )}
-          <Lane marks={c.surge} name="电" />
+          <Lane marks={c.surge} name="电" tip={TERMS.电} />
           <Lane marks={c.damage} name="伤害" />
-          <Lane marks={c.guard.filter((m) => m.kind === "dodge")} name="大防御" />
+          <Lane marks={c.guard.filter((m) => m.kind === "dodge")} name="大防御" tip={TERMS.大防御} />
           <Lane marks={c.guard.filter((m) => m.kind === "block")} name="格挡" />
           <Lane marks={c.guard.filter((m) => m.kind === "evade")} name="抗电" />
         </div>

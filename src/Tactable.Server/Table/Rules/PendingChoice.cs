@@ -12,6 +12,8 @@ internal sealed record PendingChoice(string Id, string Seat, string Kind, string
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool DeploymentCell { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CombinedChoiceView? Combined { get; init; }
     public PlacementChoiceView? Placement { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public OpenGroupSelection? OpenGroups { get; init; }
@@ -56,7 +58,7 @@ internal sealed record PendingChoice(string Id, string Seat, string Kind, string
 
     public ChoiceView View(string? seat) => (seat == Seat
         ? new ChoiceView(Options.Length, Id, Kind, Prompt, Options) {
-            OpenGroups = OpenGroups, Purpose = Purpose, Placement = Placement, MovingTokenId = MovingTokenId, FigureId = FigureId,
+            Combined = Combined, OpenGroups = OpenGroups, Purpose = Purpose, Placement = Placement, MovingTokenId = MovingTokenId, FigureId = FigureId,
             GrantId = Kind == CampaignRewards.RewardChoice && Data is { ValueKind: JsonValueKind.String } grant
                 ? grant.GetString() : null
         }

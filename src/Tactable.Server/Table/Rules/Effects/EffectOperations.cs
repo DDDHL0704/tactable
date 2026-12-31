@@ -302,6 +302,8 @@ internal sealed partial class EffectExecution
     {
         if (ResolveChoiceSeat() is not { } choosingSeat)
             return;
+        if (TryChooseRerollDie(choosingSeat))
+            return;
         var key = "choice." + ArgText("choiceId");
         // 新页面把已选目标随发动一起提交，入队前已按当前棋盘校验。旧页面仍在付费后提问。
         if (HasOpeningTarget && state.Window.Values?.GetValueOrDefault("activation.target")

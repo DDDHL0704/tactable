@@ -367,8 +367,9 @@ internal sealed partial class BoardActions
             PreviousTargets = CurrentAttack.NeedsConfirmation ? candidates : null };
         if (!StoryVisibility.CanSeeFigure(board, CurrentAttack.AttackerId, null))
             CardAudience = "p1";
-        rules.Ask(seat, AttackTargetChoice, "要攻击谁或哪个物件？",
-            candidates.Select(TargetOption).ToArray(), AttackTargetChoice);
+        var options = candidates.Select(TargetOption).ToArray();
+        rules.Ask(seat, AttackTargetChoice, "要攻击谁或哪个物件？", options, AttackTargetChoice,
+            combined: CombinedAttackTargets(candidates, options));
     }
 
     private void ChoosePosition(RuleBatchContext rules, AttackCandidate candidate)

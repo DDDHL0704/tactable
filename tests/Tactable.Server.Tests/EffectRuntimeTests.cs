@@ -103,6 +103,31 @@ public sealed partial class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    public async Task PaidRepairCanBeOfferedOnlyForADamagedSource(int damage, bool offer)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var repair = Effect("repair", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"recover","target":{"kind":"self"},"resource":"damage","amount":5}""") with
+        {
+            Conditions = new("compare") { Ref = "source.damage", Operator = "gt", Value = JsonSerializer.SerializeToElement(0) },
+            Cost = new("threat", 2) { Optional = true }
+        };
+        var room = TestRoom(package with { Effects = [repair] });
+        var actor = NoticeFigure("actor", "group", "p1", Unit, 1, 1) with { Damage = damage };
+        room.Board.Figures.Add(actor);
+        room.Board.Trackers.Add(new("threat", "威胁", "p1", 2));
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("repair"));
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, "repair", new("p1", actor.Id));
+        rules.Drain();
+        Assert.Equal(offer, rules.IsPaused);
+        Assert.Equal(2, room.Board.Trackers.Single(t => t.Id == "threat").Value);
+    }
+
+    [Theory]
     [InlineData(2, 2, 0, 2)]
     [InlineData(8, 4, 3, 5)]
     [InlineData(8, 4, 4, 4)]
