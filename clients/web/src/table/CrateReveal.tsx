@@ -15,7 +15,7 @@ const LINGER_SHOWN = 8000;
 const NEXT = 320;
 
 /** 该摆出来的那一箱，和它几时翻。断线时错过的不补；撤销了，战报里没了，牌也就收了。 */
-export function useReveal(view: TableView, follow: Follower | null) {
+export function useOpened(view: TableView, follow: Follower | null) {
   const [crate, close] = useCrate(view);
   const missed = useRef<{ from: TableView | null; keys: Set<string> }>({ from: null, keys: new Set() }).current;
   if (follow?.landed && missed.from !== follow.landed) {

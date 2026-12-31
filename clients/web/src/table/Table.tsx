@@ -60,7 +60,7 @@ import { canActivate, doorActor, faceOf, figureFace, fillable, firstFigures, has
 import { awaitingMe, leadOf } from "./awaiting";
 import { SkirmishEnd } from "./SkirmishEnd";
 import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
-import { CrateList, CrateReveal, useReveal } from "./CrateReveal";
+import { CrateList, CrateReveal, useOpened } from "./CrateReveal";
 import { OpenGroups } from "./OpenGroups";
 import { CheckConfirm } from "./CheckConfirm";
 import { AttackConfirm, type AttackConfirmProps, type AttackOrder } from "./AttackConfirm";
@@ -1243,7 +1243,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   /** 这一下是不是锁着的时候按下去的：松手时正好亮了，也不算。 */
   const pressedEarly = useRef(false);
   // 开出的牌停在地图边上，跟着那一步翻过来，不等谁关。
-  const { crate, flip, more: moreCrates, close: closeCrate } = useReveal(live, follow);
+  const { crate, flip, more: moreCrates, close: closeCrate } = useOpened(live, follow);
   const crateOn = crate !== null && !briefOpen && !stageOn;
   const [cratesShown, setCratesShown] = useState(false);
   const cratesOpened = live.story?.supplyCrates?.opened ?? [];
@@ -2305,7 +2305,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
             ...mapProps,
             ...(early ? { reach: null, routeTo: undefined, marks: seekMarks, inRange: [], picked: undefined, landing: undefined, landed: undefined, doorPick: null, aim: undefined, dragLocked: true } : undefined),
             onSelectFigure: act(mapProps.onSelectFigure)!,
-            onCellClick: act(mapProps.onCellClick),
+            onCellClick: act(mapProps.onCellClick)!,
             onFigureDrop: act(mapProps.onFigureDrop)!,
             onTokenDrop: act(mapProps.onTokenDrop),
             onSelectToken: act(mapProps.onSelectToken)!,
