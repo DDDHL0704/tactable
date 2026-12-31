@@ -111,13 +111,13 @@ export function GoalBoard({ view, me, name, tokenDefs, isHero, guard, lines = []
               ))}
               {lines
                 .filter((l) => l.seat === s)
-                .map((l) => {
-                  // 目标原文就叫这个名字的，上面写过了，只写还差什么。
-                  const named = !same(l.label, goals);
-                  if (!named && !l.ready && !l.lacks.length) return null;
+                .map((l, _, all) => {
+                  // 只有这一件、还做不了时，上面的目标原文说的就是它，只写还差什么。
+                  const named = l.ready || (all.length > 1 && !same(l.label, goals));
+                  if (!named && !l.lacks.length) return null;
                   return (
                     <button key={l.key} className={["goal-seek goal-deed", l.ready && "ready", l.wins && "win"].filter(Boolean).join(" ")} {...seeking([l.target.id])}>
-                      {(named || l.ready) && <span>{l.label}</span>}
+                      {named && <span>{l.label}</span>}
                       {l.lacks.length > 0 && <span>{l.lacks.join("，")}</span>}
                     </button>
                   );

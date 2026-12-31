@@ -67,8 +67,9 @@ export function losesWin(view: TableView, deed: Deed | null, op: Op, ending: boo
   return op.type === "effect.activate" && /行动/.test(view.action.available.find((o) => o.id === op.effectId)?.cost ?? "");
 }
 
-/** 到了跟前才用得上的，排在后面说。 */
+/** 到了跟前才用得上的：别的都齐了才说。 */
 const LAST = ["action", "movement"];
+const said = (list: Shortfall[]) => list.filter((s) => !LAST.includes(s.kind) || list.every((x) => LAST.includes(x.kind)));
 
 /** 还差的一样写成半句；流程没走到这类说了也没用的不写。 */
 function lack(s: Shortfall, seatName: (s: Seat) => string, who: string): string | null {
@@ -118,7 +119,7 @@ export function goalLines(view: TableView, seatName: (s: Seat) => string, figure
     key: r.objectiveId,
     seat: r.seat,
     label: parts(r.label).name,
-    lacks: r.enabled ? [] : [...r.shortfalls].sort((a, b) => Number(LAST.includes(a.kind)) - Number(LAST.includes(b.kind))).flatMap((s) => lack(s, seatName, figureName(r.figureId)) ?? []),
+    lacks: r.enabled ? [] : said(r.shortfalls).flatMap((s) => lack(s, seatName, figureName(r.figureId)) ?? []),
     ready: r.enabled,
     wins: Boolean(r.wins),
     target: r.target,

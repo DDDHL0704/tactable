@@ -68,8 +68,10 @@ test("还差什么：人数、距离都写出数，满足了就没有", () => {
   assert.deepEqual(say({ kind: "count", current: 1, limit: 3, missing: 2, regionLabel: "出口" }), ["出口还差 2 名"]);
   assert.deepEqual(say({ kind: "activate" }), ["要等斥候行动"]);
   assert.deepEqual(say({ kind: "waiting" }), []);
-  const late = goalLines({ action: { figureId: null, objectiveInteractions: [{ ...row, shortfalls: [{ kind: "action", missing: 1 }, { kind: "distance", missing: 4 }] }] } }, seat, who);
-  assert.deepEqual(late[0].lacks, ["还差 4 格", "要 1 个行动"]);
+  // 走都没走到，先不提行动；别的都齐了才说。
+  const late = (...shortfalls) => goalLines({ action: { figureId: null, objectiveInteractions: [{ ...row, shortfalls }] } }, seat, who)[0].lacks;
+  assert.deepEqual(late({ kind: "action", missing: 1 }, { kind: "distance", missing: 4 }), ["还差 4 格"]);
+  assert.deepEqual(late({ kind: "action", missing: 1 }), ["要 1 个行动"]);
 });
 
 test("能赢时把最后一个行动花在别处、就此结束才问；还剩两个行动、或者那件事不占行动就不问", () => {

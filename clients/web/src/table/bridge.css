@@ -1048,6 +1048,9 @@
     .table.desk:has(.desk-squad.near .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate) .desk-goal:not(.open) {
       max-height: 200px;
     }
+    .table.desk:has(.desk-squad.near .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate) .desk-goal:not(.open) .goal-side > h4 {
+      display: none;
+    }
     .table.desk:has(.desk-squad.near .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate) .desk-goal:not(.open) .desk-last > span {
       -webkit-line-clamp: 1;
     }
