@@ -13,12 +13,12 @@ function tableSkin(): Skin | null {
   return localStorage.getItem("tactable.skin") === "off" ? null : "bridge";
 }
 
-/** 新的演法还在预览：地址带 ?motion=on 打开，?motion=off 回到现在的，记在本机。 */
+/** 牌桌的演法默认是新的：地址带 ?motion=off 退回以前的，?motion=on 换回来，记在本机。 */
 export function motionOn(): boolean {
   const asked = new URLSearchParams(location.search).get("motion");
-  if (asked === "on") localStorage.setItem("tactable.motion", asked);
+  if (asked === "off") localStorage.setItem("tactable.motion", asked);
   else if (asked) localStorage.removeItem("tactable.motion");
-  return localStorage.getItem("tactable.motion") === "on";
+  return localStorage.getItem("tactable.motion") !== "off";
 }
 
 /** 现在这张桌面是不是新的演法：给拿不到 follow 的小件用。 */
