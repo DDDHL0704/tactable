@@ -404,9 +404,10 @@ internal sealed partial class RuleBatchContext
     }
 
     public void Log(string type, string text, string? audience = null, MovementView? movement = null,
-        string? kind = null, string? rollId = null, LogChange[]? changes = null, int? order = null)
+        string? kind = null, string? rollId = null, LogChange[]? changes = null, int? order = null,
+        string? summary = null, int? resultOrder = null)
     {
-        var entry = new StoryLog(type, text, audience, movement, kind, rollId, changes, order);
+        var entry = new StoryLog(type, text, audience, movement, kind, rollId, changes, order, summary, resultOrder);
         // 房间入口会合并两种日志。剧本房间统一使用一份列表，保留实际执行顺序。
         if (Story is { } story)
             story.RecordLog(entry);

@@ -24,6 +24,7 @@ internal sealed record EffectContinuation(ActiveEffect Source, RuleTrigger Trigg
     public bool UseActualThreat { get; set; }
     public bool LoggedPublicAttackModifier { get; set; }
     public bool LoggedAttachment { get; set; }
+    public int? ResultOrder { get; set; }
     public bool LoggedUnitRecovery { get; set; }
     public bool HasAutomaticTarget { get; set; }
     public int StepsRun { get; set; }
@@ -695,6 +696,16 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             rules.PrioritizeAppendedHooks(exchangeStart);
     }
 
+    private bool GenericLog(string? text) => BattleReport.Generic(text, Definition.NameZh)
+        || BattleReport.Generic(text, Source.AbilityName) || BattleReport.Generic(text, Source.Label);
+
+    private int? ResultOrder(string? summary)
+    {
+        if (summary is null || Definition.Operations.Length != 1 || !GenericLog(Definition.LogZh?.Trim().TrimEnd('。', '.')))
+            return null;
+        return state.ResultOrder ??= rules.NextOrder();
+    }
+
     private void LogCompletion()
     {
         var summary = state.UseActualThreat ? null : Definition.LogZh?.Trim().TrimEnd('。', '.');
@@ -719,16 +730,10 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
                 return;
             }
         }
-        // 折叠战报只取首句。附牌、忽略减值和另有说明的效果保留原来的明细边界。
-        var promoted = Definition.Source.GroupAttachment != "attached"
-            && Definition.Operations.Length > 0 && Definition.Operations.Length == state.Details.Count
-            && Definition.Operations.All(step => step.Type is "modifyRoll" or "pierce")
-            && state.Details.All(detail => detail.StartsWith("本次", StringComparison.Ordinal))
-            && (OnlyNames(Definition.NameZh) || OnlyNames(Source.AbilityName) || OnlyNames(Source.Label));
-        bool OnlyNames(string? name) => !string.IsNullOrEmpty(name)
-            && (summary == $"结算【{name}】效果" || summary == $"结算【{name}】" || summary == $"结算「{name}」");
-        if (promoted)
-            summary = state.Details[0].TrimEnd('。');
+        var generic = GenericLog(summary);
+        var brief = generic ? BattleReport.Modifier(Definition, state.Details) : null;
+        if (generic && state.Details.Count == 0 && state.ResultOrder.HasValue)
+            brief = "";
         var description = string.IsNullOrEmpty(summary) ? $"{EffectLabel}生效。" : $"{EffectLabel}生效，{summary}。";
         // 私有结算只公开用过哪张补给，不公开其候选或效果细节。
         if (Source.CardId is { } id && Board.Zones.SelectMany(zone => zone.Cards)
@@ -738,7 +743,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             if (Audience is not (null or "all") || !description.Contains(name, StringComparison.Ordinal))
                 rules.Log("supply.use", $"使用补给牌「{name}」。");
         }
-        rules.Log("effect.execute", description + string.Concat(state.Details.Skip(promoted ? 1 : 0)), Audience);
+        rules.Log("effect.execute", description + string.Concat(state.Details), Audience,
+            summary: brief, resultOrder: brief == "" ? state.ResultOrder : null);
     }
 
     private void EnqueueCompletion(EffectCompletion completion, string? borrowed = null)

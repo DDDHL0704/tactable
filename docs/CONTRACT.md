@@ -1352,7 +1352,7 @@ type TableView = {
     seq: number; batchId?: string; at: string; seat: Seat | null; text: string; undone: boolean; movement?: Movement;
     kind?: "attack.result" | "attack.primary" | "check.result" | "undo" | "round.start" | "round.status"
          | "story.trigger" | "agenda.reveal" | "score.tie";
-    rollId?: string; undoneSeq?: number; order?: number;
+    rollId?: string; undoneSeq?: number; order?: number; summary?: string;
     changes?: {
       kind: "damage" | "heal" | "strain" | "condition.add" | "condition.remove" | "defeat" | "wound"
           | "deploy" | "reinforce" | "token.remove" | "token.destroy" | "door.open" | "door.destroy" | "interact";
@@ -1455,6 +1455,8 @@ type Roll = {
 按 `viewOrder` 收更新。同一 `seq`、同一 `figureId` 和 `mode` 下，若已演的路线是新路线的开头（逐步比较 x、y、w、h），只演新增的步子。走完时同样对照该步新出现的战报 `movement`，它仍是完整路线。撤销或换步清掉旧进度。首次打开或重连从当前棋子位置开始，把收到的已走部分视作已演。
 
 同一 `batchId` 内，把每个 `changes[].order` 和带 `movement` 或 `rollId` 的条目自身的 `order` 放在一起，按升序播放。按发生时刻取号，续答沿用同一批，路线从迈出第一步算起。掷骰、主目标扣血和攻击结论可以指向同一张骰卡，按 `rollId` 识别同一次掷骰。每次投影先过滤，再把本席可见的序号从 1 连续排起。序号只用于这份视图内排序，旧记录缺号时沿用战报顺序。
+
+折叠战报时，`summary` 是本席能看到的结果短句。非空时保留原来源，正文显示这句。空串表示本席已看到同一次执行的结果，折叠时略过这条重复说明。缺省时沿用原来的 `text` 显示规则，旧档不补算。展开一律显示原文。摘要不参与播放、排序和撤销判断。
 
 战报的 `changes` 列出本条的变化。有对应明细的挂在明细上，其余挂在操作摘要上。摘要仍排在明细前。对象用棋子、标记或门的实例编号。伤害、治疗的 `amount` 是实际点数（正数），疲劳增减带正负号。状态得失给 `conditionId`。先受伤后治疗分两项。仅在有公开来源棋子时给 `sourceFigureId`。途中触发的变化用 `pathIndex` 指明走到第几步，离开起点的第一步为 1。路径仍读 `movement`，骰卡仍读 `rollId`。
 

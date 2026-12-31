@@ -317,7 +317,9 @@ internal sealed partial class EffectExecution
             is not { Figure: { } figure })
             return;
         var points = Number("points", 1);
-        if (Board.Activation?.FigureId == figure.Id)
+        var stored = Board.Activation?.FigureId != figure.Id;
+        var before = stored ? Board.StoredMovementPoints.GetValueOrDefault(figure.Id) : Board.ActionState.MovementPoints;
+        if (!stored)
         {
             if (ActionEngine.StoppedByPush(Board, figure))
                 return;
@@ -336,6 +338,12 @@ internal sealed partial class EffectExecution
                 return;
             }
             Board.StoredMovementPoints[figure.Id] = checked(Board.StoredMovementPoints.GetValueOrDefault(figure.Id) + points);
+        }
+        if (points != 0)
+        {
+            var summary = BattleReport.Points(GroupDisplay.InSentence(rules.Room, Board, figure), before, points, stored);
+            rules.Log("effect.result", $"{EffectLabel}，{summary}。", StoryVisibility.Intersect(Audience, FigureDamage.Audience(Board, figure.Id)),
+                summary: summary, resultOrder: ResultOrder(summary));
         }
         state.Changed = true;
     }

@@ -7297,7 +7297,8 @@ public sealed class EffectRuntimeTests
 
         var row = Assert.Single(view.Log, item => item.Text.Contains("本次攻击的距离 + 2"));
         var details = "本次攻击的距离 + 2。本次攻击的伤害 + 1。";
-        Assert.Equal((promote ? "" : log + "。") + details, row.Text.Split("生效，").Last());
+        Assert.Equal(log.TrimEnd('。') + "。" + details, row.Text.Split("生效，").Last());
+        Assert.Equal(promote ? "本次攻击的距离 + 2" : null, row.Summary);
     }
 
     [Fact]

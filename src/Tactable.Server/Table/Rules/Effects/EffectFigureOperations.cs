@@ -8,10 +8,16 @@ internal sealed partial class EffectExecution
 {
     private FigureView? FigureTarget() => Target(legal: item => item.Figure is not null)?.Figure;
 
-    private void LogFigureResult(FigureView figure, string detail, string type = "effect.result", MovementView? movement = null) =>
-        rules.Log(type, $"{EffectLabel}，{GroupDisplay.InSentence(rules.Room, Board, figure)}{detail}",
-            Stories.StoryVisibility.Intersect(Audience, FigureDamage.Audience(Board, figure.Id)), movement,
-            changes: rules.TakeChanges(figure.Id));
+    private void LogFigureResult(FigureView figure, string detail, string type = "effect.result", MovementView? movement = null)
+    {
+        var name = GroupDisplay.InSentence(rules.Room, Board, figure);
+        var changes = rules.TakeChanges(figure.Id);
+        var summary = type == "effect.result" && Step.Operation.Type is "damage" or "strain" or "recover"
+                or "applyCondition" or "removeCondition" or "move" or "place"
+            ? BattleReport.Figure(name, figure, changes, movement, ConditionLogName) : null;
+        rules.Log(type, $"{EffectLabel}，{name}{detail}", StoryVisibility.Intersect(Audience, FigureDamage.Audience(Board, figure.Id)),
+            movement, changes: changes, summary: summary, resultOrder: ResultOrder(summary));
+    }
 
     private string ConditionLogName(string id)
     {

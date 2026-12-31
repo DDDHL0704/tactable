@@ -16,6 +16,45 @@ namespace Tactable.Server.Tests;
 public sealed class InteractActionsTests
 {
     [Fact]
+    public void OnlyVisibleResultsFoldTheirOwnCompletionAcrossReloadAndUndo()
+    {
+        var room = NewRoom(surge: 1);
+        var rules = Context(room, new RuleBatch("结算"));
+        var figure = room.Board.Figures[0];
+        FigureDamage.ApplyDamage(rules, figure.Id, 2, "only:p2");
+        var damage = rules.TakeChanges(figure.Id);
+        var summary = BattleReport.Figure("步兵", figure, damage, null, id => id);
+        Assert.Equal("步兵受2伤害，0→2", summary);
+        var order = rules.NextOrder();
+        rules.Log("effect.result", "步兵受伤", "only:p2", changes: damage, summary: summary, resultOrder: order);
+        rules.Log("effect.execute", "同名生效", summary: "", resultOrder: order);
+        rules.Log("effect.execute", "同名生效", summary: "", resultOrder: rules.NextOrder());
+        FigureDamage.RecoverDamage(rules, figure.Id, 2);
+
+        room.Log.Add(new(1, DateTimeOffset.UtcNow, "p2", "旧记录", false) { BatchId = "batch" });
+        room = CampaignSettlementRules.AppendLogs(room, rules.Logs);
+        var saved = JsonSerializer.Serialize(room.Log, Database.Json);
+        room = room with { Log = JsonSerializer.Deserialize<List<LogEntry>>(saved, Database.Json)! };
+        var visible = StoryVisibility.Log(room, "p2", []);
+        Assert.Equal(new string?[] { null, summary, "", null }, visible.Select(row => row.Summary));
+        var wire = JsonSerializer.Serialize(visible, Database.Json);
+        Assert.DoesNotContain("resultOrder", wire);
+        Assert.DoesNotContain("facts", wire);
+        Assert.DoesNotContain("before", wire);
+        foreach (var seat in new string?[] { null, "p1" })
+        {
+            var other = StoryVisibility.Log(room, seat, []);
+            Assert.All(other, row => Assert.Null(row.Summary));
+            Assert.DoesNotContain("步兵", JsonSerializer.Serialize(other, Database.Json));
+        }
+
+        room = RoomService.RecordOperation(room, "p2", "撤销", undoneSeq: 1);
+        Assert.Contains(StoryVisibility.Log(room, "p2", []), row => row.Undone && row.Summary == summary);
+        room.Log.RemoveRange(0, 2);
+        Assert.Null(StoryVisibility.Log(room, "p2", [])[0].Summary);
+    }
+
+    [Fact]
     public void EventDamagePrecedesSummaryRecoveryWithoutExposingPrivateChanges()
     {
         var room = NewRoom(surge: 1);
