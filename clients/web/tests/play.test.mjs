@@ -165,7 +165,8 @@ test("看结果时对方走了很多步：前面的直接到位，停在下一�
   assert.equal(f.play, null);
   assert.equal(f.left, 2);
   f.hold("stage", false);
-  wait(600);
+  // 真桌面上这时面板打开，又把队列停住。
+  wait(510);
   assert.equal(f.view.seq, hit.seq);
   assert.ok(f.play);
   // 点“跳过”照样到最新。
