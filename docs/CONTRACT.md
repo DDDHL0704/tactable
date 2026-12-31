@@ -166,20 +166,24 @@ type InteractionPreview = {
 ```ts
 type SurgePreview = {
   viewOrder: number; ok: boolean;
-  preview: string | null; estimate: Roll["estimate"] | null; possible: boolean;
+  preview: string | null; estimate: Roll["estimate"] | null; possible: boolean; possibleReason?: "pendingChoice" | "response" | "hidden" | null;
   options: {
     id: string; canSelect: boolean; reason: string | null;
-    preview: string | null; estimate: Roll["estimate"] | null; possible: boolean;
+    preview: string | null; estimate: Roll["estimate"] | null; possible: boolean; possibleReason?: "pendingChoice" | "response" | "hidden" | null;
   }[] | null;
 };
 ```
 
 - `ok=true` 时，顶层是花完整组的结果。`preview` 沿用选项上的短句，`estimate` 沿用骰卡小计。`hit` 表示是否命中，`netDamage` 是扣除格挡后的预计伤害，`netSurge` 是余电。
 - `options` 按当前待选的顺序返回每个能力，不含结束。用 `id` 对应按钮。每项独立算在这组最后再加一次的总结果。不能再买时 `canSelect=false`，读 `reason`，预计和短句为 null。
-- `possible=true` 时显示“可能”。只计确定的变化。部署或增援按排到该项时的余电检查合法目标，标价已计入总价，只另扣最低补费。此时 `netSurge` 是最多能剩的电，连最便宜的合法组也付不起就不能追加。实际选组、掷骰或响应的结果留待结算。整组和追加项各自判断。只读查询不花电、不答题、不记战报、不存档、不增加步号或撤销点。
+- `possible=true` 时显示“可能”。只计确定的变化。部署或增援按排到该项时的余电检查合法目标，标价已计入总价，只另扣最低补费。此时 `netSurge` 是最多能剩的电，连最便宜的合法组也付不起就不能追加。实际选组、掷骰或响应的结果留待结算。整组和追加项各自判断。`possibleReason` 按下列顺序取第一个原因。
+  - `pendingChoice` 表示购买项还要选择、掷骰或有未决分支。
+  - `response` 表示本次有公开响应或伤害替代可能改变结果。已经算入预计的固定修正不另提示。
+  - `hidden` 表示按公开规则不能排除暗牌响应。持有与否都给同一提示，不能据此显示对方有牌。
+- 只读查询不花电、不答题、不记战报、不存档、不增加步号或撤销点。
 - 其他席、过期待选、非法组合都回 `ok=false`，短句、小计和选项均为 null。按 `viewOrder`、待选编号和本地排单顺序丢弃旧回包。同一桌面编辑多次时只采用最后一次查询。实际购买仍交 `choice.resolve`，提交时重新校验。
 
-`QueryTargetReason({figureId, action, target:{kind,id}, weaponId?, effectId?, choiceId?, optionId?})` 只按本席已知局面预查，不扣费或推送。用 `attack`、`interact` 或 `effect.activate`，目标种类为 `figure/token/door/region`。武器用当前武器选项的牌编号，未指定时任一可用即成功。能力用按钮编号，待选只查本席本次的选项。页面按 `viewOrder`、棋子、操作和目标丢弃过期回复。
+`QueryTargetReason({figureId, action, target:{kind,id}, weaponId?, effectId?, choiceId?, optionId?})` 只按本席已知局面预查，不扣费或推送。用 `attack`、`interact` 或 `effect.activate`，目标种类为 `figure/token/door/region`。武器用当前武器选项的牌编号，未指定时任一可用即成功。能力用 `action:"effect.activate"` 和按钮的 `effectId`（即 `action.available[].id`），`figureId` 是行动棋子，`target` 是点击的对象。发动前按本席候选和费用判断，能确定时才给建议落点。发动后选目标还要带本次 `choiceId`，只认该能力本席本次的选项，此时不再扣算行动或建议走动。页面按 `viewOrder`、棋子、操作和目标丢弃过期回复。
 
 - 成功省略 `reason`。目标不可见（包括本席看不见的私有区域）、编号不存在、空地或越权同回 `ok=false` 和 `reason.code=unavailable`，不回显目标。其他失败只给一个结构化原因。页面自己写句子，`sourceLabel` 仅用于本席可见的规则名称。
 - 先处理待选 `waiting`、次数用尽 `used`、不可选 `ineligible`、检定资格 `check`（`attribute`），再看 `protected`（`protectorId`）、行动 `action` 和移动点 `movement`，最后看关门 `doorClosed`、距离 `distance`、视线 `sight`。费用和格距给 `current/limit/missing`，无法数格时不报差值。远程精度在掷骰后比较。可确认的遮挡给 `blocker{kind,id?,x?,y?,edgeId?}`，棋子或地形标格，墙和门标边。
@@ -1024,6 +1028,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `actionKind: "moveThenAttack"` 可先移动再攻击。`cell:x:y` 先结算移动及行动后效果，再按新位置和当时状态开始攻击。有合法目标时可选 `attack` 原地攻击，`pass` 跳过整段。移动后无合法目标时结束插入行动。
 - 已支付行动的特殊效果可用 `insertAction` 配置 `actionKind: "attack"`、`countsAsAttack: true`。棋子须正在激活，且符合当前的攻击额度、行动限制与目标规则。确认合法目标格时占用攻击额度，剩余行动数沿用效果扣费后的值。跳过或攻击目标未确认时保留额度。`countsAsAttack` 和 `countsAsAction` 二选一。可先使用 `move.mode: "voluntarySpaces"` 按格数移动，再给出这个攻击待选。 `countsAsAction` 在开始攻击时才扣行动，同样看剩余行动、攻击额度和合法目标。首步是这种计费攻击的主动能力，打不了时不列出。
 - 耗行动且首步必选自己或友方的能力，普通按钮和插入行动中的能力选项用 `targetIds` 列出可选棋子实例。仅恢复伤害时只列能实际恢复的目标。没有目标时普通按钮给 `enabled: false` 和 `reason`，插入行动不列该项。取消选人只关闭本地选择，不发操作、不生成日志、步号或撤销点。插入行动退回原菜单，只有明确选 `pass` 才跳过。目标过期或不合法时拒绝整次提交，不扣费。旧页面未带 `targetId` 时付费后按原待选继续。
+- `action.inserted` 的 `attackAfterMove` 只给选择方。为 true 时选移动格后还会尝试攻击，落位后仍须有合法目标。为 false 时移动不接攻击。旧回包缺省时沿用原交互。
 - `action.inserted` 待选可提供 `cell:x:y`（合法终点）、`attack`（进入普通攻击流水线）或 `pass`（跳过）。只有选择方能看到选项，使用 `choice.resolve` 提交。完成后执行行动后钩子，再处理下一项插入行动或恢复原流程。插入行动不占用行动数、已有移动点或激活标记。`countsAsAction: true` 只适用于攻击，选择攻击时按普通攻击行动校验并消耗当前激活的一个攻击行动。待选和结果随触发批次一并保存和撤销。
 - `claimInitiative` 和 `waitForReadyLead` 用于 `round.start` 或 `card.commandPlay`。轮初指令牌用 `commandWindow: "round.start"`。牌被取消时不改变先手和激活资格。暂缓期间不能插入整组激活，另一方也不能向暂缓方让过。
 - 任务用 `setRoundInitiative` 指定每轮先手。开局在 `mission.start` 设置即可。双方仍按常规规则交棒。有进行中的激活时，按原顺序把该轮打完。
@@ -1280,6 +1285,7 @@ type AttackSteps = {
 
 以下信息只给回答席。字段缺省时仍可显示原文。
 
+- 花电候选按可获益、跳过、当前无收益排列，同档保留原序。只按本席能看到的对象判断。`noEffect: true` 时显示 `noEffectReason`（无人会被波及、只会波及友军、没有可恢复的伤害或疲劳、没有可移除的状态等）。仍可购买，仍按编号提交。混合收益不因其中一项无效而后排。
 - `kind: "surge"` 的 `surgeCost` 单位是电。`surgeLabel` 是不含费用前缀的能力名，保留同名项的区分文字。仅加距离、仅加穿透、只加这两项时，`surgeOnly` 分别为 `accuracy`、`pierce`、`accuracyPierce`。不确定或另有收益时省略，不能据此判断白花。
 - 花电时 `surgeUsesLeft` 是这项本次攻击还可购买几次，仍受剩余电限制。旧待选可能没有该字段，按原来逐项问。想一次交一组，用 `choice.resolve` 的 `optionId` 交首项，`nextSurgeIds: string[]` 顺序交后面的选项 ID。传 `[]` 表示只花首项，余电不用。省略或传 null 按原来买一项再问。`finish` 表示结束，不能夹在订单中间或后面。
 - 仅花电可带 `nextSurgeIds`，不能与 `combined: true` 合用。服务端先校验整单的选项、必选对象、次数和总费用，按排单顺序计入每项标价和最低补费。已知付不起的整单在首笔扣费前拒绝。逐项执行时，选对象、重掷、部署引出的响应和后续选择全部结清，再按实际余电重验下一项。失效且还有可选项时，只向原席重问未花部分，`choice.nextSurgeIds` 从失效那一项起供改选，须重新提交。没有可选项就结束。重连和读档保留进度。对席的 `steps.surgesSpent`、预计和战报只含已经支付的项，`steps.surge.spent` 含实际补费。每次答复重试沿用原 requestId，撤销仍按整次攻击。
@@ -1538,6 +1544,7 @@ type ActionOption = {
   baseCost?: number; description?: string; cost?: string;
 };
 type ChoiceView = {
+  attackAfterMove?: boolean;
   purpose?: "reroll" | "setFace" | "defense" | "removeDie" | "replaceFrom" | "replaceTo";
   waitText?: string; rollId?: string; grantId?: string;
   movingTokenId?: string;
@@ -1547,6 +1554,7 @@ type ChoiceView = {
   options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number }; w?: number; h?: number; cardId?: string;
               tokenId?: string; dieIndex?: number; dieId?: string; face?: number;
               deployment?: DeploymentOption;
+              noEffect?: true; noEffectReason?: string;
               surgeCost?: number; surgeUsesLeft?: number; surgeLabel?: string; surgeOnly?: "accuracy" | "pierce" | "accuracyPierce";
               target?: {kind: string; id: string};
               targetIds?: string[]; // 插入行动里的能力可选棋子
@@ -1606,7 +1614,7 @@ type Roll = {
 
 同一 `batchId` 内，把每个 `changes[].order` 和带 `movement` 或 `rollId` 的条目自身的 `order` 放在一起，按升序播放。按发生时刻取号，续答沿用同一批，路线从迈出第一步算起。掷骰、主目标扣血和攻击结论可以指向同一张骰卡，按 `rollId` 识别同一次掷骰。每次投影先过滤，再把本席可见的序号从 1 连续排起。序号只用于这份视图内排序，旧记录缺号时沿用战报顺序。
 
-折叠战报时，`summary` 是本席能看到的结果短句。非空时保留原来源，正文显示这句。空串表示本席已看到同一次执行的结果，折叠时略过这条重复说明。缺省时沿用原来的 `text` 显示规则，旧档不补算。展开一律显示原文。摘要不参与播放、排序和撤销判断。
+折叠战报时，`summary` 是本席能看到的结果短句。非空时保留原来源，正文显示这句。空串表示结果另有明细或当前没有公开结果，折叠时略过。规则待选只用双方可见的实际结果写摘要，例如本次花电买了什么。选部署位置期间不提前公开落点。缺省时沿用原来的 `text` 显示规则，旧档不补算。展开一律显示原文。摘要不参与播放、排序和撤销判断。
 
 `kind: "balance"` 每次入账一项，含 `seat, resource, before, after, delta, order`。个人经验另带 `heroId`，桌面计数器带 `trackerId`，额外计分与可花的胜利分分开。公开事件的公开收支双方都能看到数字。来源私有时只向可见席发送 `sourceLabel`。私有账户或私有事件仍按原受众过滤整笔。按实际先后播，净零也保留每笔。封顶只显示实收，`delta = after - before`，可为 0。预览、未领的奖励和私下不可见的账目都不播。缺字段时只看原记录和当前值。
 

@@ -6111,12 +6111,25 @@ public sealed partial class AttackPipelineTests
         var targetId = grantsFocus ? actor.Id : ally.Id;
         Assert.True(button.Enabled);
         Assert.Equal([targetId], button.TargetIds);
+        Task<TargetReasonView> Reason(string id, string? choiceId = null) =>
+            player.Invoke<TargetReasonView>("QueryTargetReason", [new
+            {
+                figureId = actor.Id, action = "effect.activate", effectId = button.Id, choiceId,
+                target = new { kind = "figure", id }
+            }], token);
+        Assert.True((await Reason(targetId)).Ok);
+        var blocked = await Reason(grantsFocus ? ally.Id : actor.Id);
+        Assert.Equal(grantsFocus ? "distance" : "ineligible", blocked.Reason!.Code);
+        if (grantsFocus)
+            Assert.True(blocked.Reason.Nearest is { UsesMoveAction: true });
         TableView finished;
         if (legacy)
         {
             var pending = await player.Apply(new { type = "effect.activate", effectId = button.Id }, token);
             Assert.Equal(1, pending.Activation!.ActionsLeft);
             Assert.Equal([targetId], pending.Action.Choice!.Options!.Select(o => o.Id));
+            Assert.True((await Reason(targetId, pending.Action.Choice.Id)).Ok);
+            Assert.Equal("ineligible", (await Reason(actor.Id, pending.Action.Choice.Id)).Reason?.Code);
             finished = await player.Apply(Choose(pending, targetId), token);
             Assert.Equal(pending.Seq, finished.Seq);
         }

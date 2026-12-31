@@ -58,6 +58,8 @@ internal sealed record PendingChoice(string Id, string Seat, string Kind, string
 
     public ChoiceView View(string? seat) => (seat == Seat
         ? new ChoiceView(Options.Length, Id, Kind, Prompt, Options) {
+            AttackAfterMove = HandlerId == InsertedAction.HandlerId && Data is { ValueKind: JsonValueKind.Object } data
+                ? data.TryGetProperty("actionKind", out var kind) && kind.GetString() == "moveThenAttack" : null,
             Combined = Combined, OpenGroups = OpenGroups, Purpose = Purpose, Placement = Placement, MovingTokenId = MovingTokenId, FigureId = FigureId,
             GrantId = Kind == CampaignRewards.RewardChoice && Data is { ValueKind: JsonValueKind.String } grant
                 ? grant.GetString() : null

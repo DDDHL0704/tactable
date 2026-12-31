@@ -8742,6 +8742,7 @@ public sealed partial class EffectRuntimeTests
             // 同一窗口的第二次移动不能再提出。下一回合开始时应重新允许。
             Assert.Equal(round, view.Round);
             Assert.Equal("action.inserted", view.Action.Choice?.Kind);
+            Assert.False(view.Action.Choice!.AttackAfterMove);
             var moving = await red.Apply(Choose(view, $"cell:{round + 1}:1"), token);
             var waiting = await blue.View(item => item.Seq == moving.Seq &&
                 item.Action.Choice?.Kind == "figure.massivePush", token);
@@ -12515,6 +12516,7 @@ public sealed partial class EffectRuntimeTests
         if (option is not null)
         {
             Assert.Equal("action.inserted", view.Action.Choice?.Kind);
+            Assert.True(view.Action.Choice!.AttackAfterMove);
             player.ConfirmAttacks = false;
             view = await player.Apply(Choose(view, option), token);
             if (option == "cell:2:1")

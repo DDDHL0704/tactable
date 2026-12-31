@@ -19,7 +19,7 @@ public sealed partial class AttackPipelineTests
     private static async Task<(string Room, object Attack, TableView Offer)> OfferSurges(
         TactableApp app, TableSession player, TableSession other, CancellationToken token,
         string abilities = NumericSurges, int accuracy = 3, int dodge = 0, string effects = "[]",
-        bool readyCard = false, bool? response = null, int surges = 2)
+        bool readyCard = false, bool? response = null, int surges = 2, bool nearbyAlly = false)
     {
         var room = await CreateRoom(app, token, accuracy, dodge, rerolls: 0, customize: package =>
         {
@@ -39,6 +39,8 @@ public sealed partial class AttackPipelineTests
         await other.Join(room, "蓝方", "p2", token);
         var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
         var target = await Deploy(other, "p2-unit-1", "p2", 4, 1, token);
+        if (nearbyAlly)
+            await Deploy(player, "p1-unit-2", "p1", 3, 1, token);
         if (readyCard)
         {
             var added = await player.Apply(new { type = "card.add", zoneId = "p1-play", defId = "p1-card-01" }, token);
@@ -275,6 +277,7 @@ public sealed partial class AttackPipelineTests
         Assert.Equal("surge", view.Action.Choice!.Kind);
         var planned = await QuerySurges(player, view, token, "0");
         Assert.True(planned.Possible);
+        Assert.Equal("hidden", planned.PossibleReason);
         Assert.False(planned.Estimate!.Hit);
         Assert.Equal(0, planned.Estimate.NetDamage);
         Assert.Equal(new[] { "0", "1", "2", "finish" }, view.Action.Choice.Options!.Select(o => o.Id));

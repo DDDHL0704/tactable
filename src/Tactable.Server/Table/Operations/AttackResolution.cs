@@ -308,26 +308,28 @@ internal sealed partial class BoardActions
 
         var prompt = rest is null ? $"剩 {resolution.Surges.Remaining} 电，按什么顺序花？"
             : $"下一项已不能用，剩 {resolution.Surges.Remaining} 电怎么花？";
-        rules.Ask(seat, SurgeChoice, prompt,
-            [.. options.Select(option =>
+        var buttons = options.Select(option =>
+        {
+            var ability = option.Ability;
+            var source = CurrentAttack.ContentSurges!.TryGetValue(ability.Id, out var effectId)
+                ? contentSurges.GetValueOrDefault(effectId) : null;
+            var previewRoll = effectId is null ? roll : source is null ? null : PreviewContentSurge(roll, source.Definition);
+            var next = previewRoll is null ? null : ResolveAttack(previewRoll, abilities,
+                [.. CurrentAttack.Purchases, ability.Id], resolution.Surges with { Spent = 0 });
+            var label = SurgeLabel(CurrentAttack, ChoiceIndex(ability.Id), publicOnly: false);
+            return new ChoiceOptionView(ability.Id, $"花 {ability.Cost} 点：{label}")
             {
-                var ability = option.Ability;
-                var source = CurrentAttack.ContentSurges!.TryGetValue(ability.Id, out var effectId)
-                    ? contentSurges.GetValueOrDefault(effectId) : null;
-                var previewRoll = effectId is null ? roll : source is null ? null : PreviewContentSurge(roll, source.Definition);
-                var next = previewRoll is null ? null : ResolveAttack(previewRoll, abilities,
-                    [.. CurrentAttack.Purchases, ability.Id], resolution.Surges with { Spent = 0 });
-                var label = SurgeLabel(CurrentAttack, ChoiceIndex(ability.Id), publicOnly: false);
-                return new ChoiceOptionView(ability.Id, $"花 {ability.Cost} 点：{label}")
-                {
-                    SurgeCost = ability.Cost,
-                    SurgeUsesLeft = ability.MaxUses - CurrentAttack.Purchases.Count(id => id == ability.Id),
-                    SurgeLabel = label,
-                    SurgeOnly = effectId is null ? SoleSurgeBenefit(ability.Effects) : null,
-                    Preview = next?.SummaryZh,
-                    Source = source is null ? null : ChoiceSource.Of(rules, source, seat)
-                };
-            }), new(Pass, "跳过")], SurgeChoice);
+                SurgeCost = ability.Cost,
+                NoEffectReason = SurgeWarning(ability.Effects, source),
+                SurgeUsesLeft = ability.MaxUses - CurrentAttack.Purchases.Count(id => id == ability.Id),
+                SurgeLabel = label,
+                SurgeOnly = effectId is null ? SoleSurgeBenefit(ability.Effects) : null,
+                Preview = next?.SummaryZh,
+                Source = source is null ? null : ChoiceSource.Of(rules, source, seat)
+            };
+        }).Append(new(Pass, "跳过"));
+        // 只排按钮，不改能力编号、购买资格或玩家指定的结算顺序。
+        rules.Ask(seat, SurgeChoice, prompt, buttons.OrderBy(o => o.NoEffect ? 2 : o.Id == Pass ? 1 : 0).ToArray(), SurgeChoice);
     }
 
     // 只有这两种收益才可用当前骰卡判断是否白花。脚本效果或附带其他收益的不能这样推断。

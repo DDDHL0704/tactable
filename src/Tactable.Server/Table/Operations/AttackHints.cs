@@ -51,6 +51,74 @@ internal sealed partial class BoardActions
         return option;
     }
 
+    // 只标能确定整项没有收益的情形。混合收益和可选分支留给玩家判断。
+    private string? SurgeWarning(SurgeEffects effects, ActiveEffect? source)
+    {
+        var attack = CurrentAttack;
+        var actor = board.Figures.Find(f => f.Id == attack.AttackerId);
+        if (actor is null)
+            return null;
+        if (source is not null)
+        {
+            if (source.Definition.Operations is not [var op] || source.Definition.Choices is { Length: > 0 })
+                return null;
+            if (op.Type == "addBlast")
+                return BlastWarning();
+            if (op.Arguments is not { } args || args.GetValueOrDefault("target") is not { ValueKind: JsonValueKind.Object } target)
+                return null;
+            var id = target.GetProperty("kind").GetString() switch
+            {
+                "self" => source.FigureId,
+                "attacker" => actor.Id,
+                "target" when attack.Position!.Target.Kind == "figure" => attack.Position.Target.Id,
+                _ => null
+            };
+            if (board.Figures.Find(f => f.Id == id) is not { } figure || !StoryVisibility.CanSeeFigure(board, figure.Id, seat))
+                return null;
+            if (op.Type == "recover")
+                return EffectRuntime.Text(args.GetValueOrDefault("resource")) switch
+                {
+                    "damage" when figure.Damage == 0 => "没有可恢复的伤害",
+                    "strain" when figure.Strain == 0 => "没有可恢复的疲劳",
+                    "strainThenDamage" when figure.Strain == 0 && figure.Damage == 0 => "没有可恢复的伤害或疲劳",
+                    _ => null
+                };
+            if (op.Type == "removeCondition")
+            {
+                var condition = EffectRuntime.Text(args.GetValueOrDefault("conditionId"));
+                var category = EffectRuntime.Text(args.GetValueOrDefault("category"));
+                if (!FigureDamage.Conditions(board, figure).Any(c => (condition is null || condition == c.Id)
+                    && (category is null || room.Package.Conditions.Any(d => d.Id == c.Id && d.Category == category))))
+                    return "没有可移除的状态";
+            }
+            return null;
+        }
+        if (effects.Blast > 0 && effects == new SurgeEffects(Blast: effects.Blast))
+            return BlastWarning();
+        if ((effects with { RecoverDamage = 0, RecoverStrain = 0 }) == new SurgeEffects()
+            && (effects.RecoverDamage == 0 || actor.Damage == 0) && (effects.RecoverStrain == 0 || actor.Strain == 0))
+            return (effects.RecoverDamage, effects.RecoverStrain) switch
+            {
+                (> 0, 0) => "没有可恢复的伤害",
+                (0, > 0) => "没有可恢复的疲劳",
+                (> 0, > 0) => "没有可恢复的伤害或疲劳",
+                _ => null
+            };
+        return null;
+
+        string? BlastWarning()
+        {
+            var pos = attack.Position!;
+            var targets = BlastTargets(pos.Target, pos.Cell, 1, doorCells: BlastDoorCells(pos.Target))
+                .Where(t => t.Kind != "token" || board.Tokens.Find(token => token.Id == t.Id) is { } token
+                    && TokenFaces.CanSee(room, board, token, seat)).ToArray();
+            if (targets.Length == 0)
+                return "无人会被波及";
+            return targets.All(t => t.Kind == "figure" && board.Figures.Any(f => f.Id == t.Id && f.Owner == seat))
+                ? "只会波及友军" : null;
+        }
+    }
+
     private static int? CurrentMaxDamage(RuleBatchContext rules, string chooser, RollView roll)
     {
         if (roll.Target is null || roll.Measure?.Distance is null
