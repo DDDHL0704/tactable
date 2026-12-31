@@ -16,23 +16,25 @@ after(() => vite.close());
 const { headlineOf } = await vite.ssrLoadModule("/src/table/headline.ts");
 
 const name = (s) => (s === "p1" ? "红方" : "蓝方");
-const idle = { figure: null, prompt: null, walk: false, peek: false, hit: false, actionsLeft: 0 };
+const idle = { figure: null, prompt: null, walk: false, peek: false, hit: null, actionsLeft: 0 };
 const figure = { id: "a", x: 1, y: 1, defeated: false };
 const table = (over) => ({ mode: "campaign", you: "p2", round: 2, groups: [], figures: [figure], trackers: [], phase: "activation", ...over });
 const acting = (over = {}, seat = "p2") => table({ activation: { groupId: "g", seat, figureId: "a", actionsLeft: 2 }, action: { phase: "activation", activeSeat: seat, available: [], actionsLeft: 2, movementPoints: 0 }, ...over });
 
 test("自己行动：写是谁，再写点哪里", () => {
   const at = (d) => headlineOf(acting(), name, { ...idle, figure: "步兵 1", actionsLeft: 2, ...d });
-  assert.deepEqual(at({ walk: true, hit: true }), { seat: "p2", mine: true, who: "轮到你：步兵 1", act: "点发光的格子移动，或点敌人开火" });
+  assert.deepEqual(at({ walk: true, hit: "敌人" }), { seat: "p2", mine: true, who: "轮到你：步兵 1", act: "点发光的格子移动，或点敌人开火" });
   assert.equal(at({ peek: true }).act, "先点移动，再点要去的格子");
-  assert.equal(at({ peek: true, hit: true }).act, "点敌人开火，或先点移动");
-  assert.equal(at({ hit: true }).act, "点敌人开火");
+  assert.equal(at({ peek: true, hit: "敌人" }).act, "点敌人开火，或先点移动");
+  assert.equal(at({ hit: "敌人" }).act, "点敌人开火");
+  // 终端这类物件也描了圈时，不能只说敌人。
+  assert.equal(at({ hit: "圈里的目标" }).act, "点圈里的目标开火");
   assert.equal(at({ prompt: "点要攻击的目标", walk: true }).act, "点要攻击的目标");
   // 停在撤离口上：接着走也行，但差的那一步先说。
   assert.equal(at({ step: "按“互动”撤离，花 1 移动点", walk: true }).act, "按“互动”撤离，花 1 移动点");
   // 站在撤离口上还差移动点：不叫他“点要去的格子”，走开就白站了。
   assert.equal(at({ short: 1, peek: true }).act, "补 1 点移动，就能按“互动”");
-  assert.equal(at({ short: 1, peek: true, hit: true }).act, "点敌人开火，或补 1 点移动按“互动”");
+  assert.equal(at({ short: 1, peek: true, hit: "敌人" }).act, "点敌人开火，或补 1 点移动按“互动”");
   assert.equal(at({ actionsLeft: 0 }).act, "行动用完了");
 });
 

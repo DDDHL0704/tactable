@@ -3,7 +3,7 @@ import type { ChoiceView, Roll, Seat, TableView } from "../api/types";
 import { IconMelee, IconRanged } from "../ui/icons";
 import { playCue } from "../ui/sound";
 import { Side } from "./AttackConfirm";
-import { combatant, nobody, removedDice, roller, unquoted, type Lookup } from "./attackPlan";
+import { blockParts, combatant, nobody, removedDice, roller, unquoted, type Lookup } from "./attackPlan";
 import { conclusion, currentBattle, damageTerms, fallOf, fateNote, hitLine, isCounted, isStaged, LAST_STEP, lifeChange, pierceOf, suffered, surgeLine, trackSeen, verdict } from "./battle";
 import { Bolts, BRIDGE_PACE, BridgeCard, BridgeFrame, CounterBoard, GoOn, HOLD, Key, QUICK_PACE, StageLip, TrayDice, Verdict } from "./BridgeStage";
 import { CheckStage } from "./CheckStage";
@@ -15,7 +15,7 @@ import { attributeName, sayFigure, zhName } from "./labels";
 import { landings, type Play } from "./play";
 import type { Skin } from "./skin";
 import { asking, RerollRow, rerollKeys, StageDice, StageShell, usePickedDie, useStage } from "./StageShell";
-import { Extras, LifeBar, StageRow, Sum } from "./stageParts";
+import { BlockFrom, Extras, LifeBar, StageRow, Sum } from "./stageParts";
 import { SurgeIcon } from "./UnitStats";
 import { weaponLabel } from "./weapons";
 
@@ -151,6 +151,8 @@ export type BattleStageProps = {
   name: (seat: Seat) => string;
   /** 刚从确认面板接过来：原地变，不再弹一次。 */
   still: boolean;
+  /** 指着给格挡的守卫：地图上哪几枚亮起来。 */
+  onGuard: (figureIds: string[] | null) => void;
   skin?: Skin | null;
 };
 
@@ -161,7 +163,7 @@ export function BattleStage(p: BattleStageProps) {
   return r.test ? <CheckStage {...p} key={r.id} roll={r} /> : <Stage {...p} key={r.id} roll={r} />;
 }
 
-function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, still, skin, roll: r }: BattleStageProps & { roll: Roll }) {
+function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, still, onGuard, skin, roll: r }: BattleStageProps & { roll: Roll }) {
   const { view, pkg } = look;
   const me = roller(r, look);
   const foe = foeOf(r, look, battle.before);
@@ -174,6 +176,10 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
   const damage = damageTerms(r, hit.hit === null && Boolean(hit.why));
   const was = battle.before && foeOf(r, { ...look, view: battle.before });
   const life = lifeChange(r, was);
+  // 打掉的物件已经不在桌上，照开打前的桌面拆。
+  const blocks = r.steps ? blockParts(r.steps.modifiers, r.target, { ...look, view: battle.before ?? view }) : [];
+  const blocked = r.steps?.damage.block ?? 0;
+  const blockTerms = [{ n: blocked - blocks.reduce((n, b) => n + b.amount, 0), text: "掷出" }, ...blocks.map((b) => ({ sign: b.amount < 0 ? ("−" as const) : ("+" as const), n: Math.abs(b.amount), text: b.text }))];
   const fate = r.applied ? (fell ?? (r.steps?.target?.defeated ? (was ?? foe).end : null)) : null;
   const end = conclusion(r, foe.name, fate);
   const { step, done, settled, played, rolling, shell } = useStage({
@@ -224,7 +230,9 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
         onClick={() => !done && shell.next()}
         left={<BridgeCard who={me} busy={thinking === me.seat} gear={armed ?? (melee ? "近战攻击" : "远程攻击")} dice={swatch("attack")} />}
         right={
-          <BridgeCard who={life ? { ...foe, left: settled ? life.after : life.before, max: life.max } : foe} was={life?.before} quick={battle.motion} hit={battle.motion && settled && played && (fate !== null || (life !== null && life.after < life.before))} fate={settled ? fate : null} busy={thinking === foe.seat} foe gear={swatch("defense").length ? "防御" : "没有防御骰"} dice={swatch("defense")} />
+          <BridgeCard who={life ? { ...foe, left: settled ? life.after : life.before, max: life.max } : foe} was={life?.before} quick={battle.motion} hit={battle.motion && settled && played && (fate !== null || (life !== null && life.after < life.before))} fate={settled ? fate : null} busy={thinking === foe.seat} foe gear={swatch("defense").length ? "防御" : "没有防御骰"} dice={swatch("defense")}>
+            {blocks.length > 0 && <BlockFrom parts={blocks} onPoint={onGuard} />}
+          </BridgeCard>
         }
         above={
           <CounterBoard c={board} step={step} quick={battle.motion}>
@@ -253,6 +261,11 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
                   <StageRow name="电" value={<Left n={surge.left} />}>
                     {surge.text}
                     <Spent list={surge.spent} />
+                  </StageRow>
+                )}
+                {blocks.length > 0 && (
+                  <StageRow name="格挡" value={<>{blocked}<small className="unit">点</small></>}>
+                    <Sum terms={blockTerms} />
                   </StageRow>
                 )}
                 {counted && damage.terms.length > 0 && (

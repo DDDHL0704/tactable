@@ -8,7 +8,8 @@ import type { ContentPackage, Figure, Group, Seat, TableView, UnitDef } from "..
 import { useDismiss } from "../ui/dismiss";
 import { IconChevron } from "../ui/icons";
 import { figureFace, maxHealth, maxStrain, nextFigures, noOwnActivation, perFigure, stateTags, tokensOf, usedOf } from "./activation";
-import { conditionTip, figureNo, groupName, markerText, zhName } from "./labels";
+import { conditionTip, figureNo, groupName, markerText, TERMS, zhName } from "./labels";
+import { Word } from "./Words";
 import { DiceRow } from "./UnitStats";
 import { useRise } from "./GoalBoard";
 import type { Headline } from "./headline";
@@ -24,11 +25,12 @@ const ICONS = {
   rest: "M12 20.5S3 15.2 3 8.9A4.9 4.9 0 0 1 12 6.2a4.9 4.9 0 0 1 9 2.7C21 15.2 12 20.5 12 20.5Z",
   end: "M5 12.5 10 17.5 19.5 6.5",
   next: "M4 8.5h14l-3.5-3.5M20 15.5H6l3.5 3.5",
+  stay: "M8.5 5v14M15.5 5v14",
   cancel: "M6 6l12 12M18 6 6 18",
   chat: "M4 5h16v11H10l-4.5 4V16H4Z",
   tools: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5",
 };
-export type KeyKind = "move" | "attack" | "interact" | "rest" | "end" | "next" | "cancel";
+export type KeyKind = "move" | "attack" | "interact" | "rest" | "end" | "next" | "stay" | "cancel";
 
 export const DeskIcon = ({ name }: { name: keyof typeof ICONS }) => (
   <svg className="desk-glyph" viewBox="0 0 24 24" aria-hidden>
@@ -83,7 +85,7 @@ export function DeskFigure({ figure: f, name, view, pkg, units, onOpen }: { figu
   const weapons = face.weapons?.length ? face.weapons : [{ id: face.id, name: face.attack.type === "melee" ? "近战" : "远程", attack: face.attack }];
   const meter = (kind: "hp" | "strain", label: string, now: number, max: number) => (
     <div className="desk-meter">
-      <span>{label}</span>
+      {kind === "strain" ? <Word tip={TERMS.疲劳}>{label}</Word> : <span>{label}</span>}
       <strong>
         {now}
         <small>/{max}</small>
@@ -108,30 +110,42 @@ export function DeskFigure({ figure: f, name, view, pkg, units, onOpen }: { figu
       <div className="desk-meters">
         {meter("hp", "生命", hp.now, hp.max)}
         {endurance !== null && meter("strain", "疲劳", f.strain, endurance)}
-        <Ails figure={f} pkg={pkg} />
+        <Ails figure={f} pkg={pkg} open />
       </div>
     </>
   );
 }
 
-/** 身上的状态：名字写全，悬停看说明。 */
-function Ails({ figure: f, pkg }: { figure: Figure; pkg: ContentPackage }) {
+/** 身上的状态：名字写全，悬停看说明；open 是点开也能看（队伍列表里整条都是按钮，点不开）。 */
+function Ails({ figure: f, pkg, open }: { figure: Figure; pkg: ContentPackage; open?: boolean }) {
   const tags = stateTags(f, true);
   if (!f.conditions.length && !f.markers?.length && !tags.length) return null;
   return (
     <span className="desk-ails">
-      {tags.map((t) => (
-        <i key={t.text} title={t.title}>
-          {t.text}
-        </i>
-      ))}
+      {tags.map((t) =>
+        open && t.title ? (
+          <Word key={t.text} tip={t.title}>
+            {t.text}
+          </Word>
+        ) : (
+          <i key={t.text} title={t.title}>
+            {t.text}
+          </i>
+        ),
+      )}
       {f.conditions.map((id) => {
         const c = pkg.conditions.find((x) => x.id === id);
-        return c ? (
-          <i key={id} style={{ ["--c" as string]: c.color }} title={conditionTip(c, true)}>
+        if (!c) return null;
+        const look = { ["--c" as string]: c.color };
+        return open ? (
+          <Word key={id} style={look} tip={conditionTip(c, true)}>
+            {zhName(c)}
+          </Word>
+        ) : (
+          <i key={id} style={look} title={conditionTip(c, true)}>
             {zhName(c)}
           </i>
-        ) : null;
+        );
       })}
       {f.markers?.map((m) => (
         <i key={m.id}>{markerText(m)}</i>

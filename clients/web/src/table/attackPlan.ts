@@ -219,6 +219,38 @@ export function modifierText(m: Pick<SourcedModifier, "field" | "amount">): stri
  */
 export type Extra = { key: string; dieId?: string; count: number; text: string; gone?: boolean };
 
+/** 固定加的一条格挡：几点、从哪来；figures 是给出它的棋子，指着时地图上亮起来。 */
+export type BlockPart = { amount: number; text: string; figures: string[] };
+
+/**
+ * 物件的固定格挡服务器合成一条，照内容包拆成自带的和挨着的守卫给的。
+ * 只有开场就摆着的物件拆得开（剧本后来放的，内容包不发给玩家）；拆出来和服务器的数对不上就不拆。
+ */
+function objectBlock(amount: number, target: AttackTarget, { view, pkg, units }: Pick<Lookup, "view" | "pkg" | "units">): BlockPart[] | null {
+  const host = target.kind === "token" ? view.tokens.find((t) => t.id === target.id) : undefined;
+  const rule = host && pkg.scenarios.find((s) => s.id === view.scenarioId)?.tokens?.find((t) => t.defId === host.defId && t.x === host.x && t.y === host.y)?.attackable?.defense;
+  if (!rule) return null;
+  const [own, bonus] = [rule.block ?? 0, rule.adjacentBlock];
+  const beside = (f: Figure) => {
+    const [x, y] = [f.x!, f.y!];
+    return objectParts(view.tokens, host).some((c) => {
+      const gap = Math.max(x - c.x, c.x - (x + f.w - 1), y - c.y, c.y - (y + f.h - 1));
+      return gap === 1 || (gap <= 0 && bonus?.includeSameSpace);
+    });
+  };
+  const guards = bonus ? view.figures.filter((f) => f.owner === bonus.seat && f.x !== null && !f.defeated && !f.flags.withdrawn && beside(f)) : [];
+  const extra = (bonus?.block ?? 0) * (bonus?.perFigure ? guards.length : Math.min(1, guards.length));
+  if (own + extra !== amount) return null;
+  return [
+    ...(own ? [{ amount: own, text: "自带", figures: [] }] : []),
+    ...(extra ? [{ amount: extra, text: `${guards.map((f) => sayFigure(f, units, view)).join("、")} 挨着`, figures: guards.map((f) => f.id) }] : []),
+  ];
+}
+
+/** 固定加的格挡一条一条说从哪来。 */
+export const blockParts = (mods: { field: string; amount: number; source?: string | null }[], target: AttackTarget | null | undefined, look: Pick<Lookup, "view" | "pkg" | "units">): BlockPart[] =>
+  mods.flatMap((m) => (m.field !== "block" || !m.amount ? [] : ((target && objectBlock(m.amount, target, look)) ?? [{ amount: m.amount, text: m.source ?? "加成", figures: [] }])));
+
 /** 同一种骰子、同一个来源的并成一项。 */
 function bySource(dice: SourcedDie[], gone = false): Extra[] {
   const out = new Map<string, Extra>();
@@ -233,13 +265,14 @@ function bySource(dice: SourcedDie[], gone = false): Extra[] {
 export const removedDice = (side: "attack" | "defense", from: Pick<AttackPreview, "removedAttackDice" | "removedDefenseDice">): Extra[] =>
   bySource((side === "attack" ? from.removedAttackDice : from.removedDefenseDice) ?? [], true);
 
-export function extras(side: "attack" | "defense", preview: Pick<AttackPreview, "attackDice" | "defenseDice" | "removedAttackDice" | "removedDefenseDice" | "modifiers">): Extra[] {
+export function extras(side: "attack" | "defense", preview: Pick<AttackPreview, "attackDice" | "defenseDice" | "removedAttackDice" | "removedDefenseDice" | "modifiers">, blocks?: BlockPart[]): Extra[] {
   const mine = side === "attack" ? preview.attackDice : preview.defenseDice;
   return [
     ...bySource(mine.filter((d) => d.source)),
     ...removedDice(side, preview),
     ...preview.modifiers.flatMap((m, i) =>
-      m.amount === 0 || DEFENSE.has(m.field) !== (side === "defense") ? [] : [{ key: `m${i}`, count: 1, text: [modifierText(m), m.source].filter(Boolean).join("，") }]),
+      m.amount === 0 || DEFENSE.has(m.field) !== (side === "defense") || (blocks && m.field === "block") ? [] : [{ key: `m${i}`, count: 1, text: [modifierText(m), m.source].filter(Boolean).join("，") }]),
+    ...(blocks ?? []).map((b, i) => ({ key: `b${i}`, count: 1, text: `${modifierText({ field: "block", amount: b.amount })}，${b.text}` })),
   ];
 }
 

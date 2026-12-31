@@ -8,7 +8,7 @@ import { maxHealth } from "./activation";
 import { barSpots, pickSpots, type BarSpot, type Box } from "./hudSpots";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { clearShift, cornerBars, cornerMark, doorFrame, doorSpan, edgeSegment, extendRoute, fitTop, FOLLOW_CELL, followShift, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type Cover, type Frame, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
+import { clearShift, cornerBars, cornerMark, doorFrame, doorSpan, edgeSegment, extendRoute, fitTop, FOLLOW_CELL, followShift, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, strayed, tokenLayout, ZONE_INSET, zoneShape, type Cover, type Frame, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import { BELOW, lifeOf, LINE, linesAbove, linesOver, rowAt } from "./bursts";
 import { around, clears, closeUp, frameMap, type Head, type Placed, READ_CELL, roomAt, shortTop, spreads, spreadTop, TILT, TINY_CELL, within } from "./frameMap";
 import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
@@ -766,6 +766,11 @@ function tube(a: THREE.Vector3, b: THREE.Vector3, radius: number, color: number,
   return m;
 }
 
+/** 断成四段的圈，平放之前是立着的。 */
+function broken(ring: THREE.Group, r: number, paint: THREE.Material) {
+  for (let i = 0; i < 4; i++) ring.add(new THREE.Mesh(new THREE.RingGeometry(r * 1.1, r * 1.26, 16, 1, (i * Math.PI) / 2 - 0.5, 1), paint));
+}
+
 /** 断成一截一截的管子：每截 0.18 格、间隔 0.1 格，一条边上三四截。 */
 function dashedTube(group: THREE.Object3D, x1: number, y1: number, x2: number, y2: number, lift: number, radius: number, color: number) {
   const len = Math.hypot(x2 - x1, y2 - y1);
@@ -1008,6 +1013,7 @@ class Board3D {
     this.controls.addEventListener("change", () => {
       this.barsStale = true;
       this.cameraMovedAt = performance.now();
+      this.keepNear();
     });
 
     // 捕获阶段先于 OrbitControls 拿到按下事件：点在棋子或门上就暂停镜头，改成拖棋子或点门。
@@ -1436,6 +1442,7 @@ class Board3D {
    */
   pan(x: number, y: number, dt: number) {
     this.gliding = null;
+    this.viewTouched = true;
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion).setY(0).normalize();
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion).setY(0).normalize();
     const speed = this.camera.position.distanceTo(this.controls.target) * 0.6 * dt;
@@ -1443,7 +1450,19 @@ class Board3D {
     this.camera.position.add(shift);
     this.controls.target.add(shift);
     this.controls.update();
-    this.viewTouched = true;
+  }
+
+  /** 拖动、缩放、WASD 挪过了头就拉回来，留多少和平面图一样。自己摆的镜头（推近、跟着看、复位）不管。 */
+  private keepNear() {
+    if (!this.viewTouched || this.gliding || this.before || !this.map) return;
+    const r = this.box.getBoundingClientRect();
+    this.camera.updateMatrixWorld();
+    const at = this.groundAt({ clientX: r.left + r.width / 2, clientY: r.top + (this.hudSpace + r.height - this.bottomInset) / 2 });
+    if (!at) return;
+    const [x, z] = strayed(at[0], at[1], mapBounds(this.map));
+    const shift = new THREE.Vector3(x, 0, z);
+    this.camera.position.add(shift);
+    this.controls.target.add(shift);
   }
 
   /**
@@ -1667,8 +1686,8 @@ class Board3D {
     const cz = b.y + b.h / 2;
     this.controls.target.set(cx, 0, cz).add(up);
     this.camera.position.set(cx, Math.cos(TILT) * distance, cz + Math.sin(TILT) * distance).add(up);
-    this.controls.update();
     this.viewTouched = false;
+    this.controls.update();
     // 打到一半窗口变了大小、刷新后回来还在打：打完退回这里，眼下照旧推近。
     if (!this.duel) return;
     this.before = [this.camera.position.clone(), this.controls.target.clone()];
@@ -2132,12 +2151,23 @@ class Board3D {
       const ring = new THREE.Group();
       const paint = new THREE.MeshBasicMaterial({ color: chosen ? ink.accent : 0xffffff, transparent: true, opacity: 0.95, depthWrite: false });
       if (chosen) ring.add(new THREE.Mesh(new THREE.RingGeometry(r * 0.98, r * 1.12, 48), paint));
-      else for (let i = 0; i < 4; i++) ring.add(new THREE.Mesh(new THREE.RingGeometry(r * 1.1, r * 1.26, 16, 1, (i * Math.PI) / 2 - 0.5, 1), paint));
+      else broken(ring, r, paint);
       ring.rotation.x = -Math.PI / 2;
       const st = this.stack.get(f.id);
       const k = st?.s ?? 1;
       ring.scale.set((k * f.w) / Math.min(f.w, f.h), (k * f.h) / Math.min(f.w, f.h), 1);
       ring.position.set(f.x + f.w / 2 + (st?.dx ?? 0), 0.065, f.y! + f.h / 2 + (st?.dy ?? 0));
+      this.markLayer.add(ring);
+    }
+    // 打得到的物件也是同一种圈。
+    for (const id of inRange ?? []) {
+      const piece = figures.some((f) => f.id === id) ? undefined : this.pieces.get(id);
+      if (!piece) continue;
+      const ring = new THREE.Group();
+      broken(ring, 0.42, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.scale.setScalar(piece.scale.x);
+      ring.position.copy(piece.userData.at as THREE.Vector3).setY(0.065);
       this.markLayer.add(ring);
     }
     this.warm();

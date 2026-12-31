@@ -28,7 +28,7 @@ export type MapViewProps = {
   conditions: Map<string, ConditionDef>;
   groupsActivated: Set<string>;
   selectedId: string | null;
-  /** 正在行动的棋子现在就打得到的敌人：脚下描一圈断开的白圈，点了直接看攻击预估。 */
+  /** 正在行动的棋子现在就打得到的敌人和物件：脚下描一圈断开的白圈，点了直接看攻击预估。 */
   inRange?: string[];
   reach: MapCell[] | null;
   /**
@@ -271,7 +271,6 @@ export function routeOpen(
   });
 }
 
-/** 把 [lo, hi] 挪进 [min, max] 要挪的距离；本来就在里面或放不下时不挪。3D 桌面挪镜头也用它。 */
 /**
  * 按住 Alt 标点，或有选中棋子时按住 Shift 测距：这是在看，不能开门、转向，那两样会花行动或移动点（审计 TAU-026）。
  * 这时门和转向钮都当普通格子，交给 onCellClick 按按键处理。没选中棋子时按 Shift 测不了距，照常开门、转向。
@@ -286,10 +285,19 @@ const TAPPABLE = "[data-figure],[data-token],[data-door],[data-rotate],[data-slo
 /** W、A、S、D 各往哪边挪镜头（x 向右、y 向下为正）。按物理键位认，换了键盘布局也是左手那四个键。 */
 const WASD: Record<string, [number, number]> = { KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0] };
 
-/** 在输入框、聊天框里打字，或焦点在弹层里：这时的按键不是给地图的。 */
-function keysElsewhere(e: KeyboardEvent) {
-  const el = e.target instanceof Element ? e.target : null;
-  return Boolean(el?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="dialog"], .modal-backdrop, .story-veil, .peek'));
+const TYPING = 'input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, select, [contenteditable]:not([contenteditable="false"])';
+/** 盖满画面的：攻击确认、战斗和检定、剧情、各种弹窗。选开放组只占下半截，上面还看得见地图，不算。 */
+const COVERING = '[aria-modal="true"], .story-veil, .modal-backdrop:not(:has(> .open-groups))';
+
+/** 正在打字，或者地图整个被盖住了，按键才不给地图。焦点停在哪个按钮上都不要紧。 */
+const keysElsewhere = (e: KeyboardEvent) => Boolean((e.target instanceof Element && e.target.closest(TYPING)) || document.querySelector(COVERING));
+
+/** 地图至少留在画面里的那一截：画面正中那一点不出地图四周各缩进一成的框，挪到最角上也还剩三分之一多。 */
+const EDGE = 0.1;
+/** 画面正中指着的那一点（格子坐标）要拉回去多少格，没挪过头就是 0。2D、3D 都按它收。 */
+export function strayed(x: number, y: number, b: { x: number; y: number; w: number; h: number }): [number, number] {
+  const back = (at: number, from: number, size: number) => Math.min(Math.max(at, from + size * EDGE), from + size * (1 - EDGE)) - at;
+  return [back(x, b.x, b.w), back(y, b.y, b.h)];
 }
 
 /**
@@ -339,6 +347,7 @@ export function useWasdPan(step: (x: number, y: number, dt: number) => void) {
   }, []);
 }
 
+/** 把 [lo, hi] 挪进 [min, max] 要挪的距离；本来就在里面或放不下时不挪。3D 桌面挪镜头也用它。 */
 export function nudge(lo: number, hi: number, min: number, max: number) {
   if (hi - lo > max - min) return 0;
   if (lo < min) return min - lo;
@@ -523,8 +532,12 @@ export function MapView(props: MapViewProps) {
   };
   useEffect(() => () => cancelAnimationFrame(gliding.current), []);
   // 玩家拖动、缩放：之后不再自动适配，并把视角记下来（只在这里写，免得初次渲染的默认视角盖掉存的）。
-  const moveView = (v: { k: number; tx: number; ty: number }) => {
+  const moveView = ({ k, tx, ty }: { k: number; tx: number; ty: number }) => {
     userMoved.current = true;
+    const { width, height } = boxRef.current!.getBoundingClientRect();
+    const midY = (hudSpaceRef.current + height - insets.current.bottomInset) / 2;
+    const [dx, dy] = strayed((width / 2 - tx) / k / CELL, (midY - ty) / k / CELL, boundsRef.current);
+    const v = { k, tx: tx - dx * CELL * k, ty: ty - dy * CELL * k };
     putView(v);
     if (saveRef.current) sessionStorage.setItem(saveRef.current, JSON.stringify(v));
   };
@@ -918,6 +931,7 @@ export function MapView(props: MapViewProps) {
       def={t.defId ? props.tokenDefs.get(t.defId) : undefined}
       faded={dragging === t.id}
       moving={props.movingTokenId === t.id}
+      inRange={props.inRange?.includes(t.id)}
       place={tokenPlace.get(t.id)}
     />
   );
@@ -1933,7 +1947,7 @@ function HpBar(p: { figure: Figure; health: number; fine?: Fine | false; place?:
   );
 }
 
-function TokenMark(p: { token: Token; def: TokenDef | undefined; faded: boolean; moving: boolean; place?: { dx: number; dy: number; s: number; held?: string } }) {
+function TokenMark(p: { token: Token; def: TokenDef | undefined; faded: boolean; moving: boolean; /** 现在打得到，和敌人一样描一圈。 */ inRange?: boolean; place?: { dx: number; dy: number; s: number; held?: string } }) {
   const { token, def, faded, place } = p;
   const cx = (token.x + 0.5) * CELL;
   const cy = (token.y + 0.5) * CELL;
@@ -1961,6 +1975,7 @@ function TokenMark(p: { token: Token; def: TokenDef | undefined; faded: boolean;
       {place?.held && <polygon className="token-held" points={hexOf(r + 7)} />}
       <polygon className="token-base" points={hex} />
       {p.moving && <polygon className="token-ring" points={hexOf(r + 5)} />}
+      {p.inRange && <circle className="range-ring" cx={cx} cy={cy} r={r + 7} pathLength={4} />}
       {look.image ? (
         <image href={assetUrl(look.image)} x={cx - 11} y={cy - 11} width={22} height={22} clipPath="url(#clip-disc)" />
       ) : icon ? (

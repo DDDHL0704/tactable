@@ -15,7 +15,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { aimCells, assumedText, attackIds, canPickDie, combatant, damageBars, defenseIds, diceRule, extras, hitOdds, hitText, keptPicks, leftAfter, mean, nearestCell, percent, printedDice, reachText, removedDice, spelled, surgeHurts, uncounted, unquoted } = await vite.ssrLoadModule("/src/table/attackPlan.ts");
+const { aimCells, assumedText, attackIds, blockParts, canPickDie, combatant, damageBars, defenseIds, diceRule, extras, hitOdds, hitText, keptPicks, leftAfter, mean, nearestCell, percent, printedDice, reachText, removedDice, spelled, surgeHurts, uncounted, unquoted } = await vite.ssrLoadModule("/src/table/attackPlan.ts");
 const { attackPackage, attackPreview, attackView } = await vite.ssrLoadModule("/src/table/attackFixture.ts");
 const { Extras } = await vite.ssrLoadModule("/src/table/stageParts.tsx");
 
@@ -250,4 +250,27 @@ test("键上面那一句：隔多远、够不够得着，大防御不算在“�
   assert.equal(reachText({ weapon: { type: "ranged" }, distance: 4, requiredAccuracy: 6, odds: odds(0.5) }), "相距 4 格，要掷出距离 6，不一定够得着");
   assert.equal(reachText({ weapon: { type: "melee" }, distance: 1, requiredAccuracy: null, odds: odds(1) }), "近战");
   assert.equal(reachText({ weapon: { type: "ranged" }, distance: 4, requiredAccuracy: 4, odds: null }), "相距 4 格");
+});
+
+test("物件的固定格挡拆成自带的和挨着的守卫给的，对不上就照服务器的写", () => {
+  const view = attackView("p2");
+  const guard = view.figures.find((f) => f.owner === "p1" && f.x !== null && f.w === 1 && f.h === 1);
+  const spot = { x: guard.x + 1, y: guard.y + 1 };
+  const box = { id: "box", defId: "terminal", ...spot, faceUp: true };
+  const rule = (defense) => ({ ...attackPackage, scenarios: [{ id: view.scenarioId, name: "x", mapId: "x", tokens: [{ defId: "terminal", ...spot, attackable: { health: 4, defense } }] }] });
+  // 只留这一枚守卫，免得样例里别的棋子也挨着。
+  const seen = { ...view, tokens: [box], figures: [guard] };
+  const at = (defense, amount, figures = [guard]) => blockParts([{ field: "block", amount, source: "目标防御" }, { field: "damage", amount: 1 }], { kind: "token", id: "box" }, { ...look({ ...seen, figures }), pkg: rule(defense) });
+  const both = { block: 1, adjacentBlock: { seat: "p1", block: 1 } };
+  const [own, near] = at(both, 2);
+  assert.deepEqual(own, { amount: 1, text: "自带", figures: [] });
+  assert.equal(near.amount, 1);
+  assert.deepEqual(near.figures, [guard.id]);
+  assert.match(near.text, / 挨着$/);
+  // 守卫走开了，只剩自带的。
+  assert.deepEqual(at(both, 1, [{ ...guard, x: guard.x - 3 }]), [own]);
+  // 同一格的守卫，规则写明才算；和服务器的数对不上就不拆。
+  assert.deepEqual(at(both, 2, [{ ...guard, ...spot }]), [{ amount: 2, text: "目标防御", figures: [] }]);
+  assert.equal(at({ block: 1, adjacentBlock: { seat: "p1", block: 1, includeSameSpace: true } }, 2, [{ ...guard, ...spot }]).length, 2);
+  assert.deepEqual(extras("defense", { ...attackPreview, removedAttackDice: [], removedDefenseDice: [], attackDice: [], defenseDice: [], modifiers: [{ field: "block", amount: 2, source: "目标防御" }] }, [own]).map((x) => x.text), ["+1 格挡，自带"]);
 });

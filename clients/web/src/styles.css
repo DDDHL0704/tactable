@@ -3154,9 +3154,6 @@ button.initiative:hover {
   margin: 0;
   color: var(--muted);
 }
-.open-groups > header button {
-  margin-left: auto;
-}
 .open-groups > ul {
   list-style: none;
   margin: 0;
@@ -3267,12 +3264,17 @@ button.initiative:hover {
   font-style: normal;
   color: var(--muted);
 }
-.open-groups > footer > .primary {
-  flex: none;
-  min-width: 128px;
-  min-height: 44px;
+.og-acts {
+  display: flex;
+  gap: 8px;
 }
-.open-groups-tab {
+.og-acts > button {
+  flex: 1;
+  min-width: 136px;
+  min-height: 48px;
+  font-size: 16px;
+}
+.og-acts.folded {
   position: fixed;
   left: 50%;
   bottom: 24px;
@@ -3296,7 +3298,7 @@ button.initiative:hover {
     flex-wrap: wrap;
     padding: 10px 12px;
   }
-  .open-groups > footer > .primary {
+  .open-groups > footer > .og-acts {
     flex: 1 1 100%;
   }
 }
@@ -8088,5 +8090,60 @@ button:disabled .deploy-cost {
   .hud-dice .dice-toggle {
     padding: 2px 10px;
     font-size: 12px;
+  }
+}
+
+/* 点一下给一句解释的词。看着还是正文，只多一道点线；手指点的范围比字大一圈。 */
+button.term {
+  position: relative;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font: inherit;
+  text-align: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
+  pointer-events: auto;
+}
+button.term:hover:not(:disabled) {
+  background: none;
+}
+button.term::after {
+  content: "";
+  position: absolute;
+  inset: -10px -6px;
+}
+:is(.desk-ails, .bt-conds, .bt-lanes) > button.term {
+  text-decoration: none;
+}
+.term-tip {
+  position: fixed;
+  z-index: 90;
+  width: max-content;
+  max-width: 260px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--float-shadow);
+  font: 400 14px/1.55 var(--font-ui);
+  color: var(--text);
+}
+/* 折起来的几句：点了就地展开。 */
+button.more-key {
+  align-self: start;
+  justify-self: start;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  pointer-events: auto;
+}
+@media (max-width: 700px) {
+  button.more-key {
+    min-height: 44px;
   }
 }

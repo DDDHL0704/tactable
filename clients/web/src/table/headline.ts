@@ -28,7 +28,7 @@ export type Doing = {
   /** 还没花行动，淡淡标出来的是花了以后能走到的。 */
   peek: boolean;
   /** 有打得到的目标，脚下描了圈。 */
-  hit: boolean;
+  hit: string | null;
   actionsLeft: number;
 };
 
@@ -37,10 +37,10 @@ const actLine = (d: Doing) => {
   // 差的就是这一步，压过“接着走”：停在入口上看不出还没算撤离。
   if (d.step) return d.step;
   // 人已经到了，别再叫他“点要去的格子”，走开就白站了。只说补了能做什么，不催：也可能是在等队友。
-  if (d.short) return d.hit ? `点敌人开火，或补 ${d.short} 点移动按“互动”` : `补 ${d.short} 点移动，就能按“互动”`;
-  if (d.walk) return d.hit ? "点发光的格子移动，或点敌人开火" : "点发光的格子移动";
-  if (d.peek) return d.hit ? "点敌人开火，或先点移动" : "先点移动，再点要去的格子";
-  if (d.hit) return "点敌人开火";
+  if (d.short) return d.hit ? `点${d.hit}开火，或补 ${d.short} 点移动按“互动”` : `补 ${d.short} 点移动，就能按“互动”`;
+  if (d.walk) return d.hit ? `点发光的格子移动，或点${d.hit}开火` : "点发光的格子移动";
+  if (d.peek) return d.hit ? `点${d.hit}开火，或先点移动` : "先点移动，再点要去的格子";
+  if (d.hit) return `点${d.hit}开火`;
   return d.actionsLeft > 0 ? undefined : "行动用完了";
 };
 

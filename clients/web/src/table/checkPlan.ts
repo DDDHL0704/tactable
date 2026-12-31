@@ -3,7 +3,7 @@
 import type { ChoiceView, InteractionOptionPreview, InteractionPreview, LogEntry, Roll, RollTest, TableView } from "../api/types";
 import type { Term } from "./battle";
 import { attributeName } from "./labels";
-import { logBatches } from "./logBatches";
+import { isFall, logBatches } from "./logBatches";
 import { isKind } from "./logKind";
 
 /** 检定停在第几步：骰子、成功数、够不够、带来什么。 */
@@ -36,34 +36,31 @@ export const checkConclusion = (r: Roll): string | null => (!r.applied || !r.tes
 export const keptText = (t: RollTest): string | null => (t.passed || t.total === 0 ? null : t.retained > 0 ? `${t.retained} 个成功留着，下次接着算` : "这些成功不留到下次");
 
 /** 最多列几条后果，再多就去看战报。 */
-const MOST = 4;
 
 /**
  * 检定带来了什么：服务器在同一步里，紧跟着检定那一句写进战报的几条（门开了、标记翻面、受到伤害）。
  * 找不到检定那一句（不是发给自己的、旧记录已经被挤掉）就不写。同一步里再掷一次检定，算下一次的。
- * 旧记录没写是哪张骰卡，按属性和点数对。
+ * 旧记录没写是哪张骰卡，按属性和点数对。有谁倒下、什么被毁的排在最前面。
  */
-export function checkResults(r: Roll, view: TableView): { lines: string[]; more: number } {
+export function checkResults(r: Roll, view: TableView): string[] {
   const t = r.test;
-  const none = { lines: [], more: 0 };
-  if (!t || !r.applied) return none;
+  if (!t || !r.applied) return [];
   const log = view.log.filter((l) => !l.undone);
   const old = ({ kind, seq, text }: LogEntry) =>
     !kind && seq >= r.seq && text.includes(`「${attributeName(r.label)}」`) && (text.includes(` ${t.total}/${t.required}`) || text.includes(`取得 ${t.total} 点，所需 ${t.required} 点`));
   const at = log.findIndex((l) => isKind(l, "check.result") && (l.rollId === r.id || old(l)));
-  if (at < 0) return none;
+  if (at < 0) return [];
   const after = log.slice(at + 1);
   const end = after.findIndex((l) => l.seq !== log[at].seq || isKind(l, "check.result"));
   const mine = end < 0 ? after : after.slice(0, end);
   // 触发了剧情就写到这一句为止：剧情带来的变化由接着弹出的剧情自己说。
   const story = mine.findIndex((l) => isKind(l, "story.trigger"));
   // 为什么触发（“门的状态满足条件，”）是给战报看的，这里只写触发了哪一段。
-  const all = logBatches(story < 0 ? mine : mine.slice(0, story + 1), view.rolls).flatMap((b) => b.summary.map((text, i) => (isKind(b.from[i], "story.trigger") ? text.replace(/^.+，(触发剧情「.+」)。?$/, "$1") : text)));
+  const all = logBatches(story < 0 ? mine : mine.slice(0, story + 1), view.rolls).flatMap((b) => b.summary.map((text, i) => ({ text: isKind(b.from[i], "story.trigger") ? text.replace(/^.+，(触发剧情「.+」)。?$/, "$1") : text, fell: isFall(text, b.from[i]) })));
   // “某某与某某互动”面板顶上已经写着了，只有它一条时才留。旧战报里前后各有一个空格，两种都认。
-  const told = all.filter((text) => !/^.+与.+互动$/.test(text));
+  const told = all.filter((l) => !/^.+与.+互动$/.test(l.text));
   const lines = told.length ? told : all;
-  // 只多一条时直接写出来，“还有 1 条”占的地方一样大。
-  return lines.length <= MOST + 1 ? { lines, more: 0 } : { lines: lines.slice(0, MOST), more: lines.length - MOST };
+  return [...lines.filter((l) => l.fell), ...lines.filter((l) => !l.fell)].map((l) => l.text);
 }
 
 /** 这一项做什么，不带“（力量检定）”“（可能检定：力量）”：属性另外写在骰子上面。旧服务器没分开给，从末尾去掉。 */

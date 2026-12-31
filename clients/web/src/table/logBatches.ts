@@ -22,6 +22,10 @@ export type LogBatch = {
   undone: boolean;
 };
 
+const FALLS: ReadonlySet<string> = new Set(["defeat", "wound", "token.destroy", "door.destroy"]);
+/** 这一句说的是谁倒下、什么被毁。没带变化的行从字面认。 */
+export const isFall = (text: string, l: LogEntry) => l.changes?.some((c) => FALLS.has(c.kind)) ?? /击败|摧毁|负伤/.test(text);
+
 /** 连续、同一 batchId 的日志算一批；旧日志没有 batchId，一行一批。 */
 export function logBatches(log: LogEntry[], rolls: Roll[] = []): LogBatch[] {
   const out: LogEntry[][] = [];

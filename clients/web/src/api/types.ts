@@ -11,8 +11,11 @@ export type Mode = "skirmish" | "campaign";
 
 /** impassable 是不可通行边（#329）：只挡移动和推动，数格、相邻和视线照常跨过。 */
 export type EdgeKind = "wall" | "door" | "blocking" | "impassable";
-/** 可攻击的物件（CONTRACT 第 12 节）：内容里写生命值，桌面上另发当前的 health、damage。 */
-export type Attackable = { health: number };
+/**
+ * 可攻击的物件（CONTRACT 第 12 节）：内容里写生命值，桌面上另发当前的 health、damage。
+ * defense.block 是自带的格挡；adjacentBlock 是 seat 那一方有棋子挨着时再加几点，perFigure 时挨着几枚加几份，includeSameSpace 时同一格的也算。
+ */
+export type Attackable = { health: number; defense?: { block?: number; adjacentBlock?: { seat: Seat; block: number; perFigure?: boolean; includeSameSpace?: boolean } | null } | null };
 /**
  * 按单位的地形和通行例外（第 2 节）：seat、unitDefIds 限定发起的棋子，两者都省略就是所有棋子；
  * trackerId 加 minValue 是公开计数器到了阈值才启用。判定全在服务器，前端只拿来在地图上提示。
@@ -255,7 +258,7 @@ export type ScenarioDef = {
   name: string;
   nameZh?: string | null;
   mapId: string;
-  tokens?: { defId: string; x: number; y: number }[];
+  tokens?: { defId: string; x: number; y: number; attackable?: Attackable | null }[];
   /** deployCells（#1101）是开局可摆放的格子，比部署区大时才有；部署区本身仍是 cells，计分、控制都按它。 */
   zones?: { seat: Seat; name: string; cells: [number, number][]; deployCells?: [number, number][] | null }[];
   notes?: string;
