@@ -19,7 +19,7 @@ internal sealed record InsertedAttackModifiers(int Accuracy = 0, int Damage = 0,
 }
 
 internal sealed record InsertedActionFrame(SuspendedActivation PreviousActivation, InsertedActionFrame? Parent,
-    InsertedAction[] FollowingActions, QueuedRuleHook[]? FollowingEffects);
+    InsertedAction[] FollowingActions, QueuedRuleHook[]? FollowingEffects, PendingMovement? OuterMovement = null);
 
 internal sealed record InsertedAction(string FigureId, string? ActionKind, int? Points, AttackTarget? Target,
     AttackDef? Attack = null, SurgeDef[]? Surges = null, bool CountsAsAction = false, bool FollowUpAttack = false,
@@ -164,6 +164,12 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
 
     internal void CompleteMove(RuleBatchContext rules, FigureView figure, MovementView? report = null)
     {
+        LogMove(rules, figure, report);
+        AfterMove(rules, figure);
+    }
+
+    internal void LogMove(RuleBatchContext rules, FigureView figure, MovementView? report)
+    {
         var board = rules.Board;
         var end = MovementFootprint.Of(board.Figures.Single(item => item.Id == figure.Id)).Cell;
         var audience = StoryVisibility.CanSeeFigure(board, figure.Id, null) ? null : figure.Owner;
@@ -172,6 +178,11 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         var summary = report is null ? null : CountSpaces ? BattleReport.Move(name, report) : BattleReport.Walk(name, report);
         rules.Log(HandlerId, $"移动 {name}{report?.RouteText() ?? LogLocation.To(rules.Room, board, end.X, end.Y)}{report?.CostText()}",
             audience, report, summary: summary);
+    }
+
+    internal void AfterMove(RuleBatchContext rules, FigureView figure)
+    {
+        var board = rules.Board;
         if (MovementPointsOnly)
             return;
         if (UsesActionWindow)

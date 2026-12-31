@@ -732,7 +732,8 @@ internal sealed partial class RuleBatchContext
         RecordTurn(order.ActionKind == "additional" ? "additional" : "insert",
             TurnView.Of(previous.Activation, previous.ActionState), actor);
         batch.GeneralAction = new(previous, batch.GeneralAction,
-            [.. batch.InsertedActions], batch.AfterInsertedActions?.ToArray());
+            [.. batch.InsertedActions], batch.AfterInsertedActions?.ToArray(), batch.Movement);
+        batch.Movement = null;
         batch.InsertedActions.Clear();
         batch.AfterInsertedActions = null;
     }
@@ -750,6 +751,7 @@ internal sealed partial class RuleBatchContext
         InsertedAction.RestoreAction(Board, action.PreviousActivation, Story?.IsEnded == true);
         ReturnTurn(ending);
         batch.GeneralAction = action.Parent;
+        batch.Movement = action.OuterMovement;
         batch.InsertedActions.AddRange(action.FollowingActions);
         batch.AfterInsertedActions = action.FollowingEffects?.ToList();
         EffectRuntime.Expire(Room, Board);

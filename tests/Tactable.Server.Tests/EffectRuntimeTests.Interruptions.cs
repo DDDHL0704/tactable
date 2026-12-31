@@ -1,3 +1,5 @@
+using System.Net.Http.Json;
+using Tactable.Server.Table;
 using System.Text.Json;
 using Tactable.Server.Content;
 using Tactable.Server.Table.Rules;
@@ -131,5 +133,94 @@ public sealed partial class EffectRuntimeTests
         await red.Apply(new { type = "undo" }, token);
         var retry = await red.Apply(move, token);
         Assert.Equal(Assert.Single(done.Rolls).Dice[0].Face, Assert.Single(retry.Rolls).Dice[0].Face);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EnteringMeleeRangeResolvesInsertedAttackBeforeWalkingAway(bool inserted)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var counter = Effect("counter", "unit", Enemy, RuleTiming.FigureEnterSpace,
+            """{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack"}""") with
+        {
+            Conditions = new("compare") { Ref = "movement.toSpace", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement("cell:1:2") }
+        };
+        var advance = Effect("advance", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"insertAction","target":{"kind":"self"},"actionKind":"move","points":2}""");
+        var room = await Create(http, token, inserted ? [counter, advance] : [counter], demo =>
+        {
+            var p = NestedAttackPackage(FlatMap(demo), redHealth: 20);
+            return p with { Maps = p.Maps.Select(m => m with { Terrain = m.Terrain.Select((row, y) =>
+                    inserted && y is 1 or 3 ? "._" + row[2..] : row).ToArray() }).ToArray(),
+                Units = p.Units.Select(u => u with { Size = new(1, 1), Figures = 1,
+                Attack = u.Attack with { Type = "melee" } }).ToArray() };
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var actor = await Place(red, "p1", 0, 2, token);
+        await Place(red, "p2", inserted ? 0 : 2, inserted ? 3 : 2, token);
+        var figureId = actor.FigureIds[0];
+        var start = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        if (!inserted)
+            await red.Apply(new { type = "action.move" }, token);
+        var view = inserted ? await red.Apply(Choose(start, "cell:2:2"), token)
+            : await red.Apply(new { type = "figure.move", figureId, x = 0, y = 3,
+                path = new[] { new { x = 1, y = 2 }, new { x = 0, y = 3 } } }, token);
+        Assert.Equal(1, view.Figures.Single(f => f.Id == figureId).X);
+        var prompt = await blue.View(v => v.Seq == view.Seq && v.Action.Choice?.Options is not null, token);
+        view = await blue.Apply(Choose(prompt, "attack"), token);
+        if (view.Action.Choice?.Options?.Any(o => o.Id == figureId) == true)
+            view = await blue.Apply(Choose(view, figureId), token);
+        Assert.Single(view.Rolls);
+        var end = view.Figures.Single(f => f.Id == figureId);
+        Assert.Equal(inserted ? (2, 2) : (0, 3), (end.X!.Value, end.Y!.Value));
+    }
+
+    [Fact]
+    public async Task FirstWoundOnOccupiedSpacePromptsOriginalControllerAfterActivationEnds()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var hit = OnArrival("hit", "cell:11:6",
+            """{"type":"damage","target":{"kind":"context","selector":"movement.figure"},"amount":1}""");
+        var flat = FlatMap(demo);
+        var room = TestRoom(flat with
+        {
+            Maps = flat.Maps.Select(m => m with { Terrain = m.Terrain.Select((row, y) =>
+                y == 6 && row.Length > 11 ? row[..11] + "~" + row[12..] : row).ToArray() }).ToArray(),
+            Effects = [hit],
+            Units = demo.Units.Select(u => u.Id == Enemy ? u with { Health = 1, Strain = 4,
+                Wounded = new(6, 4, null, null, null, null, null, null, null) } : u).ToArray()
+        }) with { Mode = "campaign" };
+        var board = room.Board;
+        var hero = NoticeFigure("h", "hero", "p2", Enemy, 11, 4);
+        board.Figures.AddRange([hero, NoticeFigure("a", "ally", "p2", Enemy, 11, 5),
+            NoticeFigure("b", "other", "p2", Enemy, 11, 6)]);
+        foreach (var figure in board.Figures)
+            board.Groups.Add(new(figure.GroupId, figure.Owner, Enemy, figure.Label, false, [figure.Id]));
+        board.Activation = new("hero", "p2", "h", 1, []) { Id = "activation" };
+        board.ActionState = board.ActionState with { MovementPoints = 4 };
+        room = room with { Board = board with { Figures = [.. board.Figures] } };
+        var batch = new RuleBatch("walk");
+        var rules = new RuleBatchContext(room, board, "p2", null, new RuleHooks(), batch);
+        rules.StartMovement(hero, [new(new(11, 5), 1, 1), new(new(11, 6), 1, 1), new(new(10, 6), 1, 1)], 1, 0);
+        ActionEngine.Drain(rules, () => batch.Choice is not null, "figure.move");
+        Assert.True(board.Figures[0].IsWounded);
+        Assert.Null(board.Activation);
+        Assert.Contains(rules.Logs, e => e.Movement?.Cost == 3);
+        Assert.DoesNotContain(rules.Logs, e => e.Text.Contains("保留"));
+        Assert.Equal("p2", batch.Choice!.Seat);
+        var stop = Assert.Single(batch.Choice.Options, o => o.Cell is { X: 10, Y: 6 });
+        rules.Resolve(stop.Id);
+        rules.Drain();
+        Assert.Equal(10, board.Figures[0].X);
     }
 }

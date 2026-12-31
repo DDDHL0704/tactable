@@ -136,22 +136,19 @@ internal static class FigureConditionHooks
 
     internal const string ResumePath = "movement.resumePath";
     private sealed record RemainingPath(string FigureId, MovementFootprint From, Cell[] Steps, bool Push,
-        InsertedAction? Order, bool MobileTransit = false, Cell[]? Walked = null, MovementView? Report = null, string? Audience = null);
+        InsertedAction? Order, bool MobileTransit = false, Cell[]? Walked = null, MovementView? Report = null, string? Audience = null, bool ExitChecked = true);
 
     internal static MovementView? PendingRoute(RoomState room, RuleBatch batch, string? seat)
     {
         var board = room.Board;
         // 离格响应可嵌在普通移动中。先找内层的续走，不能把待选里的目的地当成已走的格子。
-        if (room.Mode == "skirmish")
-        {
-            var hooks = batch.Queue.Concat(batch.AfterInsertedActions ?? [])
-                .Concat((batch.SuspendedAttacks ?? []).SelectMany(attack => attack.Queue));
-            if (BoardActions.PendingOverlap(batch.Choice!, hooks) is { Report: { } overlap, Remaining: var count })
-                return Visible(overlap.Walked(room, count), null);
-            var resume = hooks.FirstOrDefault(hook => hook.Continuation && hook.EffectId == ResumePath);
-            if (resume?.Trigger.Data?.Deserialize<RemainingPath>(Database.Json) is { Report: { } report } path)
-                return Visible(report.Walked(room, path.Steps.Length), path.Audience);
-        }
+        var hooks = batch.Queue.Concat(batch.AfterInsertedActions ?? [])
+            .Concat((batch.SuspendedAttacks ?? []).SelectMany(attack => attack.Queue));
+        if (BoardActions.PendingOverlap(batch.Choice!, hooks) is { Report: { } overlap, Remaining: var count })
+            return Visible(overlap.Walked(room, count), null);
+        var resume = hooks.FirstOrDefault(hook => hook.Continuation && hook.EffectId == ResumePath);
+        if (resume?.Trigger.Data?.Deserialize<RemainingPath>(Database.Json) is { Report: { } report } path)
+            return Visible(report.Walked(room, path.Steps.Length), path.Audience);
 
         return batch.Movement is { NextStep: > 0 } move && move.MapId == board.Map.Id
             ? Visible(move.Report(), move.Audience) : null;
@@ -202,9 +199,10 @@ internal static class FigureConditionHooks
     // 效果和插入移动不花当前激活的移动点，也可能嵌在普通移动响应中，单独保存剩余路线。
     internal static bool InterruptPath(RuleBatchContext rules, FigureView figure, IReadOnlyList<Cell> path,
         bool push, InsertedAction? order = null, bool resuming = false, bool mobileTransit = false, Cell[]? walked = null,
-        MovementView? report = null, string? audience = null)
+        MovementView? report = null, string? audience = null, bool exitChecked = true)
     {
-        if (!resuming && !HasExitResponses(rules) && !(order is not null && StepwisePush(rules, figure)))
+        var checkSteps = order is not null && path.Count > 1;
+        if (!resuming && !checkSteps && !HasExitResponses(rules) && !(order is not null && StepwisePush(rules, figure)))
             return false;
         var board = rules.Board;
         var index = board.Figures.IndexOf(figure);
@@ -216,7 +214,7 @@ internal static class FigureConditionHooks
         {
             var origin = MovementFootprint.Of(current);
             var start = rules.AppendedHookIndex;
-            if ((!resuming || i > 0) && InterruptExit(rules, current, origin with { Cell = path[i] }, mode))
+            if ((!resuming || !exitChecked || i > 0) && InterruptExit(rules, current, origin with { Cell = path[i] }, mode))
             {
                 var remaining = new RemainingPath(figure.Id, origin, [.. path.Skip(i)], push, order, mobileTransit, route?.ToArray(), report, audience);
                 var data = JsonSerializer.SerializeToElement(remaining, Database.Json);
@@ -234,17 +232,42 @@ internal static class FigureConditionHooks
             {
                 route.Add(path[i]);
                 rules.RegionMovement = new(board.Map.Id, figure.Id, route[0], [.. route.Skip(1)]);
+                // 逐格移动有独立的触发编号，只揭开已走到的部分。
+                if (order is not null)
+                    rules.Story!.RevealAdjacentRegions(new(board.Map.Id, figure.Id, origin.Cell, [path[i]])
+                        { StartFootprint = origin });
             }
             NotifyMovementPath(rules, current, [path[i]], mode, pathId: $"movement:{RoomState.NewId()}",
                 hasMoreSteps: i + 1 < path.Count);
             current = board.Figures[index];
+            // 插入移动也可能在进格时引出反击。恢复时仍要检查下一格的离格前响应。
+            if (order is not null && i + 1 < path.Count && rules.AppendedHookIndex > start)
+            {
+                var remaining = new RemainingPath(figure.Id, MovementFootprint.Of(current), [.. path.Skip(i + 1)],
+                    push, order, mobileTransit, route?.ToArray(), report, audience, ExitChecked: false);
+                rules.ContinueAfterAppendedHooks(start, ResumePath, JsonSerializer.SerializeToElement(remaining, Database.Json));
+                return true;
+            }
         }
         order?.CompleteMove(rules, current, report);
         return true;
     }
 
+    internal static void PlaceInterruptedPath(RuleBatchContext rules, string optionId, JsonElement? data)
+    {
+        var path = data!.Value.Deserialize<RemainingPath>(Database.Json)!;
+        var mover = rules.Board.Figures.Single(item => item.Id == path.FigureId);
+        var placed = rules.PlaceInterruptedMover(mover, optionId, path.Audience);
+        path.Order?.AfterMove(rules, placed);
+    }
+
     internal static void ResumeInterruptedPath(RuleBatchContext rules, RuleTrigger trigger)
     {
+        if (rules.HasPendingInsertedActions && rules.Board.Attack is null)
+        {
+            rules.DeferAfterInsertedActions(ResumePath, trigger.Data!.Value);
+            return;
+        }
         var path = trigger.Data!.Value.Deserialize<RemainingPath>(Database.Json)!;
         var mover = rules.Board.Figures.Find(f => f.Id == path.FigureId);
         if (mover is null || !EffectRuntime.InPlay(mover) || MovementFootprint.Of(mover) != path.From)
@@ -254,11 +277,26 @@ internal static class FigureConditionHooks
         if (MoveBlocked(rules.Room.Package, rules.Board, mover, voluntary: !path.Push) is not null
             || movement.ValidatePath(path.Steps, int.MaxValue).Reason is not null)
         {
-            path.Order?.CompleteMove(rules, mover);
+            // 插入移动没有自己的移动点池。不能留在同格时只安置移动者，不扣外层行动的余额。
+            var landing = ActionEngine.Movement(rules.Room, rules.Board, mover, allowMassivePush: false);
+            if (rules.Story?.IsEnded != true && !landing.CanEnd(path.From.Cells()))
+            {
+                var audience = StoryVisibility.Intersect(path.Audience, FigureDamage.Audience(rules.Board, mover.Id));
+                var stops = landing.NearestPlacements(path.From);
+                if (stops.Length == 0)
+                    throw new OperationError("移动中断，没有可放置的空格");
+                path.Order?.LogMove(rules, mover, path.Report?.Walked(rules.Room, path.Steps.Length));
+                rules.Ask(path.Order?.ChooseSeat ?? mover.Owner, "effect", "无法继续移动，放到最近的哪个空格？",
+                    stops.Select(stop => stop.Option(mover.W)).ToArray(), "movement.placePath",
+                    JsonSerializer.SerializeToElement(path with { Audience = audience }, Database.Json),
+                    figureId: mover.Id, hideOptionCount: audience is not null);
+                return;
+            }
+            path.Order?.CompleteMove(rules, mover, path.Report?.Walked(rules.Room, path.Steps.Length));
             return;
         }
         InterruptPath(rules, mover, path.Steps, path.Push, path.Order, resuming: true, mobileTransit: path.MobileTransit, walked: path.Walked,
-            report: path.Report, audience: path.Audience);
+            report: path.Report, audience: path.Audience, exitChecked: path.ExitChecked);
         // 插入移动自己写落点。效果移动被打断过的，走完在这里补写。
         var end = path.Steps[^1];
         if (path.Order is null && rules.Board.Figures.Find(f => f.Id == path.FigureId) is { } moved && moved.X == end.X && moved.Y == end.Y)
