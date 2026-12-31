@@ -37,8 +37,9 @@ internal static partial class EffectRuntime
         if (choice.HandlerId == ChoiceHandlerId && data.Deserialize<EffectContinuation>(Database.Json) is
             { Awaiting: "destination" or "placementFootprint" } state && state.Source.FigureId == actor.Id)
             return new EffectExecution(rules, state).LandingTargets(actor, cell);
-        if (choice.HandlerId == InsertedAction.HandlerId && data.Deserialize<InsertedAction>(Database.Json) is
-            { ActionKind: "moveThenAttack" } order && order.FigureId == actor.Id)
+        if (choice.HandlerId == InsertedAction.HandlerId
+            && data.Deserialize<InsertedAction>(Database.Json)?.AttackAfterMove(room, seat) is { } order
+            && order.FigureId == actor.Id)
             return EffectExecution.At(rules, actor, new(cell, actor.W, actor.H), order);
         return [];
     }

@@ -14,6 +14,77 @@ namespace Tactable.Server.Tests;
 public sealed partial class EffectRuntimeTests
 {
     [Fact]
+    public async Task MultiTargetReasonFollowsEachSubmittedChoice()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var ability = Effect("assemble", "unit", Unit, RuleTiming.EffectActivate,
+            """
+            {"type":"chooseTargets","target":{"kind":"ally","objectKind":"figure","excludeRef":"source.figure"},
+             "maxCount":2,"storeAs":"selected","prompt":"选择队友"}
+            """) with { Mode = "activated", NameZh = "集结", Cost = new("action", 1) };
+        var room = await Create(http, token, [ability], package => package with
+        {
+            Units = package.Units.Select(unit => unit with { Figures = 1 }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var first = (await Place(red, "p1", 2, 1, token)).FigureIds[0];
+        var second = (await Place(red, "p1", 3, 1, token)).FigureIds[0];
+        var active = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        var button = Assert.Single(active.Action.Available, o => o.Type == "effect.activate");
+        Task<TargetReasonView> Query(TableView view, string id) =>
+            red.Invoke<TargetReasonView>("QueryTargetReason", [new
+            {
+                figureId = actor.FigureIds[0], action = "effect.activate", effectId = button.Id,
+                choiceId = view.Action.Choice!.Id, target = new { kind = "figure", id }
+            }], token);
+
+        var ask = await red.Apply(new { type = "effect.activate", effectId = button.Id }, token);
+        Assert.True((await Query(ask, first)).Ok);
+        var next = await red.Apply(Choose(ask, first), token);
+        Assert.False((await Query(next, first)).Ok);
+        Assert.True((await Query(next, second)).Ok);
+        Assert.Null((await red.Apply(Choose(next, second), token)).Action.Choice);
+    }
+
+    [Theory]
+    [InlineData("cell:2:1")]
+    [InlineData("pass")]
+    public async Task QueuedAttackAfterMoveKeepsBothChoicesIndependent(string move)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var patrol = Effect("patrol", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"insertAction","target":{"kind":"self"},"actionKind":"move","points":1}""",
+            """{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack"}""");
+        var room = await Create(http, token, [patrol], package => package with
+        {
+            Units = package.Units.Select(unit => unit with { Figures = 1 }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var enemy = await Place(blue, "p2", 3, 1, token);
+        var ask = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        Assert.True(ask.Action.Choice!.AttackAfterMove);
+        var landing = await red.Invoke<LandingView>("QueryLanding",
+            [new { figureId = actor.FigureIds[0], x = 2, y = 1 }], token);
+        Assert.Contains(enemy.FigureIds[0], landing.AttackTargetIds);
+        Assert.Null((await blue.View(v => v.Seq == ask.Seq, token)).Action.Choice!.AttackAfterMove);
+        var next = await red.Apply(Choose(ask, move), token);
+        Assert.Contains(next.Action.Choice!.Options!, option => option.Id == "attack");
+        Assert.Null((await red.Apply(Choose(next, "pass"), token)).Action.Choice);
+    }
+
+    [Fact]
     public async Task PaidAttacksNeedAVisibleFirstTargetAndAPartnerWhoCanReachIt()
     {
         await using var app = new TactableApp();
@@ -8742,6 +8813,7 @@ public sealed partial class EffectRuntimeTests
             // 同一窗口的第二次移动不能再提出。下一回合开始时应重新允许。
             Assert.Equal(round, view.Round);
             Assert.Equal("action.inserted", view.Action.Choice?.Kind);
+            Assert.False(view.Action.Choice!.AttackAfterMove);
             var moving = await red.Apply(Choose(view, $"cell:{round + 1}:1"), token);
             var waiting = await blue.View(item => item.Seq == moving.Seq &&
                 item.Action.Choice?.Kind == "figure.massivePush", token);
@@ -12515,6 +12587,7 @@ public sealed partial class EffectRuntimeTests
         if (option is not null)
         {
             Assert.Equal("action.inserted", view.Action.Choice?.Kind);
+            Assert.True(view.Action.Choice!.AttackAfterMove);
             player.ConfirmAttacks = false;
             view = await player.Apply(Choose(view, option), token);
             if (option == "cell:2:1")

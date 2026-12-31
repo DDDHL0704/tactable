@@ -392,7 +392,17 @@ internal sealed partial class RoomService
         KeepAgendasPublic(room.Board, board, snapshots);
         var resumed = room.WithBoard(board) with { PendingBatch = batch.Choice is null ? null : batch,
             UndoSnapshots = snapshots };
-        resumed = RecordOperation(resumed, seat, "完成规则选择", storyActions: storyActions,
+        // 选项文字只给作答席。公开花电结果取骰卡上实际入账的项目，其余结果由各自的明细报告。
+        var summary = "";
+        if (choice.HandlerId == BoardActions.SurgeChoice && room.Board.Attack is { } attack
+            && board.Rolls.Find(r => r.Id == attack.Id) is { Steps: { } steps } roll
+            && StoryVisibility.CanSeeRoll(board, roll, null)
+            && steps.SurgesSpent.Skip(attack.Purchases.Length).ToArray() is { Length: > 0 } paid)
+        {
+            var before = room.Board.Rolls.Find(r => r.Id == attack.Id)?.Steps?.Surge.Spent ?? 0;
+            summary = $"{room.Seats[seat].Label}花 {steps.Surge.Spent - before} 电选择了{string.Join("、", paid.Select(s => s.Label))}";
+        }
+        resumed = RecordOperation(resumed, seat, "完成规则选择", storyActions: storyActions, summary: summary,
             batchId: batch.Id, continuing: !startsDeployment, changes: rules.TakeChanges(),
             movement: rules.OperationMovement, order: rules.OperationOrder);
         CampaignSupply.AttachClaims(resumed.Log, batch.Id, rules.CompletedSupplies);
