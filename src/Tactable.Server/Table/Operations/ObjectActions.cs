@@ -103,7 +103,8 @@ internal sealed partial class BoardActions
             var updated = ModePreset.SetTracker(room, board, index, previous - response.Cost, rules, "物件防御");
             var attack = CurrentAttack;
             rules.EffectOutputs.Add(new(attack.Id, "modifyRoll",
-                EffectRuntime.Fields(("roll", "current"), ("field", "block"), ("delta", response.Block)), attack.Id, "p1"));
+                EffectRuntime.Fields(("roll", "current"), ("field", "block"), ("delta", response.Block)), attack.Id, "p1")
+                { PublicRollValue = true });
             rules.Log(AttackObjectDefenseChoice,
                 $"花费 {response.Cost} 威胁，{previous} → {updated.Value}，本次攻击 +{response.Block}【格挡】。",
                 AttackAudience(attack.AttackerId, attack.Position!.Target));

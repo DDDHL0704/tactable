@@ -62,7 +62,8 @@ internal sealed partial class BoardActions
         // 脚本可改变电费用、转换图标或追加伤害，不能拿只枚举印刷电能力的结果当作上限。
         if (!EffectRuntime.CanBoundSurges(rules.Room.Package) || attack.DamageReplacement is not null)
             return null;
-        var copy = EstimateContext(rules.Room, rules.Board, rules.PendingRules, roll, chooser);
+        if (EstimateContext(rules.Room, rules.Board, rules.PendingRules, roll, chooser) is not { } copy)
+            return null;
         var actions = ResumeAttack(copy);
         roll = actions.EstimateAttack(copy, rules.PendingRules, chooser);
         actions.ApplyGrantedSurges(copy);

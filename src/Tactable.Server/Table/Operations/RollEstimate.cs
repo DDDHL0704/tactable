@@ -12,7 +12,7 @@ internal sealed partial class BoardActions
     private static readonly RuleHooks EstimateHooks = new();
 
     // 只替换当前骰卡和攻击状态，绝不消费原队列。已打出的牌可能仍在等待应用修正。
-    private static RuleBatchContext EstimateContext(RoomState room, BoardState board, RuleBatch pending, RollView roll, string viewer)
+    private static RuleBatchContext? EstimateContext(RoomState room, BoardState board, RuleBatch pending, RollView roll, string viewer)
     {
         // 加成也可能按附近棋子或携带标记计数，先裁掉该席看不到的对象和正面。
         var current = room with { Board = board };
@@ -29,12 +29,60 @@ internal sealed partial class BoardActions
         {
             // 多个防护来源可能共享一次加成，预计也要按现有次数逐个核对。
             SharedAttackMarks = pending.SharedAttackMarks is { } marks ? [.. marks] : null,
-            AttackChainUses = pending.AttackChainUses is { } uses ? [.. uses] : null,
-            EffectOutputs = pending.EffectOutputs.Where(o => (o.TriggerKey == roll.Id || o.AttackId == roll.Id)
-                && (o.PublicRollValue is { } shared ? shared || o.Seat == viewer
-                    : o.Source is null || o.Source.For(viewer) is not null)).ToList()
+            AttackChainUses = pending.AttackChainUses is { } uses ? [.. uses] : null
         };
+        ActiveEffect[]? legacy = null;
+        foreach (var output in pending.EffectOutputs)
+        {
+            if (output.TriggerKey != roll.Id && output.AttackId != roll.Id)
+                continue;
+            if (output.PublicRollValue is { } shared)
+            {
+                if (!shared && output.Seat != viewer)
+                    continue;
+            }
+            else if (roll.Test is null && EffectOutput.IsRollValue(output.Type))
+            {
+                // 旧待选按未裁剪的原桌面核对。任何一项无法确认，双方都不做部分预计。
+                legacy ??= ScheduledRollSources(current, pending, roll);
+                if (!PublicLegacyValue(current, output, legacy))
+                    return null;
+            }
+            else if (output.Source is { } source && source.For(viewer) is null)
+                continue;
+            batch.EffectOutputs.Add(output);
+        }
         return new(room with { Board = copy }, copy, roll.Seat, null, EstimateHooks, batch, preview: true);
+    }
+
+    private static ActiveEffect[] ScheduledRollSources(RoomState room, RuleBatch pending, RollView roll)
+    {
+        var rules = new RuleBatchContext(room, room.Board, roll.Seat, null, EstimateHooks, new(pending.Id), preview: true);
+        var data = JsonSerializer.SerializeToElement(ResumeAttack(rules).AttackWindow(), Database.Json);
+        // 按当时排队的实例编号核对，不能拿后来出现的同名牌代替。只查来源，不重跑效果。
+        var scheduled = pending.Scheduled.Where(k => k.TriggerKey == roll.Id && RuleTiming.IsAttackWindow(k.Timing)
+            && k.EffectId.StartsWith(EffectRuntime.IdPrefix, StringComparison.Ordinal))
+            .ToLookup(k => k.Timing, k => k.EffectId);
+        return scheduled.SelectMany(group => EffectRuntime.Discover(rules, new(group.Key, roll.Id, data, roll.Seat),
+                offerActivated: true).Where(source => group.Contains(source.Id)))
+            .ToArray();
+    }
+
+    private static bool PublicLegacyValue(RoomState room, EffectOutput output, ActiveEffect[] sources)
+    {
+        if (output.Source is not { } source)
+            return false;
+        var board = room.Board;
+        // 已打出的指令可能已离场，攻击只保留未被取消的公开指令实例。
+        if (source.Shown.Kind == "card" && board.Attack!.Commands.Any(command => command.DefId == source.Shown.Id
+            && command.FigureId == source.FigureId && command.Seat == output.Seat))
+            return true;
+
+        var matches = sources.Where(s => s.Seat == output.Seat && s.FigureId == source.FigureId
+            && (source.Shown.Kind == "mission"
+                ? s.Scope == RuleHookScope.Mission && source.Shown.Id == room.ScenarioId
+                : s.Definition.Source.Kind == source.Shown.Kind && s.Definition.Source.Ref == source.Shown.Id));
+        return matches.Any() && matches.All(s => s.PublicRollValue(board));
     }
 
     internal static RollView ProjectRoll(RoomState room, RuleBatch pending, RollView roll, string viewer)
@@ -45,7 +93,8 @@ internal sealed partial class BoardActions
             || roll.Steps is null || roll.Target is null || roll.Measure?.Distance is null || attack.Completion is not null)
             return roll;
 
-        var rules = EstimateContext(room, room.Board, pending, roll, viewer);
+        if (EstimateContext(room, room.Board, pending, roll, viewer) is not { } rules)
+            return roll;
         var actions = ResumeAttack(rules);
         var projected = actions.EstimateAttack(rules, pending, viewer);
         var abilities = actions.SurgeAbilities(roll.Target!.Kind == "figure");
@@ -98,7 +147,8 @@ internal sealed partial class BoardActions
         }
         if (trigger is null)
             return roll;
-        var rules = EstimateContext(room, room.Board, pending, roll, viewer);
+        if (EstimateContext(room, room.Board, pending, roll, viewer) is not { } rules)
+            return roll;
         if (trigger.Timing == RuleTiming.TestRoll)
             EffectRuntime.EstimateEffects(rules, pending, viewer, trigger);
         EffectRuntime.EstimateEffects(rules, pending, viewer, trigger with { Timing = RuleTiming.TestResolve });

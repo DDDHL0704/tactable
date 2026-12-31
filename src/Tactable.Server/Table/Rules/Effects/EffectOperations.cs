@@ -1663,8 +1663,7 @@ internal sealed partial class EffectExecution
     {
         rules.EffectOutputs.Add(new(state.Trigger.Key, type, arguments, state.Window.AttackId, Seat)
         {
-            PublicRollValue = state.Window.AttackId is not null && type is ("modifyRoll" or "pierce" or "reducePierce"
-                or "convertRoll" or "lockAttackResults" or "addSurge" or "modifySurgeUses")
+            PublicRollValue = state.Window.AttackId is not null && EffectOutput.IsRollValue(type)
                 ? Revealed || Source.PublicRollValue(Board) : null,
             RerollFlag = rerollFlag,
             Source = type is "rerollDie" or "replaceDefeat" || state.Window.AttackId is not null ? ChoiceSource : null,

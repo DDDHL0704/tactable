@@ -1,9 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Tactable.Server.Storage;
 using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
 using PreparationGame = Tactable.Server.Tests.CampaignAgendaTests.PreparationGame;
 
 namespace Tactable.Server.Tests;
@@ -825,6 +827,96 @@ public sealed class CampaignLoadoutTests
             Assert.Contains(roll.Steps.Modifiers, m => m.Field == "block" && m.Amount == 2 && m.Source is null);
         var final = await hero.Apply(ResolveChoice(offered, "finish"), token);
         Assert.Equal(estimate, Assert.Single(final.Rolls).Tally);
+    }
+
+    [Theory]
+    [InlineData("verified")]
+    [InlineData("missingHolder")]
+    [InlineData("missingHistory")]
+    public async Task LegacyRerollVerifiesAttachedSupportForBothSeatsOrOmitsTheEstimate(string evidence)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        var token = game.Token;
+        await game.Setup(configure: package =>
+        {
+            var units = package["units"]!.AsArray();
+            units.Single(u => (string?)u!["id"] == "p1-unit-1")!["figures"] = 1;
+            var shooter = units.Single(u => (string?)u!["id"] == "p1-unit-2")!;
+            shooter["figures"] = 1;
+            shooter["attack"] = JsonNode.Parse("""{"type":"ranged","dice":["strike"],"rerolls":1}""");
+            shooter["surges"] = new JsonArray();
+            units.Single(u => (string?)u!["id"] == "p2-unit-3")!["defense"] = new JsonArray();
+            package["dice"]!.AsArray().Single(d => (string?)d!["id"] == "strike")!["faces"] =
+                new JsonArray(Enumerable.Range(0, 6).Select(_ => JsonNode.Parse("""{"accuracy":3,"damage":2}""")).ToArray());
+            var script = package["scenarios"]![0]!["script"]!;
+            script["regions"]!.AsArray().Add(JsonNode.Parse("""{"id":"post","name":"岗哨","cells":[[1,0]]}"""));
+            script["setup"]!["groups"] = JsonNode.Parse("""
+                [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"},
+                 {"ref":"shooter","unitDefId":"p1-unit-2","seat":"p1","regionId":"post"}]
+                """);
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"attach","schemaVersion":1,"source":{"kind":"card","ref":"class-start","groupAttachment":"available"},
+                  "mode":"triggered","timing":["deploy.after"],"operations":[{"type":"attachToGroup"}]},
+                 {"id":"assist","schemaVersion":1,"source":{"kind":"card","ref":"class-start","groupAttachment":"attached",
+                    "attackScope":{"kind":"adjacent","relation":"ally","objectKind":"figure"}},
+                  "mode":"passive","visibility":"owner","timing":["attack.declare"],
+                  "operations":[{"type":"modifyRoll","field":"accuracy","delta":2,"roll":"attack"},
+                                {"type":"modifyRoll","field":"damage","delta":1,"roll":"attack"}]}]
+                """);
+        });
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        var initial = await officer.Connect(room, "指挥员", token);
+        var support = Assert.Single(initial.Figures, f => f.UnitDefId == "p1-unit-1");
+        var equipped = await officer.Apply(ResolveChoice(initial, support.GroupId), token);
+        Assert.Contains(equipped.Zones.SelectMany(z => z.Cards), c => c.FaceUp && c.AttachedToGroupId == support.GroupId);
+        var attacker = Assert.Single(equipped.Figures, f => f.UnitDefId == "p1-unit-2");
+        var joined = await hero.Join(room, "运输队", "p2", token);
+        var target = Assert.Single(joined.Figures, f => f.UnitDefId == "p2-unit-3");
+        await hero.Apply(new { type = "figure.move", figureId = target.Id, x = 5, y = 0, reason = "布置棋子" }, token);
+        await officer.Apply(new { type = "activation.passTurn", seat = "p1", reason = "守卫先行动" }, token);
+        await officer.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var offered = await officer.Apply(new { type = "attack.declare", attackerFigureId = attacker.Id,
+            target = new { kind = "figure", id = target.Id } }, token);
+        Assert.Equal("attack.reroll", offered.Action.Choice?.Kind);
+        var expected = Assert.IsType<AttackTally>(Assert.Single(offered.Rolls).Estimate);
+        Assert.Equal((5, 3, true), (expected.Accuracy, expected.Damage, expected.Hit));
+
+        // 只从真实重掷待选的序列化副本删去旧档没有的字段。正式结算仍走原房间。
+        var saved = Assert.Single(app.Services.GetRequiredService<RoomStore>().LoadActive(), r => r.RoomId == room);
+        var raw = Assert.Single(saved.Board.Rolls);
+        var data = JsonSerializer.SerializeToNode(saved.PendingBatch, Database.Json)!;
+        var modifiers = data["effectOutputs"]!.AsArray().Where(o => (string?)o!["type"] == "modifyRoll").ToArray();
+        Assert.Equal(2, modifiers.Length);
+        foreach (var modifier in modifiers)
+            Assert.True(modifier!.AsObject().Remove("publicRollValue"));
+
+        // 只缺一项的持牌棋子，或没有当次实例记录，即使场上有同名明牌也要放弃整份预计。
+        if (evidence == "missingHolder")
+            Assert.True(modifiers[1]!["source"]!.AsObject().Remove("figureId"));
+        if (evidence == "missingHistory")
+            Assert.True(data.AsObject().Remove("scheduled"));
+        var legacy = saved with { PendingBatch = data.Deserialize<RuleBatch>(Database.Json) };
+        foreach (var player in new[] { game.OfficerId, game.HeroId })
+        {
+            var roll = Assert.Single(legacy.View(Guid.Parse(player), []).Rolls);
+            if (evidence != "verified")
+            {
+                Assert.Null(roll.Estimate);
+                Assert.Equal(raw.Steps!.Modifiers, roll.Steps!.Modifiers);
+                Assert.Equal(raw.Dice, roll.Dice);
+                continue;
+            }
+            Assert.Equal(3, roll.Steps!.Accuracy.Dice);
+            Assert.Equal(4, roll.Steps.Accuracy.Need);
+            Assert.Equal(expected, roll.Estimate);
+            Assert.Contains(roll.Steps.Modifiers, m => m.Field == "accuracy" && m.Amount == 2 && m.Source is null);
+        }
+
+        var final = await officer.Apply(ResolveChoice(offered, "finish"), token);
+        Assert.Equal(expected, Assert.Single(final.Rolls).Tally);
     }
 
     [Theory]
