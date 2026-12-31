@@ -54,12 +54,14 @@ internal sealed partial class EffectExecution
         }
 
         // 预备区仍按原规则写入文字。弹出的手牌只列本次实际亮出的手牌，空手也要记录。
-        if (state.Trigger.Timing == RuleTiming.SupplyDraw && state.Window.CardId is { } cardId)
-            rules.RevealSupplyHand(cardId, hand.Select(unit => unit.Id).ToArray());
+        var units = hand.Select(unit => unit.Id).ToArray();
+        var claimed = state.Trigger.Timing == RuleTiming.SupplyDraw && state.Window.CardId is { } cardId
+            && rules.RevealSupplyHand(cardId, units);
         var handNames = hand.Select(unit => ContentName.Display(unit.Name, unit.NameZh)).ToList();
         static string Names(List<string> names) => names.Count == 0 ? "无" : string.Join("、", names);
         rules.Log("effect.showDeploymentRoster",
-            $"{rules.Room.Seats["p1"].Label}展示部署牌。手牌区「{Names(handNames)}」，预备区「{Names(reserve)}」。");
+            $"{rules.Room.Seats["p1"].Label}展示部署牌。手牌区「{Names(handNames)}」，预备区「{Names(reserve)}」。",
+            changes: claimed ? null : [LogChange.Reveal(null, "stay", units)]);
         state.Changed = true;
     }
 
@@ -74,7 +76,8 @@ internal sealed partial class EffectExecution
         var unit = rules.Room.Package.Units.Single(item => item.Id == unitId);
         state.Values["revealedGroup.unitDefId"] = JsonSerializer.SerializeToElement(unit.Id);
         // 只公布所选定义。移除隐藏记录会让预备组提前变成可部署组。
-        rules.Log("effect.revealDeploymentGroup", $"指挥官方展示部署牌「{ContentName.Display(unit.Name, unit.NameZh)}」。");
+        rules.Log("effect.revealDeploymentGroup", $"指挥官方展示部署牌「{ContentName.Display(unit.Name, unit.NameZh)}」。",
+            changes: [LogChange.Reveal(null, "stay", [unit.Id])]);
         state.Changed = true;
     }
 

@@ -232,6 +232,12 @@ public sealed class CampaignPreparationTests
             cardRecipients = new[] { new { grantId = Assert.Single(heroPreview.CardGrants!, grant => grant.ChooseHero == true).Id, heroId = "scout" } }
         }, token);
         Assert.DoesNotContain(settled.Log, entry => entry.Text.Contains("保密调令"));
+        Assert.DoesNotContain(ended.Log.Where(line => line.Seq == ended.Seq).SelectMany(line => line.Changes ?? []),
+            change => change.Resource == "xp");
+        var granted = settled.Log.Where(line => line.Seq == settled.Seq).SelectMany(line => line.Changes ?? [])
+            .Where(change => change.Resource == "xp" && change.Seat == "p2" && change.HeroId == "scout").ToArray();
+        Assert.NotEmpty(granted);
+        Assert.Equal(4d, granted.Last().After);
         var officerSettled = await officer.View(view => view.Seq == settled.Seq, token);
         Assert.Single(officerSettled.Log, entry => entry.Text.Contains("获得「保密调令」×1"));
         version = settled.CampaignVersion!.Value;
@@ -399,6 +405,13 @@ public sealed class CampaignPreparationTests
             .OfType<JsonObject>().Where(entry => (string?)entry["ownedCardId"] == itemId).ToArray();
         Assert.Equal(new[] { "buy", "undo" }, ledger.Select(entry => (string?)entry["kind"]));
         Assert.Equal(new[] { -40, 40 }, ledger.Select(entry => (int)entry["delta"]!));
+        var moves = completed["preparation"]!["log"]!.AsArray()
+            .Where(line => (string?)line!["transaction"]?["ownedCardId"] == itemId)
+            .Select(line => Assert.Single(line!["changes"]!.AsArray())!).ToArray();
+        Assert.Equal(new[] { -40d, 40d }, moves.Select(entry => (double)entry["delta"]!));
+        // 买入后手调增加了 10，再撤销交易时按当时的余额退回。
+        Assert.Equal(new[] { 75d, 45d }, moves.Select(entry => (double)entry["before"]!));
+        Assert.Equal(new[] { 35d, 85d }, moves.Select(entry => (double)entry["after"]!));
         using var next = await Open("next");
         next.EnsureSuccessStatusCode();
 

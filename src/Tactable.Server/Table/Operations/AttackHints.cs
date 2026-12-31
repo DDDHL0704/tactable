@@ -53,20 +53,28 @@ internal sealed partial class BoardActions
 
     private static int? CurrentMaxDamage(RuleBatchContext rules, string chooser, RollView roll)
     {
-        if (rules.PreviewAttack is not null || rules.Board.Attack is not { Position: not null } attack
+        if (roll.Target is null || roll.Measure?.Distance is null
+            || rules.PreviewAttack is not null || rules.Board.Attack is not { Position: not null } attack
             || !StoryVisibility.CanSeeRoll(rules.Board, roll, chooser)
             || rules.Board.Figures.Find(f => f.Id == attack.AttackerId) is not { } attacker)
             return null;
 
-        // 预览注册电时只替换副本的 Attack，不能提前固定正式购买清单。
-        var actions = new BoardActions(rules.Room, rules.Board with { }, attack.Seat, default,
-            attackSourceEffectId: attack.SourceEffectId);
+        // 脚本可改变电费用、转换图标或追加伤害，不能拿只枚举印刷电能力的结果当作上限。
+        if (!EffectRuntime.CanBoundSurges(rules.Room.Package) || attack.DamageReplacement is not null)
+            return null;
+        if (EstimateContext(rules.Room, rules.Board, rules.PendingRules, roll, chooser) is not { } copy)
+            return null;
+        var actions = ResumeAttack(copy);
+        roll = actions.EstimateAttack(copy, rules.PendingRules, chooser);
+        actions.ApplyGrantedSurges(copy);
+        attack = actions.CurrentAttack;
         var need = RequiredDistance(attack, actions.CurrentAttackDefinition(attacker).Type);
         var face = roll.Dice.Aggregate(new DieFace(0, 0, 0, 0, 0, 0, null),
             (sum, die) => AttackForecast.Add(sum, actions.Face(die), die.Pool == "attack"));
-        var budget = Math.Max(0, face.Surge + roll.Modifiers.Surge);
-        var forecast = actions.BuildForecast(rules, roll, actions.SurgesPrevented(), budget, need,
-            chooser != attack.Seat, out _);
+        var m = roll.Modifiers;
+        var abilities = actions.SurgesPrevented() ? [] : actions.SurgeAbilities(roll.Target!.Kind == "figure");
+        var forecast = new AttackForecast(new(m.Damage, m.Surge, m.Accuracy, m.Block, m.Evade,
+            actions.EffectivePierce(m), m.Dodge), need, attack.ForcedMiss || !attack.TargetStillLegal, abilities);
         return forecast.Best(face).Damage;
     }
 

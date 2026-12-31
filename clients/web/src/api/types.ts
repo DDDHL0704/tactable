@@ -762,6 +762,8 @@ export type CampaignSummary = {
   storybookId?: string | null;
   missionId?: string | null;
 };
+/** 输恢复码坐回去的结果：哪个战役、哪一席、有没有任务开着。 */
+export type RecoveredSeat = { campaignId: string; seat: Seat; activeRoomId: string | null };
 /** story：按故事书走的战役进程，只发给绑定了座位的参与者；自由战役没有。 */
 /** preparation、ownedCards 只在启用整备的故事书战役里有，按本人座位过滤过。 */
 export type Campaign = CampaignSummary & {

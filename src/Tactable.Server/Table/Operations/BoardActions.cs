@@ -328,8 +328,12 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
 
         var adjusted = ApplyFigureAdjustment(room, board, figure, input.OptionalInt("damage") ?? 0,
             input.OptionalInt("strain") ?? 0, added, removed, flags);
+        // 修正只看当时这一面，负伤翻面会重置伤害。
+        var unit = ActionEngine.Unit(room, figure);
+        var hpBefore = BattleReport.Remaining(figure, unit);
+        var hpAfter = Math.Max(0, FigureRules.CurrentHealth(figure, unit) - adjusted.Damage);
         board.Figures[index] = adjusted;
-        rules?.NoteFigure(figure, adjusted);
+        rules?.NoteFigure(figure, adjusted, hpBefore: hpBefore, hpAfter: hpAfter);
         FigureConditionHooks.NotifyConditionChanges(rules, adjusted, figure.Conditions, adjusted.Conditions);
         if (FigureDamage.IsHero(room, board, figure))
         {
@@ -380,7 +384,15 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         if (otherFlags.Count > 0)
             changes.Add($"标记 {string.Join("、", otherFlags)}");
 
-        return string.Join("，", changes);
+        if (changes.Count == 1)
+            throw new NoChangeError();
+        var text = string.Join("，", changes);
+        if (rules is not null && adjusted.Damage != figure.Damage)
+        {
+            changes[1] = BattleReport.Resource("生命", hpBefore, hpAfter);
+            rules.CorrectionSummary = string.Join("，", changes);
+        }
+        return text;
     }
 
     private static FigureView ApplyFigureAdjustment(RoomState room, BoardState board, FigureView figure, int damage, int strain, string[] added,
@@ -558,7 +570,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             ResourceIncrease.Begin(rules!, tracker, value - tracker.Value, "adjust");
             return $"{verb}计数器 {tracker.Name}";
         }
-        var updated = ModePreset.SetTracker(room, board, index, value);
+        var updated = ModePreset.SetTracker(room, board, index, value, rules, "手动修正");
         return $"{verb}计数器 {SkirmishTrackers.Label(room, tracker)}，{tracker.Value} → {updated.Value}";
     }
 

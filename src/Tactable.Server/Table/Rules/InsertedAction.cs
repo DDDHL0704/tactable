@@ -44,8 +44,10 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
     public string? ExcludedWeapon { get; init; }
     public AttackWeapon[]? BorrowedWeapons { get; init; }
 
+    internal string? PublicSource => Source?.For(null) is { } source ? source.Ability ?? source.Label : null;
+
     private bool Unrestricted => ActionKind is "general" or "additional";
-    private bool UsesActionWindow => Unrestricted || ActionKind is "moveAttackSpecial" or "attackSpecial";
+    internal bool UsesActionWindow => Unrestricted || ActionKind is "moveAttackSpecial" or "attackSpecial";
 
     private FigureView? FindFigure(RuleBatchContext rules) =>
         rules.Board.Figures.Find(figure => figure.Id == FigureId && !figure.IsWithdrawn && StatusDeployment.IsOnMap(figure));
@@ -110,7 +112,10 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             HandlerId, JsonSerializer.SerializeToElement(this, Database.Json), source: Source, figureId: figure.Id);
     }
 
-    internal static void Resolve(RuleBatchContext rules, string option, JsonElement? data)
+    internal static void Resolve(RuleBatchContext rules, string option, JsonElement? data) =>
+        Resolve(rules, option, data, null);
+
+    internal static void Resolve(RuleBatchContext rules, string option, JsonElement? data, string? targetId)
     {
         if (option == Pass)
             return;
@@ -121,6 +126,12 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             if (figure.Defeated)
                 throw new OperationError("插入行动的棋子已被击败");
             rules.BeginGeneralAction(figure, order);
+            // 选项已在待选中核过。能力发动会重查资格和目标，不再为它枚举移动格和所有能力。
+            if (option.StartsWith(EffectPrefix, StringComparison.Ordinal))
+            {
+                EffectRuntime.Activate(rules, option[EffectPrefix.Length..], inserted: true, targetId: targetId);
+                return;
+            }
             if (!order.GeneralOptions(rules, figure).Any(candidate => candidate.Id == option))
                 throw new OperationError("这项插入行动已不可用");
             if (ResolveGeneral(rules, figure, option))
@@ -136,6 +147,8 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
 
         var move = order.Reach(rules, figure).FirstOrDefault(item => CellId(item.Cell) == option)
             ?? throw new OperationError("插入行动的目标格不可达");
+        if (!order.UsesActionWindow)
+            rules.StartInsertedTurn(figure, order, order.MoveBudget(rules, figure));
         var end = MovementFootprint.Of(figure) with { Cell = move.Cell };
         var report = MovementView.Travel(figure, move.Path, null, false,
             order.CountSpaces ? null : ActionEngine.Movement(rules.Room, rules.Board, figure));
@@ -239,18 +252,16 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         if (CanDo("special"))
             foreach (var id in FigureConditionHooks.Discardable(board, room.Package, figure))
                 yield return new(ConditionPrefix + id, $"弃置{FigureConditionHooks.ConditionName(room.Package, id)}");
-        foreach (var effect in EffectRuntime.AvailableInsertedActivations(rules, figure.Owner))
-            yield return new(EffectPrefix + effect.Id, effect.PromptLabel) { Source = ChoiceSource.Of(rules, effect, ChooseSeat ?? figure.Owner) };
+        foreach (var (effect, targets) in EffectRuntime.AvailableInsertedActivations(rules, figure.Owner))
+            yield return new(EffectPrefix + effect.Id, effect.PromptLabel)
+            {
+                Source = ChoiceSource.Of(rules, effect, ChooseSeat ?? figure.Owner),
+                TargetIds = ChooseSeat is null || ChooseSeat == figure.Owner ? targets : null
+            };
     }
 
     private static bool ResolveGeneral(RuleBatchContext rules, FigureView figure, string option)
     {
-        if (option.StartsWith(EffectPrefix, StringComparison.Ordinal))
-        {
-            EffectRuntime.Activate(rules, option[EffectPrefix.Length..], inserted: true);
-            return true;
-        }
-
         var operation = option switch
         {
             "interact" => "interact",
@@ -318,11 +329,14 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         if (ActionKind == "attack" || !ActionEngine.CanGainMovementPoints(rules.Board, figure, moveAction: !MovementPointsOnly)
             || ActionEngine.MoveBlocked(rules.Room, rules.Board, figure) is not null)
             return [];
-        var points = Points ?? ActionEngine.Speed(rules.Room, rules.Board, figure);
-        if (!MovementPointsOnly)
-            points = SkirmishAttachments.MoveBudget(rules.Room, rules.Board, figure, points);
-        return ActionEngine.Movement(rules.Room, rules.Board, figure).Reach(points, countSpaces: CountSpaces)
+        return ActionEngine.Movement(rules.Room, rules.Board, figure).Reach(MoveBudget(rules, figure), countSpaces: CountSpaces)
             .Where(move => move.CanEnd && (move.Cell.X != figure.X || move.Cell.Y != figure.Y));
+    }
+
+    private int MoveBudget(RuleBatchContext rules, FigureView figure)
+    {
+        var points = Points ?? ActionEngine.Speed(rules.Room, rules.Board, figure);
+        return MovementPointsOnly ? points : SkirmishAttachments.MoveBudget(rules.Room, rules.Board, figure, points);
     }
 
     private static string CellId(Cell cell) => $"cell:{cell.X}:{cell.Y}";

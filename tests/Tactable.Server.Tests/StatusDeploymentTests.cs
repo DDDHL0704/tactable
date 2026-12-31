@@ -600,8 +600,11 @@ public sealed class StatusDeploymentTests
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, imported.StatusCode);
     }
 
-    [Fact]
-    public async Task SkippingSupportResolvesThreatResponseBeforeClosingEvent()
+    [Theory]
+    [InlineData(0, false, 3)]
+    [InlineData(20, false, 20)]
+    [InlineData(0, true, 2)]
+    public async Task SkippingSupportResolvesThreatResponseBeforeClosingEvent(int before, bool respond, int expected)
     {
         await using var app = new TactableApp();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -625,17 +628,29 @@ public sealed class StatusDeploymentTests
         await using var hero = new TableSession(app);
         var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
         await hero.Connect(room, "运输队", token);
-        await hero.Apply(new { type = "card.add", zoneId = "p2-play", defId = "p2-card-01" }, token);
+        if (respond)
+            await hero.Apply(new { type = "card.add", zoneId = "p2-play", defId = "p2-card-01" }, token);
         await using var commander = new TableSession(app);
         await commander.Join(room, "指挥员", "p1", token);
-        await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 0 }, token);
+        await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = before }, token);
         await commander.Apply(new { type = "story.trigger", eventId = "window" }, token);
-        await commander.Apply(new { type = "status.deployDone" }, token);
-        var pending = await hero.View(view => view.Action.Choice is not null, token);
-        var after = await hero.Apply(new { type = "choice.resolve", choiceId = pending.Action.Choice!.Id,
-            optionId = "activate", seq = pending.Seq, requestId = Guid.NewGuid() }, token);
-        Assert.Equal(2, Threat(after));
-        Assert.Equal(2, after.Trackers.Single(tracker => tracker.Id == "threat-level").Value);
+        var after = await commander.Apply(new { type = "status.deployDone" }, token);
+        if (respond)
+        {
+            var pending = await hero.View(view => view.Action.Choice is not null, token);
+            Assert.DoesNotContain(pending.Log.Where(line => line.Seq == pending.Seq).SelectMany(line => line.Changes ?? []),
+                change => change.Resource == "threat");
+            after = await hero.Apply(new { type = "choice.resolve", choiceId = pending.Action.Choice!.Id,
+                optionId = "activate", seq = pending.Seq, requestId = Guid.NewGuid() }, token);
+        }
+        Assert.Equal(expected, Threat(after));
+        Assert.Equal(expected, after.Trackers.Single(tracker => tracker.Id == "threat-level").Value);
+        var gain = Assert.Single(after.Log.Where(line => line.Seq == after.Seq).SelectMany(line => line.Changes ?? []),
+            change => change.Kind == "balance" && change.TrackerId == "threat");
+        Assert.True(gain.Order > 0);
+        Assert.Equal((double)before, gain.Before);
+        Assert.Equal((double)expected, gain.After);
+        Assert.Equal((double)(expected - before), gain.Delta);
     }
 
     [Theory]

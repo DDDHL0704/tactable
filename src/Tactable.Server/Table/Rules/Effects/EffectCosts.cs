@@ -143,7 +143,7 @@ internal sealed partial class EffectExecution
         foreach (var (index, amount) in resourcePayments)
         {
             var tracker = Board.Trackers[index];
-            var updated = ModePreset.SetTracker(rules.Room, Board, index, tracker.Value - amount);
+            var updated = ModePreset.SetTracker(rules.Room, Board, index, tracker.Value - amount, rules, BalanceLabel, BalanceAudience, BalanceSourceAudience);
             rules.Log("effect.cost", $"使用{EffectLabel}，支付 {amount} 点{tracker.Name}，{SkirmishTrackers.Label(rules.Room, tracker)} {tracker.Value} → {updated.Value}。",
                 Stories.StoryVisibility.Intersect(Audience, Stories.StoryVisibility.PaymentAudience(rules.Room, tracker)),
                 summary: BattleReport.Resource(SkirmishTrackers.Label(rules.Room, tracker), tracker.Value, updated.Value));
@@ -151,7 +151,10 @@ internal sealed partial class EffectExecution
         if (agenda is not null)
         {
             // 余额在战役存档里，随本批保存一起扣，撤销时退还。
+            var before = AvailableInfluence(rules.Story!.ActiveCampaign());
             Board.AgendaEffects.Add(new(agenda, "payInfluence", cost.Amount));
+            rules.Note(LogChange.Balance("p1", "influence", before, before - cost.Amount, BalanceLabel,
+                audience: BalanceAudience, sourceAudience: BalanceSourceAudience));
             rules.Log("effect.cost", $"使用{EffectLabel}，支付 {cost.Amount} 点影响力。", Audience);
         }
         if (actions > 0)

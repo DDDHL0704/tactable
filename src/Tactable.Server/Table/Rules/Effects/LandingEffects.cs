@@ -16,7 +16,7 @@ internal static partial class EffectRuntime
         var result = new List<LandingEffect>();
         foreach (var (effect, option) in ActivationButtons(rules, acting: true))
         {
-            if (effect.Definition.Choices is { Length: > 0 } || effect.FigureId != actor.Id)
+            if (!option.Enabled || effect.Definition.Choices is { Length: > 0 } || effect.FigureId != actor.Id)
                 continue;
             var state = new EffectContinuation(effect, trigger, ReadWindow(rules, trigger))
             {

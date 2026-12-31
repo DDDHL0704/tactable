@@ -147,6 +147,13 @@ internal sealed record EffectChoiceMemory(string EffectId, string Seat, string K
 internal sealed record EffectOutput(string TriggerKey, string Type, Dictionary<string, JsonElement> Arguments,
     string? AttackId = null, string? Seat = null)
 {
+    internal static bool IsRollValue(string type) => type is "modifyRoll" or "pierce" or "reducePierce"
+        or "convertRoll" or "lockAttackResults" or "addSurge" or "modifySurgeUses";
+
+    // 来源可能在下一窗口前离开牌区。记录当时的数值可见范围，和来源文字分开判断。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? PublicRollValue { get; init; }
+
     public AttackFlag? RerollFlag { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool PublicReroll { get; init; }

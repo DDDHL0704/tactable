@@ -5,6 +5,58 @@ namespace Tactable.Server.Tests;
 
 public sealed class StoryTokenFacesTests
 {
+    [Fact]
+    public async Task TargetSelectionAndConfirmationKeepBothFacesHiddenUntilDeclaration()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"] = JsonNode.Parse("""
+            [{"defId":"crate","ref":"crate","x":5,"y":0,"faceUp":false,"attackable":{"health":8}},
+             {"defId":"crate","ref":"near","x":5,"y":1,"faceUp":false,"attackable":{"health":8}}]
+            """);
+        scenario["script"]!["setup"]!["actions"] = JsonNode.Parse("""
+            [{"type":"token.assign","refs":["crate","near"],"defIds":["beacon","crate"],
+              "shuffle":true,"revealOnAttackOrDamage":true}]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"opening-shot","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+              "mode":"triggered","timing":["activation.start"],
+              "operations":[{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack"}]}]
+            """);
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-1")!;
+        unit["attack"] = JsonNode.Parse("""{"type":"ranged","dice":["strike"]}""");
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app) { ConfirmAttacks = false };
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var setup = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
+        var group = setup.Groups[^1];
+        await hero.Apply(new { type = "figure.move", figureId = group.FigureIds[0], x = 5, y = 0 }, token);
+        var start = await hero.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        Task<TableView> Choose(TableView view, string optionId) => hero.Apply(new
+        {
+            type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId, view.Seq, requestId = Guid.NewGuid()
+        }, token);
+        var choosing = await Choose(start, "attack");
+        Assert.Equal("attack.target", choosing.Action.Choice!.Kind);
+        var options = choosing.Action.Choice.Options!;
+        Assert.Equal(2, options.Length);
+        Assert.All(options, o => Assert.StartsWith("暗面标记（第 ", o.Label));
+        var confirm = await Choose(choosing, options.Single(o => o.Cell is { Y: 0 }).Id);
+        Assert.Equal("attack.confirm", confirm.Action.Choice!.Kind);
+        Assert.Equal("确认攻击", confirm.Action.Choice.Prompt);
+        Assert.Equal(new[] { "攻击", "重新选择" }, confirm.Action.Choice.Options!.Select(o => o.Label));
+        Assert.All(confirm.Tokens, t => { Assert.Null(t.DefId); Assert.Null(t.Color); });
+        var declared = await Choose(confirm, "attack");
+        Assert.True(declared.Tokens.Single(t => t.Y == 0).FaceUp);
+        Assert.False(declared.Tokens.Single(t => t.Y == 1).FaceUp);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

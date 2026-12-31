@@ -6,6 +6,71 @@ namespace Tactable.Server.Tests;
 public sealed class AttackableObjectsTests
 {
     [Theory]
+    [InlineData("ranged", 0, null)]
+    [InlineData("melee", 0, null)]
+    [InlineData("ranged", 1, null)]
+    [InlineData("ranged", 1, 5)]
+    [InlineData("ranged", 1, 2)]
+    public async Task ObjectAttackChecksSightAtDeclarationAndAgainAfterMovement(string type, int distance, int? moveTo)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-1")!;
+        unit["attack"] = new JsonObject { ["type"] = type, ["dice"] = new JsonArray("strike") };
+        package["scenarios"]![0]!["tokens"] = JsonNode.Parse("""
+            [{"defId":"crate","ref":"crate","x":5,"y":0,"faceUp":true,"attackable":{"health":8}}]
+            """);
+        if (moveTo is { } destination)
+        {
+            // 宣攻后走到目标格，或绕到墙后真正失去视线。
+            package["maps"]![0]!["edges"]!.AsArray().Add(JsonNode.Parse("""{"id":"v:4,0","kind":"wall"}"""));
+            package["effects"] = JsonNode.Parse($$$"""
+                [{"id":"step","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["attack.declare"],
+                  "operations":[{"type":"move","target":{"kind":"self"},"points":5,"destination":{"x":{{{destination}}},"y":0}}]}]
+                """);
+        }
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var view = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
+        var group = view.Groups[^1];
+        var attacker = group.FigureIds[0];
+        var target = new { kind = "token", id = Assert.Single(view.Tokens).Id };
+        var x = 5 - distance;
+        await hero.Apply(new { type = "figure.move", figureId = attacker, x, y = 0 }, token);
+        var active = await hero.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        Assert.Contains(target.id, Assert.Single(active.Action.Available, a => a.Type == "attack").TargetIds!);
+        var landing = await hero.Invoke<LandingView>("QueryLanding", [new { figureId = attacker, x, y = 0 }], token);
+        Assert.Contains(target.id, landing.AttackTargetIds);
+        var preview = await hero.Invoke<AttackPreview>("QueryAttackPreview",
+            [new { attackerFigureId = attacker, target }], token);
+        Assert.True(preview.CanSubmit, preview.Reason);
+        // 预览会模拟宣攻后的强制移动。真正失去视线时，仍可宣攻，但不掷骰。
+        if (moveTo != 2)
+        {
+            var expected = moveTo == 5 ? 0 : distance;
+            Assert.Equal(expected, preview.Distance);
+            Assert.Equal(type == "ranged" ? expected : (int?)null, preview.RequiredAccuracy);
+        }
+        var attack = await hero.Apply(new { type = "attack.declare", attackerFigureId = attacker, target }, token);
+        if (moveTo is not null)
+            Assert.Equal(moveTo, attack.Figures.Single(f => f.Id == attacker).X);
+        if (moveTo == 2)
+        {
+            Assert.Empty(attack.Rolls);
+            Assert.Contains(attack.Log, line => line.Text.Contains("看不到目标"));
+        }
+        else
+            Assert.Equal(new AttackMeasure(moveTo == 5 ? 0 : distance, true, type == "ranged"), Assert.Single(attack.Rolls).Measure);
+    }
+
+    [Theory]
     [InlineData("melee", 5, null, 1)]
     [InlineData("ranged", 5, null, 1)]
     [InlineData("ranged", 4, null, 1)]
@@ -317,6 +382,20 @@ public sealed class AttackableObjectsTests
         var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
         var view = await hero.Connect(roomId, "英雄", token);
         Assert.True(Assert.Single(view.Story!.Doors).Locked);
+        var doorTarget = new { kind = "door", id = "north" };
+        var noChange = await hero.Do(new { type = "object.adjust", target = doorTarget, damage = -1 }, token);
+        Assert.Equal("noChange", noChange.Code);
+        var adjusted = await hero.Apply(new { type = "object.adjust", target = doorTarget, damage = 1 }, token);
+        Assert.Equal(view.Seq + 1, adjusted.Seq);
+        var hit = Assert.Single(adjusted.Log.Last().Changes!);
+        Assert.Equal("north", hit.DoorId);
+        Assert.Equal(2, hit.HpBefore);
+        Assert.Equal(1, hit.HpAfter);
+        var repaired = await hero.Apply(new { type = "object.adjust", target = doorTarget, damage = -5 }, token);
+        var heal = Assert.Single(repaired.Log.Last().Changes!);
+        Assert.Equal("heal", heal.Kind);
+        Assert.Equal(1, heal.Amount);
+        Assert.Equal(2, heal.HpAfter);
         Assert.Equal("门已锁", (await hero.Do(new { type = "door.toggle", doorId = "north" }, token)).Error);
         Assert.Equal("门已锁", (await hero.Do(new { type = "door.toggle", edgeId = "v:6,4" }, token)).Error);
         view = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
