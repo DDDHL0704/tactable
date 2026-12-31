@@ -762,10 +762,15 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         var brief = (generic || SingleReadiness || state.UseActualThreat) && complete ? completionSummary : null;
         if (generic && state.Details.Count == 0 && state.ResultOrder.HasValue)
             brief = "";
-        // 只在公开附属记录确实写出后收起占位。尚在选组或等部署时保留提示。
-        if (generic && state.LoggedAttachment && Definition.Operations is [{ Type: "attachToGroup" }]
-            && rules.Logs.LastOrDefault() is { Type: "group.attached", Audience: null })
-            brief = "";
+        // 剧本房把动作写在剧情流水里。只收起紧跟公开结果的占位，未选落点或尚未附上时保留。
+        if (generic && SingleResult && state.Details.Count == 0
+            && (rules.Story?.Logs ?? rules.Logs).LastOrDefault() is { Audience: null } last)
+        {
+            if (state.LoggedAttachment && last.Type == "group.attached" && Definition.Operations is [{ Type: "attachToGroup" }]
+                || last is { Type: InsertedAction.HandlerId, Movement: not null, Summary.Length: > 0 }
+                    && Definition.Operations[^1].Type == "extraMovement")
+                brief = "";
+        }
         if (generic && addedBlast > 0)
             brief = $"本次攻击爆炸+{addedBlast}";
         if (generic && (addedBlast > 0 || Definition.Operations is [{ Type: "if" }])
