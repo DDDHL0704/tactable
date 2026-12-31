@@ -25,6 +25,9 @@ test("现在能做的：键上直接写要做的事，费用分开写", () => {
   v.action.objectiveInteractions[0].label = "互动：撤离（1 移动点）";
   const paid = goalDeed(v);
   assert.deepEqual([paid.label, paid.cost, paid.wins, paid.spends], ["撤离", "1 移动点", true, false]);
+  // 没起名的只写了对象，补成一句做的事。
+  v.action.objectiveInteractions[0].label = "互动：终端";
+  assert.equal(goalDeed(v).label, "和终端互动");
   assert.equal(goalDeed(goalView("p2", "far")), null);
 });
 
@@ -52,7 +55,7 @@ test("好几处能做时，有能赢的只说能赢的；名字不一样就写�
 
 test("还差什么：人数、距离都写出数，满足了就没有", () => {
   const [far] = goalLines(goalView("p2", "far"), seat, who);
-  assert.deepEqual([far.label, far.ready, far.lacks], ["登上运输艇", false, ["机库有守军 3 名，最多 2 名", "还差 4 格"]]);
+  assert.deepEqual([far.label, far.ready, far.lacks], ["登上运输艇", false, ["机库：守军 3 名，最多 2 名", "还差 4 格"]]);
   const [win] = goalLines(goalView("p1", "win"), seat, who);
   assert.deepEqual([win.ready, win.wins, win.lacks], [true, true, []]);
   // 同一个目标几处都行时只写最近的那处。
@@ -65,6 +68,8 @@ test("还差什么：人数、距离都写出数，满足了就没有", () => {
   assert.deepEqual(say({ kind: "count", current: 1, limit: 3, missing: 2, regionLabel: "出口" }), ["出口还差 2 名"]);
   assert.deepEqual(say({ kind: "activate" }), ["要等斥候行动"]);
   assert.deepEqual(say({ kind: "waiting" }), []);
+  const late = goalLines({ action: { figureId: null, objectiveInteractions: [{ ...row, shortfalls: [{ kind: "action", missing: 1 }, { kind: "distance", missing: 4 }] }] } }, seat, who);
+  assert.deepEqual(late[0].lacks, ["还差 4 格", "要 1 个行动"]);
 });
 
 test("能赢时把最后一个行动花在别处、就此结束才问；还剩两个行动、或者那件事不占行动就不问", () => {

@@ -19,7 +19,8 @@ export type Deed = {
 
 /** 互动名末尾的“（1 移动点）”“（不花行动）”是费用，这样写的都不占行动。 */
 const COST = /（(\d+ 移动点|不花行动)）$/;
-const parts = (label: string) => ({ name: label.replace(/^互动[：\s]/, "").replace(COST, ""), cost: COST.exec(label)?.[1] ?? null });
+/** 没起名的互动只写了对象（“互动：终端”），补成一句做的事。 */
+const parts = (label: string) => ({ name: label.replace(COST, "").replace(/^互动[：\s]+(.+)$/, "和$1互动"), cost: COST.exec(label)?.[1] ?? null });
 
 /** 正在行动的那枚这会儿就能做的。 */
 const ready = (view: TableView) => (view.action?.objectiveInteractions ?? []).filter((r) => r.enabled && r.figureId === view.action!.figureId);
@@ -66,6 +67,9 @@ export function losesWin(view: TableView, deed: Deed | null, op: Op, ending: boo
   return op.type === "effect.activate" && /行动/.test(view.action.available.find((o) => o.id === op.effectId)?.cost ?? "");
 }
 
+/** 到了跟前才用得上的，排在后面说。 */
+const LAST = ["action", "movement"];
+
 /** 还差的一样写成半句；流程没走到这类说了也没用的不写。 */
 function lack(s: Shortfall, seatName: (s: Seat) => string, who: string): string | null {
   const people = `${s.seat ? seatName(s.seat) : ""} ${s.current} 名`.trim();
@@ -76,7 +80,7 @@ function lack(s: Shortfall, seatName: (s: Seat) => string, who: string): string 
       return `还差 ${s.missing} 点移动`;
     case "count":
       // 现在比要求的多，是得赶走几个；少，是还得来几个。
-      return (s.current ?? 0) > (s.limit ?? 0) ? `${s.regionLabel ?? "场上"}有${people}，最多 ${s.limit} 名` : `${s.regionLabel ?? "场上"}还差 ${s.missing} 名`;
+      return (s.current ?? 0) > (s.limit ?? 0) ? `${s.regionLabel ?? "场上"}：${people}，最多 ${s.limit} 名` : `${s.regionLabel ?? "场上"}还差 ${s.missing} 名`;
     case "nearby":
       return `${s.limit} 格内还有${people}`;
     case "adjacentEnemy":
@@ -114,7 +118,7 @@ export function goalLines(view: TableView, seatName: (s: Seat) => string, figure
     key: r.objectiveId,
     seat: r.seat,
     label: parts(r.label).name,
-    lacks: r.enabled ? [] : r.shortfalls.flatMap((s) => lack(s, seatName, figureName(r.figureId)) ?? []),
+    lacks: r.enabled ? [] : [...r.shortfalls].sort((a, b) => Number(LAST.includes(a.kind)) - Number(LAST.includes(b.kind))).flatMap((s) => lack(s, seatName, figureName(r.figureId)) ?? []),
     ready: r.enabled,
     wins: Boolean(r.wins),
     target: r.target,
