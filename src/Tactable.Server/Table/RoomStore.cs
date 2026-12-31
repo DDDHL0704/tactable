@@ -71,6 +71,8 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
         {
             var snapshot = JsonSerializer.Deserialize<RoomState>(reader.GetString(0), SnapshotJson)!;
             var package = ReadPackage(reader.GetFieldValue<byte[]>(1));
+            if (snapshot.UndoRequest is { Seq: 0 } request && snapshot.UndoSnapshots.LastOrDefault() is { } last)
+                snapshot = snapshot with { UndoRequest = request with { Steps = 1, Seq = last.Seq } };
             BoardActions.RepairLegacyWithdrawals(snapshot.Board);
             if (snapshot.Mode == "campaign")
             {
@@ -181,7 +183,7 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
         return room with { Board = board, CampaignVersion = campaign.Version, PendingBatch = batch.Choice is null ? null : batch };
     }
 
-    public RoomState Save(RoomState state, string? operation = null, long? undoneSeq = null,
+    public RoomState Save(RoomState state, string? operation = null, IReadOnlyList<OwnedCard>? restoredAgendas = null,
         CampaignSettlement? settlement = null, (string Seat, Guid Player)? binding = null,
         IReadOnlyList<StoryLog>? storyActions = null, AgendaChange? agenda = null,
         BoardState? previousBoard = null, bool refreshRewards = false)
@@ -192,7 +194,7 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
         if (binding is { } bind)
             state = state with { CampaignVersion = CampaignStore.BindSeat(transaction, state, bind.Seat, bind.Player) };
         if (previousBoard is not null)
-            state = CampaignStore.SyncCardEffects(transaction, state, previousBoard.AgendaEffects, previousBoard.CampaignCreditPayments);
+            state = CampaignStore.SyncCardEffects(transaction, state, previousBoard.AgendaEffects, previousBoard.CampaignCreditPayments, restoredAgendas);
         if (settlement is not null)
         {
             (state, var settlementLogs) = CampaignStore.Complete(transaction, state, settlement, hooks);
@@ -215,8 +217,8 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
             var entry = state.Log.First(item => item.Seq == state.Seq);
             command.Parameters.Clear();
             command.CommandText = """
-                INSERT INTO room_operations (room_id, seq, at, seat, type, text, undone_seq)
-                VALUES ($id, $seq, $at, $seat, $type, $text, $undone)
+                INSERT INTO room_operations (room_id, seq, at, seat, type, text, undone_seq, undone_to_seq)
+                VALUES ($id, $seq, $at, $seat, $type, $text, $undone, $to)
                 """;
             command.Parameters.AddWithValue("$id", state.RoomId);
             command.Parameters.AddWithValue("$seq", entry.Seq);
@@ -224,7 +226,8 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
             command.Parameters.AddWithValue("$seat", entry.Seat!);
             command.Parameters.AddWithValue("$type", operation);
             command.Parameters.AddWithValue("$text", entry.Text);
-            command.Parameters.AddWithValue("$undone", (object?)undoneSeq ?? DBNull.Value);
+            command.Parameters.AddWithValue("$undone", (object?)entry.UndoneSeq ?? DBNull.Value);
+            command.Parameters.AddWithValue("$to", (object?)entry.UndoneToSeq ?? DBNull.Value);
             command.ExecuteNonQuery();
         }
 

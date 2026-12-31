@@ -164,6 +164,8 @@ internal static class ActionProjection
         if (active.FigureId is null)
             return [select];
 
+        if (room.ReselectStep(seat) is not null)
+            select = select with { Label = "换人", Reselect = true };
         var actorReason = turnReason ?? (figure is null ? "当前没有可行动的棋子" : null);
         string? ActionReason(string kind) => actorReason ?? ActionEngine.ActionReason(room, board, active, figure!, kind);
         var leaveReason = actorReason ?? ActionEngine.MoveBlocked(room, board, figure!);
@@ -220,7 +222,8 @@ internal static class ActionProjection
             .. discardable.Length > 0
                 ? new[] { Option("figure.conditionDiscard", "解除状态", ActionReason("special"), discardable) } : [],
             Option("endActivation", "结束激活", turnReason),
-            .. nextFigures.Length > 0 ? new[] { select } : []
+            .. nextFigures.Length > 0 ? new[] { select } : [],
+            .. ActivationReselection.OtherGroups(room, seat) is { } other ? new[] { other } : []
         ];
     }
 

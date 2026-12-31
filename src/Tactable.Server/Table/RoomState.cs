@@ -134,6 +134,25 @@ internal sealed record RoomState(
     public UndoResultView? UndoResult { get; init; }
     public string? UndoResultSeat { get; init; }
     public List<UndoSnapshot> UndoSnapshots { get; init; } = [];
+    // 保密开场只能连续退自己的步骤。视图和提交共用同一段，知道旧编号也不能跨席。
+    public IEnumerable<UndoSnapshot> UndoSteps(string? seat)
+    {
+        if (seat is null || CampaignTaskStatus == SettledTask)
+            yield break;
+        for (var i = UndoSnapshots.Count - 1; i >= 0; i--)
+        {
+            var step = UndoSnapshots[i];
+            if (Board.SkirmishReadySeats is not null && step.Seat != seat)
+                yield break;
+            yield return step;
+        }
+    }
+
+    public UndoSnapshot? ReselectStep(string? seat) =>
+        seat is not null && Board.Activation?.Seat == seat && PendingBatch is null
+        && UndoSnapshots.LastOrDefault() is { CanReselect: true } last && last.Seat == seat && last.Seq == Seq
+            ? last : null;
+
     public List<RequestReplay> RequestReplays { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RuleBatch? PendingBatch { get; init; }
@@ -216,6 +235,7 @@ internal sealed record RoomState(
             .Select(roll => roll with { Seed = null, TargetInstanceId = null, TargetAudience = null, Steps = roll.Steps?.For(seat) }).ToArray();
         var log = StoryVisibility.Log(this, seat, rolls.Select(roll => roll.Id).ToHashSet());
         var action = ActionProjection.Create(this, seat, canCompleteDeployment);
+        var undo = UndoSteps(seat).ToArray();
         var pending = figures.FirstOrDefault(figure => PendingBatch?.PendingDefeats.Contains(figure.Id) != true
             && FigureDamage.CanConfirmDefeat(this, Board, figure));
         var projectedFigures = figures.Select(figure =>
@@ -266,9 +286,9 @@ internal sealed record RoomState(
             MovementLinks = StoryMovementLinks.View(this),
             UndoRequest = seat is null ? null : UndoRequest,
             UndoResult = seat is not null && seat == UndoResultSeat ? UndoResult : null,
-            UndoTarget = seat is not null && CampaignTaskStatus != SettledTask && UndoSnapshots.LastOrDefault() is { } undo
-                ? undo.ViewFor(seat)
-                : null,
+            UndoTarget = undo.FirstOrDefault()?.ViewFor(seat!),
+            UndoPoints = undo.Select(step => new UndoPointView(step.TargetId, step.Seq,
+                StoryVisibility.Allows(step.Audience, seat) ? step.Seat : null)).ToArray(),
             StatusDeployment = seat == "p1" && Mode == "campaign" && Board.Phase == BoardState.StatusPhase
                 && Board.Story?.ResultId is null && canCompleteDeployment is not null
                 ? StatusDeployment.View(this, canCompleteDeployment) : null
@@ -365,6 +385,8 @@ internal sealed record UndoSnapshot(
     public string? Seat { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? UndoId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CanReselect { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BoardState? ScoreBaseline { get; init; }
 

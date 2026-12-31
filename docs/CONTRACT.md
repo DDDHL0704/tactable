@@ -1048,7 +1048,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `group.setActivated` | `groupId, activated, reason?` | true 用掉一个激活标记，false 恢复一个，已用次数限制在 0 到标记总数。可填修正理由，双方日志可见 |
 | `group.setActivationTokens` | `groupId, tokens` | 调整本方部署组的标记总数，范围 1～3，已用次数最多保留到新的总数 |
 | `activation.start` | `groupId, figureId?` | 轮到的一方开始激活本方可激活的组，同时只能激活一个组。可指定本次可行动的棋子。省略时取第一个可行动棋子。有共享同伴可行动时，省略后等待用 `activation.figure` 选择首枚棋子。每枚初始剩 2 个行动。英雄开始激活时复位自己 `p2-hero-<heroId>` 区里的职业、装备和奖励牌。补给牌按牌面使用 |
-| `activation.figure` | `figureId` | 选择本次尚未激活的棋子，含本次登记的共享同伴。如果当前棋子仍在激活，先结束它的激活并放弃余点。结束钩子处理完才开始下一枚，下一枚有 2 个行动 |
+| `activation.figure` | `figureId` | 选择本次尚未激活的棋子，含本次登记的共享同伴。标有 `reselect` 时直接换人。否则当前棋子仍在激活时，先结束它的激活并放弃余点。结束钩子处理完才开始下一枚，下一枚有 2 个行动 |
 | `activation.setActions` | `actionsLeft, reason?` | 手动修正剩余行动，范围 0～2。可填修正理由，双方日志可见。普通操作由服务器扣减 |
 | `activation.end` | 无 | 结束当前棋子的激活并放弃余点。等待选择下一枚棋子时请用 `activation.figure`。组内可激活棋子都结束后用掉一个激活标记，再按下文规则交棒。若结束响应打开部署窗口，关闭后才交棒或进入状态阶段 |
 | `activation.pass` | 无 | 遭遇战常规让过，或剧本允许的让过。交给对方，不消耗激活标记 |
@@ -1105,11 +1105,11 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `round.statusDone` | `askConfirmation?: boolean` | 战役由 p1 完成部署和增援，处理轮末剧本条件。传 `askConfirmation: true` 时先生成 `status.confirmFinish` 待选。遭遇战由本轮先手方确认进入下一轮 |
 | `effect.activate` | `effectId, requestId?, seq?` | `effectId` 取行动选项的 `id`。仅当前方可使用。可选部署期间，指挥官方可使用已列出的同伴部署效果。 |
 | `choice.resolve` | `choiceId, optionId, requestId, seq` | 完成当前待选。只能由待选绑定的座位提交，成功后继续同一批次的剩余队列 |
-| `undo` | `undoTargetId?` | 任一席可发起。栈顶变化返回 `staleUndoTarget`。两席都有人时返回 `undoStatus: "requested"`，只发请求。对席空缺或本席独自准备保密阵容时直接撤，返回 `"undone"` |
-| `undo.answer` | `undoRequestId, accept: boolean` | 只有另一席可答。同意后撤销指定步骤，返回 `undoStatus: "undone"`。拒绝返回 `"declined"` |
+| `undo` | `undoTargetId?` | 任一席可发起。传 `undoPoints` 中的任一编号，省略时只撤最后一步。编号失效返回 `staleUndoTarget`。两席都有人时返回 `undoStatus: "requested"`，只发请求。对席空缺或本席独自准备保密阵容时直接撤，返回 `"undone"` |
+| `undo.answer` | `undoRequestId, accept: boolean` | 只有另一席可答。一次同意撤销目标和之后的所有步骤，返回 `undoStatus: "undone"`。拒绝返回 `"declined"` |
 | `undo.cancel` | `undoRequestId` | 只有发起席可收回，返回 `undoStatus: "cancelled"` |
 
-同一房间同时只有一条撤销请求。答复和收回传 `undoRequest.requestId` 作为 `undoRequestId`，操作自己的 `requestId` 仍另取。断线保留座位和请求，重连后可答。新桌面操作成功或换席后原请求失效。请求、拒绝、收回都只更新视图，不增加 `seq`、战报或快照，请按 `viewOrder` 接收。真正撤销才写战报。对席从答复结果知道处理情况，发起席单独收到 `undoResult`，下一次桌面操作清除。私有步骤或找不到公开记录时，摘要统一为“上一步操作”。旁观者不收到请求和结果。
+同一房间同时只有一条撤销请求。答复和收回传 `undoRequest.requestId` 作为 `undoRequestId`，操作自己的 `requestId` 仍另取。断线保留座位和请求，重连后可答。新桌面操作成功或换席后原请求失效。请求、拒绝、收回都只更新视图，不增加 `seq`、战报或快照，请按 `viewOrder` 接收。真正撤销才写战报。对席从答复结果知道处理情况，发起席单独收到 `undoResult`，下一次桌面操作清除。请求的 `seq` 是目标步号，`steps` 按有效快照计数，跳过已撤步骤和撤销记录。摘要写明回到第几步之前。多步只报步数，单步有公开说明时再附说明。旁观者不收到请求和结果。
 
 巨型棋子部署时，普通棋子占格若能全部推离，仍可作为部署落点。遇到其他巨型棋子、禁止推动的棋子或没有合法推离空位时排除该落点。自动部署按完整底座到部署点的最小格距取最近合法位置，固定坐标仍限于剧本给出的范围。推离沿用 `figure.massivePush` 待选，部署、扣费与推离同批撤销。
 
@@ -1322,6 +1322,8 @@ type AttackSteps = {
 
 整组逐枚放置的效果待选也提供 `placement.selectedCells`，按选择顺序列出本组已选格子。
 
+`undoPoints` 从新到旧列出本席可撤的最多 50 步。页面按 `seq` 找本席日志，缺少日志时只显示步号。不可见的步骤不带 `seat`。保密开场只列本席连续操作。旁观、已结算或无可撤步骤时给空数组。撤回时恢复目标操作前的桌面和待选。旧页面仍可只用 `undoTarget`。
+
 `undoTarget` 向已入座且可以撤销的玩家提供当前撤销栈顶。用 `batchId` 和恢复点的 `seq` 匹配本席日志，并用 `seat` 判断这一步由谁发起。私有操作和缺少座位记录的旧操作只提供确认用的 `id`。缺少对应日志时显示通用的整步回退。确认时用 `undoTarget.id` 作为 `undoTargetId`，并传预览时的桌面 `seq`。
 
 ```ts
@@ -1343,8 +1345,9 @@ type TableView = {
   pendingDefeat?: { figureId: string };
   statusDeployment?: { deployableGroupIds: string[]; reinforceableGroupIds: string[] };  // 战役状态阶段的 p1，按默认落点列可提交的组
   action: ActionContext;                    // 当前阶段、轮到谁和可做的事
-  undoRequest?: { requestId: string; requester: Seat; targetId: string; summary: string };
+  undoRequest?: { requestId: string; requester: Seat; targetId: string; summary: string; steps: number; seq: number };
   undoResult?: { requestId: string; status: "accepted" | "declined" | "cancelled" | "expired" };
+  undoPoints: { id: string; seq: number; seat?: Seat }[];
   undoTarget?: { id: string; seat?: Seat; batchId?: string; seq?: number };
   groups: { id: string; owner: Seat; unitDefId: string; label: string; displayLabel?: string; activated: boolean;
             activationTokens: number; activationsUsed: number; figureIds: string[]; heroId?: string; attachedTokenCount?: number; setAside?: boolean;
@@ -1370,9 +1373,9 @@ type TableView = {
   rolls: Roll[];                           // 最近 20 次
   log: {                                 // 最近 200 条
     seq: number; batchId?: string; at: string; seat: Seat | null; text: string; undone: boolean; movement?: Movement;
-    kind?: "attack.result" | "attack.primary" | "check.result" | "undo" | "round.start" | "round.status"
+    kind?: "attack.result" | "attack.primary" | "check.result" | "undo" | "activation.reselect" | "round.start" | "round.status"
          | "story.trigger" | "agenda.reveal" | "score.tie";
-    rollId?: string; undoneSeq?: number; order?: number; summary?: string;
+    rollId?: string; undoneSeq?: number; undoneToSeq?: number; order?: number; summary?: string;
     changes?: {
       kind: "damage" | "heal" | "strain" | "condition.add" | "condition.remove" | "defeat" | "wound"
           | "deploy" | "reinforce" | "token.remove" | "token.destroy" | "door.open" | "door.destroy" | "interact";
@@ -1408,7 +1411,7 @@ type Movement = MovementCost & {
 };
 type ActionOption = {
   reasonKind?: "range" | "blocked"; // 互动灰显时，range 表示附近没有合适目标，blocked 表示费用、条件或行动受限。最近目标只算本席可见的对象。双面公开的物件翻面后仍写物件名。看不到正面时只写公开种类，没填种类时写“暗面标记”。不要按 reason 原文判断。
-  id: string; type: string; label: string; enabled: boolean; reason?: string | null;
+  id: string; type: string; label: string; enabled: boolean; reason?: string | null; reselect?: true;
   targetIds?: string[] | null; targetLabels?: Record<string, string>; cellOptions?: [number, number][] | null;
   rotationOptions?: [number, number][];
   rotationCosts?: number[];
@@ -1488,7 +1491,7 @@ type Roll = {
 
 每席先按战报可见范围过滤，再去掉当时看不到的对象，离场看离场前。没有可见变化就省略数组。旧记录可以缺省。撤销沿用原条目的 `undone`，重连不重复播放。显示最终数值以桌面视图为准。
 
-战报只给部分记录标 `kind`。攻击结论、主目标受伤、检定结论分别是 `attack.result`、`attack.primary`、`check.result`。本席仍能看到对应骰卡时，`rollId` 指向那张卡。插入攻击与原攻击各用自己的编号。`undo` 的 `undoneSeq` 是被撤销的操作序号。进入新轮、进入状态阶段、剧情触发、议程公开和同分裁决依次是 `round.start`、`round.status`、`story.trigger`、`agenda.reveal`、`score.tie`。
+战报只给部分记录标 `kind`。攻击结论、主目标受伤、检定结论分别是 `attack.result`、`attack.primary`、`check.result`。本席仍能看到对应骰卡时，`rollId` 指向那张卡。插入攻击与原攻击各用自己的编号。`undo` 的 `undoneSeq` 是被撤销的最新步号。多步时另带 `undoneToSeq`，表示往回撤到哪一步，含该步。旧记录和单步只带前者。`activation.reselect` 用 `undoneSeq` 标明被替换的选人步骤。进入新轮、进入状态阶段、剧情触发、议程公开和同分裁决依次是 `round.start`、`round.status`、`story.trigger`、`agenda.reveal`、`score.tie`。
 
 `Roll.steps.targetOutcome` 只在本次攻击的主目标实际负伤、退出或被击败后给能看到这次结果的席位。物件被摧毁也用 `defeated`。只波及别处、取消击败或结果尚未确定时省略。撤销和重连按对应快照显示。旧记录不补字段，缺字段时仍可显示原文。
 
@@ -1553,6 +1556,8 @@ type Roll = {
 剧本部署组投影的 `attachedTokenCount` 是本席能看见的挂标数量。零枚时省略。挂标离开地图，继续随房间快照保存。
 
 剧本设置激活替换后，行动候选列出原组，原组即使暂未上场也可激活。替代组必须有可行动棋子，并从常规激活候选中移除。一次替代激活只消耗原组的标记。`activation.groupId` 是原组，存在 `activation.actingGroupId` 时由该组的棋子实际行动。激活中解除替换只影响后续的激活。本次激活仍使用记下的行动组，并按正常规则结束。替换不可串联，同一个组不能代替多个组。正在激活、参与攻击或处于激活替换关系的部署组须先结束相关流程或解除替换，再改变控制方。
+
+刚选好行动单位且没动过时，只有本席的 `action.available` 会标出 `reselect: true`。其他组用 `activation.start`，组内用 `activation.figure`。按当前桌面 `seq` 提交。组内选下一枚之后只能重选本组尚未行动的棋子。选人时仅复位个人牌可以重选，触发效果、掷骰、抽牌、展示、付费或出现待选后不能重选。换人成功直接替换原步骤，撤销一次回到选人之前。若想主动放弃当前棋子的行动，先发 `activation.end`。
 
 `figureId` 指向正在行动的棋子。`doneFigureIds` 按结束激活的顺序记录棋子。组内逐枚激活，每枚开始时有 2 个行动和 0 移动点。等待选择下一枚时 `figureId` 为 null，从 `action.available` 中 `activation.figure` 的 `targetIds` 取候选。旧快照载入时使用原有剩余行动，并选择组里第一枚可行动的棋子补上缺失的 `figureId`。
 

@@ -650,6 +650,7 @@ public sealed class FigureWiringTests
         await player.Apply(new { type = "figure.adjust", figureId = second, conditionsAdd = new[] { "weakened" } }, token);
         await player.Apply(new { type = "activation.start", groupId = group.Id, figureId = first }, token);
 
+        await player.Apply(new { type = "action.move" }, token);
         var invalid = await player.Do(new { type = "activation.figure", figureId = first }, token);
         Assert.Equal("这个棋子已在本次激活中行动", invalid.Error);
         var switched = await player.Apply(new { type = "activation.figure", figureId = second }, token);
