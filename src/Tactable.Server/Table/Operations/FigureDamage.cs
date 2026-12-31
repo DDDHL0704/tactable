@@ -419,8 +419,8 @@ internal static class FigureDamage
         if (outputs.FirstOrDefault(output => output.Type == "replaceDefeat" &&
             EffectRuntime.Text(output.Arguments.GetValueOrDefault("targetId")) == id) is { } replacement)
         {
-            if (window.Values!.GetValueOrDefault("defeat.fromDamage").ValueKind == JsonValueKind.True)
-                context.Note(new("ruling", id, Audience: EffectRuntime.Text(window.Values["defeat.audience"]))
+            if (window.Values is { } outcome && outcome.GetValueOrDefault("defeat.fromDamage").ValueKind == JsonValueKind.True)
+                context.Note(new("ruling", id, Audience: EffectRuntime.Text(outcome["defeat.audience"]))
                 {
                     Subject = "defeat", Reason = "replace", SourceLabel = replacement.Source?.For(null)?.Label
                 });
