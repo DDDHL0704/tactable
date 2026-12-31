@@ -15,7 +15,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { aimCells, attackIds, canPickDie, combatant, damageBars, defenseIds, diceRule, extras, hitOdds, hitText, keptPicks, leftAfter, mean, nearestCell, percent, printedDice, reachText, removedDice, spelled, surgeHurts, uncounted, unquoted } = await vite.ssrLoadModule("/src/table/attackPlan.ts");
+const { aimCells, assumedText, attackIds, canPickDie, combatant, damageBars, defenseIds, diceRule, extras, hitOdds, hitText, keptPicks, leftAfter, mean, nearestCell, percent, printedDice, reachText, removedDice, spelled, surgeHurts, uncounted, unquoted } = await vite.ssrLoadModule("/src/table/attackPlan.ts");
 const { attackPackage, attackPreview, attackView } = await vite.ssrLoadModule("/src/table/attackFixture.ts");
 const { Extras } = await vite.ssrLoadModule("/src/table/stageParts.tsx");
 
@@ -232,6 +232,12 @@ test("服务器的规则文字：去掉【】，没算进去的不写两遍", ()
   assert.equal(unquoted("+1【伤害】"), "+1伤害");
   assert.equal(uncounted(["未计入可选重掷和双方可选的响应。", "巡逻兵可以重掷 1 颗骰"]), "可选重掷和双方可选的响应；巡逻兵可以重掷 1 颗骰");
   assert.equal(uncounted(["指挥官方可花费 1 威胁减少 1 个成功，概率未计入。", "可承受 1 点疲劳重掷，概率未计入。"]), "指挥官方可花费 1 威胁减少 1 个成功；可承受 1 点疲劳重掷");
+});
+
+test("开火后还要选一项的：写清由谁选、数字先按哪一项算", () => {
+  const both = [{ source: "讲价", option: "+2【伤害】", seat: "p2" }, { source: "备战", option: null, seat: "p1" }];
+  assert.equal(assumedText(both, "p1"), "「讲价」由对方选，先按“+2伤害”算；「备战」开火后再选，没算进去");
+  assert.equal(assumedText(undefined, "p1"), "");
 });
 
 test("键上面那一句：隔多远、够不够得着，大防御不算在“够得着”里", () => {
