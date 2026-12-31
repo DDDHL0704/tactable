@@ -764,7 +764,11 @@
     justify-content: center;
     font-size: 15px;
   }
-  /* 花电排好的单子：和顶上的电一样金色，写着第几个，点一项拿掉。占的就是问话那一行，键不挪位。 */
+  /* 花电排好的单子：和顶上的电一样金色，写着第几个，点一项拿掉。占的就是问话那两行，键不挪位。 */
+  .bt-say:has(.duel-order) {
+    min-height: 50px;
+    align-content: center;
+  }
   .bt .duel-order {
     justify-content: center;
     margin: 0;
@@ -815,9 +819,11 @@
     width: 34px;
     border: 0;
     color: var(--sky);
+    background: none;
   }
   .bt .duel-order .swap:hover:not(:disabled) {
     color: var(--lit);
+    background: none;
   }
   .bt .duel-order .swap svg {
     width: 20px;
@@ -829,6 +835,17 @@
   }
   /* 排上别的以后，“选了会怎样”那句就不准了：不写，位置留着，键不缩。 */
   .stacked .bt-key.power:not(.idle) small {
+    visibility: hidden;
+  }
+  /* 换成“为什么不能点”时，原来那句还占着地方：键一样大，不重新排行。 */
+  .bt-key .held {
+    display: grid;
+  }
+  .bt-key .held i {
+    grid-area: 1 / 1;
+    font-style: normal;
+  }
+  .bt-key .held [aria-hidden] {
     visibility: hidden;
   }
   .bt-keys {
@@ -900,6 +917,9 @@
   .bt .bt-key.go {
     min-width: 150px;
     background: linear-gradient(#ffd48b, var(--amber) 60%, #d98a1d);
+  }
+  .bt .surge .bt-key {
+    min-height: 56px;
   }
   .bt .bt-key.power {
     background: linear-gradient(#ffe6a6, #f6c04d);
@@ -1162,14 +1182,39 @@
       gap: 8px;
       padding-top: 10px;
     }
+    /* 三项排在一行里：花几点看顶上暗掉的电，这里只写第几个、是什么。 */
+    .bt .duel-order,
+    .bt .duel-order li {
+      column-gap: 0;
+    }
     .bt .duel-order :is(.slot, .swap) {
       min-height: 44px;
     }
     .bt .duel-order .swap {
-      width: 44px;
+      width: 28px;
     }
     .bt .duel-order .slot {
+      gap: 4px;
+      padding: 4px 7px 4px 4px;
+      font-size: 14px;
+    }
+    .bt .duel-order .slot b {
+      width: 22px;
+      height: 22px;
       font-size: 15px;
+    }
+    .bt .duel-order .slot i {
+      display: none;
+    }
+    .bt .duel-order .slot > svg {
+      width: 12px;
+      height: 12px;
+    }
+    /* 名字长、花法多，一屏放不下时，确认键留在屏幕下沿。 */
+    .bt .stacked .bt-key.go {
+      position: sticky;
+      bottom: 0;
+      z-index: 1;
     }
     .bt-keys {
       width: 100%;

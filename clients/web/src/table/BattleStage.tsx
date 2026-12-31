@@ -201,7 +201,7 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
   const ask = asking(choice, r, [me.name, foe.name], view, name);
   const surging = ask.mine?.kind === "surge";
   const pick = usePickedDie(ask);
-  const left = r.steps?.surge.left ?? surge.left;
+  const left = surge.left;
   const order = useSurgeOrder(surging ? ask.mine : null, left);
   // 排好的有一项买不成了，服务器停下来重问。
   const again = surging && Boolean(ask.mine!.nextSurgeIds?.length) && "排好的有一项用不了了，重新排一下";
@@ -263,7 +263,7 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
                   {hit.why && <p className="duel-why">{hit.why}</p>}
                 </StageRow>
                 {counted && (
-                  <StageRow name="电" value={<Left n={surge.left} />}>
+                  <StageRow name="电" value={<Left n={order.left} />}>
                     {surge.text}
                     <Spent list={surge.spent} />
                   </StageRow>
@@ -377,7 +377,7 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, name, s
           {step >= 1 && hit.text}
           {step >= 1 && hit.why && <p className="duel-why">{hit.why}</p>}
         </StageRow>
-        <StageRow name="电" shown={step >= 2 && counted} value={step >= 2 && counted && <Left n={surge.left} />}>
+        <StageRow name="电" shown={step >= 2 && counted} value={step >= 2 && counted && <Left n={order.left} />}>
           {step >= 2 && counted && surge.text}
           {step >= 2 && <Spent list={surge.spent} />}
           {step >= 2 && surging && (
