@@ -33,7 +33,7 @@ internal static class FigureConditionHooks
 
     internal static string? AttackBlocked(PackageDef package, BoardState board, FigureView figure) =>
         WaitingForEvent(board, figure) ? "任务规定该组暂时不能攻击" :
-        ConditionEngine.CanAttack(ForQuery(figure), Definitions(package, figure)) ? null : "眩晕不能攻击";
+        ConditionEngine.CanAttack(ForQuery(figure), Definitions(package, figure)) ? null : "眩晕时不能攻击，先解除眩晕";
 
     internal static string? MoveBlocked(PackageDef package, BoardState board, FigureView figure, bool voluntary) =>
         voluntary && WaitingForEvent(board, figure) ? "任务规定该组暂时不能移动" :

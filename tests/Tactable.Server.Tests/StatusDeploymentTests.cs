@@ -262,7 +262,7 @@ public sealed class StatusDeploymentTests
         Assert.False((await hero.Do(deploy, token)).Ok);
         var unaffordable = await commander.Do(deploy, token);
         Assert.False(unaffordable.Ok);
-        Assert.Contains("威胁值不足", unaffordable.Error);
+        Assert.Contains("还差", unaffordable.Error);
 
         var funded = await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 8 }, token);
         Assert.Equal(groupId, Assert.Single(funded.StatusDeployment!.DeployableGroupIds));

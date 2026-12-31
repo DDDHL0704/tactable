@@ -679,7 +679,7 @@ internal sealed partial class BoardActions
             return;
         if (currentPosition is null)
         {
-            EndAttackWithoutDamage(rules, assessed.Reason ?? "指定占格已不能攻击");
+            EndAttackWithoutDamage(rules, assessed.Reason ?? "打不到所选格，换一个瞄准格");
             return;
         }
         var defender = target.Kind == "figure" ? board.Figures.Single(figure => figure.Id == target.Id) : null;

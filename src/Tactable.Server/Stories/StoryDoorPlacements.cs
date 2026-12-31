@@ -32,7 +32,7 @@ internal sealed partial class StoryEngine
             if (health <= 0 || Tracker(rule.ReserveTrackerId).Value <= 0)
                 throw new OperationError("当前没有可放置的门");
             var edges = DoorPlacementEdges(rule.EdgeCount).FirstOrDefault(edges => edges[0] == edgeId)
-                ?? throw new OperationError("所选地图边无法放门");
+                ?? throw new OperationError("这条边放不了门，换条边");
             // 用新的门编号。领取过的剧本门可能仍有首开记录，也可能占用同一段边。
             door = new(RoomState.NewId(), edges, NameZh: "放置的门");
         }

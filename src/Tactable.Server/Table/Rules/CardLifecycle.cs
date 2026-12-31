@@ -9,7 +9,7 @@ internal static class CardLifecycle
     {
         { ZoneDisabled: true } or { Card.Disabled: true } => "这张牌已停用",
         { ExhaustedForTask: true } => "这张牌本任务已耗用",
-        { Card.Exhausted: true } when !allowExhausted => "这张牌已横置",
+        { Card.Exhausted: true } when !allowExhausted => "这张牌已横置，重置后再用",
         _ => null
     };
 

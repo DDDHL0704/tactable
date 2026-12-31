@@ -196,7 +196,7 @@ internal sealed partial class BoardActions
         if (figure.IsWithdrawn || figure.Defeated || !allowReserve && !IsAttackFigure(figure))
             throw new OperationError("目标棋子不在场");
         if (figure.IsIncapacitated)
-            throw new OperationError("不能攻击失去行动能力的棋子");
+            throw new OperationError("目标已失去行动能力，换个目标");
     }
 
     private string ApplyAttack()

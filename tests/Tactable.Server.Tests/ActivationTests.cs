@@ -308,7 +308,7 @@ public sealed class ActivationTests
         var tired = await hero.Apply(new { type = "figure.adjust", figureId, strain = 3 }, token);
         Assert.Equal(0, tired.Action.StrainMoveUses);
         Assert.Equal(1, tired.Action.StrainMoveRemaining);
-        Assert.Equal("疲劳已达上限", (await hero.Do(move, token)).Error);
+        Assert.Equal("疲劳已满，先恢复疲劳再换移动点", (await hero.Do(move, token)).Error);
         var ready = await hero.Apply(new { type = "action.strainMove" }, token);
         Assert.Equal(4, ready.Figures.Single(f => f.Id == figureId).Strain);
         Assert.Equal(0, ready.Action.StrainMoveRemaining);
@@ -390,12 +390,12 @@ public sealed class ActivationTests
         Assert.Equal("眩晕不能主动离格", Option(stunned, "move").Reason);
         Assert.Equal("眩晕不能主动离格", Option(stunned, "figure.move").Reason);
         Assert.Equal("眩晕不能主动离格", Option(stunned, "action.strainMove").Reason);
-        Assert.Equal("眩晕不能攻击", Option(stunned, "attack").Reason);
+        Assert.Equal("眩晕时不能攻击，先解除眩晕", Option(stunned, "attack").Reason);
         Assert.Null(Option(stunned, "rest").Reason);
         Assert.Null(Option(stunned, "endActivation").Reason);
         Assert.Equal("眩晕不能主动离格", (await hero.Do(new { type = "action.move" }, token)).Error);
         Assert.Equal("眩晕不能主动离格", (await hero.Do(new { type = "figure.move", figureId, x = 5, y = 1 }, token)).Error);
-        Assert.Equal("眩晕不能攻击", (await hero.Do(new { type = "attack.roll", attackerFigureId = figureId }, token)).Error);
+        Assert.Equal("眩晕时不能攻击，先解除眩晕", (await hero.Do(new { type = "attack.roll", attackerFigureId = figureId }, token)).Error);
         var manual = await hero.Apply(new { type = "figure.move", figureId, x = 5, y = 1, reason = "修正站位" }, token);
         Assert.Contains(manual.Log, entry => entry.Seq == manual.Seq && entry.Text.Contains("修正站位"));
     }

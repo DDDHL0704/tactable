@@ -243,7 +243,7 @@ internal sealed partial class BoardActions
         var dice = roll.Dice.ToArray();
         var previous = dice[index];
         if (requireRerollable && !IsRerollableAttackDie(previous))
-            throw new OperationError("这颗骰不能再重掷");
+            throw new OperationError("这颗骰不能再重掷，换一颗");
 
         dice[index] = previous with { Face = face, Rerolled = previous.Rerolled || consumesReroll };
         if (consumesReroll)

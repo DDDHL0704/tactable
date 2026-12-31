@@ -18,7 +18,7 @@ public sealed class TargetingTests
         var results = Targeting.Evaluate(board, attacker,
             [Candidate(diagonal), Candidate(far), Candidate(ally), Candidate(attacker), supply, absent], ranged: false);
         Assert.Equal(new TargetAssessment(diagonal.Id, 1, null), results[0]);
-        Assert.Equal(new TargetAssessment(far.Id, 2, "目标不相邻"), results[1]);
+        Assert.Equal(new TargetAssessment(far.Id, 2, "目标不相邻，先靠近再攻击"), results[1]);
         Assert.Equal("不能攻击友方棋子", results[2].Reason);
         Assert.Equal("不能攻击自己", results[3].Reason);
         Assert.Equal(new TargetAssessment(supply.Id, 0, null), results[4]);
@@ -37,8 +37,8 @@ public sealed class TargetingTests
         var board = new BoardGeometry(2, 1, [".."], [new("v:1,0", kind, open)], [attacker, opponent]);
         var melee = Assert.Single(Targeting.Evaluate(board, attacker, [Candidate(opponent)], ranged: false));
         var ranged = Assert.Single(Targeting.Evaluate(board, attacker, [Candidate(opponent)], ranged: true));
-        Assert.Equal(allowed ? new TargetAssessment(opponent.Id, 1, null) : new(opponent.Id, null, "目标不相邻"), melee);
-        Assert.Equal(allowed ? new TargetAssessment(opponent.Id, 1, null) : new(opponent.Id, null, "没有视线"), ranged);
+        Assert.Equal(allowed ? new TargetAssessment(opponent.Id, 1, null) : new(opponent.Id, null, "目标不相邻，先靠近再攻击"), melee);
+        Assert.Equal(allowed ? new TargetAssessment(opponent.Id, 1, null) : new(opponent.Id, null, "看不到目标，换个位置或目标"), ranged);
     }
 
     [Fact]
@@ -51,7 +51,7 @@ public sealed class TargetingTests
         TargetAssessment Assess(bool ranged, int reach = 1) =>
             Assert.Single(Targeting.Evaluate(board, attacker, [Candidate(opponent)], ranged, reach));
 
-        Assert.Equal(new TargetAssessment(opponent.Id, 1, "目标不相邻"), Assess(ranged: false));
+        Assert.Equal(new TargetAssessment(opponent.Id, 1, "目标不相邻，先靠近再攻击"), Assess(ranged: false));
         // 延伸近战和远程按数格，仍能打到。
         Assert.True(Assess(ranged: false, reach: 2).IsLegal);
         Assert.True(Assess(ranged: true).IsLegal);
@@ -89,10 +89,10 @@ public sealed class TargetingTests
         TargetAssessment Assess(BoardGeometry board, bool ranged, int reach = 1) =>
             Assert.Single(Targeting.Evaluate(board, attacker, [Candidate(opponent)], ranged, reach));
 
-        Assert.Equal("目标不相邻", Assess(clear, false).Reason);
+        Assert.Equal("目标不相邻，先靠近再攻击", Assess(clear, false).Reason);
         Assert.Equal(new TargetAssessment(opponent.Id, 2, null), Assess(clear, false, 2));
-        Assert.Equal(new TargetAssessment(opponent.Id, 2, "没有视线"), Assess(blocked, false, 2));
-        Assert.Equal(new TargetAssessment(opponent.Id, 2, "没有视线"), Assess(blocked, true));
+        Assert.Equal(new TargetAssessment(opponent.Id, 2, "看不到目标，换个位置或目标"), Assess(blocked, false, 2));
+        Assert.Equal(new TargetAssessment(opponent.Id, 2, "看不到目标，换个位置或目标"), Assess(blocked, true));
     }
 
     [Fact]

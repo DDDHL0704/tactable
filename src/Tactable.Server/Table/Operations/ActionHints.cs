@@ -15,10 +15,10 @@ internal sealed partial class BoardActions
     private string? interactionBlock;
     internal List<RegionShortfall> RegionShortfalls { get; } = [];
 
-    internal string AttackHint => attackBlock ?? (noSight ? "视线里没有可攻击的敌人"
+    internal string AttackHint => attackBlock ?? (noSight ? "视线内没有能打的敌人，换个位置"
         : nearestEnemy is { } distance ? $"近战范围内没有敌人，最近的相距 {distance} 格" : "没有可攻击的敌人");
     internal string InteractionHint => interactionBlock ?? (nearestObject is { } item
-        ? $"附近没有能互动的东西，最近的{item.Label}相距 {item.Distance} 格" : "附近没有能互动的东西");
+        ? $"最近的{item.Label}相距{item.Distance}格，先靠近" : "附近没有能互动的东西");
     internal string InteractionHintKind => interactionBlock is null ? "range" : "blocked";
 
     private void ExplainAttack(BoardGeometry geometry, FigureView actor, AttackCandidate candidate)
@@ -27,10 +27,10 @@ internal sealed partial class BoardActions
             return;
         switch (candidate.Reason)
         {
-            case "没有视线" or "对目标棋子没有视线":
+            case Targeting.OutOfSight:
                 noSight = true;
                 break;
-            case "目标不相邻" or "目标超出近战范围":
+            case Targeting.NotAdjacent or Targeting.BeyondReach:
                 if (geometry.Distance(MeasureTarget.ForFigure(actor.Id), MeasureTarget.ForFigure(candidate.Target.Id))
                     is { } distance && (nearestEnemy is null || distance < nearestEnemy))
                     nearestEnemy = distance;

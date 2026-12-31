@@ -12803,7 +12803,7 @@ public sealed class EffectRuntimeTests
         var move = new { type = "figure.move", figureId, x = 2, y = 1, path = new[] { new { x = 2, y = 1 } } };
         if (!massive)
         {
-            Assert.Equal("不能停在其他棋子上", (await red.Do(move, token)).Error);
+            Assert.Equal("落点有棋子，换个空位", (await red.Do(move, token)).Error);
             return;
         }
 
@@ -13085,7 +13085,7 @@ public sealed class EffectRuntimeTests
         await red.Apply(new { type = "action.move" }, token);
         var overlap = await red.Do(new { type = "figure.move", figureId = mover.FigureIds[0],
             x = 2, y = 1, path = new[] { new { x = 2, y = 1 } } }, token);
-        Assert.Equal("不能停在其他棋子上", overlap.Error);
+        Assert.Equal("落点有棋子，换个空位", overlap.Error);
         await red.Apply(new { type = "activation.end" }, token);
         var active = await blue.Apply(new { type = "activation.start", groupId = protectedGroup.Id }, token);
         Assert.Equal(2, active.Action.MovementPoints);
@@ -17448,7 +17448,7 @@ public sealed class EffectRuntimeTests
         await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
         var unavailable = Assert.Single((await red.Commands(token)).Cards);
         Assert.False(unavailable.Playable);
-        Assert.Equal("当前激活棋子的移动点不足", unavailable.Reason);
+        Assert.Equal("打这张牌还差2移动点", unavailable.Reason);
         Assert.Contains("移动点", (await red.Do(play, token)).Error);
         var move = await red.Apply(new { type = "action.move" }, token);
         Assert.Contains(figureId, Assert.Single((await red.Commands(token)).Cards).FigureIds);

@@ -271,7 +271,7 @@ public sealed class CampaignPreparationTests
         });
         Assert.Contains(adjustedBefore["preparation"]!["log"]!.AsArray(), line => (string?)line!["reason"] == "更正任务结算");
         await Reject(heroHttp, "buy", new { version, cardDefId = "shop-item", heroId = "scout" }, "不在本轮可购的商店牌中");
-        await Reject(heroHttp, "buy", new { version, cardDefId = "hero-advance", heroId = "scout" }, "经验值不足");
+        await Reject(heroHttp, "buy", new { version, cardDefId = "hero-advance", heroId = "scout" }, "还差1经验值");
         var correctedRewards = await Change(heroHttp, "adjust", new
         {
             version, reason = "补登任务奖励",
@@ -289,7 +289,7 @@ public sealed class CampaignPreparationTests
         await Reject(heroHttp, "sell", new { version, ownedCardId = reserveId }, "请先完成职业升级");
         var shop = await Change(heroHttp, "finish-class", new { version });
         Assert.Equal("shop-item", (string?)Assert.Single(shop["preparation"]!["shopOffers"]![0]!["cardDefIds"]!.AsArray()));
-        await Reject(heroHttp, "buy", new { version, cardDefId = "shop-item", heroId = "scout" }, "信用点不足");
+        await Reject(heroHttp, "buy", new { version, cardDefId = "shop-item", heroId = "scout" }, "还差35信用点");
         await Change(heroHttp, "adjust", new
         {
             version, reason = "补登信用点", values = new[] { new { resource = "credits", value = 75 } }
@@ -355,7 +355,7 @@ public sealed class CampaignPreparationTests
         {
             version, reason = "更正议程余额", values = new[] { new { resource = "influence", value = 1 } }
         });
-        await Reject(officerHttp, "choice", new { version, choiceId, optionId }, "影响力不足");
+        await Reject(officerHttp, "choice", new { version, choiceId, optionId }, "还差1影响力");
         await Change(officerHttp, "adjust", new
         {
             version, reason = "补登影响力", values = new[] { new { resource = "influence", value = 4 } }

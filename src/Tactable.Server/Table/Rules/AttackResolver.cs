@@ -128,7 +128,7 @@ internal static class AttackResolver
             return "本次攻击已使用这项能力";
         if (ability.Cost <= 0)
             return "花电点数须大于零";
-        return ability.Cost > remaining ? "电不足" : null;
+        return ability.Cost > remaining ? $"还差{ability.Cost - remaining}电" : null;
     }
 
     internal static string Describe(AttackOutcome outcome, SurgeTally surges)

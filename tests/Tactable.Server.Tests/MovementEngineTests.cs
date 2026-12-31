@@ -5,6 +5,14 @@ namespace Tactable.Server.Tests;
 
 public sealed class MovementEngineTests
 {
+    [Fact]
+    public void HiddenTerrainDoesNotDiscloseTheMissingPoints()
+    {
+        var mover = new Figure("步兵", "p1", [new(0, 0)]);
+        var engine = new MovementEngine(3, 1, [".~~"], [], mover, [mover]) { HideCost = true };
+        Assert.Equal("移动点不足", engine.ValidatePath([new(1, 0), new(2, 0)], 1).Reason);
+    }
+
     [Theory]
     [InlineData('#')]
     [InlineData('x')]
@@ -32,7 +40,7 @@ public sealed class MovementEngineTests
         Assert.Equal(new MovementPathValidation(3, null), engine.ValidatePath(reach.Path, 3));
         Cell[] alternative = [new(1, 0), new(2, 0), destination];
         Assert.Equal(new MovementPathValidation(5, null), engine.ValidatePath(alternative, 5));
-        Assert.Equal(new MovementPathValidation(5, "移动点不足"), engine.ValidatePath(alternative, 4));
+        Assert.Equal(new MovementPathValidation(5, "还差1移动点"), engine.ValidatePath(alternative, 4));
     }
 
     [Fact]
@@ -52,8 +60,8 @@ public sealed class MovementEngineTests
         Assert.Contains(reach, entry => entry.Cell == hostile && entry.Cost == 3 && !entry.CanEnd);
         Assert.Contains(reach, entry => entry.Cell == friendly && entry.Cost == 4 && !entry.CanEnd);
         Assert.Contains(reach, entry => entry.Cell == destination && entry.Cost == 5 && entry.CanEnd);
-        Assert.Equal(new MovementPathValidation(3, "不能停在其他棋子上"), engine.ValidatePath([hostile], 5));
-        Assert.Equal(new MovementPathValidation(4, "不能停在其他棋子上"), engine.ValidatePath([hostile, friendly], 5));
+        Assert.Equal(new MovementPathValidation(3, "落点有棋子，换个空位"), engine.ValidatePath([hostile], 5));
+        Assert.Equal(new MovementPathValidation(4, "落点有棋子，换个空位"), engine.ValidatePath([hostile, friendly], 5));
         Assert.Equal(new MovementPathValidation(5, null), engine.ValidatePath([hostile, friendly, destination], 5));
     }
 
@@ -142,13 +150,13 @@ public sealed class MovementEngineTests
         Assert.False(engine.ValidatePath([new(1, 1)], 5).IsLegal);
         Assert.False(engine.ValidatePath([first, second, third, new(4, 0)], 6).IsLegal);
         // 规则参考手册第 11、16 页。第一步进两格，困难地形和敌人各加 1 点。第二步还压着这两格，不再加。
-        Assert.Equal(new MovementPathValidation(4, "不能停在其他棋子上"), engine.ValidatePath([first, second], 4));
+        Assert.Equal(new MovementPathValidation(4, "落点有棋子，换个空位"), engine.ValidatePath([first, second], 4));
         var reach = engine.Reach(5).Single(entry => entry.Cell == third);
         Assert.True(reach.CanEnd);
         Assert.Equal(5, reach.Cost);
         Assert.Equal(new Cell[] { first, second, third }, reach.Path);
         Assert.Equal(new MovementPathValidation(5, null), engine.ValidatePath(reach.Path, 5));
-        Assert.Equal("移动点不足", engine.ValidatePath(reach.Path, 4).Reason);
+        Assert.Equal("还差1移动点", engine.ValidatePath(reach.Path, 4).Reason);
     }
 
     [Fact]
@@ -171,7 +179,7 @@ public sealed class MovementEngineTests
         var engine = Engine(terrain, [new(0, 0), new(1, 0)]);
 
         Assert.Equal(new MovementRotationValidation(cost, null), engine.ValidateRotation([new(0, 0), new(0, 1)], cost));
-        Assert.Equal("移动点不足", engine.ValidateRotation([new(0, 0), new(0, 1)], cost - 1).Reason);
+        Assert.Equal("转向还差1移动点", engine.ValidateRotation([new(0, 0), new(0, 1)], cost - 1).Reason);
     }
 
     [Fact]
@@ -181,7 +189,7 @@ public sealed class MovementEngineTests
 
         Assert.Equal(new MovementRotationValidation(1, null),
             engine.ValidateRotation([new(0, 0), new(0, 1)], 1));
-        Assert.Equal(new MovementRotationValidation(1, "移动点不足"),
+        Assert.Equal(new MovementRotationValidation(1, "转向还差1移动点"),
             engine.ValidateRotation([new(0, 0), new(0, 1)], 0));
         Assert.Equal("转向后的底座不是九十度转向",
             engine.ValidateRotation([new(0, 1), new(1, 1)], 1).Reason);
@@ -193,13 +201,13 @@ public sealed class MovementEngineTests
     public void LargeFootprintRotationChecksTerrainEdgesAndOtherFigures()
     {
         Cell[] turn = [new(0, 0), new(0, 1)];
-        Assert.Equal("转向后的底座不能占用该位置",
+        Assert.Equal("转向后放不下底座，换个位置",
             Engine(["..", "x.", ".."], [new(0, 0), new(1, 0)])
                 .ValidateRotation(turn, 1).Reason);
-        Assert.Equal("转向后的底座不能占用该位置",
+        Assert.Equal("转向后放不下底座，换个位置",
             Engine(["..", ".."], [new(0, 0), new(1, 0)], [new("h:0,1", "wall")])
                 .ValidateRotation(turn, 1).Reason);
-        Assert.Equal("转向后的底座不能占用该位置",
+        Assert.Equal("转向后放不下底座，换个位置",
             Engine(["..", ".."], [new(0, 0), new(1, 0)], figures: [new("敌一", "p2", [new(0, 1)])])
                 .ValidateRotation(turn, 1).Reason);
     }
@@ -231,7 +239,7 @@ public sealed class MovementEngineTests
     public void TakesDifficultTerrainCostFromTheInput()
     {
         var engine = Engine([".~"], [new(0, 0)], difficultTerrainCost: 4);
-        Assert.Equal(new MovementPathValidation(4, "移动点不足"), engine.ValidatePath([new(1, 0)], 3));
+        Assert.Equal(new MovementPathValidation(4, "还差1移动点"), engine.ValidatePath([new(1, 0)], 3));
         Assert.Contains(engine.Reach(4), entry => entry.Cost == 4 && entry.CanEnd);
     }
 

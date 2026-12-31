@@ -108,7 +108,7 @@ internal sealed partial class BoardActions
         if (reinforce && !canReinforce)
             throw new OperationError("这个部署组当前不能增援");
         if (!reinforce && !canDeploy)
-            throw new OperationError("这个部署组当前不能部署");
+            throw new OperationError("现在不能部署这组，换一组");
 
         FigureView[] placing = reinforce ? [figures.First(figure => figure.IsGroupVacancy)] : figures;
         var costs = surgeFunded ? null : window?.WindowCosts;
@@ -134,12 +134,18 @@ internal sealed partial class BoardActions
             price = price with { Delta = price.Delta - discount.Amount };
         var cost = price.Total;
         var additionalSurges = surgeFunded ? baseCost - surgeAlreadyPaid!.Value : 0;
-        if (surgeFunded && (additionalSurges < 0 || (remainingSurges ?? FinalAttackResolution().Surges.Remaining) < additionalSurges))
-            throw new OperationError("电不足以支付部署费用");
+        if (surgeFunded)
+        {
+            if (additionalSurges < 0)
+                throw new OperationError("部署费用已变，重新选择");
+            var available = remainingSurges ?? FinalAttackResolution().Surges.Remaining;
+            if (available < additionalSurges)
+                throw new OperationError($"部署还差{additionalSurges - available}电");
+        }
         var index = Index(board.Trackers, ModePreset.Threat, tracker => tracker.Id, "威胁计数器");
         var threat = board.Trackers[index];
         if (!surgeFunded && cost > threat.Value)
-            throw new OperationError($"威胁值不足，需要 {cost}，当前 {threat.Value}");
+            throw new OperationError($"还差{cost - threat.Value}威胁，需要{cost}，现有{threat.Value}");
         if (!surgeFunded && window?.MaxTotalCost is { } maximum && cost > maximum - window.SpentThreat)
             throw new OperationError($"超过本次部署剩余费用上限 {maximum - window.SpentThreat}");
         var pending = new StatusPlacementOrder(group.Id, placing, reinforce, cost, [], OptionalDeployment: optionalDeployment);

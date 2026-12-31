@@ -77,7 +77,7 @@ public sealed class StoryTokenInteractionTests
         }
         var button = Assert.Single(active.Action.Available, o => o.Type == "interact");
         Assert.Equal("range", button.ReasonKind);
-        Assert.Equal("附近没有能互动的东西，最近的装置相距 2 格", button.Reason);
+        Assert.Equal("最近的装置相距2格，先靠近", button.Reason);
     }
 
     [Theory]

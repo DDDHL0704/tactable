@@ -57,8 +57,9 @@ internal static partial class CommandPlay
             return "当前不能宣告这张牌指定的攻击或能力";
         var cost = effects.Sum(e => EffectExecution.ActionCost(e.Cost));
         // 揭示前沿用结算时的攻击额度和首步目标预检。取消的牌不扣行动。
-        if (effects.Sum(e => (long)(e.Cost?.MovementPoints ?? 0)) > rules.Board.ActionState.MovementPoints)
-            return "当前激活棋子的移动点不足";
+        var missing = effects.Sum(e => (long)(e.Cost?.MovementPoints ?? 0)) - rules.Board.ActionState.MovementPoints;
+        if (missing > 0)
+            return rules.Board.Activation?.Seat == seat ? $"打这张牌还差{missing}移动点" : "当前激活棋子的移动点不足";
         foreach (var effect in effects.Where(e => e.Cost?.CountsAsAttack == true || e.Cost?.MovementPoints is not null
             || e.Cost?.ActionOptions is not null
             || e.Operations.FirstOrDefault()?.Type == "reinforceAdjacent"))

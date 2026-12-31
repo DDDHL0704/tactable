@@ -2855,7 +2855,7 @@ public sealed class InteractActionsTests
         var pickup = new { type = "token.pickup", figureId = actor.Id, tokenId = marker.Id };
         var option = Assert.Single(ActionProjection.Create(room, "p2").Available, item => item.Type == "interact");
         Assert.Equal("v:1,0", Assert.Single(option.TargetIds!));
-        Assert.Equal("没有足够的移动点进行互动",
+        Assert.Equal("互动还差1移动点",
             Assert.Throws<OperationError>(() => Apply(room, pickup.type, pickup)).Message);
         Assert.Equal(1, board.ActionState.MovementPoints);
         Assert.Empty(board.Interaction.Carriers);
@@ -3118,7 +3118,7 @@ public sealed class InteractActionsTests
         Assert.Contains("终端", far.Reason);
         board.Tokens[0] = board.Tokens[0] with { FaceUp = false };
         var hidden = ActionProjection.Create(room, "p2").Available.Single(a => a.Type == "interact");
-        Assert.Equal("附近没有能互动的东西，最近的暗面标记相距 2 格", hidden.Reason);
+        Assert.Equal("最近的暗面标记相距2格，先靠近", hidden.Reason);
         board.Tokens[0] = board.Tokens[0] with { X = 3 };
         var adjacent = ActionProjection.Create(room, "p2").Available.Single(a => a.Type == "interact");
         Assert.Equal("blocked", adjacent.ReasonKind);
@@ -3126,9 +3126,9 @@ public sealed class InteractActionsTests
     }
 
     [Theory]
-    [InlineData(2, 3, null, "装置相距 2 格")]
-    [InlineData(3, 2, null, "物资箱相距 2 格")]
-    [InlineData(2, 3, "p1", "物资箱相距 3 格")]
+    [InlineData(2, 3, null, "装置相距2格")]
+    [InlineData(3, 2, null, "物资箱相距2格")]
+    [InlineData(2, 3, "p1", "物资箱相距3格")]
     public void InteractionHintUsesNearestVisibleObject(int markerX, int crateX, string? audience, string expected)
     {
         var room = WithMissionRules(NewRoom(surge: 1), new("inspect", new("token", "controls"), null, null, null)
@@ -3149,7 +3149,7 @@ public sealed class InteractActionsTests
 
         var button = Assert.Single(ActionProjection.Create(room, "p2").Available, a => a.Type == "interact");
         Assert.Equal("range", button.ReasonKind);
-        Assert.Equal($"附近没有能互动的东西，最近的{expected}", button.Reason);
+        Assert.Equal($"最近的{expected}，先靠近", button.Reason);
     }
 
     [Fact]
@@ -3294,7 +3294,7 @@ public sealed class InteractActionsTests
         var context = Context(room, batch);
 
         if (!affordable)
-            Assert.Equal("没有足够的移动点进行互动", Assert.Throws<OperationError>(() =>
+            Assert.Equal("互动还差6移动点", Assert.Throws<OperationError>(() =>
                 new EffectExecution(context, state).Continue()).Message);
         else
         {
