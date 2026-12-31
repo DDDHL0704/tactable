@@ -47,6 +47,10 @@ public sealed partial class EffectRuntimeTests
         var owner = await Place(blue, "p2", 2, 2, token);
         await red.Apply(new { type = "activation.start", groupId = mover.Id }, token);
         await red.Apply(new { type = "action.move" }, token);
+        var route = await red.Invoke<RouteView>("QueryRoute", [new { figureId = mover.FigureIds[0], x = 2, y = 1 }], token);
+        var reaction = Assert.Single(Assert.Single(route.Steps).Events);
+        Assert.True(reaction.Possible);
+        Assert.Equal("巡道侧步", reaction.SourceLabel);
         var step = await red.Apply(new { type = "figure.move", figureId = mover.FigureIds[0], x = 2, y = 1 }, token);
         var prompt = await blue.View(v => v.Seq == step.Seq, token);
         Assert.StartsWith($"{mover.Label}刚走了1格，距{owner.Label}有1格。", prompt.Action.Choice!.Prompt);
@@ -268,6 +272,7 @@ public sealed partial class EffectRuntimeTests
             Effect("enter", "unit", Enemy, RuleTiming.FigureEnterSpace,
                 """{"type":"move","target":{"kind":"self"},"destination":{"x":3,"y":1},"points":1}""")) with
         {
+            Visibility = "all", NameZh = "警戒带",
             Conditions = new("compare") { Ref = "movement.toSpace", Operator = "eq",
                 Value = JsonSerializer.SerializeToElement("cell:2:1") }
         };
@@ -294,6 +299,15 @@ public sealed partial class EffectRuntimeTests
         var figureId = actor.FigureIds[0];
         await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
         var ready = await red.Apply(new { type = "action.move" }, token);
+        var preview = await red.Invoke<RouteView>("QueryRoute", [new { figureId, x = 3, y = 1,
+            path = new[] { new { x = 1, y = 1 }, new { x = 2, y = 1 }, new { x = 3, y = 1 } } }], token);
+        Assert.Equal(ready.ViewOrder, preview.ViewOrder);
+        var warning = Assert.Single(preview.Steps[1].Events);
+        Assert.Equal(stun ? "stop" : "reaction", warning.Kind);
+        Assert.True(warning.Possible);
+        Assert.Equal(new Cell(2, 1), warning.At);
+        Assert.False(preview.Steps[2].Skipped);
+        Assert.Equal(1L, preview.Steps[2].Cost);
         var moved = await red.Apply(new { type = "figure.move", figureId, x = 3, y = 1,
             path = new[] { new { x = 1, y = 1 }, new { x = 2, y = 1 }, new { x = 3, y = 1 } } }, token);
         Assert.Equal(2, moved.Figures.Single(f => f.Id == figureId).X);
@@ -3585,6 +3599,10 @@ public sealed partial class EffectRuntimeTests
         await red.Apply(new { type = "action.move" }, token);
 
         // 最终停在 4:1。第一个响应仍以实际进入的 2:1 查相邻棋子。
+        var empty = await red.Invoke<RouteView>("QueryRoute", [new { figureId, x = 1, y = 0 }], token);
+        Assert.Empty(Assert.Single(empty.Steps).Events);
+        var canPush = await red.Invoke<RouteView>("QueryRoute", [new { figureId, x = 2, y = 1 }], token);
+        Assert.Contains(Assert.Single(canPush.Steps).Events, e => e.Kind == "reaction" && e.Possible);
         var table = await red.Apply(new { type = "figure.move", figureId, x = 4, y = 1,
             path = new[] { new { x = 2, y = 1 }, new { x = 3, y = 1 }, new { x = 4, y = 1 } } }, token);
         Assert.Contains(table.Action.Choice!.Options!, option => option.Id == "cell:2:3");
@@ -9346,6 +9364,12 @@ public sealed partial class EffectRuntimeTests
             Assert.Equal("action.inserted", pending.Action.Choice!.Kind);
             Assert.DoesNotContain(pending.Action.Choice.Options!, option => option.Id == "cell:5:1");
             choiceId = pending.Action.Choice.Id!;
+            var query = new { figureId = attacker, x = 2, y = 1, choiceId };
+            var route = await blue.Invoke<RouteView>("QueryRoute", [query], token);
+            Assert.Equal(2, Assert.Single(route.Steps).X);
+            Assert.False((await red.Invoke<RouteView>("QueryRoute", [query], token)).Ok);
+            Assert.False((await blue.Invoke<RouteView>("QueryRoute",
+                [new { figureId = attacker, x = 2, y = 1, choiceId, path = new[] { new { x = 2, y = 1 } } }], token)).Ok);
             Assert.Equal("choiceSeat", (await red.Do(Choose(pending, "cell:2:1"), token)).Code);
         }
 
@@ -13018,6 +13042,13 @@ public sealed partial class EffectRuntimeTests
         var occupant = (await Place(blue, "p2", 2, 1, token)).FigureIds[0];
         await red.Apply(new { type = "activation.start", groupId = mover.Id }, token);
         var ready = await red.Apply(new { type = "action.move" }, token);
+        var preview = await red.Invoke<RouteView>("QueryRoute", [new { figureId, x = 2, y = 1 }], token);
+        var push = Assert.Single(Assert.Single(preview.Steps).Events);
+        Assert.Equal("push", push.Kind);
+        Assert.Equal(1, push.Count);
+        Assert.True(push.Possible);
+        Assert.Null(push.Amount);
+        Assert.Null(push.Outcome);
         var moved = await red.Apply(new { type = "figure.move", figureId, x = 2, y = 1 }, token);
         if (!lethal)
         {

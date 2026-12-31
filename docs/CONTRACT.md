@@ -102,6 +102,7 @@
 | `LeaveSeat()` | `Result` | 让出座位。故事书活动房改为临时旁观，保留绑定和撤销请求 |
 | `Do(op)` | `Result` | 所有状态改动（第 7 节） |
 | `QueryReach(figureId, mp)` | `{cells: [{x, y, cost, canEnd, difficultExtra, enemyExtra, previous?: {x, y}}]}` | 移动辅助，不改状态 |
+| `QueryRoute(request)` | `{viewOrder,ok,steps}` | 只向当前操作席预告一条移动路线，不推送 |
 | `QueryMeasure(from, to)` | `Measure` | 测量。`from` / `to` 是 `{figureId}` 或 `{x, y}` |
 | `QueryInteractionPreview(request)` | `InteractionPreview` | 本席互动前只读查询，无推送 |
 | `QueryLanding({figureId, x, y})` | `{viewOrder, attackTargetIds: string[], effects: {id, label, targetIds: string[]}[]}` | 悬停落点时查询普攻和攻击能力，不推送 |
@@ -124,6 +125,14 @@
 故事书活动房从开房起按存档保留席位。战役页后来加入的席主也立即占位。`seats[seat].playerId` 非空就有主，即使 `nickname` 还为空、`connected` 为假，也不能让别人坐。离座后 `you` 为空，原主可以重新入座或重连。在线只按房间连接判断。
 
 故事书活动房按存档席主决定是否要征得同意。对方尚未进房时也挂起请求，原主首次进房能看到，发起方可先收回。临时旁观、回到原席和改昵称不算换席。
+
+`QueryRoute({figureId,x,y,path?,strain?,choiceId?})` 预览当前可走的路。普通移动的落点、指定路线和主动支付疲劳与 `figure.move` 相同。不传路径按最省点路线，同价保留先找到的前驱，不按危险程度另选。已有 `moveLinks` 或 `previous` 时可直接传画好的完整路径，非法路径不改道。插入移动只传当前 `choiceId` 和所选落点，不指定路径。放置不产生沿途事件。越权或不合法回 `ok=false,steps=[]`。
+
+- `steps` 从起点后的第一步到终点。每项 `{x,y,rotate,cost,difficultExtra,enemyExtra,events,skipped}` 按底座左上格定位，给当步花费，已含困难和穿敌加价。按格数移动时每步记 1 格。确定中止之后的步骤标 `skipped=true`，保留底座和转向供画虚线，费用和加价为 0，事件数组为空。
+- `events` 每项 `{at:{x,y},kind,sourceId?,sourceLabel?,amount?,possible,targetId?,outcome?,count?}`。离格标实际离开的格，入格标条件命中的新进格。公开响应、伤害、停步分别为 `reaction/damage/stop`。确定伤害给受伤棋子 `targetId` 和预计实伤 `amount`，负伤翻面、退出、击败分别标 `outcome=wounded/withdrawn/defeated`。确定中断时另给 `stop`，`at` 标可停格或退场位置。每格都带数组，隐藏事件不占位。
+- 要选择或待判定时标 `possible=true`。过路格受阻要选改道或放置时标在受阻处，不预选退回格。有公开救援或替代时，`outcome` 只表示未获救时的可能结果。后续照画原路和路费，事件只报可能，不继续推算实伤和中断。遍历目标为空时不报响应。
+- 巨型棋子终点要推离时，末格只报一个 `push`，`count` 是当前重叠的可推棋子数。推离后本次激活不能再移动。落点和伤害等结算确定，不逐人预报。整段沿途伤害只标可能，不推算倒下。
+- 点按和拖动共用本查询。切换局面、棋子、路线、疲劳支付或待选就丢弃旧答复，确认时提交所示路径。响应后按实际棋盘逐步复核。
 
 `QueryReach` 对未部署、已击败或本席看不到的棋子返回空列表。多格棋子按当前朝向计算，坐标和 `previous` 均指底座左上格。路线不含转向，转向后重新查询。`QueryMeasure` 的坐标须在地图内。测量端点是未部署或已击败的棋子时，距离和视线线段为 null，`los` 为 false。
 
