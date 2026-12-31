@@ -3804,13 +3804,13 @@ public sealed partial class AttackPipelineTests
         var cell = await attacker.Apply(Attack(patrol.Id, transport.Id), token);
         var view = await attacker.Apply(Choose(cell, "0"), token);
         Assert.Equal("surge", view.Action.Choice?.Kind);
-        Assert.Equal(tagged && nearby ? new[] { "0", "1", "2", "3", "4", "finish" } : new[] { "0", "1", "finish" },
+        Assert.Equal(tagged && nearby ? new[] { "0", "2", "3", "4", "finish", "1" } : new[] { "0", "finish", "1" },
             view.Action.Choice!.Options!.Select(option => option.Id));
         if (!tagged || !nearby)
             return;
 
         view = await attacker.Apply(Choose(view, "2"), token);
-        Assert.Equal(new[] { "0", "1", "3", "4", "finish" }, view.Action.Choice!.Options!.Select(option => option.Id));
+        Assert.Equal(new[] { "0", "3", "4", "finish", "1" }, view.Action.Choice!.Options!.Select(option => option.Id));
         view = await attacker.Apply(Choose(view, "3"), token);
         Assert.DoesNotContain(view.Action.Choice!.Options!, option => option.Id is "2" or "3" or "4");
         view = await attacker.Apply(Choose(view, "finish"), token);
