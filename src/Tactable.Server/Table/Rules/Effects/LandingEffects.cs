@@ -99,10 +99,10 @@ internal sealed partial class EffectExecution
             if (!TryGetExtraAttackDefinition(out var definition, out _))
                 return [];
             var weapon = ResolveAttackWeapon(ArgText("weapon"));
-            var excluded = Reference(ArgText("excludeWeaponRef"));
+            var excludedWeapon = Reference(ArgText("excludeWeaponRef"));
             var modifiers = AttackModifiersWithSource();
             return TargetCandidates(target, t => CanTargetExtraAttack(actor, t, definition, weapon,
-                ArgText("attackType"), excluded, modifiers)).Select(t => t.Id).ToArray();
+                ArgText("attackType"), excludedWeapon, modifiers)).Select(t => t.Id).ToArray();
         }
         var order = new EffectExecution(rules, state with { Steps = [step] }).LandingOrder(actor);
         if (order is null)
