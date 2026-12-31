@@ -8,6 +8,7 @@ import { origName, zhName } from "../table/labels";
 import { MapCover } from "../table/MapThumb";
 import { ZoomArt } from "../table/Peek";
 import { AttributeDice, cardImage, UnitStats } from "../table/UnitStats";
+import { CopyButton } from "../ui/CopyButton";
 import { roomEntry } from "./activeChoices";
 import { useCardLook } from "./cardLook";
 import { Emblem, Paras, skin, useArm } from "./StoryParts";
@@ -365,34 +366,6 @@ function layout(book: Storybook, progress: CampaignStory, width: number): { stop
   return { stops, lines };
 }
 
-/** 复制链接，默认是当前页。局域网的 http 地址没有 navigator.clipboard，退回老办法，再不行就弹出来让人自己复制。 */
-function CopyLink({ href }: { href?: string }) {
-  const [done, setDone] = useState(false);
-  const copy = async () => {
-    const url = href ?? location.href;
-    let ok = false;
-    try {
-      await navigator.clipboard.writeText(url);
-      ok = true;
-    } catch {
-      const box = document.createElement("textarea");
-      box.value = url;
-      document.body.append(box);
-      box.select();
-      ok = document.execCommand("copy");
-      box.remove();
-    }
-    if (!ok) return void prompt("复制这个链接发给对方", url);
-    setDone(true);
-    setTimeout(() => setDone(false), 2000);
-  };
-  return (
-    <button className="story-quiet jr-copy" onClick={() => void copy()}>
-      {done ? "已复制" : "复制链接"}
-    </button>
-  );
-}
-
 /**
  * 战役星图：打过的任务是星图上的据点，标着胜方的颜色（有徽记就用徽记）；
  * 后面只露出下一步能开的任务，还没走到的不剧透。任务进行中时，下一站换成“回到任务”。
@@ -628,7 +601,7 @@ export function Journey(props: {
             {invite
               ? `${sideName(book, foe)}还没加入：把这个链接发给对方。`
               : `${sideName(book, foe)}还没加入：把这页的链接发给对方，你开了任务，对方那页就会出现进房间的按钮。`}
-            <CopyLink href={invite?.href} />
+            <CopyButton className="story-quiet jr-copy" text={invite?.href ?? location.href} label="复制链接" ask="复制这个链接发给对方" />
           </p>
         )}
         {order && (

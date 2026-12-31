@@ -39,7 +39,7 @@ internal sealed partial class BoardActions
         // 行动入口已经校验余额。扣款与恢复同批，休息后效果读到扣款后的余额。
         var index = board.Trackers.FindIndex(tracker => tracker.Id == cost.TrackerId);
         var tracker = board.Trackers[index];
-        var updated = ModePreset.SetTracker(room, board, index, tracker.Value - cost.Amount);
+        var updated = ModePreset.SetTracker(room, board, index, tracker.Value - cost.Amount, rules, "休息");
         var detail = $"{tracker.Name} {tracker.Value} → {updated.Value}";
         if (StoryVisibility.PaymentAudience(room, tracker) is not { } audience)
             return $"{description}，{detail}";

@@ -79,7 +79,11 @@ internal sealed record NestedAttackContinuation(JsonElement Effect, string? Stor
 }
 
 internal sealed record SuspendedAttack(AttackState? OuterAttack, string OuterSeat, QueuedRuleHook[] Queue,
-    string[] OuterPendingDefeats, NestedAttackContinuation Continuation, string? RootAttackId = null);
+    string[] OuterPendingDefeats, NestedAttackContinuation Continuation, string? RootAttackId = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TurnView? Actor { get; init; }
+}
 
 internal sealed record RegionMovement(string MapId, string FigureId, Cell Start, Cell[] Steps)
 {
@@ -131,6 +135,10 @@ internal sealed record RuleBatch(string Id)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public InsertedActionFrame? GeneralAction { get; set; }
     public bool InsertedAttack { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TurnView? InsertedActor { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? ShownCards { get; set; }
     public Dictionary<string, int> TransferredAttachmentCosts { get; init; } = [];
     public Dictionary<string, long> DefeatPointReductions { get; init; } = [];
     public HashSet<string> HalfVictoryPointGroups { get; init; } = [];

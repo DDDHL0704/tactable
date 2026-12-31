@@ -11,6 +11,8 @@ public sealed record AttackSteps(DieSource[] AttackSources, AttackBonus[] Modifi
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TargetOutcome { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? BlockDice { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TargetOutcomeAudience { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PreviewDie[]? RemovedAttackDice { get; init; }
@@ -131,7 +133,7 @@ internal sealed partial class BoardActions
             StepRerolls = [.. CurrentAttack.StepRerolls, new(index, roller, source, before, after)]
         };
 
-    private AttackBonus[] Changes(RollModifiers before, RollModifiers after, string source) =>
+    private AttackBonus[] Changes(RollModifiers before, RollModifiers after, string? source) =>
         Bonuses(new(after.Damage - before.Damage, after.Surge - before.Surge, after.Accuracy - before.Accuracy,
             after.Block - before.Block, after.Evade - before.Evade, EffectivePierce(after) - EffectivePierce(before),
             after.Dodge - before.Dodge), source);
@@ -149,10 +151,7 @@ internal sealed partial class BoardActions
             };
         var spent = purchases ?? prior?.SurgesSpent ?? [];
         var m = roll.Modifiers;
-        // 追加攻击给的初始修正先于目标选择，等目标确定后再写来源。旧存档已写好的来源保持原样。
-        var mods = CurrentAttack.StepModifiers
-            .Select(b => b.Source is null ? b with { Source = CurrentAttack.ExtraLabel ?? "追加攻击" } : b)
-            .Concat(CurrentAttack.ResultSources).ToArray();
+        var mods = CurrentAttack.StepModifiers.Concat(CurrentAttack.ResultSources).ToArray();
         var totals = Bonuses(new(m.Damage, m.Surge, m.Accuracy, m.Block, m.Evade, EffectivePierce(m), m.Dodge));
         var remaining = totals.Concat(mods.Select(b => b with { Amount = -b.Amount }))
             .GroupBy(b => b.Field).Select(g => new AttackBonus(g.Key, g.Sum(b => b.Amount),

@@ -92,6 +92,8 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public ConditionRollSnapshot? AttackConditions { get; init; }
     public AttackCompletion? Completion { get; init; }
     public string? DamageReplacement { get; init; }
+    public string? DamageReplacementLabel { get; init; }
+    public AttackTarget? RedirectedFrom { get; init; }
     public int? GuardedDamage { get; init; }
 }
 
@@ -735,6 +737,8 @@ internal sealed partial class BoardActions
         board.Attack = state with
         {
             DieSources = trace.Sources.Select((label, i) => label is null ? null : new DieSource(i, label)).OfType<DieSource>().ToArray(),
+            // 选定目标后才能给追加攻击的初始修正命名。后续修正没有公开来源时保留空值。
+            StepModifiers = state.StepModifiers.Select(b => b with { Source = b.Source ?? state.ExtraLabel ?? "追加攻击" }).ToArray(),
             ResultSources = ResultSources(attacker.Id, defender?.Id, currentPosition, fixedBlock),
             Position = currentPosition, Seed = seed, Rerolls = attack.Rerolls,
             // 攻击者停用自身能力时，仅保留这次攻击明确授予的电。

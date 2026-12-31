@@ -3,7 +3,8 @@ using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table.Rules;
 
-internal sealed record QueuedGroupActivation(string GroupId, string? OncePerRoundKey, string? SuppressGroupKey);
+internal sealed record QueuedGroupActivation(string GroupId, string? OncePerRoundKey, string? SuppressGroupKey,
+    string? SourceLabel = null);
 internal sealed record PendingGroupActivation(string GroupId, string Seat, string? FigureId, QueuedGroupActivation? Inserted,
     bool ChoosingTurn = false);
 internal enum RoundStartActivationStage { Queued, Active, Completed, Skipped }
@@ -14,7 +15,11 @@ internal sealed record QueuedCompanionActivation(string GroupId, bool ResumeActi
 {
     public QueuedCompanionActivation[] Following { get; init; } = [];
 }
-internal sealed record SuspendedActivation(ActivationView? Activation, ActivationState ActionState);
+internal sealed record SuspendedActivation(ActivationView? Activation, ActivationState ActionState)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TurnView? Acting { get; init; }
+}
 
 internal sealed record ActivationState
 {
@@ -57,6 +62,8 @@ internal sealed record ActivationState
     public string? NextFigureId { get; init; }
     public string? EndingSeat { get; init; }
     public QueuedGroupActivation? QueuedGroupActivation { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TurnView? InsertedGroup { get; init; }
     public SuspendedActivation? SuspendedActivation { get; init; }
     public QueuedCompanionActivation? QueuedCompanionActivation { get; init; }
     [JsonPropertyName("activatedCompanionOwnerIds")]

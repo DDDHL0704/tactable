@@ -58,7 +58,8 @@ public sealed class StrainTests
         var figureId = figure.Id;
         await hero.Apply(new { type = "figure.move", figureId, x = 1, y = 1, reason = "布置测试棋子" }, token);
         var conditions = decision is "discard" or "skip" ? new[] { "stalled", "rattled" } : [];
-        await hero.Apply(new { type = "figure.adjust", figureId, strain, conditionsAdd = conditions }, token);
+        if (strain != 0 || conditions.Length > 0)
+            await hero.Apply(new { type = "figure.adjust", figureId, strain, conditionsAdd = conditions }, token);
         view = await hero.Apply(new { type = "activation.start", groupId = figure.GroupId, figureId }, token);
         if (decision is null)
             Assert.Null(view.Action.Choice);

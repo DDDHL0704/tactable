@@ -36,13 +36,15 @@ public readonly record struct MeasureTarget
     public Cell Cell { get; }
     internal bool HasDesignatedCell { get; }
     internal bool IsObject { get; private init; }
+    internal string? ObjectId { get; private init; }
     internal bool IsMobileObject { get; }
     internal bool AllowObjectSight { get; }
 
     public static MeasureTarget ForFigure(string figureId) => new(figureId, default);
     public static MeasureTarget ForFigureCell(string figureId, Cell cell) => new(figureId, cell, designatedCell: true);
     public static MeasureTarget At(Cell cell) => new(null, cell);
-    public static MeasureTarget ForObject(Cell cell) => new(null, cell) { IsObject = true };
-    public static MeasureTarget ForMobileObject(Cell cell, bool allowSight = false) =>
-        new(null, cell, mobileObject: true, allowSight: allowSight) { IsObject = true };
+    public static MeasureTarget ForObject(Cell cell, string? objectId = null) =>
+        new(null, cell) { IsObject = true, ObjectId = objectId };
+    public static MeasureTarget ForMobileObject(Cell cell, bool allowSight = false, string? objectId = null) =>
+        new(null, cell, mobileObject: true, allowSight: allowSight) { IsObject = true, ObjectId = objectId };
 }

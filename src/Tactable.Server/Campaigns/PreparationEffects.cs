@@ -86,8 +86,9 @@ internal static class PreparationEffects
         if (CampaignRewards.FinalReward(campaign) is { } reward)
         {
             var hero = reward.ChooseHero ? request.OptionId["hero:".Length..] : null;
-            var updated = CampaignRewards.ClaimFinalRewards(campaign, reward.Id, hero);
-            PreparationRules.Note(updated, seat, $"领取延后奖励「{reward.Label}」");
+            var ledger = new List<LogChange>();
+            var updated = CampaignRewards.ClaimFinalRewards(campaign, reward.Id, hero, ledger);
+            PreparationRules.Note(updated, seat, $"领取延后奖励「{reward.Label}」", ledger: ledger);
             return updated;
         }
         if (seat == "p1" && PendingEarnedVillain(campaign) is { } earned)
@@ -245,9 +246,11 @@ internal static class PreparationEffects
         {
             if (option == "pay")
             {
+                var ledger = new List<LogChange>();
                 campaign = campaign with { Sides = PreparationRules.AddBalance(campaign, campaign.Sides,
-                    "p2", "credits", null, -source.Effect.Cost!.Value, checkFunds: true) };
-                PreparationRules.Note(campaign, "p2", $"整备效果支付 {source.Effect.Cost} 信用点");
+                    "p2", "credits", null, -source.Effect.Cost!.Value, checkFunds: true,
+                    ledger: ledger, source: PublicName(campaign, source.Card)) };
+                PreparationRules.Note(campaign, "p2", $"整备效果支付 {source.Effect.Cost} 信用点", ledger: ledger);
             }
             else
                 campaign = ApplyFallback(campaign, source);
@@ -316,8 +319,10 @@ internal static class PreparationEffects
         var cardDefId = option["card:".Length..];
         if (source.Effect.Op == "replaceSide")
         {
+            var ledger = new List<LogChange>();
             campaign = campaign with { Sides = PreparationRules.AddBalance(campaign, campaign.Sides,
-                "p1", "influence", null, -source.Effect.Cost!.Value, checkFunds: true) };
+                "p1", "influence", null, -source.Effect.Cost!.Value, checkFunds: true,
+                    ledger: ledger, source: PublicName(campaign, source.Card)) };
             var sideDeck = campaign.Preparation!.SideDeck!;
             var replacement = sideDeck.Undrawn[0];
             campaign = campaign with { Preparation = campaign.Preparation with
@@ -327,7 +332,7 @@ internal static class PreparationEffects
                     Revealed = sideDeck.Revealed.Select(card => card.CardDefId == cardDefId ? replacement : card).ToArray()
                 } } };
             PreparationRules.Note(campaign, "p1",
-                $"支付 {source.Effect.Cost} 影响力，替换一张支线并翻开「{Name(campaign, replacement.CardDefId)}」");
+                $"支付 {source.Effect.Cost} 影响力，替换一张支线并翻开「{Name(campaign, replacement.CardDefId)}」", ledger: ledger);
         }
         else
         {
@@ -392,9 +397,11 @@ internal static class PreparationEffects
             return campaign with { Preparation = campaign.Preparation! with
                 { PendingAgendaDraws = checked(campaign.Preparation.PendingAgendaDraws + amount) } };
         }
-        PreparationRules.Note(campaign, "p1", $"整备效果获得 {amount} 影响力");
-        return campaign with { Sides = PreparationRules.AddBalance(campaign, campaign.Sides,
-            "p1", "influence", null, amount) };
+        var ledger = new List<LogChange>();
+        var sides = PreparationRules.AddBalance(campaign, campaign.Sides, "p1", "influence", null, amount,
+            ledger: ledger, source: PublicName(campaign, source.Card));
+        PreparationRules.Note(campaign, "p1", $"整备效果获得 {amount} 影响力", ledger: ledger);
+        return campaign with { Sides = sides };
     }
 
     private static Campaign Discard(Campaign campaign, OwnedCard card)
@@ -428,6 +435,9 @@ internal static class PreparationEffects
         var values = options.ToArray();
         return new(values.Length, $"preparation:{campaign.Id}:{campaign.Version}", "campaign.preparation", prompt, values);
     }
+
+    private static string? PublicName(Campaign campaign, OwnedCard card) =>
+        card.Visibility == "all" ? Name(campaign, card.CardDefId) : null;
 
     private static string Name(Campaign campaign, string id) => PreparationRules.CardName(campaign.Story!, id);
 }

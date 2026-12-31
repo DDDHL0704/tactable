@@ -50,6 +50,7 @@ internal sealed partial class RuleBatchContext
         set => batch.OpeningDeploymentBalance = value;
     }
 
+    internal RuleBatch PendingRules => batch;
     internal List<EffectOutput> EffectOutputs => batch.EffectOutputs;
     internal List<EffectMark> SharedAttackMarks => batch.SharedAttackMarks ??= [];
     internal List<PendingGroupAttachment> PendingGroupAttachments => batch.PendingGroupAttachments;
@@ -99,17 +100,19 @@ internal sealed partial class RuleBatchContext
     internal void RecordAttackChainUse(string attackId, string effectId) =>
         (batch.AttackChainUses ??= []).Add(new(AttackChainRoot(attackId), effectId));
 
-    internal void InterruptWithAttack(string attackerSeat, EffectContinuation effect, string? storeAs)
+    internal void InterruptWithAttack(TurnView attacker, EffectContinuation effect, string? storeAs)
     {
         // 攻击后窗口已经清空 Board.Attack，仍要保存所属攻击连锁。
         var sourceAttackId = effect.Window.AttackId ?? Board.Attack?.Id;
+        var outer = CurrentTurn();
+        RecordTurn(outer?.FigureId == attacker.FigureId ? "additional" : "insert", outer, attacker);
         // 内层攻击及其后置窗口先跑完。外层队列和效果进度随待选一起存档。
         batch.SuspendedAttacks = [.. batch.SuspendedAttacks ?? [],
             new(Board.Attack, Seat, batch.Queue.ToArray(), [.. batch.PendingDefeats],
                 new(JsonSerializer.SerializeToElement(effect, Storage.Database.Json), storeAs),
-                sourceAttackId is null ? null : AttackChainRoot(sourceAttackId))];
+                sourceAttackId is null ? null : AttackChainRoot(sourceAttackId)) { Actor = attacker }];
         batch.Queue = [];
-        Seat = attackerSeat;
+        Seat = attacker.Seat;
     }
 
     internal void RecordInterruptedAttackResult(Dictionary<string, JsonElement> result, string? audience)
@@ -435,7 +438,7 @@ internal sealed partial class RuleBatchContext
 
     internal void ResumeAs(string? seat) => Seat = seat ?? Seat;
 
-    public void Resolve(string optionId)
+    public void Resolve(string optionId, string? targetId = null)
     {
         var choice = batch.Choice!;
         batch.Choice = null;
@@ -444,7 +447,13 @@ internal sealed partial class RuleBatchContext
         // 另一方只代为作出响应，后续规则仍按原行动方执行。
         Seat = choice.ResumeSeat ?? Seat;
         var previous = Story?.CaptureHookState();
-        hooks.ChoiceHandler(choice.HandlerId)(this, optionId, choice.Data);
+        if (targetId is null)
+            hooks.ChoiceHandler(choice.HandlerId)(this, optionId, choice.Data);
+        else if (choice.HandlerId == InsertedAction.HandlerId
+            && choice.Options.Any(o => o.Id == optionId && o.TargetIds is not null))
+            InsertedAction.Resolve(this, optionId, choice.Data, targetId);
+        else
+            throw new OperationError("这个选项不能指定目标");
         SyncCarriedTokens();
         if (previous is not null && Story!.AfterHook(BeforeUnrecordedChanges(previous), timing: null, canRunEvents: batch.Choice is null))
             batch.Choice = null;
@@ -577,6 +586,7 @@ internal sealed partial class RuleBatchContext
         var frame = stack[^1];
         batch.SuspendedAttacks = stack.Length == 1 ? null : stack[..^1];
         batch.Queue = [.. frame.Queue];
+        ReturnTurn(frame.Actor is { } attackTurn ? attackTurn with { ActionsLeft = 0 } : null);
         Seat = frame.OuterSeat;
         Board.Attack = Story?.IsEnded == true && frame.OuterAttack?.Completion is null ? null : frame.OuterAttack;
         if (Story?.IsEnded != true)
@@ -611,12 +621,23 @@ internal sealed partial class RuleBatchContext
         return queued;
     }
 
+    internal string[] DeployingHeroes()
+    {
+        // 规则参考手册第 18 页。只提前确定谁要摆位，开场效果仍在原窗口执行。
+        var start = batch.PendingMissionStart!;
+        var story = Board.Story!;
+        var window = EffectRuntime.ReadWindow(this, start);
+        var returns = EffectRuntime.Discover(this, start).SelectMany(source =>
+            new EffectExecution(this, new(source, start, window)).OpeningReturns(story));
+        return [.. story.HeroGroups.Except(returns)];
+    }
+
     internal void DeferMissionStart()
     {
         var start = batch.PendingMissionStart!;
         // 部署后换批次也要记得已处理的开场效果，否则会再选一次组。
         Board.Story!.StartAfterHeroPlacement = new(start,
-            [.. batch.Scheduled.Where(h => h.Timing == start.Timing && h.TriggerKey == start.Key)]);
+            [.. batch.Scheduled.Where(h => h.Timing == start.Timing && h.TriggerKey == start.Key)], DeployingHeroes());
         batch.PendingMissionStart = null;
     }
 
@@ -629,7 +650,7 @@ internal sealed partial class RuleBatchContext
             opening.StartAfterHeroPlacement = null;
             batch.PendingMissionStart = pending.Start;
             batch.Scheduled.AddRange(pending.Scheduled.Except(batch.Scheduled).ToArray());
-            Story!.BeginOpeningHeroes(this);
+            Story!.BeginOpeningHeroes(this, pending.DeployingHeroes);
             return true;
         }
 
@@ -678,7 +699,13 @@ internal sealed partial class RuleBatchContext
     internal void BeginGeneralAction(FigureView figure, InsertedAction order)
     {
         // 特殊行动可能排入自己的攻击或后续效果。先结清它们，再恢复外层队列。
-        batch.GeneralAction = new(order.OpenAction(Board, figure), batch.GeneralAction,
+        var previous = order.OpenAction(Board, figure);
+        var actor = TurnView.Of(Board.Activation, Board.ActionState, order.PublicSource);
+        previous = previous with { Acting = actor };
+        Board.ActionState = Board.ActionState with { SuspendedActivation = previous };
+        RecordTurn(order.ActionKind == "additional" ? "additional" : "insert",
+            TurnView.Of(previous.Activation, previous.ActionState), actor);
+        batch.GeneralAction = new(previous, batch.GeneralAction,
             [.. batch.InsertedActions], batch.AfterInsertedActions?.ToArray());
         batch.InsertedActions.Clear();
         batch.AfterInsertedActions = null;
@@ -691,7 +718,11 @@ internal sealed partial class RuleBatchContext
         if (EnqueueAfterAction())
             return true;
 
+        // 恢复会覆盖内层余额。旧档缺接手记录时不补交还。
+        var ending = action.PreviousActivation.Acting is { } actor
+            ? TurnView.Of(Board.Activation, Board.ActionState, actor.SourceLabel) : null;
         InsertedAction.RestoreAction(Board, action.PreviousActivation, Story?.IsEnded == true);
+        ReturnTurn(ending);
         batch.GeneralAction = action.Parent;
         batch.InsertedActions.AddRange(action.FollowingActions);
         batch.AfterInsertedActions = action.FollowingEffects?.ToList();
@@ -701,7 +732,10 @@ internal sealed partial class RuleBatchContext
 
     private bool ContinueInsertedActions()
     {
-        if (Board.Attack is not null || Story?.IsEnded == true)
+        if (Board.Attack is not null)
+            return false;
+        FinishInsertedTurn();
+        if (Story?.IsEnded == true)
             return false;
 
         // 跑完上一行动的后置钩子，再发下一个插入行动或恢复轮次。
