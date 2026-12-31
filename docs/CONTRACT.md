@@ -1489,6 +1489,8 @@ type Roll = {
 
 战报的 `changes` 列出本条的变化。有对应明细的挂在明细上，其余挂在操作摘要上。摘要仍排在明细前。对象用棋子、标记或门的实例编号。伤害、治疗的 `amount` 是实际点数（正数），疲劳增减带正负号。状态得失给 `conditionId`。先受伤后治疗分两项。仅在有公开来源棋子时给 `sourceFigureId`。途中触发的变化用 `pathIndex` 指明走到第几步，离开起点的第一步为 1。路径仍读 `movement`，骰卡仍读 `rollId`。
 
+流血实际增加的 `strain` 和转成的 `damage` 也可带 `conditionId`，用内容包原编号。只有触发来源唯一且公开才带。行动费用、其他伤害和恢复不借用身上的状态。完全抵消时没有这笔变化。先按 `kind` 判断，只有 `condition.remove` 表示解除。
+
 每席先按战报可见范围过滤，再去掉当时看不到的对象，离场看离场前。没有可见变化就省略数组。旧记录可以缺省。撤销沿用原条目的 `undone`，重连不重复播放。显示最终数值以桌面视图为准。
 
 战报只给部分记录标 `kind`。攻击结论、主目标受伤、检定结论分别是 `attack.result`、`attack.primary`、`check.result`。本席仍能看到对应骰卡时，`rollId` 指向那张卡。插入攻击与原攻击各用自己的编号。`undo` 的 `undoneSeq` 是被撤销的最新步号。多步时另带 `undoneToSeq`，表示往回撤到哪一步，含该步。旧记录和单步只带前者。`activation.reselect` 用 `undoneSeq` 标明被替换的选人步骤。进入新轮、进入状态阶段、剧情触发、议程公开和同分裁决依次是 `round.start`、`round.status`、`story.trigger`、`agenda.reveal`、`score.tie`。
@@ -1990,7 +1992,7 @@ type Roll = {
 
 | 方法 | 路径或调用 | 请求与结果 |
 |---|---|---|
-| GET | `/api/campaigns` | 返回存档列表，每项含 `id, name, packageId, activeRoomId, updatedAt`，可带 `storybookId`、`missionId`、`preparationTurn` |
+| GET | `/api/campaigns` | 返回存档列表，每项含 `id, name, packageId, activeRoomId, updatedAt`，可带 `storybookId`、`missionId`、`preparationTurn` 和下文的进度字段 |
 | GET | `/api/campaigns/active-choices` | 返回当前等本人选择的故事书任务，每项含 `campaignId, roomId` |
 | POST | `/api/campaigns` | 提交 `{name, packageId, sides}`，返回新存档，初始 `tasks: []` |
 | GET | `/api/campaigns/{id}` | 返回存档详情，包括历次任务记录 |
@@ -2008,6 +2010,18 @@ type Roll = {
 存档资料供同一服务器上的双方查看，房间暗区沿用第 8 节的过滤。方案接口用 `X-Player-Id` 传浏览器已有的 UUID。方案只对创建它的玩家可读写，载入时用当前 SignalR 连接的玩家身份查找方案。其他连接的桌面只收到载入后的公开部署组以及按座位过滤的卡区。
 
 故事书存档在列表里带 `storybookId` 和 `missionId`，写明打到哪一关：正在打的任务，没有就是最近打过的，还没开打就是第一关。大厅不用再为这个读整份存档。示例：`{"id": "campaign-1", "name": "货运站行动", "packageId": "demo", "activeRoomId": null, "updatedAt": "2026-12-07T12:00:00Z", "storybookId": "depot", "missionId": "supplies"}`。
+
+故事书列表只向本存档的参与者返回进度。新字段在保存时写入轻量索引。旧索引缺项就省略，沿用原入口，不按缺项推算开局或完结。
+
+- `settledCount` 只数已结算的任务。最近一次结算的任务和该场胜方分别是 `lastSettledMissionId`、`lastWinner`（`p1` 或 `p2`）。放弃任务不覆盖它们。没有记录时省略。胜方只指这一场。
+- `phase` 表示进度，`nextAction` 只给本席下一步。轮到另一席时为 `wait`，不附候选、奖励或对方的操作内容。
+
+| phase | 进度 | 本席可做的 nextAction |
+| --- | --- | --- |
+| `playing` | 正在打 | `enterRoom` 回房，仍优先看 `active-choices` |
+| `preparation` | 待整备 | `prepare` 开局设置或整备，`claimReward` 先领终局延后奖励 |
+| `missionSelection` | 待选任务 | `chooseMission` 选关或处理关末选择，`startMission` 开始已定任务 |
+| `finished` | 已打完 | `review` 回顾战役 |
 
 故事书存档正在整备且没有活跃任务时，列表向已入席的玩家返回 `preparationTurn`。值为 `"you"` 表示轮到本人，为 `"opponent"` 表示轮到对方。终局仍有延后奖励待领取时，也标明当前领取方，并向本人返回 `preparation.choiceRequired: true`。强制任务暂停整备或整备和领奖都结束时省略字段。
 
