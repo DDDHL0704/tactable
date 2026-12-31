@@ -5,11 +5,19 @@ import { isBattle, isCheck } from "./battle";
 import type { LogBatch } from "./logBatches";
 import { isKind } from "./logKind";
 
-/** 这一轮里同一组的第几次攻击；和战报对不上时没有。 */
-function nthAttack(view: TableView, r: Roll): number {
-  const since = view.log.filter((l) => isKind(l, "round.start")).at(-1)?.seq ?? 0;
+/**
+ * 这一轮里同一组的第几次攻击。打完最后一枪常在同一步里换轮，先后看战报里谁在前，不看步号。
+ * 战报截到了这一轮开头之后，或者有一枪的骰卡已经不在列表里，前面打过几次就说不准，没有。
+ */
+function nthAttack(view: TableView, r: Roll): number | undefined {
+  const log = view.log.filter((l) => !l.undone);
+  const before = log.slice(0, log.findIndex((l) => l.rollId === r.id) + 1);
+  const start = before.map((l) => isKind(l, "round.start")).lastIndexOf(true);
+  const round = before.slice(start + 1);
+  if (!round.length || (start < 0 && view.log[0].seq > 1) || round.some((l) => isKind(l, "attack.result") && !l.rollId)) return undefined;
+  const ids = new Set(round.map((l) => l.rollId));
   const group = view.groups.find((g) => g.figureIds.includes(r.attackerFigureId ?? ""));
-  return view.rolls.filter((x) => isBattle(x) && x.seq >= since && x.seq <= r.seq && group?.figureIds.includes(x.attackerFigureId ?? "")).length;
+  return view.rolls.filter((x) => ids.has(x.id) && isBattle(x) && group?.figureIds.includes(x.attackerFigureId ?? "")).length || undefined;
 }
 
 /** 现在盖着、放着的是哪一段，从最上面一层往下认；都没有就是看完了。 */
@@ -18,7 +26,7 @@ export function watchingNow(view: TableView, on: { story: boolean; roll: Roll | 
   if (r) {
     const batchId = view.log.find((l) => l.rollId === r.id)?.batchId;
     if (isCheck(r)) return { kind: "check", batchId };
-    return { kind: "attack", batchId, index: nthAttack(view, r) || undefined };
+    return { kind: "attack", batchId, index: nthAttack(view, r) };
   }
   if (on.story) return { kind: "story" };
   if (on.recap) return { kind: "round" };

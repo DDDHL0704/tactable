@@ -8,7 +8,7 @@ import { maxHealth } from "./activation";
 import { barSpots, pickSpots, type BarSpot, type Box } from "./hudSpots";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { clearShift, cornerBars, cornerMark, doorFrame, doorSpan, edgeSegment, extendRoute, fitTop, FOLLOW_CELL, followShift, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, strayed, tokenLayout, ZONE_INSET, zoneShape, type Cover, type Frame, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
+import { clearShift, cornerBars, cornerMark, doorFrame, doorSpan, edgeSegment, extendRoute, fitTop, FOLLOW_CELL, followShift, hpBarColor, inHexagon, isVoid, landOf, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, strayed, tokenLayout, ZONE_INSET, zoneShape, type Cover, type Frame, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import { BELOW, lifeOf, LINE, linesAbove, linesOver, rowAt } from "./bursts";
 import { around, clears, closeUp, frameMap, type Head, type Placed, READ_CELL, roomAt, shortTop, spreads, spreadTop, TILT, TINY_CELL, within } from "./frameMap";
 import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
@@ -1457,9 +1457,14 @@ class Board3D {
     if (!this.viewTouched || this.gliding || this.before || !this.map) return;
     const r = this.box.getBoundingClientRect();
     this.camera.updateMatrixWorld();
-    const at = this.groundAt({ clientX: r.left + r.width / 2, clientY: r.top + (this.hudSpace + r.height - this.bottomInset) / 2 });
+    const bottom = r.bottom - this.bottomInset;
+    const mid = { clientX: r.left + r.width / 2, clientY: (r.top + this.hudSpace + bottom) / 2 };
+    const at = this.groundAt(mid);
     if (!at) return;
-    const [x, z] = strayed(at[0], at[1], mapBounds(this.map));
+    // 视角能转，画面的左右、上下不一定顺着格子：两头都按离正中近的那边算。投不到地面的一边不管。
+    const half = Math.min(...[{ ...mid, clientX: r.right }, { ...mid, clientY: bottom }].map((p) => this.groundAt(p)).map((p) => (p ? Math.hypot(p[0] - at[0], p[1] - at[1]) : Infinity)));
+    const [x, z] = strayed(at[0], at[1], landOf(this.map), [half, half]);
+    if (!x && !z) return;
     const shift = new THREE.Vector3(x, 0, z);
     this.camera.position.add(shift);
     this.controls.target.add(shift);
@@ -2121,7 +2126,7 @@ class Board3D {
 
   // ---- 选中、移动范围、视线、部署区、标点 ----
 
-  setMarks({ selectedId, inRange, reach, losLines: los, figures, movingTokenId }: MapViewProps) {
+  setMarks({ selectedId, inRange, reach, losLines: los, figures, movingTokenId, doors }: MapViewProps) {
     clearGroup(this.markLayer);
     // 轮末逐枚移动危险标记（#1060）：轮到的那枚外面描一圈，和 2D 的 .token-ring 一样（ZS-031）。
     // 和棋子同格的画在小图标自己的外圈上（setPieces），这里不画，免得套住棋子底座，像是选中了棋子。
@@ -2169,6 +2174,18 @@ class Board3D {
       ring.scale.setScalar(piece.scale.x);
       ring.position.copy(piece.userData.at as THREE.Vector3).setY(0.065);
       this.markLayer.add(ring);
+    }
+    // 门立着，框画在最上面，不让门板挡住。
+    for (const d of doors ?? []) {
+      const box = inRange?.includes(d.id) ? doorFrame(d.edgeIds) : null;
+      for (const [i, grow] of box ? [[0, 0.03], [1, 0]] : []) {
+        for (const b of cornerBars(box!, 0.09)) {
+          const bar = flatSquare(b.x - grow, b.y - grow, b.w + 2 * grow, b.h + 2 * grow, i ? 0xffffff : 0x0b0c0f, 1, 0.07);
+          bar.renderOrder = 8 + i / 4;
+          (bar.material as THREE.MeshBasicMaterial).depthTest = false;
+          this.markLayer.add(bar);
+        }
+      }
     }
     this.warm();
   }

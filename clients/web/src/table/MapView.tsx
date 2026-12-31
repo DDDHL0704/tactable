@@ -28,7 +28,7 @@ export type MapViewProps = {
   conditions: Map<string, ConditionDef>;
   groupsActivated: Set<string>;
   selectedId: string | null;
-  /** 正在行动的棋子现在就打得到的敌人和物件：脚下描一圈断开的白圈，点了直接看攻击预估。 */
+  /** 正在行动的棋子现在就打得到的敌人、物件和门：描一圈断开的白边，点了直接看攻击预估。 */
   inRange?: string[];
   reach: MapCell[] | null;
   /**
@@ -290,14 +290,45 @@ const TYPING = 'input:not([type="checkbox"], [type="radio"], [type="range"]), te
 const COVERING = '[aria-modal="true"], .story-veil, .modal-backdrop:not(:has(> .open-groups))';
 
 /** 正在打字，或者地图整个被盖住了，按键才不给地图。焦点停在哪个按钮上都不要紧。 */
-const keysElsewhere = (e: KeyboardEvent) => Boolean((e.target instanceof Element && e.target.closest(TYPING)) || document.querySelector(COVERING));
+const keysElsewhere = (at: EventTarget | null) => Boolean((at instanceof Element && at.closest(TYPING)) || document.querySelector(COVERING));
 
-/** 地图至少留在画面里的那一截：画面正中那一点不出地图四周各缩进一成的框，挪到最角上也还剩三分之一多。 */
+/** 整张图都看得见时：画面正中那一点不出地图四周各缩进一成的框，挪到最角上也还剩三分之一多。 */
 const EDGE = 0.1;
-/** 画面正中指着的那一点（格子坐标）要拉回去多少格，没挪过头就是 0。2D、3D 都按它收。 */
-export function strayed(x: number, y: number, b: { x: number; y: number; w: number; h: number }): [number, number] {
-  const back = (at: number, from: number, size: number) => Math.min(Math.max(at, from + size * EDGE), from + size * (1 - EDGE)) - at;
-  return [back(x, b.x, b.w), back(y, b.y, b.h)];
+/** 画面从正中到边有 half 格时，最近的板块最多离正中多远：总有三格伸进画面，放得很大、装不下三格时伸到离正中三分之一处。 */
+const reach = (half: number) => half - Math.min((half * 2) / 3, 3);
+const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
+
+type Land = ReturnType<typeof mapBounds> & { cells: [number, number][] };
+const lands = new WeakMap<MapDef, Land>();
+/** 有板块的范围和每一格。同一份地图只扫一次，挪镜头时直接用。 */
+export function landOf(map: MapDef): Land {
+  let land = lands.get(map);
+  if (!land) {
+    const all = map.terrain.flatMap((row, y) => [...row].map((_, x): [number, number] => [x, y]));
+    const solid = all.filter(([x, y]) => !isVoid(map, x, y));
+    lands.set(map, (land = { ...mapBounds(map), cells: solid.length ? solid : all }));
+  }
+  return land;
+}
+
+/**
+ * 画面正中指着的那一点（格子坐标）要拉回去多少格，没挪过头就是 0。half 是画面从正中到左右、上下边各有几格。2D、3D 都按它收。
+ * 光看外框不够：地图缺角、中间有洞时，放大后外框里也有整屏没板块的地方，所以还要挨着某一格板块。
+ */
+export function strayed(x: number, y: number, land: Land, half: [number, number]): [number, number] {
+  const [ax, ay] = half.map(reach);
+  // 缩进的一成不超过上面那段，放大后边上的板块才挪得到眼前，两条规矩也不会互相拉扯。
+  const [mx, my] = [Math.min(land.w * EDGE, ax), Math.min(land.h * EDGE, ay)];
+  let best: [number, number] = [0, 0];
+  let least = Infinity;
+  for (const [cx, cy] of land.cells) {
+    const dx = clamp(clamp(x, cx - ax, cx + 1 + ax), land.x + mx, land.x + land.w - mx) - x;
+    const dy = clamp(clamp(y, cy - ay, cy + 1 + ay), land.y + my, land.y + land.h - my) - y;
+    const far = Math.hypot(dx, dy);
+    if (far < least) [best, least] = [[dx, dy], far];
+    if (!far) break;
+  }
+  return best;
 }
 
 /**
@@ -313,6 +344,8 @@ export function useWasdPan(step: (x: number, y: number, dt: number) => void) {
     let raf = 0;
     let last = 0;
     const tick = (now: number) => {
+      // 按着的时候点进了输入框，或者弹出盖满画面的东西：当作松开了。
+      if (keysElsewhere(document.activeElement)) held.clear();
       let x = 0;
       let y = 0;
       for (const k of held) {
@@ -329,7 +362,7 @@ export function useWasdPan(step: (x: number, y: number, dt: number) => void) {
     };
     const down = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return held.clear();
-      if (!(e.code in WASD) || keysElsewhere(e)) return;
+      if (!(e.code in WASD) || keysElsewhere(e.target)) return;
       held.add(e.code);
       if (!raf) raf = requestAnimationFrame(tick);
     };
@@ -536,7 +569,8 @@ export function MapView(props: MapViewProps) {
     userMoved.current = true;
     const { width, height } = boxRef.current!.getBoundingClientRect();
     const midY = (hudSpaceRef.current + height - insets.current.bottomInset) / 2;
-    const [dx, dy] = strayed((width / 2 - tx) / k / CELL, (midY - ty) / k / CELL, boundsRef.current);
+    const half: [number, number] = [width / 2 / k / CELL, (height - insets.current.bottomInset - midY) / k / CELL];
+    const [dx, dy] = strayed((width / 2 - tx) / k / CELL, (midY - ty) / k / CELL, landOf(mapRef.current), half);
     const v = { k, tx: tx - dx * CELL * k, ty: ty - dy * CELL * k };
     putView(v);
     if (saveRef.current) sessionStorage.setItem(saveRef.current, JSON.stringify(v));
@@ -549,6 +583,8 @@ export function MapView(props: MapViewProps) {
   });
 
   const bounds = useMemo(() => mapBounds(map), [map]);
+  const mapRef = useRef(map);
+  mapRef.current = map;
   const boundsRef = useRef(bounds);
   boundsRef.current = bounds;
   // 换地图、露出新板块或容器尺寸变化时把整张图放进视口（底部多留一点给板块厚度）。存过视角的（刷新前拖动、缩放过）照存的来。
@@ -1020,7 +1056,11 @@ export function MapView(props: MapViewProps) {
             })}
           </g>
           {props.regions && <Regions regions={props.regions} names />}
-          {props.doors && <DoorBadges doors={props.doors} zoom={view.k} fine={props.fine && ((d) => (props.marks?.some((m) => m.target && m.edges?.some((e) => d.edgeIds.includes(e))) ? "hot" : "cool"))} />}
+          {props.doors && <DoorBadges doors={props.doors} zoom={view.k} fine={props.fine && ((d) => (props.inRange?.includes(d.id) || props.marks?.some((m) => m.target && m.edges?.some((e) => d.edgeIds.includes(e))) ? "hot" : "cool"))} />}
+          {props.doors?.filter((d) => props.inRange?.includes(d.id)).map((d) => {
+            const box = doorFrame(d.edgeIds);
+            return box && <path key={d.id} className="range-door" d={cornerBars(box, 0.09).map((b) => `M${b.x * CELL} ${b.y * CELL}h${b.w * CELL}v${b.h * CELL}h${-b.w * CELL}z`).join("")} />;
+          })}
           {/* 放门的位置压在棋子上面画：站在门边的棋子不挡点。 */}
           {props.doorPick && <DoorPick pick={props.doorPick} />}
           {props.moments?.lights?.map((l) => <LightMark key={l.key} light={l} />)}
