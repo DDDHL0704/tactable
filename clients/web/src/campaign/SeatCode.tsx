@@ -59,7 +59,7 @@ export function SeatCode({ campaignId }: { campaignId: string }) {
       <b>{code}</b>
       {asking ? (
         <>
-          <span className="why">{failure ?? "换一串后，旧的马上作废"}</span>
+          <span className="code-says">{failure ?? "换一串后，旧的马上作废"}</span>
           <button className="primary" disabled={busy} onClick={() => void rotate()}>
             换掉
           </button>
@@ -69,7 +69,7 @@ export function SeatCode({ campaignId }: { campaignId: string }) {
         </>
       ) : (
         <>
-          {!noted && <span className="why">记下来。换浏览器、换地址、清了数据，输这串就能坐回来</span>}
+          {!noted && <span className="code-says">记下来。换浏览器、换地址、清了数据，输这串就能坐回来</span>}
           <CopyButton text={code} label="复制" ask="复制这串恢复码" onCopied={() => note(true)} />
           {noted ? <button onClick={() => setAsking(true)}>换一串</button> : <button onClick={() => note(true)}>记好了</button>}
         </>

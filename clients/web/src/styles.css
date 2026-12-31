@@ -310,7 +310,7 @@ select {
   background: var(--panel-2);
   box-shadow: var(--plate), inset 4px 0 0 var(--accent);
 }
-.seat-code.fresh .why {
+.seat-code.fresh .code-says {
   margin-right: auto;
   color: var(--text);
 }
