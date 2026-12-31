@@ -13662,11 +13662,11 @@ public sealed class EffectRuntimeTests
         }, token);
         Assert.Contains("unbalanced", wounded.Figures.Single(figure => figure.Id == figureId).Conditions);
         await player.Apply(new { type = "undo" }, token);
-        await player.Apply(new { type = "undo" }, token);
-        var healthy = await player.Apply(new
+        var healthy = await player.Apply(new { type = "undo" }, token);
+        Assert.Equal("noChange", (await player.Do(new
         {
             type = "figure.adjust", figureId, conditionsAdd = new[] { "unbalanced" }
-        }, token);
+        }, token)).Code);
         Assert.DoesNotContain("unbalanced", healthy.Figures.Single(figure => figure.Id == figureId).Conditions);
     }
 

@@ -407,7 +407,9 @@ public sealed class CampaignPreparationTests
             .Where(line => (string?)line!["transaction"]?["ownedCardId"] == itemId)
             .Select(line => Assert.Single(line!["changes"]!.AsArray())!).ToArray();
         Assert.Equal(new[] { -40d, 40d }, moves.Select(entry => (double)entry["delta"]!));
-        Assert.Equal((double)moves[0]["before"]!, (double)moves[1]["after"]!);
+        // 买入后手调增加了 10，再撤销交易时按当时的余额退回。
+        Assert.Equal(new[] { 75d, 45d }, moves.Select(entry => (double)entry["before"]!));
+        Assert.Equal(new[] { 35d, 85d }, moves.Select(entry => (double)entry["after"]!));
         using var next = await Open("next");
         next.EnsureSuccessStatusCode();
 

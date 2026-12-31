@@ -71,11 +71,12 @@ public sealed class StoryConditionImmunityTests
 
         await using var restarted = new TactableApp(storage.DataPath);
         await using var reconnected = new TableSession(restarted, officerId);
-        await reconnected.Connect(room, "守卫", token);
+        var restored = await reconnected.Connect(room, "守卫", token);
         var adjustment = new { type = "figure.adjust", figureId = protectedId, conditionsAdd = new[] { "stun" } };
-        var blocked = await reconnected.Apply(adjustment, token);
-        Assert.Empty(blocked.Figures.Single(figure => figure.Id == protectedId).Conditions);
+        Assert.Equal("noChange", (await reconnected.Do(adjustment, token)).Code);
         var allowed = await reconnected.Apply(adjustment with { figureId = otherId }, token);
+        Assert.Equal(restored.Seq + 1, allowed.Seq);
+        Assert.Empty(allowed.Figures.Single(figure => figure.Id == protectedId).Conditions);
         Assert.Contains("stun", allowed.Figures.Single(figure => figure.Id == otherId).Conditions);
 
         if (categoryOnly)
@@ -87,8 +88,8 @@ public sealed class StoryConditionImmunityTests
 
         var disabled = await reconnected.Apply(new { type = "story.trigger", eventId = "check" }, token);
         Assert.Contains("stun", disabled.Figures.Single(figure => figure.Id == protectedId).Conditions);
-        await reconnected.Apply(new { type = "undo" }, token);
-        var stillBlocked = await reconnected.Apply(adjustment, token);
+        var stillBlocked = await reconnected.Apply(new { type = "undo" }, token);
+        Assert.Equal("noChange", (await reconnected.Do(adjustment, token)).Code);
         Assert.Empty(stillBlocked.Figures.Single(figure => figure.Id == protectedId).Conditions);
     }
 }
