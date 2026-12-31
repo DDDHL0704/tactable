@@ -115,7 +115,7 @@ import { answersBoth, oneAsk } from "./oneAsk";
 import { PosePicker, type LandingControl } from "./PosePicker";
 import { GoalBoard } from "./GoalBoard";
 import { guarded } from "./goals";
-import { EndAsk, leftBehind, SpareNote, untouched, useSpare, WinAsk, type Spare } from "./Spare";
+import { EndAsk, leftBehind, SpareNote, untouched, useSpare, WinAsk, winOther, type Spare } from "./Spare";
 import { spotAt, spread, strikesFrom, walkSpots, type Strike, type WalkSpot } from "./strikes";
 import { farCells, HitOrStepAsk, StrainAsk, strainRoom, type HitOrStep, type StrainStep } from "./strainWalk";
 import { WhyAsk, whyMarks, whyText, worthSaying, type Why } from "./targetWhy";
@@ -496,16 +496,16 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   const endSure = useRef(false);
   // 先问了一句、没交上去的那一步：答“就到这里”时照原样交。
   const endOp = useRef<Op>({ type: "activation.end" });
-  // 做一步就赢时，把机会花在别处之前先问一句。答过“做别的”，这次激活就不再问。
+  // 做一步就赢时，把机会花在别处之前先问一句。答过不赢，这次激活就不再问。other 是第二个键上的字。
   const deed = goalDeed(view);
-  const [winHeld, setWinHeld] = useState<{ seq: number; go: () => void } | null>(null);
+  const [winHeld, setWinHeld] = useState<{ seq: number; other: string; go: () => void } | null>(null);
   const winLeft = useRef<string | null>(null);
   const winAsk = deed?.wins && winHeld?.seq === view.seq ? winHeld : null;
   const winTurn = `${view.action?.activationId ?? view.activation?.groupId}`;
-  const holdWin = (go: () => void) => {
+  const holdWin = (go: () => void, other = "做别的") => {
     if (!deed?.wins || winLeft.current === winTurn) return false;
     endSure.current = false;
-    setWinHeld({ seq: view.seq, go });
+    setWinHeld({ seq: view.seq, other, go });
     return true;
   };
   const [strainStep, setStrainStep] = useState<StrainStep | null>(null);
@@ -522,7 +522,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
     // 组里换下一枚，正在行动的这枚也就到此为止；还没动过就换的，它照旧算没动过，不用问。
     const ending = op.type === "activation.end" || (op.type === "activation.figure" && Boolean(view.activation?.figureId) && !swapping(view));
     // 问过这一句，“一个行动都没用”就不再问。
-    if (losesWin(view, deed, op, ending) && holdWin(() => ((endSure.current = ending), void run(raw)))) return false;
+    if (losesWin(view, deed, op, ending) && holdWin(() => ((endSure.current = ending), void run(raw)), winOther(op.type, ending))) return false;
     const idle = ending ? untouched(view) : null;
     if (idle && !endSure.current) {
       endOp.current = raw;
@@ -2383,7 +2383,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
           onWhyGo={() => void goNear()}
           deed={deed}
           onDeed={() => doDeed()}
-          winAsk={winAsk !== null}
+          winAsk={winAsk?.other ?? null}
           onWinAnswer={(win) => {
             if (win) return doDeed();
             winLeft.current = winTurn;
@@ -3074,8 +3074,8 @@ function StatusHud({
   /** 正在行动的那枚能完成目标的那件事。 */
   deed: Deed | null;
   onDeed: () => void;
-  /** 做一步就赢，却要把机会花在别处：正等着答。 */
-  winAsk: boolean;
+  /** 做一步就赢，却要把机会花在别处：正等着答，值是第二个键上的字。 */
+  winAsk: string | null;
   onWinAnswer: (win: boolean) => void;
   ontoDeed?: string;
   ontoAsk: AttackTarget["kind"] | null;
@@ -3367,7 +3367,7 @@ function StatusHud({
         <div className={["desk-dock", kind, line.mine && "mine"].filter(Boolean).join(" ")} data-cover inert={hold}>
           <div className="desk-strip">
             {desk.beat}
-            {winAsk && deed && <WinAsk label={deed.label} onWin={() => onWinAnswer(true)} onOther={() => onWinAnswer(false)} />}
+            {winAsk && deed && <WinAsk label={deed.label} other={winAsk} onWin={() => onWinAnswer(true)} onOther={() => onWinAnswer(false)} />}
             {ontoAsk && <HitOrStepAsk on={ontoAsk} deed={ontoDeed} onHit={() => onOntoAnswer(true)} onStep={() => onOntoAnswer(false)} />}
             {why && <WhyAsk {...why} onGo={onWhyGo} />}
             {strainAsk && <StrainAsk step={strainAsk} onGo={() => onStrainAnswer(true)} onStay={() => onStrainAnswer(false)} />}
@@ -3527,7 +3527,7 @@ function StatusHud({
           </span>
         ))
       )}
-      {winAsk && deed && <WinAsk label={deed.label} onWin={() => onWinAnswer(true)} onOther={() => onWinAnswer(false)} />}
+      {winAsk && deed && <WinAsk label={deed.label} other={winAsk} onWin={() => onWinAnswer(true)} onOther={() => onWinAnswer(false)} />}
             {ontoAsk && <HitOrStepAsk on={ontoAsk} deed={ontoDeed} onHit={() => onOntoAnswer(true)} onStep={() => onOntoAnswer(false)} />}
             {why && <WhyAsk {...why} onGo={onWhyGo} />}
       {strainAsk && <StrainAsk step={strainAsk} onGo={() => onStrainAnswer(true)} onStay={() => onStrainAnswer(false)} />}

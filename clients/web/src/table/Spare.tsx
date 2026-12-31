@@ -50,16 +50,19 @@ export function EndAsk({ onEnd, onStay }: { onEnd: () => void; onStay: () => voi
   );
 }
 
+/** 快赢时被问住的是哪一步，键上就写哪一步。从“结束”进来只写“做别的”，会读成回去另选，一点剩下的行动全没了。 */
+export const winOther = (op: string, ending: boolean) => (!ending ? "做别的" : op === "activation.end" ? "仍要结束" : "仍要换人");
+
 /** 做一步就赢，却要就此结束、或者把最后一个行动花在别处：问一句，同一次激活只问一次。 */
-export function WinAsk({ label, onWin, onOther }: { label: string; onWin: () => void; onOther: () => void }) {
+export function WinAsk({ label, other, onWin, onOther }: { label: string; other: string; onWin: () => void; onOther: () => void }) {
   return (
     <span className="hud-spare win" role="alert">
-      现在{label}就能赢
+      {label}就能赢
       <button className="primary" onClick={onWin}>
         {label}
       </button>
       <button className="hud-end" onClick={onOther}>
-        做别的
+        {other}
       </button>
     </span>
   );
