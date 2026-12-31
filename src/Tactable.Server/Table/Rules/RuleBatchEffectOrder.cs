@@ -32,6 +32,7 @@ internal sealed partial class RuleBatchContext
         var mission = first.OrderBy == "mission";
         var options = new List<ChoiceOptionView>();
         var positions = new List<int>();
+        var hideOptionCount = false;
         var optional = first.OrderBy == "controller";
         string? chooser = interrupts ? ActivePlayer() : mission ? MissionChooser : null;
         for (var i = 0; i < batch.Queue.Count; i++)
@@ -64,7 +65,7 @@ internal sealed partial class RuleBatchContext
         if (optional)
             options.Add(new(EffectRuntime.Skip, "都不用"));
         Ask(chooser, "effect", interrupts ? "先处理哪项攻击中断？" : "先结算哪项效果？",
-            [.. options], EffectOrder, JsonSerializer.SerializeToElement(positions), resumeSeat: Seat);
+            [.. options], EffectOrder, JsonSerializer.SerializeToElement(positions), resumeSeat: Seat, hideOptionCount: hideOptionCount);
         return true;
 
         bool Eligible(EffectContinuation state, string seat)
@@ -79,14 +80,18 @@ internal sealed partial class RuleBatchContext
             if (source.Definition.Visibility is "p1" or "p2" && source.Definition.Visibility != seat
                 || source.FigureId is { } id && !StoryVisibility.CanSeeFigure(Board, id, seat))
                 return false;
-            return EligibleForOrder(state);
+            return EligibleForOrder(state, ref hideOptionCount);
         }
     }
 
-    private bool EligibleForOrder(EffectContinuation state)
+    private bool EligibleForOrder(EffectContinuation state, ref bool hideOptionCount)
     {
         var execution = new EffectExecution(this, state);
-        return execution.CanStart() && execution.CanPayPreviewCosts();
+        if (!execution.CanStart() || !execution.CanPayPreviewCosts())
+            return false;
+        // 排序选项只有来源文字，不能靠 CardId 识别未公开的效果。
+        hideOptionCount |= !execution.PublicSource;
+        return true;
     }
 
     private ChoiceOptionView OrderOption(EffectContinuation state, int index, string chooser)

@@ -31,6 +31,29 @@ internal sealed record PendingChoice(string Id, string Seat, string Kind, string
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool HideOptionCount { get; init; }
 
+    // 等待席按当前桌面判定。旧房和撤销点里的选位可能还没有 HideOptionCount。
+    internal PendingChoice ForViewer(RoomState room, string? seat, bool privateRoll)
+    {
+        if (seat == Seat)
+            return this;
+        var board = room.Board;
+        bool HiddenFigure(string? id) => id is not null && !StoryVisibility.CanSeeFigure(board, id, seat);
+        bool HiddenToken(string? id) => id is not null && (
+            board.Story is { } story && !StoryVisibility.CanSeeToken(story, id, seat)
+            || board.Tokens.Find(item => item.Id == id) is { FaceUp: false } token && !TokenFaces.CanSee(room, board, token, seat));
+
+        if (Source is not null && (Source.For(seat) is null || HiddenFigure(Source.FigureId)))
+            return this with { HideOptionCount = true, Source = null };
+
+        // 费用待选早于放置。试选的减费与人数同样能暴露未公开的组。
+        if (!HideOptionCount && (privateRoll || HiddenFigure(Placement?.FigureId) || HiddenFigure(FigureId) || HiddenToken(MovingTokenId)
+            || room.PendingBatch?.PendingDeployment is { } order && !StoryVisibility.CanSeeGroup(board, order.GroupId, seat)
+            || Kind == StoryEngine.ChoiceKind && !StoryEngine.PublicChoice(room, this, seat)
+            || Options.Any(option => HiddenToken(option.TokenId) || option.Target is { Kind: "token" } target && HiddenToken(target.Id))))
+            return this with { HideOptionCount = true };
+        return this;
+    }
+
     public ChoiceView View(string? seat) => (seat == Seat
         ? new ChoiceView(Options.Length, Id, Kind, Prompt, Options) {
             OpenGroups = OpenGroups, Purpose = Purpose, Placement = Placement, MovingTokenId = MovingTokenId, FigureId = FigureId,

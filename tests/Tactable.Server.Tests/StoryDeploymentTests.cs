@@ -1268,8 +1268,12 @@ public sealed class StoryDeploymentTests
         if (!anywhere)
             Assert.Equal(["cell:2:0", "cell:3:0"], choice.Options!.Select(option => option.Id));
         var hidden = await hero.View(view => view.Seq == placing.Seq, token);
-        Assert.Null(hidden.Action.Choice?.Options);
+        Assert.Equal(choice.Options!.Length, choice.OptionCount);
+        Assert.Equal(0, hidden.Action.Choice!.OptionCount);
+        Assert.Null(hidden.Action.Choice.Options);
         Assert.DoesNotContain(hidden.Groups, group => group.Id == patrol.Id);
+        await using var observer = new TableSession(app);
+        Assert.Equal(0, (await observer.Connect(room, "旁观", token)).Action.Choice!.OptionCount);
 
         for (var index = 0; placing.Action.Choice is { } placement; index++)
             placing = await officer.Apply(new

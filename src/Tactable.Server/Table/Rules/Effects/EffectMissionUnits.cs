@@ -16,7 +16,7 @@ internal sealed partial class EffectExecution
         // 标记所在格放得下就放那里，被占了改放最近的空位。
         var prototype = new FigureView("", "", Seat, unit.Id, label, null, null, unit.Size.W, unit.Size.H, 0, 0, [], [], false);
         var cells = StoryPlacement.NearestDeploymentCells(rules.Room, Board, prototype, [new(token.X, token.Y)], [], 0, replacingToken: token);
-        if (PickFit("unitCell", prototype.W, cells, $"把{label}放到哪格？") is not { } fit)
+        if (PickFit("unitCell", prototype.W, cells, $"把{label}放到哪格？", hideOptionCount: true) is not { } fit)
             return;
 
         new BoardActions(rules.Room, Board, Seat, default, rules).RemoveBoardToken(token);
