@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from "react";
 import { assetUrl } from "../api/rest";
 import type { ConditionDef, Figure, MapDef, MapImage, Owner, ReachCell, Seat, TableView, Token, TokenDef, UnitDef } from "../api/types";
 import { maxHealth } from "./activation";
 import { figureNo, markersText, markerTotal, tokenLook, tokenName, zhName } from "./labels";
 import { MapDefs } from "./mapDefs";
 import { BELOW, LINE, linesAbove, linesOver, rowAt, type Burst } from "./bursts";
+import { fxOf, FxShape, LAND, phoneWide, roomFor, type Landed, type Swing } from "./fx";
 import { BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Light, type Moments } from "./moments";
 import { around, closeUp, READ_CELL, shortTop, spreads, spreadTop, TINY_CELL, within } from "./frameMap";
 import type { Base } from "./landing";
@@ -1104,6 +1105,9 @@ export function MapView(props: MapViewProps) {
           {/* 放门的位置压在棋子上面画：站在门边的棋子不挡点。 */}
           {props.doorPick && <DoorPick pick={props.doorPick} />}
           {props.moments?.lights?.map((l) => <LightMark key={l.key} light={l} />)}
+          {fxOf(props.bursts, roomFor(phoneWide())).map((b) => (
+            <LandMark key={`fx ${b.key}`} b={b} />
+          ))}
           {props.bursts?.map((b) => (
             <BurstMark key={b.key} b={b} row={rowAt(b.row, linesAbove(rest.ty + b.y * CELL * rest.k, topInset, LINE * rest.k))} />
           ))}
@@ -1313,7 +1317,7 @@ function BurstMark({ b, row }: { b: Burst; row: number }) {
   const width = [...b.text].reduce((n, c) => n + (c < "\u0100" ? 11 : 20), 18);
   const late = { animationDelay: `${b.delay}ms` };
   return (
-    <g className={`burst ${b.kind}`} pointerEvents="none">
+    <g className={["burst", b.kind, (b.fx || !b.text) && "faint"].filter(Boolean).join(" ")} pointerEvents="none">
       {(b.kind === "hurt" || b.kind === "heal") && <rect className="burst-flash" x={b.x * CELL + 2} y={b.y * CELL + 2} width={b.w * CELL - 4} height={b.h * CELL - 4} rx={6} style={late} />}
       {b.text && <g className="burst-text" style={late}>
         {pill && <rect x={cx - width / 2} y={y - 14} width={width} height={28} rx={5} style={b.color ? { fill: b.color } : undefined} />}
@@ -1325,10 +1329,40 @@ function BurstMark({ b, row }: { b: Burst; row: number }) {
   );
 }
 
+/** 落在格子上的形状，和立体图里的一样大、一样快（mapFx3d.ts）。 */
+function LandMark({ b }: { b: Burst & { fx: Landed } }) {
+  const { ms, from, to } = LAND[b.fx];
+  return (
+    <svg className="map-fx" x={b.x * CELL} y={b.y * CELL} width={b.w * CELL} height={b.h * CELL} viewBox="0 0 64 64" preserveAspectRatio="none" pointerEvents="none">
+      <g style={{ animationDelay: `${b.delay}ms`, animationDuration: `${ms}ms`, ["--from" as string]: from, ["--to" as string]: to }}>
+        <FxShape kind={b.fx} />
+      </g>
+    </svg>
+  );
+}
+
+/** 出手：短尾飞过去，刀弧在跟前横着划。 */
+function SwingMark({ line: [[x1, y1], [x2, y2]], fx, style }: { line: NonNullable<Light["line"]>; fx: Swing; style: CSSProperties }) {
+  const far = Math.hypot(x2 - x1, y2 - y1);
+  const bolt = fx === "bolt";
+  const [long, wide] = bolt ? [far < 0.24 ? 0.14 : Math.min(0.72, far * 0.55), 0.28] : [0.34, 0.74];
+  const turn = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
+  return (
+    <g className={`map-swing ${fx}`} pointerEvents="none" transform={bolt ? `translate(${x1 * CELL} ${y1 * CELL}) rotate(${turn})` : `translate(${x2 * CELL} ${y2 * CELL}) rotate(${turn})`}>
+      <g style={{ ...style, ["--go" as string]: `${Math.max(0, far - long) * CELL}px` }}>
+        <svg x={bolt ? 0 : (-0.07 - long / 2) * CELL} y={(-wide / 2) * CELL} width={long * CELL} height={wide * CELL} viewBox="0 0 128 64" preserveAspectRatio="none">
+          <FxShape kind={fx} />
+        </svg>
+      </g>
+    </g>
+  );
+}
+
 /** 闪一下：从谁指向谁的一道线，或者框住一件东西。 */
-function LightMark({ light: { line, box, ms, at } }: { light: Light }) {
+function LightMark({ light: { line, box, ms, at, fx } }: { light: Light }) {
   const [delay] = useState(() => Math.max(0, at - performance.now()));
   const style = { animationDelay: `${delay}ms`, animationDuration: `${ms}ms` };
+  if (line && fx) return <SwingMark line={line} fx={fx} style={style} />;
   if (line) return <line className="map-light" pointerEvents="none" x1={line[0][0] * CELL} y1={line[0][1] * CELL} x2={line[1][0] * CELL} y2={line[1][1] * CELL} style={style} />;
   return box ? <rect className="map-light" pointerEvents="none" x={box.x * CELL + 2} y={box.y * CELL + 2} width={box.w * CELL - 4} height={box.h * CELL - 4} rx={6} style={style} /> : null;
 }

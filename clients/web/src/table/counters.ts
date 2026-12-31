@@ -6,8 +6,8 @@ import { needOf, pierceOf, reckoned } from "./battle";
 import { unquoted } from "./attackPlan";
 import type { ChoiceOption } from "./choiceDice";
 
-/** die 是从第几颗骰出来的，加成、电买来的是 null。gone 是抵掉了，spent 是花掉的电、被穿透的格挡。 */
-export type Counter = { kind: "surge" | "damage" | "block" | "evade" | "dodge"; die: number | null; state: "on" | "gone" | "spent" };
+/** die 是从第几颗骰出来的，加成、电买来的是 null。gone 是抵掉了，spent 是花掉的电、被穿透的格挡，due 是排进单子、还没真花的电。 */
+export type Counter = { kind: "surge" | "damage" | "block" | "evade" | "dodge"; die: number | null; state: "on" | "gone" | "spent" | "due" };
 export type Counters = {
   /** 掷出的距离和要的距离；近战不用比就是 null。 */
   range: { total: number; need: number } | null;
@@ -35,7 +35,8 @@ export function counters(r: Roll, faceOf: (d: RollDie) => DieFace | undefined, s
 
   const surge = Math.max(0, s ? s.surge.dice + s.surge.modifiers : (t?.surge ?? rolled("surge")));
   const evaded = Math.min(surge, s?.surge.evaded ?? evades);
-  const spent = Math.min(surge - evaded, (s?.surge.spent ?? r.modifiers.surgeSpent) + planned);
+  const spent = Math.min(surge - evaded, s?.surge.spent ?? r.modifiers.surgeSpent);
+  const due = Math.min(surge - evaded - spent, planned);
 
   const damage = Math.max(0, s ? s.damage.dice + s.damage.modifiers + s.damage.surge : (t?.damage ?? rolled("damage")));
   const block = Math.max(0, s?.damage.block ?? t?.block ?? rolled("block"));
@@ -52,7 +53,11 @@ export function counters(r: Roll, faceOf: (d: RollDie) => DieFace | undefined, s
   return {
     range: need === null ? null : { total: accuracy, need },
     // 左边留着能花的，花掉的、抵掉的依次在右边，靠着防御那一头。
-    surge: row("surge", surge, (i) => (step >= 2 && i >= surge - evaded ? "gone" : i >= surge - evaded - spent && i < surge - evaded ? "spent" : "on")),
+    surge: row("surge", surge, (i) => {
+      const nth = surge - evaded - i;
+      if (nth <= 0) return step >= 2 ? "gone" : "on";
+      return nth <= spent ? "spent" : nth <= spent + due ? "due" : "on";
+    }),
     damage: row("damage", damage, (i) => (step >= 3 && (missed || i >= damage - stopped) ? "gone" : "on")),
     guard: [
       ...row("dodge", dodges, () => "on"),

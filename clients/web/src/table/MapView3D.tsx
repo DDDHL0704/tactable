@@ -12,6 +12,7 @@ import { clearShift, cornerBars, cornerMark, doorBrackets, doorFrame, doorSpan, 
 import { BELOW, lifeOf, LINE, linesAbove, linesOver, rowAt } from "./bursts";
 import { around, clears, closeUp, frameMap, type Head, type Placed, READ_CELL, roomAt, shortTop, spreads, spreadTop, TILT, TINY_CELL, within } from "./frameMap";
 import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
+import { MapFx } from "./mapFx3d";
 import { extraTags } from "./moveCost";
 import type { DoorObject } from "./objects";
 import { moving } from "./skin";
@@ -886,6 +887,8 @@ class Board3D {
   /** 指着的落点：花几点，从那里打得到谁。 */
   private noteLayer = new THREE.Group();
   private strikeLayer = new THREE.Group();
+  /** 出手和落点的形状，新画面、新的演法才有。 */
+  private fx: MapFx | null = null;
   /** 掉血数字、落下去的门板：放完就清。burst 记已经放过的，接着来的一步带着它也不重放。 */
   private burstLayer = new THREE.Group();
   private burst = new Set<string>();
@@ -996,6 +999,7 @@ class Board3D {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.02;
     this.mapLayer.add(this.doorLayer);
+    if (ink.skin && moving()) this.scene.add((this.fx = new MapFx(box)).root);
     this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.foeLayer, this.noteLayer, this.strikeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer);
 
     this.ghost = flatSquare(0, 0, 1, 1, ink.accent, 0.4, 0.06);
@@ -1051,6 +1055,7 @@ class Board3D {
     this.box.removeEventListener("contextmenu", this.onContext);
     for (const layer of [this.deck, this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.foeLayer, this.noteLayer, this.strikeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer])
       clearGroup(layer);
+    this.fx?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -1171,6 +1176,7 @@ class Board3D {
     this.stepGlide(now);
     this.animatePings(now);
     this.animateMoments(now);
+    this.fx?.step(now);
     this.controls.update();
     this.fitHuds(now - this.lastFrame);
     this.lastFrame = now;
@@ -2320,6 +2326,7 @@ class Board3D {
     const keep = new Set(bursts?.map((b) => b.key));
     for (const o of [...this.burstLayer.children]) if (o.userData.from && !keep.has(o.userData.from)) clearGroup(wrapOne(this.burstLayer, o));
     const still = reducedMotion();
+    if (!still) this.fx?.land(bursts, this.burst);
     for (const b of bursts ?? []) {
       if (this.burst.has(b.key)) continue;
       this.burst.add(b.key);
@@ -2347,11 +2354,13 @@ class Board3D {
         text.material.opacity = still ? 1 : Math.min(1, k * 8, (1 - k) * 3.5);
       });
       if (!still && (b.kind === "hurt" || b.kind === "heal")) {
-        const flash = flatSquare(b.x + 0.04, b.y + 0.04, b.w - 0.08, b.h - 0.08, b.kind === "hurt" ? ink.choice : 0x46c07a, 0.75, 0.09);
-        add(flash, 500, (k) => ((flash.material as THREE.MeshBasicMaterial).opacity = 0.75 * (1 - k)));
+        const flash = flatSquare(b.x + 0.04, b.y + 0.04, b.w - 0.08, b.h - 0.08, b.kind === "hurt" ? ink.choice : 0x46c07a, 0, 0.09);
+        // 自己有形状的、面板里已经演过的，红光压低，不抢。
+        const glow = (b.fx && this.fx) || !b.text ? 0.22 : 0.75;
+        add(flash, 500, (k) => ((flash.material as THREE.MeshBasicMaterial).opacity = glow * (1 - k)));
       }
-      // 挨打的棋子原地晃两下。
-      const piece = b.kind === "hurt" && !still ? this.pieces.get(b.id) : undefined;
+      // 挨打的棋子原地晃两下；面板里那张牌已经震过的不再晃。
+      const piece = b.kind === "hurt" && b.text && !still ? this.pieces.get(b.id) : undefined;
       if (piece)
         add(new THREE.Group(), 360, (k) => {
           if (!this.slides.has(b.id) && this.down?.pick?.id !== b.id) piece.position.x = (piece.userData.at as THREE.Vector3).x + Math.sin(k * Math.PI * 5) * (1 - k) * 0.09;
@@ -2695,6 +2704,7 @@ class Board3D {
     if (!m) {
       for (const id of this.slides.keys()) this.settle(id);
       this.slides.clear();
+      this.fx?.clear();
     }
     if (!m || performance.now() - m.at > BURST_MS || reducedMotion()) return;
     const slide = (s: Slide, drop: number, late = 0) => {
@@ -2723,6 +2733,10 @@ class Board3D {
     for (const l of m.lights ?? []) {
       if (this.burst.has(l.key)) continue;
       this.burst.add(l.key);
+      if (l.fx && this.fx) {
+        this.fx.shoot(l);
+        continue;
+      }
       const g = new THREE.Group();
       if (l.line) dashes(g, ...l.line[0], ...l.line[1], 0.1, 99, 0, 0.12, true, ink.choice);
       if (l.box) for (const [x1, y1, x2, y2] of outline(l.box)) dashes(g, x1, y1, x2, y2, 0.09, 99, 0, 0.1, true, ink.accent);

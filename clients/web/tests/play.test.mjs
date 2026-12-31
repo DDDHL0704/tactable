@@ -14,6 +14,7 @@ const vite = await createServer({
 });
 after(() => vite.close());
 const { cuesOf, landings, newLines, partsOf, PLAY_MAX, playOf, thrownIn, WALK_MAX } = await vite.ssrLoadModule("/src/table/play.ts");
+const { between } = await vite.ssrLoadModule("/src/table/playMap.ts");
 const { Follower } = await vite.ssrLoadModule("/src/table/follow.ts");
 const { along, diffMoments, jumped } = await vite.ssrLoadModule("/src/table/moments.ts");
 const { nextRecap } = await vite.ssrLoadModule("/src/table/recap.ts");
@@ -211,24 +212,68 @@ test("先伤后治写两下；没写明细的（手动修正）还照前后的�
   const m = played(lines, { figures: base.figures.map((f) => (f.id === a.id ? { ...f, damage: f.damage + 1 } : f.id === b.id ? { ...f, strain: f.strain + 1 } : f)) });
   assert.deepEqual(m.marks.map((x) => `${x.id === a.id ? "a" : "b"} ${x.text}`), ["a -3", "a +2", "b 疲劳 +1"]);
   assert.ok(m.marks[1].delay >= m.marks[0].delay + 320);
-  // 谁让它掉的血，先从那边闪一道线过来。
-  assert.equal(m.lights.filter((l) => l.line).length, 1);
+  // 不是一次攻击打的：不画从谁飞过来的线，只在那一格落两边短刻。
+  assert.equal(m.lights.filter((l) => l.line).length, 0);
+  assert.deepEqual(m.marks.map((x) => x.fx), ["tick", undefined, undefined]);
 });
 
 test("开枪从开火的指向目标闪一道；面板里演过的那一下伤害只闪不写，重掷不再闪", () => {
   const [a, b] = base.figures.filter((x) => x.x !== null && !x.defeated);
   const die = { dieId: "red", pool: "attack", face: 1, rerolled: false };
-  const roll = { id: "shot", seq: base.seq + 1, seat: "p1", kind: "attack", automatic: true, applied: true, attackerFigureId: a.id, targetFigureId: b.id, target: { kind: "figure", id: b.id }, dice: [die] };
+  const roll = { id: "shot", seq: base.seq + 1, seat: "p1", kind: "attack", automatic: true, applied: true, attackerFigureId: a.id, targetFigureId: b.id, target: { kind: "figure", id: b.id }, measure: { distance: 3, los: true, ranged: true }, dice: [die] };
   const lines = [line(base.seq + 1, "攻击", { rollId: "shot", order: 1 }), line(base.seq + 1, "伤害", { changes: [{ kind: "damage", figureId: b.id, amount: 2, sourceFigureId: a.id, order: 2 }] })];
   const hurt = { figures: base.figures.map((f) => (f.id === b.id ? { ...f, damage: f.damage + 2 } : f)) };
   const m = played(lines, { ...hurt, rolls: [...base.rolls, roll] });
   assert.deepEqual(m.marks.map((x) => x.text), [""]);
   // 面板里落骰、抗电、格挡、结论一拍一拍出，地图上的血条等到结论那一刻才变。
   assert.deepEqual(m.held.map((h) => [h.until, h.figure.id, h.figure.damage]), [[1200, b.id, b.damage]]);
-  assert.deepEqual(m.lights.find((l) => l.line).line, [[a.x + a.w / 2, a.y + a.h / 2], [b.x + b.w / 2, b.y + b.h / 2]]);
+  const shot = m.lights.find((l) => l.line);
+  assert.equal(shot.fx, "bolt");
+  const melee = played(lines, { ...hurt, rolls: [...base.rolls, { ...roll, measure: { distance: 1, los: true, ranged: false } }] });
+  assert.equal(melee.lights.find((l) => l.line).fx, "slash");
+  // 没量过距离的、隔着墙的不画。
+  for (const measure of [null, { distance: 3, los: false, ranged: true }]) assert.equal(played(lines, { ...hurt, rolls: [...base.rolls, { ...roll, measure }] }).lights.length, 0);
   const before = { ...base, rolls: [...base.rolls, { ...roll, applied: false }] };
   const again = played([line(base.seq + 1, "重掷", { rollId: "shot", order: 1 })], { rolls: [...base.rolls, { ...roll, applied: false, dice: [{ ...die, rerolled: true, rerollCount: 1 }] }] }, before);
   assert.equal(again.lights.length, 0);
+});
+
+test("出手从底座边上出去、到目标的近边为止；朝选中的那一格打，门只有薄薄一片", () => {
+  const cell = (x, y, w = 1, h = 1) => ({ x, y, w, h });
+  const near = (line, want) => line.flat().forEach((n, i) => assert.ok(Math.abs(n - want[i]) < 0.001, `${line} ≠ ${want}`));
+  near(between(cell(0, 0), [4.5, 0.5], cell(4, 0)), [0.96, 0.5, 4.04, 0.5]);
+  // 两格宽的目标，选的是远的那一格：还是停在它的近边。
+  near(between(cell(0, 0), [5.5, 0.5], cell(4, 0, 2, 2)), [0.96, 0.5, 4.04, 0.5]);
+  near(between(cell(2, 3), [2.5, 1], cell(2.44, 0.94, 0.12, 0.12)), [2.5, 3.04, 2.5, 1.02]);
+  // 贴着打的还剩一点缝，叠着的没有。
+  near(between(cell(0, 0), [1.5, 0.5], cell(1, 0)), [0.96, 0.5, 1.04, 0.5]);
+  assert.equal(between(cell(0, 0), [1, 1], cell(0, 0, 2, 2)), null);
+});
+
+test("波及照结算明细认：爆炸、顺劈、别的效果各有形状，对不上的不猜；打坏的只画破角", () => {
+  const [a, b, c] = base.figures.filter((x) => x.x !== null && !x.defeated);
+  const others = (reason, damage = 1) => [{ figureId: c.id, label: "旁边的", damage, reason }];
+  const roll = { id: "shot", seq: base.seq + 1, seat: "p1", kind: "attack", automatic: true, applied: true, attackerFigureId: a.id, targetFigureId: b.id, target: { kind: "figure", id: b.id }, measure: { distance: 3, los: true, ranged: true }, dice: [{ dieId: "red", pool: "attack", face: 1, rerolled: false }] };
+  const hit = (id, order, more = {}) => line(base.seq + 1, "伤害", { changes: [{ kind: "damage", figureId: id, amount: 1, sourceFigureId: a.id, order, ...more }] });
+  const fx = (list, more) => played([line(base.seq + 1, "攻击", { rollId: "shot", order: 1 }), hit(b.id, 2), hit(c.id, 3, more)], { rolls: [...base.rolls, { ...roll, steps: { rerolls: [], others: list } }], figures: base.figures.map((f) => (f.id === b.id || f.id === c.id ? { ...f, damage: f.damage + 1 } : f)) }).marks.map((x) => x.fx);
+  assert.deepEqual(fx(others("blast")), [undefined, "arc"]);
+  assert.deepEqual(fx(others("cleave")), [undefined, "hook"]);
+  assert.deepEqual(fx(others("effect")), [undefined, "tick"]);
+  assert.deepEqual([fx(others("blast", 2)), fx(others("blast"), { pathIndex: 1 }), fx([])], [[undefined, "tick"], [undefined, "tick"], [undefined, "tick"]]);
+  const t = base.tokens[0];
+  const smash = played([line(base.seq + 1, "砸坏", { changes: [{ kind: "damage", tokenId: t.id, amount: 2, order: 1 }, { kind: "token.destroy", tokenId: t.id, order: 2 }] })], { tokens: base.tokens.filter((x) => x !== t) });
+  assert.deepEqual(smash.marks.map((x) => x.fx), [undefined, "chips"]);
+});
+
+test("地图和面板同一刻掉血：当场掷的等三拍，答完接着结算的等两拍；事情再多也只挤后半截", () => {
+  const changes = (list) => list.map((kind, i) => ({ kind, figureId: `f${i}`, amount: 1, order: i + 2 }));
+  const thrown = [{ rollId: "r", dice: [0], again: false }];
+  const at0 = (kinds, dice) => cuesOf([line(2, "攻击", { rollId: "r", order: 1 }), line(2, "", { changes: changes(kinds) })], dice, at(1, 1), new Set(["r"])).filter((c) => c.kind === "change");
+  assert.equal(at0(["damage"], thrown)[0].at, 1200);
+  assert.equal(at0(["damage"], [])[0].at, 520);
+  const many = at0(["damage", "strain", "condition.add", "defeat", "wound"], thrown);
+  assert.equal(many[0].at, 1200);
+  assert.ok(many.at(-1).at + many.at(-1).ms <= 1702);
 });
 
 test("直接放过去的在终点落下，不滑；换了行动的棋子框一下，换人回答不算", () => {

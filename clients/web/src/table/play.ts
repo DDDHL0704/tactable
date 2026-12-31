@@ -115,6 +115,7 @@ function withPending({ action, seq }: TableView, lines: LogEntry[]): LogEntry[] 
 export function cuesOf(lines: LogEntry[], thrown: Thrown[], prev: TableView, ended: ReadonlySet<string> = new Set()): Cue[] {
   const cues: Cue[] = [];
   let at = 0;
+  let done = 0;
   // 分开写每一种，不然联合类型去掉 at 以后只剩公共的几项。
   type Bare = Cue extends infer C ? (C extends Cue ? Omit<C, "at"> : never) : never;
   const add = (cue: Bare) => {
@@ -132,7 +133,8 @@ export function cuesOf(lines: LogEntry[], thrown: Thrown[], prev: TableView, end
       rolls.add(line.rollId);
       const t = thrown.find((x) => x.rollId === line.rollId);
       if (t) add({ kind: "roll", thrown: t, ms: t.again ? AGAIN_MS : THROW_MS });
-      if (ended.has(line.rollId)) at += 3 * BEAT_MS;
+      // 停下来问完人接着结算的，没有骰子要滚，面板从抵伤害那一步接着演，少一拍。
+      if (ended.has(line.rollId)) done = at += (t ? 3 : 2) * BEAT_MS;
     }
   };
   for (let i = 0; i < items.length; i++) {
@@ -159,8 +161,12 @@ export function cuesOf(lines: LogEntry[], thrown: Thrown[], prev: TableView, end
     }
     walk(end);
   }
-  const k = Math.min(1, (ended.size ? BATTLE_MAX : PLAY_MAX) / Math.max(1, at));
-  return k < 1 ? cues.map((c) => ({ ...c, at: Math.round(c.at * k), ms: Math.round(c.ms * k) })) : cues;
+  // 只挤结论以后的那一截：结论那一刻面板和地图一起掉血，挤早了地图就抢在前头。结论自己都排不进的（走了很远才打）才整条一起挤。
+  const most = ended.size ? BATTLE_MAX : PLAY_MAX;
+  const from = done < most ? done : 0;
+  const k = Math.min(1, (most - from) / Math.max(1, at - from));
+  const squeeze = (x: number) => (x <= from ? x : from + (x - from) * k);
+  return k < 1 ? cues.map((c) => ({ ...c, at: Math.round(squeeze(c.at)), ms: Math.round(squeeze(c.at + c.ms) - squeeze(c.at)) })) : cues;
 }
 
 /** 停在半路的那次移动走了几格。 */

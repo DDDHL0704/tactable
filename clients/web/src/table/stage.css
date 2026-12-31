@@ -1133,6 +1133,88 @@ button.duel-die.empty {
     opacity: 0.75;
   }
 }
+/* 落在格子上的碎弧、弯钩、短刻、破角，和出手的短尾、刀弧（fx.tsx）。多久、从多大到多大写在元素上。 */
+.map-fx,
+.map-swing svg {
+  overflow: visible;
+}
+.map-fx > g {
+  opacity: 0;
+  transform-origin: 32px 32px;
+  animation: map-land 0.26s linear;
+}
+.map-swing > g {
+  opacity: 0;
+  animation: map-bolt 0.16s linear;
+}
+.map-swing.slash > g {
+  animation-name: map-slash;
+}
+@keyframes map-land {
+  from {
+    transform: scale(var(--from));
+  }
+  15%,
+  50% {
+    opacity: 0.86;
+  }
+  65%,
+  to {
+    transform: scale(var(--to));
+  }
+}
+@keyframes map-bolt {
+  15%,
+  85% {
+    opacity: 0.9;
+  }
+  to {
+    transform: translateX(var(--go));
+  }
+}
+@keyframes map-slash {
+  from {
+    transform: translateY(-4px);
+  }
+  25%,
+  60% {
+    opacity: 0.9;
+  }
+  to {
+    transform: translateY(4px);
+  }
+}
+/* 有自己形状的、战斗画面里已经演过的，格子上的红光压低。 */
+:root[data-skin] .burst.faint .burst-flash {
+  animation-name: burst-faint;
+}
+@keyframes burst-faint {
+  from {
+    opacity: 0.22;
+  }
+}
+:root:not([data-skin]) :is(.map-fx, .map-swing) {
+  display: none;
+}
+@media (max-width: 640px) {
+  :is(.map-fx, .map-swing) .wide {
+    display: none;
+  }
+}
+/* 波及那几行里的符号，代替冒号。 */
+.duel-sign {
+  width: 1em;
+  height: 1em;
+  margin: 0 0.3em;
+  vertical-align: -0.12em;
+}
+.duel-sign .under {
+  display: none;
+}
+.duel-sign path {
+  stroke-width: 8;
+}
+
 /* 新的演法：从谁指向谁的一道线，框住一件东西。 */
 .map-light {
   fill: none;
@@ -1206,7 +1288,9 @@ rect.map-light {
 }
 @media (prefers-reduced-motion: reduce) {
   .burst-flash,
-  .map-light {
+  .map-light,
+  .map-fx > g,
+  .map-swing > g {
     animation: none;
   }
   .burst-text {

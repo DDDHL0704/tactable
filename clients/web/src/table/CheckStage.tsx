@@ -53,7 +53,7 @@ export function CheckStage({ look, battle, choice, panel, sending, onResolve, na
                 {kept && <span>{kept}</span>}
               </Verdict>
             )}
-            {step >= 1 && <Successes have={t.total} need={t.required} terms={checkTerms(t)} />}
+            {step >= 1 && <Successes have={t.total} need={t.required} terms={checkTerms(t)} passed={settled && t.passed} />}
           </div>
         }
         screen={<TrayDice roll={r} dice={pkg.dice} rolling={rolling} reroll={done ? ask.reroll : undefined} pick={pick} sending={sending} onResolve={onResolve} empty={empty} />}

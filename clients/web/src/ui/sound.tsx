@@ -4,14 +4,23 @@ import { IconSound } from "./icons";
 /**
  * 提示音：全部用 WebAudio 现场合成，不带音频文件。静音记在本机，大厅、战役页、桌面共用一个开关。
  */
-export type Cue = "turn" | "roll" | "hit" | "pass" | "defeat" | "door" | "round";
+export type Cue = "turn" | "roll" | "hit" | "pass" | "defeat" | "door" | "round" | Beat;
+/** 战斗画面里和图形同一拍响的短音：开枪、挥刀、花电、抗电、盾挡、大防御、差一点够不到、掉一点、掉两点以上、负伤换面、爆炸。 */
+type Beat = "shot" | "slash" | "spend" | "evade" | "block" | "dodge" | "short" | "tap" | "blow" | "wound" | "blast";
 
 /** 一个音：从 at 秒开始响 len 秒，音高从 from 滑到 to。 */
 type Tone = { at: number; len: number; wave: OscillatorType; from: number; to: number; gain: number };
 /** 一段噪声：过一个带通滤波，中心频率从 from 滑到 to。骰子落桌、击中、门的摩擦声都靠它。 */
 type Hiss = { at: number; len: number; from: number; to: number; gain: number };
 
-const CUES: Record<Cue, { len: number; tones?: Tone[]; hiss?: Hiss[] }> = {
+type Sound = { len: number; tones?: Tone[]; hiss?: Hiss[]; /** 到点就响，不排在前一声后面。 */ snap?: true };
+
+/** 短音按“音高从几到几、多少毫秒、多响”写：t 是闷响，n 是沙沙声。 */
+const t = (from: number, to: number, ms: number, gain: number): Tone => ({ at: 0, len: ms / 1000, wave: "triangle", from, to, gain });
+const n = (from: number, to: number, ms: number, gain: number): Hiss => ({ at: 0, len: ms / 1000, from, to, gain });
+const beat = (tones: Tone[], hiss: Hiss[]): Sound => ({ len: Math.max(...[...tones, ...hiss].map((x) => x.len)), tones, hiss, snap: true });
+
+const CUES: Record<Cue, Sound> = {
   // 叫人回来的那一声：上行两个音，和下面几个闷响分得开。
   turn: {
     len: 0.45,
@@ -40,6 +49,18 @@ const CUES: Record<Cue, { len: number; tones?: Tone[]; hiss?: Hiss[] }> = {
       { at: 0.06, len: 0.39, wave: "triangle", from: 220, to: 220, gain: 0.16 },
     ],
   },
+  shot: beat([t(940, 130, 88, 0.08)], [n(4800, 760, 64, 0.1)]),
+  slash: beat([], [n(450, 2450, 80, 0.08)]),
+  spend: beat([t(880, 440, 74, 0.08)], []),
+  evade: beat([], [n(2600, 980, 42, 0.06)]),
+  block: beat([t(620, 310, 86, 0.12)], [n(3100, 1400, 32, 0.09)]),
+  dodge: beat([], [n(3200, 480, 145, 0.14)]),
+  short: beat([], [n(1200, 420, 72, 0.06)]),
+  // 打中是这一下最重的一声，和原来的命中一样响；只掉一点的轻一半。
+  tap: beat([t(210, 115, 95, 0.18)], []),
+  blow: beat([t(190, 75, 145, 0.34)], [n(1450, 480, 65, 0.24)]),
+  wound: beat([t(260, 390, 105, 0.09)], []),
+  blast: beat([t(132, 58, 160, 0.1)], [n(1800, 210, 170, 0.14)]),
 };
 
 const KEY = "tactable.muted";
@@ -79,17 +100,18 @@ window.addEventListener("hashchange", (e) => {
   speak();
 });
 
-/** 响一声；delay 是晚多少毫秒响（命中要等骰子落定）。 */
-export function playCue(cue: Cue, delay = 0) {
+/** 响一声；delay 是晚多少毫秒响（命中要等骰子落定），loud 是几成响。 */
+export function playCue(cue: Cue, delay = 0, loud = 1) {
   if (muted || !voice || audio?.state !== "running") return;
-  const { len, tones = [], hiss = [] } = CUES[cue];
-  const start = Math.max(audio.currentTime + delay / 1000, busyUntil);
-  busyUntil = start + len;
+  const { len, tones = [], hiss = [], snap } = CUES[cue];
+  const due = audio.currentTime + delay / 1000;
+  const start = snap ? due : Math.max(due, busyUntil);
+  if (!snap) busyUntil = start + len;
   // 起音留几毫秒、收尾按指数落下去，免得“啪”一声。
   const shape = (gain: number, at: number, length: number) => {
     const g = audio!.createGain();
     g.gain.setValueAtTime(0.0001, start + at);
-    g.gain.exponentialRampToValueAtTime(gain, start + at + 0.008);
+    g.gain.exponentialRampToValueAtTime(gain * loud, start + at + (snap ? 0.003 : 0.008));
     g.gain.exponentialRampToValueAtTime(0.0001, start + at + length);
     g.connect(audio!.destination);
     return g;
