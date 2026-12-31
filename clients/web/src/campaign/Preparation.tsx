@@ -8,6 +8,7 @@ import { origName, zhName } from "../table/labels";
 import { FadeList } from "../ui/EdgeFade";
 import { useCardLook } from "./cardLook";
 import { classCards } from "./classCards";
+import type { Mount } from "./mounts";
 import { shopGoods } from "./shopPrice";
 import { useArm } from "./StoryParts";
 import { sideName, type CampaignHero, type CardGrant, type MissionLoadout, type MissionLoadoutView, type OwnedCard, type PreparationDeck, type PreparationState, type ResourceGrant, type Storybook, type StoryPreparation, type WeaponAttachment } from "./story";
@@ -215,6 +216,9 @@ export function PrepRound(props: {
   discounted: { cardDefId: string; paid: number; cost: number }[];
   /** 英雄方能卖但这会儿不让卖的原因（本轮已开始买物品、要先处理整备牌）。 */
   sellBlock: string | null;
+  /** 英雄方每件改装装在哪、还能装哪；onMount 的武器写空串是先不装。 */
+  mounts: Mount[];
+  onMount: (modId: string, weaponId: string) => void;
   onEffect: (optionId: string) => void;
   onBuy: (cardDefId: string, heroId: string | null) => void;
   onSell: (ownedCardId: string) => void;
@@ -223,8 +227,10 @@ export function PrepRound(props: {
   onFinishClass: () => void;
   onFinish: () => void;
 }) {
-  const { book, prep, side, owned, heroes, cards, units, you, busy, agenda, effect, discounted, sellBlock, onEffect, onBuy, onSell, onAgenda, onUndo, onFinishClass, onFinish } = props;
+  const { book, prep, side, owned, heroes, cards, units, you, busy, agenda, effect, discounted, sellBlock, mounts, onMount, onEffect, onBuy, onSell, onAgenda, onUndo, onFinishClass, onFinish } = props;
   const { armed, press } = useArm();
+  // 会关掉出售的那一笔：点了先选中，在底栏确认。底栏钉在窗口底边，滚到哪儿都看得见，也不会自己变回去。
+  const [asking, setAsking] = useState<{ row: string; id: string } | null>(null);
   const [receiver, setReceiver] = useState<string | null>(heroes.length === 1 ? heroes[0].id : null);
   // 指着（或用键盘选中）的那张牌；买下后牌变成“已有”，预览自然不再显示。
   const [hover, setHover] = useState<{ row: string; id: string } | null>(null);
@@ -366,6 +372,14 @@ export function PrepRound(props: {
 
   // 头一笔购买会关掉出售：还有能卖的才提醒。
   const sellOpen = rows.some((r) => r.stage === "sell" && r.tiles.some((t) => t.buy));
+  const askRow = sellOpen ? rows.find((r) => r.key === asking?.row) : undefined;
+  const ask = askRow?.tiles.find((t) => (t.key ?? t.id) === asking!.id && t.buy);
+  const settle = () => {
+    setAsking(null);
+    ask!.buy!();
+  };
+  // 刚买到、还没说装哪儿的改装，一次问一件。
+  const toMount = acting && !upgrading ? mounts.filter((m) => !m.on && !m.asked && m.can.length > 0).at(-1) : undefined;
 
   // 这次整备的几步，按做的先后；这会儿没有的（还没到、已经过了、没有能卖的）灰着。
   const steps = [
@@ -415,17 +429,44 @@ export function PrepRound(props: {
       {mine !== "finished" && rows.map(row)}
       {acting && (
         <footer>
-          <button className="ghost" disabled={busy || prep.canUndo === false} title={prep.canUndo === false ? "现在没有能撤销的买卖" : "退回本方最近一笔买卖"} onClick={onUndo}>
-            撤销上一笔
-          </button>
-          {upgrading ? (
-            <button className="primary" disabled={busy} onClick={() => press("finish-class", onFinishClass)}>
-              {armed === "finish-class" ? "这次整备不能再升级，再点一次" : "完成职业升级"}
-            </button>
+          {!ask && toMount && (
+            <p className="prep-mount">
+              「{cardName(cards, toMount.mod.cardDefId)}」装在
+              {toMount.can.map((w) => (
+                <button key={w.id} onClick={() => onMount(toMount.mod.id, w.id)}>
+                  {cardName(cards, w.cardDefId)}
+                </button>
+              ))}
+              <button className="ghost" onClick={() => onMount(toMount.mod.id, "")}>
+                先不装
+              </button>
+            </p>
+          )}
+          {ask ? (
+            <>
+              <p className="prep-warn">买下后，本轮就不能再卖东西了</p>
+              <button className="ghost" onClick={() => setAsking(null)}>
+                算了
+              </button>
+              <button className="primary" disabled={busy} onClick={settle}>
+                买下「{cardName(cards, ask.id)}」
+              </button>
+            </>
           ) : (
-            <button className="primary" disabled={busy} onClick={() => press("finish", onFinish)}>
-              {armed === "finish" ? "再点一次确认" : "完成整备"}
-            </button>
+            <>
+              <button className="ghost" disabled={busy || prep.canUndo === false} title={prep.canUndo === false ? "现在没有能撤销的买卖" : "退回本方最近一笔买卖"} onClick={onUndo}>
+                撤销上一笔
+              </button>
+              {upgrading ? (
+                <button className="primary" disabled={busy} onClick={() => press("finish-class", onFinishClass)}>
+                  {armed === "finish-class" ? "这次整备不能再升级，再点一次" : "完成职业升级"}
+                </button>
+              ) : (
+                <button className="primary" disabled={busy} onClick={() => press("finish", onFinish)}>
+                  {armed === "finish" ? "再点一次确认" : "完成整备"}
+                </button>
+              )}
+            </>
           )}
         </footer>
       )}
@@ -436,7 +477,7 @@ export function PrepRound(props: {
   /** 一行钱包和一排牌。指着能买（能卖）的牌时，钱包划掉旧数、写成交后的数。 */
   function row(r: Row) {
     const now = r.resource === "credits" && you !== "p2" ? null : balance(side, r.resource, r.heroId);
-    const pointed = hover?.row === r.key ? r.tiles.find((t) => (t.key ?? t.id) === hover.id && t.buy) : undefined;
+    const pointed = askRow === r && ask ? ask : hover?.row === r.key ? r.tiles.find((t) => (t.key ?? t.id) === hover.id && t.buy) : undefined;
     const after = pointed && now !== null ? now + (pointed.sell ? pointed.cost : -pointed.cost) : null;
     const lose = r.stage === "buy" && sellOpen;
     return (
@@ -453,9 +494,6 @@ export function PrepRound(props: {
         </header>
         <div className="prep-shelf">
           {r.extra}
-          {armed?.startsWith(`${r.key}/`) && (
-            <p className="prep-warn">买下后，本轮就不能再卖东西了</p>
-          )}
           <FadeList className="prep-cards">
             {r.tiles.map((t, i) => {
               const id = t.key ?? t.id;
@@ -467,7 +505,7 @@ export function PrepRound(props: {
               return (
                 <li
                   key={id}
-                  className={state}
+                  className={t === ask ? `${state} asking` : state}
                   data-group={t.group && r.tiles.findIndex((x) => x.group === t.group) === i ? t.group : undefined}
                   onPointerEnter={() => setHover({ row: r.key, id })}
                   onPointerLeave={() => setHover(null)}
@@ -490,19 +528,13 @@ export function PrepRound(props: {
                       disabled={busy}
                       onFocus={() => setHover({ row: r.key, id })}
                       onBlur={() => setHover(null)}
-                      onClick={lose ? () => press(arm, t.buy!) : t.buy}
+                      onClick={t === ask ? settle : lose ? () => setAsking({ row: r.key, id }) : t.buy}
                     >
-                      {armed === arm ? (
-                        "再点一次确认"
-                      ) : (
-                        <>
-                          {verb}
-                          {!t.sell && (
-                            <small>
-                              买后剩 {left} <span>{RESOURCE_NAME[r.resource]}</span>
-                            </small>
-                          )}
-                        </>
+                      {verb}
+                      {!t.sell && (
+                        <small>
+                          买后剩 {left} <span>{RESOURCE_NAME[r.resource]}</span>
+                        </small>
                       )}
                     </button>
                   ) : t.wait ? (
@@ -716,7 +748,8 @@ export function editLoadout(loadout: MissionLoadoutView, owned: OwnedCard[], car
  * 一名英雄一列，列头写各类“已带/上限”，超了标红；每件物品左边勾带不带，点名字看牌，右边交给别人（奖励牌不能转交）。
  * 同一限制组（#553）每人最多带 1 件：组没有名字，一名英雄手里有两件以上同组物品时才在列头用物品名列出这一组。
  * 本关必带的物品（#545）勾着不能取消，也不能转交；服务器照样校验。
- * 改装（#274）在自己那一行选装在哪件武器上：只列同一名英雄手里、类型对得上、还有空槽的武器；特性重复由服务器拦。
+ * 改装（#274）在自己那一行点装在哪件武器上：只列同一名英雄手里、类型对得上、还有空槽、特性不重复的武器。
+ * 能装却没装的标出来，这一栏也自己展开：散着的改装带上桌也没用。
  * 武器转交或留下，装在上面的改装跟着拆开或留下。
  */
 export function LoadoutPanel(props: {
@@ -728,7 +761,9 @@ export function LoadoutPanel(props: {
   onSave: (plan: MissionLoadout) => void;
 }) {
   const { edit, heroes, cards, busy, onChange, onSave } = props;
-  const { loadout, draft, items, mods, holder, mountedOn, withWeapon, carried, fits, extraSlots, slotsOf, next } = edit;
+  const { loadout, draft, items, mods, holder, mountedOn, withWeapon, carried, extraSlots, slotsOf, next } = edit;
+  // 特性重复的装不上去（服务器同样拦），不摆出来。
+  const fits = (m: (typeof mods)[number]) => edit.fits(m).filter((w) => !edit.clash(m, w));
   const { look, layer } = useCardLook("p2");
   const plan = loadout.plan;
   // 上一关主动留下的（#678）：玩家点了才把“留下”换成那一份，转交和改装不动；和现在留的一样就不给按钮。
@@ -745,7 +780,8 @@ export function LoadoutPanel(props: {
   // 谁带多了：超了的方案开不了任务，这一栏得自己展开，不等点“开始任务”被拒才知道。
   const tooMany = heroes.filter((h) => edit.load(h.id).over > 0);
   // 展开过就一直开着，改到不超了也不能当着人的面收起来；玩家自己收起的不再撑开。
-  const want = Boolean(plan) || tooMany.length > 0;
+  const loose = mods.filter((m) => carried(m.ownedCardId) && !mountedOn(m) && fits(m).length > 0);
+  const want = Boolean(plan) || tooMany.length > 0 || loose.length > 0;
   const [opened, setOpened] = useState(want);
   if (want && !opened) setOpened(true);
   if (items.length === 0) return null;
@@ -754,6 +790,7 @@ export function LoadoutPanel(props: {
       <summary>
         <h3>关前整理物品</h3>
         {tooMany.length > 0 && <small className="over">{tooMany.map(heroName).join("、")}带多了</small>}
+        {loose.length > 0 && <small className="loose">{loose.length} 件改装没装</small>}
         {plan && !next && <small>开任务时按已存的方案</small>}
       </summary>
       <div className="ld-heroes" inert={busy}>
@@ -797,7 +834,7 @@ export function LoadoutPanel(props: {
                   const options = mod ? fits(i) : [];
                   const follow = !withWeapon(i);
                   return (
-                    <li key={i.ownedCardId} className={carried(i.ownedCardId) ? undefined : "left"}>
+                    <li key={i.ownedCardId} className={!carried(i.ownedCardId) ? "left" : loose.includes(i) ? "loose" : undefined}>
                       <label title={must ? "本关必带" : follow ? "装着它的武器留下了，改装也留在存档里" : carried(i.ownedCardId) ? "这一关带上" : "留在存档里，这一关不上桌"}>
                         <input type="checkbox" aria-label={`带上${cardName(cards, i.card.cardDefId)}`} checked={carried(i.ownedCardId)} disabled={follow || must} onChange={() => toggle(i.ownedCardId)} />
                       </label>
@@ -811,23 +848,19 @@ export function LoadoutPanel(props: {
                           改装 {mods.filter((m) => mountedOn(m) === i).length}/{slots}
                         </small>
                       )}
-                      {mod && (
-                        <select
-                          className="ld-mount"
-                          value={on?.ownedCardId ?? ""}
-                          aria-label="装在哪件武器上"
-                          disabled={!on && options.length === 0}
-                          title={!on && options.length === 0 ? `${heroName(h)}手里没有能装的${mod.weaponType === "melee" ? "近战" : "远程"}武器` : undefined}
-                          onChange={(e) => mount(i.ownedCardId, e.target.value)}
-                        >
-                          <option value="">不装</option>
-                          {options.map((w) => (
-                            <option key={w.ownedCardId} value={w.ownedCardId}>
-                              装在{cardName(cards, w.card.cardDefId)}
-                            </option>
-                          ))}
-                        </select>
-                      )}
+                      {mod &&
+                        (options.length > 0 ? (
+                          <span className="ld-mount">
+                            装在
+                            {options.map((w) => (
+                              <button key={w.ownedCardId} aria-pressed={on === w} title={on === w ? "再点一下拆下来" : undefined} onClick={() => mount(i.ownedCardId, on === w ? "" : w.ownedCardId)}>
+                                {cardName(cards, w.card.cardDefId)}
+                              </button>
+                            ))}
+                          </span>
+                        ) : (
+                          <small>没有能装的{mod.weaponType === "melee" ? "近战" : "远程"}武器</small>
+                        ))}
                       {i.from !== h.id && <small className="ld-from">来自{name(i.from)}</small>}
                       <span className="spacer" />
                       {others.length === 1 ? (
@@ -901,12 +934,14 @@ export function Holdings(props: {
   editable: boolean;
   busy: boolean;
   onAdjust: (body: AdjustBody) => Promise<boolean>;
+  /** 英雄方的改装各装在哪，写在牌名后面。 */
+  mounts: Mount[];
   /** 已确认加入任务的议程牌（story.resolvedAgendaCardIds）。 */
   resolved?: string[] | null;
   /** 给任务型议程“加入任务”：只有指挥官方、没有进行中的任务时给。 */
   onResolve?: (ownedCardId: string) => void;
 }) {
-  const { seat, side, owned, heroes, config, cards, editable, busy, onAdjust, resolved, onResolve } = props;
+  const { seat, side, owned, heroes, config, cards, editable, busy, onAdjust, mounts, resolved, onResolve } = props;
   const [fix, setFix] = useState<Fix | null>(null);
   const { look, layer } = useCardLook(seat);
   const [adding, setAdding] = useState<{ cardDefId: string; heroId: string | null }>({ cardDefId: "", heroId: null });
@@ -998,12 +1033,14 @@ export function Holdings(props: {
                 const agendaKind = cards.get(o.cardDefId)?.preparation?.agendaKind;
                 const mission = agendaKind === "sideMission" || agendaKind === "forcedMission";
                 const joined = mission && Boolean(resolved?.includes(o.id));
+                const mount = mounts.find((m) => m.mod.id === o.id);
                 return (
                   <li key={o.id} className={[o.visibility === "owner" ? "secret" : "", gone ? "gone" : "", joined ? "joined" : ""].filter(Boolean).join(" ") || undefined}>
                     <button className="prep-look" {...look(o.id, cards.get(o.cardDefId), o.visibility === "owner" ? "对方看不到这张牌。" : undefined)}>
                       {cardName(cards, o.cardDefId)}
                     </button>
                     {joined && !fix && <small className="prep-joined">已加入</small>}
+                    {mount && !fix && <small className={mount.on ? "prep-fit" : "prep-joined"}>{mount.on ? `装在${cardName(cards, mount.on.cardDefId)}` : "没装"}</small>}
                     {mission && !joined && onResolve && !fix && (
                       <button className="prep-sell" disabled={busy} title="旧存档里没登记的任务型议程，补登记进任务流程" onClick={() => onResolve(o.id)}>
                         补登记

@@ -23,7 +23,8 @@ export function useArrived(who: string, ids: string[]): string[] {
 const reveal = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest", inline: "nearest" });
 
 /** 已经有的牌：英雄的排在底座里，带小图；没有立绘的写在左边那块屏幕上，只写名字。on 是选中的那件。 */
-export function OwnCards({ who, own, cards, on, onPick }: { who: Who; own: OwnedCard[]; cards: Map<string, CardDef>; on: string | null; onPick: (o: OwnedCard) => void }) {
+/** loose 是能装却没装的改装：标成橙的。 */
+export function OwnCards({ who, own, cards, on, loose, onPick }: { who: Who; own: OwnedCard[]; cards: Map<string, CardDef>; on: string | null; loose?: string[]; onPick: (o: OwnedCard) => void }) {
   const fresh = useArrived(who.id, own.map((o) => o.id));
   return (
     <ul className={who.heroId ? "up-own" : "up-list"} aria-label={`${who.name}的牌`}>
@@ -34,6 +35,7 @@ export function OwnCards({ who, own, cards, on, onPick }: { who: Who; own: Owned
             <button type="button" aria-pressed={o.id === on} onClick={() => onPick(o)}>
               {who.heroId && <CardArt card={card} />}
               <span>{card ? zhName(card) : o.cardDefId}</span>
+              {loose?.includes(o.id) && <em className="own-loose">没装</em>}
             </button>
           </li>
         );

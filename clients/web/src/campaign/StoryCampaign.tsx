@@ -13,7 +13,7 @@ import { roomEntry } from "./activeChoices";
 import { useCardLook } from "./cardLook";
 import { Emblem, Paras, skin, useArm } from "./StoryParts";
 import { MissionFace, missionCard } from "./MissionFace";
-import { nextStep } from "./nextStep";
+import { nextStep, type OrderStep } from "./nextStep";
 import { cardIndex } from "./Preparation";
 import { bookName, cn, reserving, sideName, storyZh, type CampaignHero, type CampaignStory, type Storybook, type StoryMissionKind } from "./story";
 import "./story.css";
@@ -376,7 +376,7 @@ function layout(book: Storybook, progress: CampaignStory, width: number): { stop
  * 指挥官议程加进来的支线（agendaSideMissionIds，#238）到支线选关这一步才出现，和普通支线一起当候选，只有英雄方能开；
  * 它们不是翻出来的牌，不参与登记。强制任务议程买下后就是 next 里唯一的一关，照常显示。
  * 配了支线牌堆的存档（sideDeck）：后端给的候选已经只有翻开的支线，不再登记；牌堆（deck）摆在星图下面。
- * 第一关前就要对方入席时（开局设置、挑支线、首关前整备），invite 是发给对方的入席链接和对方加入后先做的事，
+ * 第一关前就要对方入席时（开局设置、挑支线、首关前整备），invite 是发给对方的入席链接，
  * 代替“开了任务对方就能进”的说法。
  */
 export function Journey(props: {
@@ -395,7 +395,9 @@ export function Journey(props: {
   hold?: string | true | null;
   sideDeck?: boolean;
   deck?: ReactNode;
-  invite?: { href: string; then: string };
+  invite?: { href: string };
+  /** 开第一关之前谁先谁后（openingOrder）；有它的时候不再另写在等谁。 */
+  order?: OrderStep[] | null;
   /** 选关有自己的整屏时，星图上不再摆“现在要做什么”和候选，这里放回到那一屏的键。 */
   now?: ReactNode;
   /** 现在要做的那一步（开局设置、挑支线、整备），放在书名下面、星图上面。 */
@@ -403,7 +405,7 @@ export function Journey(props: {
   /** 换掉书名大标题（战役页放可改名的战役名）；不给就写书名。 */
   title?: ReactNode;
 }) {
-  const { book, progress, pkg, activeRoomId, busy, onStart, onAbandon, onChoices, onSkip, hold, sideDeck, deck, invite } = props;
+  const { book, progress, pkg, activeRoomId, busy, onStart, onAbandon, onChoices, onSkip, hold, sideDeck, deck, invite, order } = props;
   const { kind: missionKind, agendas: agendaSides, chooser, registered, candidates, claiming, finished, mayStart, opens, stuck: waiting, ...can } = nextStep(book, progress, { activeRoomId, hold, sideDeck });
   const { armed, press } = useArm();
   // 登记翻开的支线：null 是没在登记，否则是勾上的任务。
@@ -445,7 +447,7 @@ export function Journey(props: {
     lastWidth.current = mapWidth;
   }, [mapWidth]);
   // 不能开任务时下一站写的话：整备没做完优先，其次是等对方选关。
-  const waitText = typeof hold === "string" ? hold : hold ? null : chooser ? `等${sideName(book, chooser)}选择` : null;
+  const waitText = order ? null : typeof hold === "string" ? hold : hold ? null : chooser ? `等${sideName(book, chooser)}选择` : null;
   const canRegister = Boolean(onChoices) && can.canRegister;
   const canWiden = Boolean(onChoices) && can.canWiden;
   const skipId = onSkip && !picking ? can.skipId : null;
@@ -592,15 +594,25 @@ export function Journey(props: {
     <section className="journey" style={skin(book, progress.you).style}>
       <header className="jr-head">
         {props.title ?? <h2>{bookName(book)}</h2>}
-        {/* 简介是开场白，打过一关就不再占地方。双方名字在下面各自的资料块上。 */}
-        {book.intro && progress.played.length === 0 && <p className="jr-intro">{storyZh(book.intro)}</p>}
+        {/* 简介是开场白，打过一关就不再占地方；开局那几步在做的时候也让给它们。双方名字在下面各自的资料块上。 */}
+        {book.intro && progress.played.length === 0 && !order && <p className="jr-intro">{storyZh(book.intro)}</p>}
         {!progress.seats[foe] && (
           <p className="jr-hint">
             {invite
-              ? `${sideName(book, foe)}还没加入：把这个链接发给对方，对方加入后${invite.then}。`
+              ? `${sideName(book, foe)}还没加入：把这个链接发给对方。`
               : `${sideName(book, foe)}还没加入：把这页的链接发给对方，你开了任务，对方那页就会出现进房间的按钮。`}
             <CopyButton className="story-quiet jr-copy" text={invite?.href ?? location.href} label="复制链接" ask="复制这个链接发给对方" />
           </p>
+        )}
+        {order && (
+          <ol className="prep-turns jr-order">
+            {order.map((s) => (
+              <li key={s.text} className={`${s.seat ?? ""} ${s.state}`} aria-current={s.state === "inProgress" ? "step" : undefined}>
+                {s.seat && <b>{sideName(book, s.seat)}</b>}
+                {s.text}
+              </li>
+            ))}
+          </ol>
         )}
       </header>
       {finished || progress.nextKind === "epilogue" ? <Finale book={book} progress={progress} title={title} /> : (props.now || now)}
