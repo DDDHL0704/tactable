@@ -357,7 +357,8 @@ export function goalView(you: Seat, stage: GoalStage): TableView {
       objectiveInteractions: [row], targetDistances: { ship: row.distance! },
       available: you === "p2" ? [{ id: "move", type: "move", label: "移动", enabled: true }, interact, rest, ...(stage === "near" ? [] : [walk]), { id: "end", type: "endActivation", label: "结束激活", enabled: true }] : [],
     },
-    story: { ...v.story!, progress: undefined, objectives: [{ id: "leave", seat: "p2", text: "机库里的敌人不超过 2 名时，登上运输艇撤离。" }, v.story!.objectives.find((o) => o.seat === "p1")!] },
+    // far 顺带看清单：领过五箱，前两箱开的时候还没有记录。
+    story: { ...v.story!, ...(stage === "far" ? { supplyCrates: { ...v.story!.supplyCrates!, total: 5 } } : {}), progress: undefined, objectives: [{ id: "leave", seat: "p2", text: "机库里的敌人不超过 2 名时，登上运输艇撤离。" }, v.story!.objectives.find((o) => o.seat === "p1")!] },
   };
 }
 
