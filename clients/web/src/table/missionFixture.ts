@@ -249,7 +249,7 @@ export function withRoute(before: TableView, after: TableView, op: Op): TableVie
 export function undoView(you: Seat): TableView {
   const v = missionView(you), foe = otherSeat(you);
   const step = { seq: v.seq, batchId: "b1", at: "2026-12-07T19:00:00+08:00", seat: foe, text: "随队医生·小满 移动到第 5 行第 3 列，花费 2 点移动", undone: false };
-  return { ...v, log: [step], undoTarget: { id: "u1", seat: foe, batchId: "b1", seq: v.seq }, undoRequest: { requestId: "ask1", requester: foe, targetId: "u1", summary: step.text } };
+  return { ...v, log: [step], undoTarget: { id: "u1", seat: foe, batchId: "b1", seq: v.seq }, undoPoints: [{ id: "u1", seat: foe, seq: v.seq }], undoRequest: { requestId: "ask1", requester: foe, targetId: "u1", summary: step.text } };
 }
 
 /** 走了六步，哪一步都能撤到，中间还夹着对方不给看的一步（只有步号）。asking 是对方已经发来请求，一次要撤四步。 */

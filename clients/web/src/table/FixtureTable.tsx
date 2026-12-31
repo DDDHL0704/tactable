@@ -41,7 +41,7 @@ function asSeen(v: TableView): TableView {
  * #/fixture/mission 是有剧本的任务：四名英雄带牌，看常驻状态和指挥官方的剧本。
  * #/fixture/mission/walk 是其中一名英雄正要移动，看每格的花费和沿路走的动画。
  * #/fixture/mission/groups 是开局前指挥官方选开放组。
- * #/fixture/mission/strain 是移动点不够、补疲劳才走得远。
+ * #/fixture/mission/strain 是移动点不够、补疲劳才走得远；走一趟要等一会儿，看没走完时键都按不动，/strain/stuck 是没走成、还能接着走。
  * #/fixture/mission/costs/3 是手里有三个能力可用（1～6），看底座上那排键。
  * #/fixture/mission/crowd/7 是指挥官方有七组（4～7），看手机上那排头像放不下时怎么划；加 /p2 从英雄方看。
  * #/fixture/mission/undo 是对方想撤销，等自己答复；自己点撤销就看等对方那一条。
@@ -62,7 +62,7 @@ export function FixtureTable() {
     if (foe) return foeView(hash.endsWith("/p2") ? "p2" : "p1", foe[1]);
     if (hash.endsWith("/walk")) return walkView();
     if (hash.endsWith("/groups")) return openGroupsView();
-    if (hash.endsWith("/strain")) return walkView(5);
+    if (hash.includes("/strain")) return walkView(5);
     const costs = /\/mission\/costs\/(\d)$/.exec(hash);
     if (costs) return costsView(Number(costs[1]));
     const crowd = /\/mission\/crowd\/(\d)/.exec(hash);
@@ -156,6 +156,10 @@ export function FixtureTable() {
         // 对面没有人：替他想两秒半，不同意。
         if (raw.type === "undo") setTimeout(() => latest.current.undoRequest && put(undoOp(latest.current, { type: "undo.answer", accept: false })!), 2500);
         return { ok: true, seq: latest.current.seq };
+      }
+      if (location.hash.includes("/strain") && raw.type === "figure.move" && raw.strain) {
+        await new Promise((done) => setTimeout(done, 1800));
+        if (location.hash.endsWith("/stuck")) return { ok: false, error: "那一格走不过去" };
       }
       // 补疲劳走过去是一步：付完不单独占一个步骤号。
       const from = mission && raw.type === "figure.move" && raw.strain ? { ...payStrain(latest.current, raw.strain as number), seq: latest.current.seq } : latest.current;

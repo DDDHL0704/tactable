@@ -114,6 +114,7 @@ import { spotAt, spread, strikesFrom, walkSpots, type Strike, type WalkSpot } fr
 import { farCells, HitOrStepAsk, StrainAsk, strainRoom, type HitOrStep, type StrainStep } from "./strainWalk";
 import { ThreatCost, ThreatValue } from "./Threat";
 import { UndoAsk, undoTalk } from "./UndoAsk";
+import { CutBar, STALE_UNDO, UndoButton, useUndoCut } from "./undoCut";
 import { WhyButton } from "./WhyButton";
 import { Statuses, Words } from "./Words";
 import { cratesOwed, type Purse } from "./purse";
@@ -495,8 +496,14 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
     setWinHeld({ seq: view.seq, go });
     return true;
   };
+  const [strainStep, setStrainStep] = useState<StrainStep | null>(null);
+  const strainAsk = strainStep?.seq === view.seq ? strainStep : null;
+  // 答了“走过去”、还没走完：提示照旧摆着，别的键都按不动，免得以为没走成，回头又点了“结束”。桌面走到下一步就放开。
+  const [goingSeq, setGoingSeq] = useState<number | null>(null);
+  const going = goingSeq === view.seq;
   const inFlight = useRef(0);
   const run: Run = async (raw) => {
+    if (going) return false;
     // 免费换人只在选中的还什么都没做时成立。前一步没回来就换，后端会按“结束前一枚”处理，剩下的行动和移动点全丢：等它回来，再带上看到的步号。
     const free = reselects(view, raw);
     if (free && inFlight.current > 0) return false;
@@ -518,6 +525,8 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
     // 上一次操作指着的格子也作废，要接着用的由 runAimed 在提交后再记（ZS-135）。
     aimed.current = null;
     inFlight.current++;
+    const walk = op.type === "figure.move" && strainAsk !== null;
+    if (walk) setGoingSeq(view.seq);
     try {
       const r = await actions.do(op);
       if (!r.ok) setError(r.error ?? "操作没有成功", r.code);
@@ -528,6 +537,7 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
       return false;
     } finally {
       inFlight.current--;
+      if (walk) setGoingSeq(null);
     }
   };
 
@@ -1343,8 +1353,6 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
   const farReach = spareStrain && far?.seq === view.seq ? far.cells : [];
   const allCells = [...nearCells, ...farCells(farReach, handPoints, nearCells)];
   const moveCells = allCells.length ? allCells : null;
-  const [strainStep, setStrainStep] = useState<StrainStep | null>(null);
-  const strainAsk = strainStep?.seq === view.seq ? strainStep : null;
   /** 走到标出来的一格。要补疲劳的先问一句，再点同一格也算答应。 */
   const walkTo = async (figureId: string, x: number, y: number) => {
     setOnto(null);
@@ -1352,9 +1360,8 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
     // 手指没有悬停：占好几格的先点一下看清占哪几格、打得到谁，再点同一处才走。
     const look = strain > 0 || (wide(walker) && finger.touching());
     if (look && !(strainAsk?.x === x && strainAsk.y === y)) return setStrainStep({ x, y, strain, seq: view.seq });
-    setStrainStep(null);
-    // 疲劳和移动一次交上去，服务器算同一步：撤销一次就整趟退回。
-    await run({ type: "figure.move", figureId, x, y, ...(strain ? { strain } : {}) });
+    // 疲劳和移动一次交上去，服务器算同一步：撤销一次就整趟退回，没走成也不扣疲劳。没走成时提示留着，再点一下接着走。
+    if (await run({ type: "figure.move", figureId, x, y, ...(strain ? { strain } : {}) })) setStrainStep(null);
   };
   const movingId = moveCells ? (view.action?.figureId ?? null) : null;
   const wide = (f: Figure | null | undefined) => Boolean(f && f.w * f.h > 1);
@@ -1845,7 +1852,7 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
         actions={actions}
         run={run}
         undo={undo}
-        seatName={seatName}
+        hold={going}
         artMode={artMode}
         overlay={overlay}
         onOverlay={() => setOverlay((v) => !v)}
@@ -2195,7 +2202,7 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
             {squad(foe)}
             {squad(me)}
             <div className="desk-corner">
-              {view.you !== null && <UndoButton view={settled ? view : live} undo={undo} seatName={seatName} />}
+              {view.you !== null && <UndoButton view={settled ? view : live} undo={undo} hold={going} />}
               <ChatEntry view={live}>
                 <Log view={live} online={connection === "online"} onChat={actions.chat} only="chat" />
               </ChatEntry>
@@ -2269,7 +2276,8 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
           }}
           ontoDeed={ontoAsk?.deed}
           onOntoAnswer={(hit) => ontoAsk && (hit && ontoAsk.deed ? doDeed(deedOn(ontoAsk.target.kind, ontoAsk.target.id)) : hit ? lookAttack(ontoAsk.target, ontoAsk.cell) : void walkTo(movingId!, ontoAsk.step.x, ontoAsk.step.y))}
-          strainAsk={strainAsk}
+          strainAsk={winAsk ? null : strainAsk}
+          hold={going}
           onStrainAnswer={(go) => (go && strainAsk && walker ? void walkTo(walker.id, strainAsk.x, strainAsk.y) : setStrainStep(null))}
           onEndAnswer={(end) => {
             setEndAsk(null);
@@ -2502,7 +2510,8 @@ function TopBar(p: {
   actions: TableActions;
   run: Run;
   undo: (op: Op) => Promise<Result>;
-  seatName: (s: Seat) => string;
+  /** 有一步没走完，先不给撤。 */
+  hold: boolean;
   artMode: boolean;
   overlay: boolean;
   onOverlay: () => void;
@@ -2575,7 +2584,7 @@ function TopBar(p: {
       {(HAS_WEBGL || p.artMode) && <LayerMenu {...p} canThreeD={HAS_WEBGL} />}
       {view.you !== null && (
         <>
-          <UndoButton view={view} undo={p.undo} seatName={p.seatName} />
+          <UndoButton view={view} undo={p.undo} hold={p.hold} />
           {p.onSettle && <button onClick={p.onSettle}>结算任务</button>}
           {/* 进入状态阶段、结束回合挪到状态条：都激活完了才是主按钮，提前结束收在“手动修正”里。 */}
         </>
@@ -2586,17 +2595,6 @@ function TopBar(p: {
 
 // ---------- 撤销 ----------
 
-const STALE_UNDO = new Set(["staleUndoTarget", "staleSeq"]);
-
-/**
- * 撤销要不要先确认（#671）：自己刚做的那一步直接撤。对方的一步、看不出是谁的一步（对方的私有操作、旧操作），
- * 或者已经撤过又要接着撤（日志里这一步之后还有记录，一般是“撤销第 N 步”）先确认。
- */
-function undoNeedsConfirm(view: TableView, t: NonNullable<TableView["undoTarget"]>) {
-  if (t.seat !== view.you || t.seq === undefined) return true;
-  return view.log.some((l) => l.seq > t.seq!);
-}
-
 /** 要撤的那一步在本席日志里的摘要（折叠时那几句）；找不到对应日志返回 null，用整步回退的说法。 */
 function undoSummary(view: TableView, t: NonNullable<TableView["undoTarget"]>) {
   if (t.seq === undefined) return null;
@@ -2604,101 +2602,6 @@ function undoSummary(view: TableView, t: NonNullable<TableView["undoTarget"]>) {
   const lines = view.log.filter((l) => l.seq === t.seq && !l.undone);
   if (!lines.length || (t.batchId && !lines.some((l) => l.batchId === t.batchId))) return null;
   return logBatches(lines, view.rolls).flatMap((b) => b.summary);
-}
-
-/**
- * 顶栏的撤销（#671）。按服务器给的 undoTarget 判断：要确认的在按钮下面列出那一步，点“撤销”才发。
- * 每次都带 undoTargetId 和看到这一步时的桌面序号；确认开着时桌面变了，或者服务器回 staleUndoTarget、staleSeq，
- * 确认层换成现在要撤的那一步，要再点一次“重新确认”看过后才能撤，不会顺手撤掉没看过的一步。
- */
-function UndoButton({ view, undo, seatName }: { view: TableView; undo: (op: Op) => Promise<Result>; seatName: (s: Seat) => string }) {
-  const target = view.undoTarget;
-  // 打开确认时看到的那一步和桌面序号。
-  const [seen, setSeen] = useState<{ id: string; seq: number } | null>(null);
-  const [refused, setRefused] = useState(false);
-  const [sending, setSending] = useState(false);
-  const close = () => {
-    setSeen(null);
-    setRefused(false);
-  };
-  // 撤光了或任务结算了，确认跟着收起。
-  useEffect(() => {
-    if (!target) close();
-  }, [target]);
-  useEffect(() => {
-    if (!seen) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [seen]);
-  const changed = seen !== null && target !== undefined && (refused || target.id !== seen.id || view.seq !== seen.seq);
-  const send = async (id: string, seq: number) => {
-    setSending(true);
-    const r = await undo({ type: "undo", undoTargetId: id, seq });
-    setSending(false);
-    if (r.ok) return close();
-    if (STALE_UNDO.has(r.code ?? "")) {
-      // 直接撤的那一步被抢先改了：打开确认，让人看过现在要撤的是哪一步。
-      setSeen({ id, seq });
-      setRefused(true);
-    } else close();
-  };
-  const press = () => {
-    if (!target) return;
-    if (seen) return close();
-    if (undoNeedsConfirm(view, target)) setSeen({ id: target.id, seq: view.seq });
-    else void send(target.id, view.seq);
-  };
-  const lines = target && undoSummary(view, target);
-  const who = target?.seat === view.you ? "你" : target?.seat ? seatName(target.seat) : null;
-  const again = target?.seq !== undefined && view.log.some((l) => l.seq > target.seq!);
-  return (
-    <span className="undo-wrap">
-      <button
-        className={seen ? "on" : undefined}
-        disabled={!target || sending || Boolean(view.undoRequest)}
-        aria-expanded={seen !== null}
-        title={target ? "撤销最近一步操作（双方都算），对方在座时要对方同意" : "没有可撤销的操作"}
-        onClick={press}
-      >
-        撤销
-      </button>
-      {seen && target && (
-        <div className="undo-pop" role="dialog" aria-label="撤销确认">
-          <strong>{again ? "再往回撤一步？" : who ? `撤销${who}的这一步？` : "撤销上一步？"}</strong>
-          {lines?.length ? (
-            <ul>
-              {lines.map((s, i) => (
-                <li key={i}>{s}</li>
-              ))}
-            </ul>
-          ) : (
-            <p className="muted">桌面整步回退到这一步之前。</p>
-          )}
-          {changed && <p className="undo-changed">桌面刚有变化，上面是现在会撤掉的一步。</p>}
-          <div className="undo-actions">
-            {changed ? (
-              <button
-                onClick={() => {
-                  setSeen({ id: target.id, seq: view.seq });
-                  setRefused(false);
-                }}
-              >
-                重新确认
-              </button>
-            ) : (
-              <button className="danger" disabled={sending} onClick={() => void send(seen.id, seen.seq)}>
-                撤销
-              </button>
-            )}
-            <button className="ghost" onClick={close}>
-              先不
-            </button>
-          </div>
-        </div>
-      )}
-    </span>
-  );
 }
 
 // ---------- 战场中央的状态条 ----------
@@ -2999,6 +2902,7 @@ function StatusHud({
   ontoAsk,
   onOntoAnswer,
   strainAsk,
+  hold,
   onStrainAnswer,
   book,
   pkg,
@@ -3059,6 +2963,8 @@ function StatusHud({
   onOntoAnswer: (hit: boolean) => void;
   /** 点了要补疲劳才走得到的格子，正等着确认。 */
   strainAsk: StrainStep | null;
+  /** 有一步没走完：看得见，按不动。 */
+  hold: boolean;
   onStrainAnswer: (go: boolean) => void;
   book: Storybook | null;
   pkg: ContentPackage;
@@ -3336,7 +3242,7 @@ function StatusHud({
           )}
         </div>
         <TurnCall line={line} name={name} told={desk.told} wait={desk.wait} />
-        <div className={["desk-dock", kind, line.mine && "mine"].filter(Boolean).join(" ")} data-cover>
+        <div className={["desk-dock", kind, line.mine && "mine"].filter(Boolean).join(" ")} data-cover inert={hold}>
           <div className="desk-strip">
             {desk.beat}
             {winAsk && deed && <WinAsk label={deed.label} onWin={() => onWinAnswer(true)} onOther={() => onWinAnswer(false)} />}
@@ -3359,7 +3265,7 @@ function StatusHud({
     );
   }
   return (
-    <div ref={hudRef} className={mineChoice ? "status-hud choosing" : "status-hud"}>
+    <div ref={hudRef} className={mineChoice ? "status-hud choosing" : "status-hud"} inert={hold}>
       {prompt && (
         <div className="hud-prompt" role="group">
           {prompt}
@@ -6190,22 +6096,8 @@ function Feed({ className, items, tail, left }: { className: string; items: Feed
 
 /** 右栏下半：上面是对局记录，下面是聊天，分成两栏，聊天不会被一串结算冲走。only：指挥舱里两样分开放，各摆各的。 */
 function Log({ view, online, onChat, undo, only }: { view: TableView; online: boolean; onChat: (text: string) => void; undo?: (op: Op) => Promise<Result>; only?: "log" | "chat" }) {
-  // 撤到任意一步（指挥官方提的）：点了先把会撤掉的几步划掉给人看，再点一次才发，对方只答一次。
-  // 看着的时候桌面又走了一步，或者服务器说对不上了：划线跟着最新的清单走，提示一句，看过再确认，不会顺手撤掉没看过的。
-  const points = (undo && view.undoPoints) || [];
-  const canCut = Boolean(view.you && undo && !view.undoRequest);
-  const [cut, setCut] = useState<{ id: string; at: number; refused?: boolean } | null>(null);
-  const [cutSending, setCutSending] = useState(false);
-  const cutAt = cut && canCut ? points.findIndex((t) => t.id === cut.id) : -1;
-  // 自己这一次撤成了，推送常比回话先到，不算变化。
-  const cutStale = cut !== null && !cutSending && (cut.refused || cut.at !== view.seq);
-  const cutFrom = cutAt >= 0 ? points[cutAt].seq : view.undoRequest?.seq;
-  const sendCut = async () => {
-    setCutSending(true);
-    const r = await undo!({ type: "undo", undoTargetId: cut!.id, seq: cut!.at });
-    setCutSending(false);
-    setCut(!r.ok && STALE_UNDO.has(r.code ?? "") ? { ...cut!, refused: true } : null);
-  };
+  const cut = useUndoCut(view, undo);
+  const cutFrom = cut.from ?? view.undoRequest?.seq;
   // 日志按批次折叠：默认只看结果，点开看每一步和数值。
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const toggle = (key: string) =>
@@ -6217,16 +6109,16 @@ function Log({ view, online, onChat, undo, only }: { view: TableView; online: bo
   const log = useMemo<FeedItem[]>(() => {
     // 整批都是别处说过的，收起时没有字可写。
     const batches = logBatches(view.log, view.rolls).filter((b) => b.summary.length > 0);
-    return logRows(batches, points)
+    return logRows(batches, cut.points)
       .map(({ seq, at, cut: id, batch: b }) => {
         const cutting = cutFrom !== undefined && !b?.undone && seq >= cutFrom;
-        const onCut = canCut && id && cut?.id !== id ? () => setCut({ id, at: view.seq }) : undefined;
+        const onCut = cut.canCut && id && cut.id !== id ? () => cut.pick(id) : undefined;
         if (!b) return { key: `step:${seq}`, at, end: at, mine: false, old: true as const, node: <LogStep key={`step:${seq}`} seq={seq} cutting={cutting} onCut={onCut} /> };
         const node = <LogBatchItem key={b.key} batch={b} rolls={view.rolls} open={open.has(b.key)} onToggle={() => toggle(b.key)} cutting={cutting} onCut={onCut} />;
         return { key: b.key, at, end: Date.parse(b.lines.at(-1)!.at), mine: b.seat === view.you, node };
       })
       .sort((a, b) => a.at - b.at);
-  }, [view.log, view.rolls, view.you, view.undoPoints, view.undoRequest, view.seq, open, cut, cutSending]);
+  }, [view.log, view.rolls, view.you, view.undoPoints, view.undoRequest, view.seq, open, cut.id, cut.from]);
   const chat = useMemo<FeedItem[]>(() => {
     // key 不用下标：视图只带最近 50 条，满了以后下标整体前移。
     const nth = new Map<string, number>();
@@ -6258,20 +6150,7 @@ function Log({ view, online, onChat, undo, only }: { view: TableView; online: bo
       {only !== "chat" && (
         <div className="log-box">
           <Feed className="log" items={log} left={left} tail={[view.log.length, lastLine?.seq, lastLine?.at, lastLine?.text].join("|")} />
-          {cut && canCut && (cutAt >= 0 || cutStale) && (
-            <div className="log-cut">
-              {cutStale && <p className="undo-changed">{cutAt >= 0 ? "桌面刚有变化，划掉的是现在会撤的几步。" : "桌面刚有变化，这一步撤不了了，重新点一步。"}</p>}
-              {cutAt >= 0 &&
-                (cutStale ? (
-                  <button onClick={() => setCut({ id: cut.id, at: view.seq })}>重新确认</button>
-                ) : (
-                  <button className="danger" disabled={cutSending} onClick={() => void sendCut()}>
-                    撤掉这 {cutAt + 1} 步
-                  </button>
-                ))}
-              <button onClick={() => setCut(null)}>算了</button>
-            </div>
-          )}
+          <CutBar cut={cut} />
         </div>
       )}
       {only !== "log" && <div className="chat-box">
