@@ -397,6 +397,8 @@ public sealed class StoryVisibilityTests
         });
         Assert.Equal("staleUndoTarget", staleUndo.GetProperty("code").GetString());
         var figureId = placed.GetProperty("figures")[0].GetProperty("id").GetString();
+        var activated = await Do(new { type = "activation.start", groupId = placed.GetProperty("figures")[0].GetProperty("groupId").GetString(), figureId });
+        Assert.True(activated.GetProperty("ok").GetBoolean());
         var interacted = await Do(new { type = "token.interact", tokenId = publicToken.GetProperty("id").GetString(), figureId });
         Assert.True(interacted.GetProperty("ok").GetBoolean());
         var revealed = await View(interacted.GetProperty("seq").GetInt64());
@@ -571,7 +573,10 @@ public sealed class StoryVisibilityTests
         var crate = joined.Tokens.Single(item => !item.FaceUp);
         var figureId = joined.Figures.First(figure => figure.Owner == "p2").Id;
 
-        var pending = await hero.Apply(new { type = "token.interact", tokenId = crate.Id, figureId }, token);
+        var interact = new { type = "token.interact", tokenId = crate.Id, figureId };
+        Assert.Equal("先让一个单位行动", (await hero.Do(interact, token)).Error);
+        await hero.Apply(new { type = "activation.start", groupId = joined.Figures.Single(f => f.Id == figureId).GroupId, figureId }, token);
+        var pending = await hero.Apply(interact, token);
         // 只有英雄方看得到的事件要标出来，前端单独显示。
         Assert.Equal(officerSees ? null : "p2", Assert.Single(pending.Story!.Events, item => item.Id == "seen-beacon").OnlySeat);
         Assert.Contains(pending.Log, entry => entry.Text.Contains("箱底是信号灯"));

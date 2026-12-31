@@ -55,6 +55,7 @@ internal sealed partial class RoomService
         LogChange[]? changes = null;
         IReadOnlyList<StoryLog>? storyActions = null;
         var batchId = RoomState.NewId();
+        IReadOnlyList<PendingSupply> completedSupplies = [];
         RuleBatch? pending = null;
         try
         {
@@ -190,6 +191,7 @@ internal sealed partial class RoomService
                     order = rules.OperationOrder;
                     changes = rules.TakeChanges();
                     summary = rules.PlacementSummary(text);
+                    completedSupplies = rules.CompletedSupplies;
                 }
             }
             if (board.SkirmishReadySeats is not null)
@@ -217,6 +219,7 @@ internal sealed partial class RoomService
                     snapshots.RemoveAt(0);
                 KeepAgendasPublic(previous, board, snapshots, agenda);
             }
+            CampaignSupply.AttachClaims(recorded.Log, batchId, completedSupplies);
             var result = new TableResult(true, Seq: recorded.Seq, UndoStatus: undoneSeq is null ? null : "undone");
             recorded = WithReplay(recorded with { UndoSnapshots = snapshots }, requestId, client.PlayerId, result);
             room = Save(recorded, type, restoredAgendas, storyActions: storyActions, agenda: agenda);
@@ -350,6 +353,7 @@ internal sealed partial class RoomService
         resumed = RecordOperation(resumed, seat, "完成规则选择", storyActions: storyActions,
             batchId: batch.Id, continuing: !startsDeployment, changes: rules.TakeChanges(),
             movement: rules.OperationMovement, order: rules.OperationOrder);
+        CampaignSupply.AttachClaims(resumed.Log, batch.Id, rules.CompletedSupplies);
         room = Save(WithReplay(resumed, requestId, player, result),
             startsDeployment ? choice.HandlerId : null, storyActions: storyActions);
         Log(room, seat, "choice.resolve");

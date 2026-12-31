@@ -101,6 +101,10 @@ internal static class ActionEngine
 
     public static ActivationView? BeginAction(RuleBatchContext rules, string operation, OperationInput input, bool payOnSelection)
     {
+        var manualInteraction = operation is "token.interact" or "token.claimSupply";
+        if (manualInteraction && !rules.Room.FreeSetup && rules.Board.Activation?.FigureId is null)
+            throw new OperationError("先让一个单位行动");
+
         if (rules.Board.Story?.DeploymentWindowOpen == true
             && !(rules.Seat == "p1" && (operation is "status.deploy" or "status.deployDone" or "plan.apply"
                 || operation == "status.reinforce" && rules.Board.Story.DeploymentWindow?.AllowReinforcement == true
@@ -117,8 +121,9 @@ internal static class ActionEngine
             && EffectRuntime.InteractionBlocked(rules.Room, rules.Board, actor) is { } interactionBlocked)
             throw new OperationError(interactionBlocked);
 
-        // 旧桌面在没有激活时仍可手动掷攻击骰或处理剧情标记。
-        if (!payOnSelection && rules.Board.Activation is null && operation is "attack.roll" or "token.interact" or "token.claimSupply")
+        // 手动掷骰保留原入口。只有自由桌面允许在激活外互动。
+        if (!payOnSelection && rules.Board.Activation is null
+            && (operation == "attack.roll" || manualInteraction && rules.Room.FreeSetup))
         {
             if (operation == "attack.roll" && rules.Board.Figures.Find(figure =>
                     figure.Id == input.OptionalText("attackerFigureId")) is { } attacker

@@ -203,8 +203,8 @@ internal static class StoryVisibility
         {
             MapStageId = script.MapStages is { Length: > 0 } ? story.MapStageId : null,
             Opening = story.Opening,
-            SupplyCrates = room.Board.ClaimedSupplyCrates > 0
-                ? new(room.Board.ClaimedSupplyCrates, room.Board.SupplyCratesByHero) : null,
+            SupplyCrates = room.Board.ClaimedSupplyCrates > 0 || room.Board.OpenedSupplies.Count > 0
+                ? new(room.Board.ClaimedSupplyCrates, room.Board.SupplyCratesByHero, room.Board.OpenedSupplies) : null,
             DoorPlacement = script.DoorPlacement is not null
                 ? engine.DoorPlacementView(seat) : null,
             Result = result is null ? null : new(result.Id, result.Winner, result.Story,

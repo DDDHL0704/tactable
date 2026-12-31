@@ -26,7 +26,8 @@ internal sealed partial class StoryEngine
         unit.CardId is null ? (null, unit.Id) : (unit.CardId, null);
 
     internal List<UnitDef> AvailableOpeningDeploymentUnits(string[] unitIds,
-        IReadOnlyDictionary<string, int>? remainingCopies = null, bool openGroups = false)
+        IReadOnlyDictionary<string, int>? remainingCopies = null, bool openGroups = false,
+        List<UnitDef>? exhausted = null)
     {
         var assigned = (script.Setup?.Groups ?? []).Select(group => group.UnitDefId)
             .Concat(board.Groups.Where(group => group.Owner == "p1").Select(group => group.UnitDefId)).ToHashSet();
@@ -37,12 +38,23 @@ internal sealed partial class StoryEngine
             .Select(unit => unit.Name).ToHashSet();
         var units = room.Package.Units.ToDictionary(unit => unit.Id);
         var usedCards = assigned.Select(id => DeploymentKey(units[id])).ToHashSet();
-        return unitIds.Select(id => units[id]).Where(unit => !excluded.Contains(unit.Id)
+        var eligible = unitIds.Select(id => units[id]).Where(unit => !excluded.Contains(unit.Id)
             && (!openGroups || unit.OpenGroupEligible != false && unit.HasDeploymentCard != false)
-            && (remainingCopies is not null && remainingCopies.TryGetValue(unit.Id, out var copies)
+            && MeetsOpenDeploymentEligibility(unit)).ToList();
+        var available = eligible.Where(unit => (remainingCopies is not null && remainingCopies.TryGetValue(unit.Id, out var copies)
                 ? copies > 0 : !usedCards.Contains(DeploymentKey(unit)))
-            && MeetsOpenDeploymentEligibility(unit)
             && (!unit.Unique || !occupiedUniqueNames.Contains(unit.Name))).DistinctBy(DeploymentKey).ToList();
+        if (exhausted is not null && remainingCopies is not null)
+        {
+            // 同一部署牌可能有多个剧本变体。有可选版本时不再显示灰项。
+            var selectable = available.Select(DeploymentKey).ToHashSet();
+            var setupCards = (script.Setup?.Groups ?? []).Where(group => group.Seat == "p1")
+                .Select(group => DeploymentKey(units[group.UnitDefId])).ToHashSet();
+            exhausted.AddRange(eligible.Where(unit => remainingCopies[unit.Id] == 0
+                && setupCards.Contains(DeploymentKey(unit)) && !selectable.Contains(DeploymentKey(unit)))
+                .DistinctBy(DeploymentKey));
+        }
+        return available;
     }
 
     internal Dictionary<string, int> RemainingOpeningDeploymentCopies(Dictionary<string, int> limits) =>

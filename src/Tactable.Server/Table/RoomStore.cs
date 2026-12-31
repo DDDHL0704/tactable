@@ -108,9 +108,13 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
             BoardActions.RepairLegacyWithdrawals(snapshot.Board);
             if (snapshot.Mode == "campaign")
             {
+                StoryEngine.RestoreOpeningTotals(snapshot.PendingBatch, package, snapshot.ScenarioId);
                 CampaignSupply.RestoreVisibility(snapshot.Board.Zones, snapshot.PendingBatch);
                 foreach (var undo in snapshot.UndoSnapshots)
+                {
+                    StoryEngine.RestoreOpeningTotals(undo.PendingBatch, package, snapshot.ScenarioId);
                     CampaignSupply.RestoreVisibility(undo.Board.Zones, undo.PendingBatch);
+                }
                 foreach (var group in snapshot.Board.Groups)
                     StatusDeployment.RecordDefeatedUniqueGroup(snapshot.Board, package, group.Id);
             }

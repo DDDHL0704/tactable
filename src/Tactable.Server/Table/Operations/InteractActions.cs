@@ -41,6 +41,7 @@ internal sealed partial class BoardActions
     private const string BeforeInteractionContinuation = "interact.pipeline.beforeAction";
     private const string SupplyClaimContinuation = "interact.pipeline.claimSupply";
     private const string ClaimSupply = "token.claimSupply";
+    private const string FinishSupplyDraw = "supply.finishClaim";
     private const string OpenDoor = "door.open";
     private const string InteractWithClosedDoor = "door.interact";
 
@@ -107,6 +108,8 @@ internal sealed partial class BoardActions
             var claim = trigger.Data!.Value.Deserialize<SupplyClaim>(Database.Json)!;
             new BoardActions(context.Room, context.Board, claim.Seat, default, context).FinishSupplyClaim(context, claim);
         });
+        hooks.RegisterContinuation(FinishSupplyDraw, (context, trigger) =>
+            context.FinishSupply(EffectRuntime.Field(trigger.Data, "cardId").GetString()!));
         hooks.RegisterChoice(DropChoice, ResolveDropChoice);
         CampaignCards.RegisterLifecycleHooks(hooks);
         hooks.Register(RuleTiming.FigureDefeated, RuleHookScope.Mission, int.MaxValue, DropChoice, OnFigureDefeated);
@@ -1303,9 +1306,11 @@ internal sealed partial class BoardActions
         context.Log(ClaimSupply, $"{GroupDisplay.InSentence(room, board, figure)}{action}，获得「{CampaignSupply.Name(room, card)}」",
             changes: [new("interact", TokenId: crate.Id, SourceFigureId: figure.Id),
                 new("token.remove", TokenId: crate.Id, SourceFigureId: figure.Id)]);
+        context.RecordSupply(crate.Id, figure.Id, card);
         var hookStart = context.AppendedHookIndex;
-        EffectRuntime.Enqueue(context, RuleTiming.SupplyDraw, claim.Key,
-            new(seat, figure.Id, card.Id, Values: EffectRuntime.Fields(("interact.figure", figure.Id))));
+        var window = new EffectWindow(seat, figure.Id, card.Id, Values: EffectRuntime.Fields(("interact.figure", figure.Id)));
+        if (!context.Enqueue(RuleTiming.SupplyDraw, claim.Key, JsonSerializer.SerializeToElement(window, Database.Json), FinishSupplyDraw))
+            context.FinishSupply(card.Id);
         EffectRuntime.Enqueue(context, RuleTiming.InteractAfter, $"interact:{context.Sequence}", claim.After);
         if (claim.Continuation is { } continuation)
             context.ContinueAfterAppendedHooks(hookStart, EffectRuntime.MovementContinuationId,

@@ -1097,6 +1097,7 @@ public sealed class StoryDeploymentTests
         Assert.DoesNotContain(visible.Groups, group => group.Id == backup.Id);
         var actor = visible.Figures.First(figure => figure.Owner == "p2");
         await hero.Apply(new { type = "figure.move", figureId = actor.Id, x = 7, y = 1, reason = "检查货物" }, token);
+        await hero.Apply(new { type = "activation.start", groupId = actor.GroupId, figureId = actor.Id }, token);
         var interact = new { type = "token.interact", tokenId = Assert.Single(visible.Tokens).Id, figureId = actor.Id };
         Assert.False((await hero.Do(interact, token)).Ok);
 
@@ -1110,6 +1111,7 @@ public sealed class StoryDeploymentTests
         Assert.False((await officer.Do(new { type = "status.deploy", groupId = scoutGroup.Id }, token)).Ok);
         await officer.Apply(new { type = "figure.defeat", figureId = techGroup.FigureIds[0] }, token);
         await officer.Apply(new { type = "round.statusDone" }, token);
+        await hero.Apply(new { type = "activation.start", groupId = actor.GroupId, figureId = actor.Id }, token);
         Assert.True((await hero.Do(interact, token)).Ok);
 
         static object Resolve(TableView view, string option) => new

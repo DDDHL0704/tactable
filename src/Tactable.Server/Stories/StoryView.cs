@@ -4,7 +4,8 @@ using Tactable.Server.Campaigns;
 
 namespace Tactable.Server.Stories;
 
-public sealed record SupplyCratesView(int Total, IReadOnlyDictionary<string, int> ByHero);
+public sealed record OpenedSupply(string HeroId, string CardId, bool Used);
+public sealed record SupplyCratesView(int Total, IReadOnlyDictionary<string, int> ByHero, IReadOnlyList<OpenedSupply> Opened);
 
 public sealed record StoryScriptToken(string Ref, string DefId, string Name, string? NameZh);
 public sealed record ObjectiveProgress(string ObjectiveId, string Seat, StoryText Label, int Done, int Total)

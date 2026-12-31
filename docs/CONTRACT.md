@@ -1378,7 +1378,8 @@ type TableView = {
     rollId?: string; undoneSeq?: number; undoneToSeq?: number; order?: number; summary?: string;
     changes?: {
       kind: "damage" | "heal" | "strain" | "condition.add" | "condition.remove" | "defeat" | "wound"
-          | "deploy" | "reinforce" | "token.remove" | "token.destroy" | "door.open" | "door.destroy" | "interact";
+          | "deploy" | "reinforce" | "token.remove" | "token.destroy" | "door.open" | "door.destroy" | "interact" | "supply";
+      cardId?: string; used?: boolean; revealed?: string[];
       figureId?: string; tokenId?: string; doorId?: string;
       amount?: number; conditionId?: string; sourceFigureId?: string; pathIndex?: number; order?: number;
     }[];
@@ -1489,6 +1490,8 @@ type Roll = {
 
 战报的 `changes` 列出本条的变化。有对应明细的挂在明细上，其余挂在操作摘要上。摘要仍排在明细前。对象用棋子、标记或门的实例编号。伤害、治疗的 `amount` 是实际点数（正数），疲劳增减带正负号。状态得失给 `conditionId`。先受伤后治疗分两项。仅在有公开来源棋子时给 `sourceFigureId`。途中触发的变化用 `pathIndex` 指明走到第几步，离开起点的第一步为 1。路径仍读 `movement`，骰卡仍读 `rollId`。
 
+开箱的 `{ kind: "supply", figureId, cardId, used, revealed?, order }` 中，`figureId` 是英雄棋子实例编号，`cardId` 是抽到的补给牌定义编号。留在英雄牌区时 `used: false`，当场用掉时 `used: true`。若展示部署手牌，`revealed` 按亮牌顺序给出 `unitDefId`，同一种两张就列两次，空手给 `[]`，未展示时省略。预备区仍按原规则写进文字战报。续答时同一步可能补上开箱结果，按 `order` 播放，先显示开箱再演出换轮。
+
 每席先按战报可见范围过滤，再去掉当时看不到的对象，离场看离场前。没有可见变化就省略数组。旧记录可以缺省。撤销沿用原条目的 `undone`，重连不重复播放。显示最终数值以桌面视图为准。
 
 战报只给部分记录标 `kind`。攻击结论、主目标受伤、检定结论分别是 `attack.result`、`attack.primary`、`check.result`。本席仍能看到对应骰卡时，`rollId` 指向那张卡。插入攻击与原攻击各用自己的编号。`undo` 的 `undoneSeq` 是被撤销的最新步号。多步时另带 `undoneToSeq`，表示往回撤到哪一步，含该步。旧记录和单步只带前者。`activation.reselect` 用 `undoneSeq` 标明被替换的选人步骤。进入新轮、进入状态阶段、剧情触发、议程公开和同分裁决依次是 `round.start`、`round.status`、`story.trigger`、`agenda.reveal`、`score.tie`。
@@ -1569,7 +1572,7 @@ type Roll = {
 
 手动攻击的 `attack.roll` 在激活内扣行动并触发 `action.after`。后续 `roll.reroll`、`roll.modify` 和 `attack.apply` 各自是独立操作，不再扣行动或触发流血。每次撤销只退回最近一批。撤销到掷骰时才退回行动和该次行动结束效果。自动攻击的 `choice.resolve` 续接原宣告批次，整批撤销。
 
-激活内 `attack.declare`、`attack.roll`、`interact`、`token.interact`、`token.claimSupply`、`token.pickup`、带 `figureId` 的 `door.toggle` 和 `figure.rest` 各花 1 个行动。`attack.apply` 等攻击后续步骤沿用已扣的行动。互动待选沿用已扣的行动，完成互动和 `interact.after` 后再跑 `action.after`。激活外沿用旧的手动攻击掷骰和剧情标记入口。眩晕禁止攻击和主动离格。
+激活内 `attack.declare`、`attack.roll`、`interact`、`token.interact`、`token.claimSupply`、`token.pickup`、带 `figureId` 的 `door.toggle` 和 `figure.rest` 各花 1 个行动。`attack.apply` 等攻击后续步骤沿用已扣的行动。互动待选沿用已扣的行动，完成互动和 `interact.after` 后再跑 `action.after`。自动结算房间中，没人行动时提交 `token.interact` 或 `token.claimSupply` 会被拒绝，提示“先让一个单位行动”。包括增援阶段和组内尚未选人时。自由桌面、手动修正和激活外手动攻击掷骰沿用原规则。眩晕禁止攻击和主动离格。
 
 遭遇战完成布置后，两组激活之间，本方轮到且待激活部署卡少于对方时，`action.available` 提供 `activation.pass`。按在场的常规组数比较，不计同伴。指定下次激活组不改变组数。手动修正仍可用 `activation.passTurn` 并写明理由。
 
@@ -2495,7 +2498,7 @@ type StoryResultDef = {
 | 操作 | 调用方 | 字段和行为 |
 |---|---|---|
 | `story.trigger` | 指挥官方 | `eventId`。执行当前列为待触发的一项，服务器检查前置条件和重复限制。 |
-| `token.interact` | 标记物已揭示给本座位且棋子属于该座位 | `tokenId, figureId`。记下互动对象、座位和棋子，供条件匹配。玩家确定行动是否合规。 |
+| `token.interact` | 标记物已揭示给本座位，自动结算时由本席正在行动的棋子互动 | `tokenId, figureId`。记下互动对象、座位和棋子，供条件匹配。 |
 | `story.end` | 指挥官方 | `resultId`。按当前任务的指定结束结果收场，便于人工裁定。 |
 | `story.doorPlacement` | 激活中的英雄方 | 填 `edgeId` 放门，或填 `doorId` 打开英雄放置的门。每次激活限一次，消耗配置的疲劳。打开后收走门并返还一扇备用门。 |
 
@@ -2516,7 +2519,9 @@ type StoryResultDef = {
 - `action.choice.waitText?: string` 只给另一席。开场选英雄及其格子时显示“摆放英雄”，双方都已看到对应事件时显示“决定剧情”，战后分配时显示“选奖励”。在公开的攻击选目标、占格、确认、重掷、用电或推开棋子时提示等待原因。缺省只显示等待对方，不推断候选。
 - `action.available` 中 `effect.activate` 的 `cardId?: string` 是来源牌实例编号。非牌来源省略，不解析选项编号。
 
-双方和旁观者都能看 `TableView.story.supplyCrates?: { total: number; byHero: Record<string, number> }`。按英雄 ID 统计还持有的物资箱，领取、花费和撤销都会更新。零箱时省略。旧房间可能缺领取人，数量以 `total` 为准。
+双方和旁观者都能看 `TableView.story.supplyCrates?: { total: number; byHero: Record<string, number>; opened: { heroId: string; cardId: string; used: boolean }[] }`。按英雄 ID 统计还持有的物资箱，领取、花费和撤销都会更新。没有箱子也没有历史时省略。
+
+`opened` 按开箱先后保留开箱英雄的编号、补给牌定义编号和当场是否用掉。跟随撤销回退，日志截断、后来弃牌或花掉箱子不改历史。旧房间可能缺领取人和开箱记录，不补猜。结算箱数以 `total` 为准。
 
 `TableView.story` 发 `storybookId, missionId, missionNo, briefing, objectives, events, result`。已揭示事件含 `id, seq, title, text?, actions`，只有一方看得到的事件另带 `onlySeat`（`"p1"` 或 `"p2"`），其中 `actions` 是当前座位可见的动作摘要。房间日志记录事件名称和触发时点或条件类别。计数器变化带计划增减和实际前后值，私有计数器的明细仅向所属座位显示。剧本里写了 `owner` 的计数器，`trackers` 也只发给归属方（剧本由指挥官方主持，英雄方的它也收得到），双方都该看到的计数器不写 `owner`。标了 `hidden` 的两边都不发。威胁值、威胁等级和胜利分照旧发给双方。支付公开计数器的费用时，归属席不限制战报可见范围。私有计数器的支付明细只发给归属席，内部计数器不发。私有效果仍按原受众限制。目标按 `audience` 过滤，缺省发给所属 `seat`。事件缺省向双方揭示。英雄方在一条事件里既没有正文、没有轮到自己的待选，也没有一条看得见的动作时，整条不发给英雄方，日志里也没有标题；之后出现看得见的动作再一起公开。指挥官方照常看到全部触发记录。事件写 `audience: "p2"` 时指挥官方也看得到，因为剧本由指挥官方主持。要连指挥官方也瞒住，写 `"only:p2"`，事件、日志和其中的待选内容都只发给英雄方，例如英雄方私下看一枚暗面标记的颜色。`"only:p1"` 与 `"p1"` 效果相同。`result` 在结束时才出现，带 `id, winner, story, epilogue?, after?, rewardPreview?`。`after` 是整备提示。第一个任务的 `story.opening` 显示开场。放弃后重开时仍显示开场。
 
@@ -2884,7 +2889,7 @@ type MissionLoadoutView = {
 - 开任务时洗好本关可用的补给牌。桌面用 `id: "supply-deck"`、`kind: "deck"`、`owner: null`、`visibility: "none"` 表示公开的牌堆位置和张数。抽牌前对所有人隐藏牌的身份与顺序，普通加牌、抽牌和移动操作不能操作此区。已登记的英雄组带 `heroId`。可见的补给箱带 `kind: "crate"`，暗面箱子的颜色和定义仍按剧情可见性返回。
 - 确定领取后，补给牌正面朝上放在英雄区。双方都能看到牌面，领取、使用和弃置的公开战报写明牌名。开箱、同伴搜箱、效果抽取、指定领取、弃牌取回和跨任务带入都适用。旧存档中已领取的正面补给牌也按公开处理。
 - `chooseSupplyPair`、`chooseSupplyCard`（含 `topCount`）和 `replaceSupplyDraw` 只向英雄方显示候选和数量。另一席收到的 `optionCount` 为 0。选择完成前，直接抽出供挑选的第一张也保密。放回或放到牌底的牌不公开，不在战报里点名。
-- `p2` 可用本方在场的已登记英雄，通过 `interact` 或 `token.claimSupply` 领取可见的通用补给箱。领取移走箱子，把堆顶一张牌放进该英雄的 `p2-hero-<heroId>` 区，并增加任务领取数。领取日志写明领取者和牌名。剧情同时收到该箱的 `interacted` 信号和原因是 `claimed` 的移除。撤销会一并恢复箱子、牌堆顺序、领取数和本次剧情变更。牌抽完时整笔操作失败。
+- `p2` 可用本方在场的已登记英雄，通过 `interact` 或 `token.claimSupply` 领取可见的通用补给箱。领取移走箱子，把堆顶一张牌放进该英雄的 `p2-hero-<heroId>` 区，并增加任务领取数。领取日志写明领取者和牌名，结清后在同一条日志的 `changes` 中增加 `supply`。剧情同时收到该箱的 `interacted` 信号和原因是 `claimed` 的移除。撤销会一并恢复箱子、牌堆顺序、领取数和本次剧情变更。牌抽完时整笔操作失败。
 - 单位定义的 `canCarrySupplyCrates: true` 让绑定英雄方棋子的同伴通过 `interact` 或 `token.pickup` 拾取普通补给箱。每次花一个互动行动，沿用同格和相邻判定。场景有专用互动时仍按场景处理。拾取时不抽牌也不记领取。箱子跟随同伴移动，英雄可在互动范围内领取，正常抽牌并记账。
 - `interact.supplyDraw` 的卡牌来源可用布尔引用 `source.isDrawnSupply` 判断本次抽到的是否为该牌实例。
 - 领取前处理 `interact.beforeSupplyDraw`。可用 `interact.figure` 找到领取者，执行 `test` 后在 `onFailure` 用 `discardSupplyCrate`。弃箱时仍花已支付的行动并照常抽补给牌，箱子记为普通移除。英雄方可用 `replaceSupplyDraw` 从牌堆顶限定张数中选匹配牌，代替默认抽牌。无匹配牌时仍抽牌堆顶。抽牌后先处理 `interact.supplyDraw`，再处理 `interact.after`。双方可配置主动响应，待选走通用 `effect`。另一方可用 `discardSupplyDraw` 拦截本次牌实例，弃牌后双方仍能看见牌面。
@@ -2967,7 +2972,8 @@ type StorySideDeck = {
 
 英雄摆放前，指挥官方收到 `action.choice.kind = "story.openGroups"`。单独画选组面板。只在本地加减，选齐后一次确认。不要自动回答唯一的确认项。
 
-- `choice.openGroups: {count: number, candidates: {unitDefId: string, cost: number, remaining: number, shared: boolean}[]}`。按单位编号取牌名和图。费用是部署费用，选牌时不付。每种可选 0 到 remaining 份。所有 shared 的份数合起来只占一个名额，其他每份占一个。count 是本次应占的名额，候选不足时已下调。没有可选组直接继续。
+- `choice.openGroups: {count: number, candidates: {unitDefId: string, cost: number, total: number, remaining: number, shared: boolean}[], unavailable: {unitDefId: string, cost: number, total: number, reason: string}[]}`。按单位编号取牌名和图。费用是部署费用，选牌时不付。每种可选 0 到 remaining 份。所有 shared 的份数合起来只占一个名额，其他每份占一个。count 是本次应占的名额，候选不足时已下调。没有可选组直接继续。
+- 仅指挥官方看得到两份名单。`total` 是本关这种牌的总份数。`unavailable` 只列符合条件、但被本关初始组或预备组用完的部署牌。按 `reason` 显示原因，不能选入。旧待选缺少 `total` 时，按开房时的内容包和本关共享上限补齐，保留原候选和剩余数。
 - `choice.options` 只有 `{id:"confirm",label:"确认开放组"}`。照常带上 requestId、seq、choiceId，提交 `choice.resolve`，另带 `optionId:"confirm", unitDefIds:["u1","u1","u2"]`。同一种选几份就写几次。无效名单整份拒绝，仍可重选。
 - 等待席和旁观只有 `optionCount:0, waitText:"选开放组"`。不显示候选、已选内容或数量。掉线重连以当前待选为准。已有专门选组效果的任务仍按原效果回答。已开局房间不补问。
 - 单位可填 `openGroupEligible?: boolean`。填 false 时，通用开放组和剧本指定的自选开放组都不列它，不影响剧本指定部署、预留、回手或增援。同一 `cardId` 只列一次，初始组和预备组的变体共用份数。没有牌号时按单位编号计。

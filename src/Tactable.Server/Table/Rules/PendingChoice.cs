@@ -92,6 +92,7 @@ internal sealed record RuleBatch(string Id)
     [JsonPropertyName("afterAttackAction")]
     public RuleTrigger? DeferredAfterAction { get; set; }
     public List<EffectOutput> EffectOutputs { get; init; } = [];
+    public List<PendingSupply> PendingSupplies { get; init; } = [];
     public List<InsertedAction> InsertedActions { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<QueuedRuleHook>? AfterInsertedActions { get; set; }
@@ -128,6 +129,7 @@ internal sealed record RuleBatch(string Id)
     public RuleBatch Copy() => this with
     {
         OfferedAllyRewards = [.. OfferedAllyRewards],
+        PendingSupplies = [.. PendingSupplies],
         ScoredGroups = [.. ScoredGroups], DefeatSteps = new(DefeatSteps),
         Queue = [.. Queue], Scheduled = [.. Scheduled], EffectOutputs = [.. EffectOutputs],
         DefeatPointReductions = new(DefeatPointReductions),
