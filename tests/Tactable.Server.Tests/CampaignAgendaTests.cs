@@ -239,7 +239,13 @@ public sealed class CampaignAgendaTests
         Assert.Null(waiting["choice"]);
         var current = await game.Read(game.HeroHttp);
         var list = await game.HeroHttp.GetFromJsonAsync<JsonArray>("/api/campaigns", game.Token);
-        Assert.Equal("you", (string?)Assert.Single(list!)!["preparationTurn"]);
+        var due = Assert.Single(list!)!;
+        Assert.Equal("you", (string?)due["preparationTurn"]);
+        Assert.Equal("preparation", (string?)due["phase"]);
+        Assert.Equal("claimReward", (string?)due["nextAction"]);
+        var other = Assert.Single((await game.OfficerHttp.GetFromJsonAsync<JsonArray>("/api/campaigns", game.Token))!)!;
+        Assert.Equal("wait", (string?)other["nextAction"]);
+        Assert.Null(other["campaignWinner"]);
         foreach (var recipient in new[] { "scout", "guide" })
         {
             Assert.True((bool)current["preparation"]!["choiceRequired"]!);
@@ -255,6 +261,9 @@ public sealed class CampaignAgendaTests
         }
         Assert.Equal("p2", (string?)current["story"]!["campaignWinner"]);
         Assert.NotNull(current["story"]!["epilogue"]);
+        var review = Assert.Single((await game.HeroHttp.GetFromJsonAsync<JsonArray>("/api/campaigns", game.Token))!)!;
+        Assert.Equal("finished", (string?)review["phase"]);
+        Assert.Equal("review", (string?)review["nextAction"]);
         Assert.Null(current["story"]!["choice"]);
         Assert.Equal(2, current["ownedCards"]!.AsArray().Count(card =>
             (string?)card!["cardDefId"] == "reward" && (string?)card["heroId"] == "scout"));

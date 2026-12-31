@@ -82,6 +82,12 @@ public sealed class SkirmishStrainTests
 
         Assert.Null(view.Action.Choice);
         Assert.Equal(defeated, Figure(view).Defeated);
+        var fromBleeding = view.Log.Where(l => !l.Undone && l.Seq == view.Seq).SelectMany(l => l.Changes ?? [])
+            .Where(c => c.FigureId == id && c.Kind == "damage" && c.ConditionId == "bleed");
+        if (defeated)
+            Assert.Equal(1, Assert.Single(fromBleeding).Amount);
+        else
+            Assert.Empty(fromBleeding);
         var discarded = option is null or "@skip" ? 0 : deck;
         Assert.Equal(1 + discarded, Cards(view, "p1-discard").Length);
         Assert.Equal(discarded > 0 ? 1 : 0, view.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
