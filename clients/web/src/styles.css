@@ -295,7 +295,6 @@ select {
 .seat-code b {
   font: 700 16px/1 var(--font-mono);
   color: var(--text);
-  user-select: all;
 }
 .seat-code button {
   min-height: 32px;
