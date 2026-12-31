@@ -25,6 +25,7 @@ const offer = (more) => ({ groupId: "g", kind: "deploy", cost: 6, ...more });
 
 test("价签写实付，减过的划掉牌面原价", () => {
   assert.equal(tag(offer({ actualCost: 6 })), "6");
+  assert.match(renderToStaticMarkup(createElement(ThreatCost, { of: offer({ actualCost: 6 }) })), /<svg.*<\/svg>6<\/i>$/);
   assert.equal(tag(offer({ actualCost: 4 })), "<s>6</s>4");
   // 窗口另定基础价时，划掉的仍是牌面原价；比牌面贵就只写要付的。
   assert.equal(tag(offer({ baseCost: 3, actualCost: 3 })), "<s>6</s>3");
