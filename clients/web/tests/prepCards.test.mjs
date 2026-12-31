@@ -15,7 +15,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { PrepRound, PrepSetup } = await vite.ssrLoadModule("/src/campaign/Preparation.tsx");
+const { EffectChoice, PrepRound, PrepSetup } = await vite.ssrLoadModule("/src/campaign/Preparation.tsx");
 const { prepRound, prepSetup } = await vite.ssrLoadModule("/src/campaign/prepFixture.ts");
 const page = (step, you) => renderToStaticMarkup(createElement(PrepRound, prepRound(step, you)));
 /** 标题下面那一行：名字和点不点得动。 */
@@ -53,4 +53,21 @@ test("开局设置：点牌名是看牌，不是选；每一套另有选的按�
   assert.doesNotMatch(html, /<button class="prep-pick"[^>]*>(?:(?!<\/button>).)*<button/);
   assert.match(html, />巡夜<\/button>/);
   assert.match(html, />选这套<\/button>/);
+});
+
+test("议程超过上限要弃牌时，按钮写弃掉，不写使用", () => {
+  const card = (id) => ({ id, name: id, nameZh: id });
+  const show = (options) =>
+    renderToStaticMarkup(
+      createElement(EffectChoice, {
+        effect: { prompt: "", options, order: [] },
+        owned: [{ id: "own-1", cardDefId: "a" }, { id: "own-2", cardDefId: "b" }],
+        cards: new Map([["a", card("a")], ["b", card("b")]]),
+        units: [], you: "p1", busy: false, onPick() {},
+      }),
+    );
+  const held = [{ id: "own-1", label: "甲" }, { id: "own-2", label: "乙" }];
+  assert.equal(show(held).match(/>弃掉</g)?.length, 2);
+  assert.doesNotMatch(show(held), />使用</);
+  assert.equal(show([...held, { id: "skip", label: "本轮跳过" }]).match(/>使用</g)?.length, 2);
 });
