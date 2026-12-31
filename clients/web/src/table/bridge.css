@@ -2165,6 +2165,9 @@
     .desk-top:has(.desk-steps):has(.hud-effects > :nth-child(2)) .desk-pips i ~ i {
       display: none;
     }
+    .desk-top:has(.desk-steps):has(.hud-effects > :nth-child(2)) .desk-free button {
+      padding-inline: 7px;
+    }
     :is(.desk-pips, .desk-steps) b {
       font-size: 18px;
     }
@@ -2389,6 +2392,7 @@
   .desk-call {
     position: absolute;
     top: 12px;
+    translate: -50% 0;
     z-index: 5;
     padding: 14px 44px 15px;
     font-size: 28px;

@@ -1258,11 +1258,12 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   const recapOn = recap !== null && clear && !briefOpen && !stageOn && !storyOn && !armiesShown && !live.story?.result && !live.skirmishResult?.winner;
   // 左下角说着对方刚做了什么。换轮小结说着同一件事，它在的时候让开。
   const beatOn = Boolean(foeStep) && !stageOn && !battle.folded && !recapOn;
-  // 战报摊开、正停在最底下，这一步就写在那儿：浮条不再说一遍，后面还排着的只留“跳过”。翻着旧的时候照样说。
+  // 战报摊开、正停在最底下，最后几步就写在那儿：浮条不再说一遍，后面还排着的只留“跳过”。翻着旧的时候照样说。
   const [logOpen, setLogOpen] = useState(false);
   const [logLow, setLogLow] = useState(true);
-  const lastStep = useMemo(() => (bridge ? logBatches(live.log, live.rolls).filter((b) => !b.undone && b.summary.length > 0).at(-1) : undefined), [bridge, live.log, live.rolls]);
-  const beatRead = logOpen && logLow && foeStep?.key === lastStep?.key;
+  const lastSteps = useMemo(() => (bridge ? logBatches(live.log, live.rolls).filter((b) => !b.undone && b.summary.length > 0).slice(-3) : []), [bridge, live.log, live.rolls]);
+  const lastStep = lastSteps.at(-1);
+  const beatRead = logOpen && logLow && lastSteps.some((b) => b.key === foeStep?.key);
   const foeBeat = foeStep && beatOn && <FoeBeat step={foeStep} look={{ view: live, pkg, units, tokenDefs, doors }} follow={follow} read={beatRead} />;
   // 只报第几回合的那一道，正播着就开打了：算说完了，不等面板收起再从头播一遍、盖住地图。
   // 只看开打的那一下；面板开着时才换的轮照旧等收起再说。
