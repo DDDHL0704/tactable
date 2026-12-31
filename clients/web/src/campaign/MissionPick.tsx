@@ -422,7 +422,7 @@ export function MissionPick(props: Props) {
 
   /** 最上面那句：轮到谁、做什么。 */
   function said(): { call: string; act?: string | null; wait?: boolean } {
-    if (activeRoomId) return { call: solo ? `正在打「${sel!.name}」` : "任务进行中", act: armed === "abandon" && DROPPED };
+    if (activeRoomId) return { call: solo ? `正在打「${sel!.name}」` : "任务进行中", act: armed === "abandon" ? DROPPED : null };
     if (reserve.length) return { call: "现在定下一关", act: options.some((o) => o.id === "skip") ? null : "选定后不能更改" };
     if (typeof hold === "string") return { call: hold, wait: true };
     if (marks) return { call: "登记翻开的支线", act: "只点桌上翻开的那几张" };
