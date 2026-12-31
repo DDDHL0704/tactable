@@ -272,8 +272,7 @@ internal sealed partial class BoardActions
         }
         var remainingSurges = ResolveAttack(roll, SurgeAbilities(roll.Target!.Kind == "figure"),
             CurrentAttack.Purchases).Surges.Remaining;
-        var unavailableSurges = new HashSet<string>();
-        var contentSurges = FindContentSurges(rules, remainingSurges, unavailableSurges);
+        var contentSurges = FindContentSurges(rules, remainingSurges);
         RegisterContentSurges(contentSurges.Values, remainingSurges);
         var abilities = SurgeAbilities(roll.Target!.Kind == "figure");
         var resolution = ResolveAttack(roll, abilities, CurrentAttack.Purchases);
@@ -281,14 +280,36 @@ internal sealed partial class BoardActions
         // 保留已登记的编号和费用，只从下一次待选中隐藏已没有合法候选的能力。
         var options = resolution.Options.Where(option => option.CanSelect
             && !(CurrentAttack.ContentSurges!.TryGetValue(option.Ability.Id, out var effectId)
-                && unavailableSurges.Contains(effectId))).ToArray();
+                && !contentSurges.ContainsKey(effectId))).ToArray();
         if (options.Length == 0)
         {
             CloseSurges(rules, resolution.Surges);
             return;
         }
 
-        rules.Ask(seat, SurgeChoice, $"还剩{resolution.Surges.Remaining}点电，要怎么花？",
+        var rest = CurrentAttack.NextSurgeIds;
+        if (rest is [])
+        {
+            CloseSurges(rules, resolution.Surges);
+            return;
+        }
+        if (rest is [var nextId, ..] && options.Any(option => option.Ability.Id == nextId))
+        {
+            // 每次只交给原管线一项。等花费、响应、重掷都结完才回来检查下一项。
+            board.Attack = CurrentAttack with { NextSurgeIds = rest[1..] };
+            ResolveSurge(rules, nextId);
+            return;
+        }
+        if (rest is null && CanSkipSurges(rules, roll, resolution, abilities, options))
+        {
+            board.Attack = CurrentAttack with { SkippedSurges = true };
+            CloseSurges(rules, resolution.Surges);
+            return;
+        }
+
+        var prompt = rest is null ? $"剩 {resolution.Surges.Remaining} 电，按什么顺序花？"
+            : $"下一项已不能用，剩 {resolution.Surges.Remaining} 电怎么花？";
+        rules.Ask(seat, SurgeChoice, prompt,
             [.. options.Select(option =>
             {
                 var ability = option.Ability;
@@ -301,12 +322,13 @@ internal sealed partial class BoardActions
                 return new ChoiceOptionView(ability.Id, $"花 {ability.Cost} 点：{label}")
                 {
                     SurgeCost = ability.Cost,
+                    SurgeUsesLeft = ability.MaxUses - CurrentAttack.Purchases.Count(id => id == ability.Id),
                     SurgeLabel = label,
                     SurgeOnly = effectId is null ? SoleSurgeBenefit(ability.Effects) : null,
                     Preview = next?.SummaryZh,
                     Source = source is null ? null : ChoiceSource.Of(rules, source, seat)
                 };
-            }), new(Pass, "结束花电")], SurgeChoice);
+            }), new(Pass, "跳过")], SurgeChoice);
     }
 
     // 只有这两种收益才可用当前骰卡判断是否白花。脚本效果或附带其他收益的不能这样推断。
@@ -380,6 +402,61 @@ internal sealed partial class BoardActions
             ? modifier with { Accuracy = 0 } : modifier;
     }
 
+    private bool CanSkipSurges(RuleBatchContext rules, RollView roll, AttackResolution resolution,
+        SurgeAbility[] abilities, SurgeOption[] options)
+    {
+        if (!StoryVisibility.CanSeeRoll(board, roll, null) || CurrentAttack.ContentSurges is { Count: > 0 }
+            || CurrentAttack.DamageReplacement is not null || resolution.Outcome is not { } baseline
+            || options.Any(o => (o.Ability.Effects with { Damage = 0, Accuracy = 0, Pierce = 0 }) != new SurgeEffects())
+            || rules.HasExtraAttackHooks || EffectRuntime.MayChangeSurgeResult(rules,
+                baseline.MissReason == AttackMissReason.Dodge, roll.Modifiers.Pierce != 0 || abilities.Any(a => a.Effects.Pierce != 0)))
+            return false;
+
+        // 只剩可交换的数值项。按编号不降枚举，保留重复购买，不重复排列。
+        // 两项单买都没用，合起来也可能刚好够距离或破防。算不完就照问。
+        var selected = CurrentAttack.Purchases.ToList();
+        var budget = 128;
+        return Unchanged(0, resolution);
+
+        bool Unchanged(int start, AttackResolution current)
+        {
+            for (var i = start; i < options.Length; i++)
+            {
+                var id = options[i].Ability.Id;
+                if (!current.Options.Any(o => o.Ability.Id == id && o.CanSelect))
+                    continue;
+                if (--budget < 0)
+                    return false;
+                selected.Add(id);
+                var next = ResolveAttack(roll, abilities, [.. selected]);
+                if (next.Outcome is not { } result || result.Hit != baseline.Hit || result.Damage != baseline.Damage
+                    || !Unchanged(i, next))
+                    return false;
+                selected.RemoveAt(selected.Count - 1);
+            }
+            return true;
+        }
+    }
+
+    internal void SetSurgeOrder(PendingChoice choice, string first, string[]? rest)
+    {
+        if (rest is not null)
+        {
+            if (first == Pass && rest.Length > 0)
+                throw new OperationError("结束花电后不能再选能力");
+            if (first != Pass)
+            {
+                var offered = choice.Options.Select(option => option.Id).ToHashSet(StringComparer.Ordinal);
+                if (rest.Any(id => id == Pass || !offered.Contains(id)))
+                    throw new OperationError("请只选本次可用的电能力");
+                // 与逐项购买共用费用、次数和既有花费的校验。此处不执行任何能力。
+                var roll = CurrentAttackRoll;
+                ResolveAttack(roll, SurgeAbilities(roll.Target!.Kind == "figure"), [.. CurrentAttack.Purchases, first, .. rest]);
+            }
+        }
+        board.Attack = CurrentAttack with { NextSurgeIds = rest };
+    }
+
     private void ResolveSurge(RuleBatchContext rules, string option)
     {
         if (option == Pass)
@@ -401,10 +478,12 @@ internal sealed partial class BoardActions
             ClosedSurges = surges with { Spent = 0 }
         };
         // 购买效果可能先问目标。此时只有费用已确定，不提前改写结算结果。
-        if (effectId is not null && CurrentAttackRoll is { Steps: { } steps } roll)
+        if (CurrentAttackRoll is { Steps: { } steps } roll)
         {
             var label = SurgeLabel(attack, ChoiceIndex(option), publicOnly: true);
-            UpdateAttackRoll(roll, purchases: [.. steps.SurgesSpent, new(label, definition.Cost, 0, 0, 0)]);
+            var benefit = SurgeAbilities(roll.Target!.Kind == "figure").Single(a => a.Id == option).Effects;
+            UpdateAttackRoll(roll, purchases: [.. steps.SurgesSpent,
+                new(label, definition.Cost, benefit.Damage, benefit.Pierce, benefit.Accuracy)]);
         }
         var window = AttackWindow() with { PurchasedEffectId = effectId };
         window.Values!.Add("attack.surgeCost", JsonSerializer.SerializeToElement(definition.Cost));
@@ -427,8 +506,7 @@ internal sealed partial class BoardActions
         return values;
     }
 
-    private Dictionary<string, ActiveEffect> FindContentSurges(RuleBatchContext rules, int remainingSurges,
-        HashSet<string> unavailableSurges)
+    private Dictionary<string, ActiveEffect> FindContentSurges(RuleBatchContext rules, int remainingSurges)
     {
         var sources = new Dictionary<string, ActiveEffect>();
         if (CurrentAttack.SuppressAttackerAbilities)
@@ -442,11 +520,8 @@ internal sealed partial class BoardActions
             {
                 if (available)
                     sources.TryAdd(source.Id, source);
-                else
-                    unavailableSurges.Add(source.Id);
             }
         }
-        unavailableSurges.ExceptWith(sources.Keys);
         return sources;
     }
 
@@ -488,7 +563,7 @@ internal sealed partial class BoardActions
     private void CloseSurges(RuleBatchContext rules, SurgeTally surges)
     {
         // 后续攻防窗口还能改骰面或结果，已支付的电仍按支付时的结果结算。
-        board.Attack = CurrentAttack with { ClosedSurges = surges with { Spent = 0 } };
+        board.Attack = CurrentAttack with { ClosedSurges = surges with { Spent = 0 }, NextSurgeIds = null };
         EnqueueAttackWindow(rules, RuleTiming.DefenseResolve);
     }
 
@@ -665,6 +740,8 @@ internal sealed partial class BoardActions
         }
         details.Add($"{CurrentAttack.SurgeSources}电 {surges.Total}，抗电抵掉 {surges.Evaded}，"
             + $"花费 {surges.Spent}，剩余 {surges.Remaining}。");
+        if (state.SkippedSurges)
+            details.Add($"剩 {surges.Remaining} 电，花了也不改变结果");
         foreach (var ability in purchased)
         {
             var label = SurgeLabel(state, ChoiceIndex(ability.Id), publicOnly: true);

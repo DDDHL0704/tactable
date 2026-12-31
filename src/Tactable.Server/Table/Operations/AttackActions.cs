@@ -75,6 +75,9 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public int SurgeUseBonus { get; init; }
     public int GrantedSurgeUses { get; init; }
     public string[] Purchases { get; init; } = [];
+    // null 沿用逐项询问，空数组表示本单已花完。中途插入另一击时随外层攻击一起挂起。
+    public string[]? NextSurgeIds { get; init; }
+    public bool SkippedSurges { get; init; }
     public Dictionary<string, JsonElement>? SurgePurchaseIcons { get; init; }
     public string[] SuppressedKeywords { get; init; } = [];
     public AttackFlag[] Flags { get; init; } = [];
@@ -114,7 +117,7 @@ internal sealed partial class BoardActions
     private const string AttackTargetChoice = "attack.target";
     private const string AttackCellChoice = "attack.cell";
     private const string RerollChoice = "attack.reroll";
-    private const string SurgeChoice = "surge";
+    internal const string SurgeChoice = "surge";
     private const string CleaveChoice = "attack.cleave";
     private const string Pass = "finish";
 

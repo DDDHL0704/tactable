@@ -244,7 +244,7 @@ internal sealed partial class BoardActions
     {
         var m = roll.Modifiers;
         var modifiers = new AttackModifiers(m.Damage, m.Surge, m.Accuracy, m.Block, m.Evade, EffectivePierce(m), m.Dodge);
-        var sources = FindContentSurges(context, limit, []);
+        var sources = FindContentSurges(context, limit);
         RegisterContentSurges(sources.Values.Where(s => !publicOnly || !s.Hidden && s.Definition.Visibility is null or "all"), limit);
         abilities = prevented ? [] : SurgeAbilities(roll.Target!.Kind == "figure");
         for (var i = 0; i < abilities.Length; i++)

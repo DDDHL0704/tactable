@@ -13,7 +13,7 @@ using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Tests;
 
-public sealed class AttackPipelineTests
+public sealed partial class AttackPipelineTests
 {
     [Fact]
     public async Task OnlyPublicTurnActivityReachesSpectatorsWithoutAdvancingTheRoom()
@@ -264,6 +264,7 @@ public sealed class AttackPipelineTests
         Assert.Null(offered.Action.Choice!.WaitText);
         var waiting = await opponent.View(view => view.Seq == offered.Seq, token);
         Assert.Equal("用电", waiting.Action.Choice?.WaitText);
+        Assert.Equal(0, waiting.Action.Choice?.OptionCount);
         Assert.Null(waiting.Action.Choice?.Options);
         Assert.Equal(adjacent, offered.Action.Choice!.Options!.Any(option => option.Label.Contains("近身追击")));
     }
@@ -2356,7 +2357,7 @@ public sealed class AttackPipelineTests
         if (surgesLeft > 0)
         {
             Assert.Equal("surge", current.Action.Choice!.Kind);
-            Assert.Contains($"还剩{surgesLeft}点电", current.Action.Choice.Prompt);
+            Assert.Contains($"剩 {surgesLeft} 电", current.Action.Choice.Prompt);
             for (var i = 0; i < surgesLeft; i++)
                 current = await attacker.Apply(Choose(current, "0"), token);
         }

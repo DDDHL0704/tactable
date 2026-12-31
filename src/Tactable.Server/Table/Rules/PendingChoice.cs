@@ -61,7 +61,8 @@ internal sealed record PendingChoice(string Id, string Seat, string Kind, string
                 ? grant.GetString() : null
         }
         // 数量也可能暴露手牌或私有目标。
-        : new(HideOptionCount || Options.Any(option => option.CardId is not null || option.Deployment is not null)
+        : new(HideOptionCount || Kind == BoardActions.SurgeChoice
+                || Options.Any(option => option.CardId is not null || option.Deployment is not null)
                 ? 0 : Options.Length)
             { WaitText = OpenGroups is null ? null : "选开放组" })
         with { Source = Source?.For(seat) };
