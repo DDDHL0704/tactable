@@ -3101,6 +3101,8 @@ public sealed partial class EffectRuntimeTests
         Assert.Equal(redGroup.FigureIds[0], complete.Activation!.FigureId);
         Assert.Equal(0, complete.Action.MovementPoints);
         Assert.Equal(move ? 3 : 2, complete.Figures.Single(figure => figure.Id == blueId).X);
+        Assert.Equal(move, complete.Log.Any(line => line.Movement is not null
+            && line.Summary?.Contains("花1移动点") == true));
         Assert.Equal(1, complete.Trackers.Single(tracker => tracker.Id == "vp-p2").Value);
 
         var undone = await red.Apply(new { type = "undo" }, token);
@@ -3681,6 +3683,10 @@ public sealed partial class EffectRuntimeTests
         var finished = Assert.Single(view.Log, entry => entry.Seq == view.Seq && entry.Movement?.FigureId == figureId);
         Assert.Equal(4, finished.Movement!.Path.Length);
         Assert.Equal(new MovementStep(4, 1, 1, 1), finished.Movement.Path[^1]);
+        Assert.Equal("", Assert.Single(view.Log, entry => entry.Seq == view.Seq && entry.Text.Contains("开始移动")).Summary);
+        Assert.Equal(4, finished.Movement.Cost);
+        Assert.Contains("从第2行第2列移到第2行第5列，花4移动点（困难地形 +1）", finished.Summary);
+        Assert.Contains($"剩{view.Action.MovementPoints}移动点", finished.Summary);
         Assert.Equal(mode == "play", view.Figures.Single(f => f.Id == figureId).Markers?.Any(m => m.Id == "seen") == true);
         Assert.Equal(mode == "play", view.Figures.Single(f => f.Id == near.FigureIds[0]).Markers?.Any(m => m.Id == "watch") == true);
     }
@@ -4138,6 +4144,9 @@ public sealed partial class EffectRuntimeTests
         var choice = await restored.Connect(room, "蓝方", token);
         Assert.Equal(pending.Action.PendingMovement!.Path, choice.Action.PendingMovement!.Path);
         Assert.Equal(2, choice.Action.PendingMovement.Cost);
+        var start = Assert.Single(choice.Log, row => row.Seq == choice.Seq && row.Text.Contains("开始移动"));
+        Assert.NotEqual("", start.Summary);
+        Assert.Null(start.Prompt);
         Assert.Equal(pending.Action.Choice!.Id, choice.Action.Choice!.Id);
         var complete = await restored.Apply(Choose(choice, destination), token);
         Assert.Null(complete.Action.Choice);
@@ -4145,6 +4154,16 @@ public sealed partial class EffectRuntimeTests
         Assert.Equal(ready.Action.MovementPoints - spent, complete.Action.MovementPoints);
         var moved = complete.Figures.Single(figure => figure.Id == figureId);
         Assert.Equal(x == 3, moved.Markers?.Any(marker => marker.Id == "crossed") == true);
+        Assert.Equal("", Assert.Single(complete.Log, row => row.Text == start.Text).Summary);
+        var walk = Assert.Single(complete.Log, row => row.Seq == complete.Seq
+            && row.Movement is { Mode: "move" } move && move.FigureId == figureId);
+        var moverName = complete.Groups.Single(group => group.Id == moved.GroupId).Label;
+        Assert.StartsWith(moverName, walk.Summary);
+        Assert.Contains($"剩{ready.Action.MovementPoints - spent}移动点", walk.Summary);
+        if (x == 3)
+            Assert.Contains("从第2行第2列移到第2行第4列，花3移动点", walk.Summary);
+        else
+            Assert.Contains("花费 2 点", walk.Summary);
 
         var undone = await restored.Apply(new { type = "undo" }, token);
         Assert.Equal((1, 1), Position(undone));
@@ -9278,6 +9297,7 @@ public sealed partial class EffectRuntimeTests
         Assert.DoesNotContain(restored.Log.SelectMany(l => l.Changes ?? []), c => c.Kind == "actionTurn");
         var moved = await player.Apply(Choose(restored, "cell:2:1"), token);
         Assert.Equal((2, 1), (Position(moved).X, Position(moved).Y));
+        Assert.Contains(moved.Log, line => line.Movement?.FigureId == attacker && line.Summary?.EndsWith("花1移动点") == true);
         var finished = await player.Apply(Choose(moved, "attack"), token);
         for (var step = 0; finished.Action.Choice is { } choice && step < 8; step++)
             finished = await player.Apply(Choose(finished, choice.Options!.Last().Id), token);

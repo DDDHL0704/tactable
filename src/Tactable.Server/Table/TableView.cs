@@ -500,10 +500,16 @@ public sealed record TrackerView(string Id, string Name, string? Owner, int Valu
 
     internal string? Audience => Hidden ? "none" : Owner;
 }
+internal sealed record ReportPrompt(string Type, string? FigureId = null);
+
 public sealed record LogEntry(long Seq, DateTimeOffset At, string? Seat, string Text, bool Undone)
 {
     [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     internal string? CommanderText { get; init; }
+
+    // 待选可能跨存档。只在服务端用来对应同批结果，旧记录没有标记就保留原文。
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal ReportPrompt? Prompt { get; init; }
 
     [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     internal string? CommanderSummary { get; init; }
