@@ -99,6 +99,16 @@ test("路上挨了打：走到那一格停住，字冒在那一格，再接着�
   assert.deepEqual([hurt.kind, hurt.text, hurt.x, hurt.delay], ["hurt", "-1", f.x + 2, slide.times[2]]);
 });
 
+test("走到半路被打倒：走到倒下的那一格，倒下那一刻才从图上拿掉", () => {
+  const f = base.figures.find((x) => x.x !== null && !x.defeated);
+  const path = [0, 1, 2].map((i) => ({ x: f.x + i, y: f.y, w: f.w, h: f.h }));
+  const lines = [line(base.seq + 1, "移动", { order: 1, movement: { figureId: f.id, mode: "move", path, cost: 2 } }), line(base.seq + 1, "埋伏", { changes: [{ kind: "damage", figureId: f.id, amount: 9, pathIndex: 2, order: 2 }, { kind: "defeat", figureId: f.id, pathIndex: 2, order: 3 }] })];
+  const m = played(lines, swap(f.id, { x: null, y: null, defeated: true }));
+  assert.deepEqual(m.moved.map((s) => s.trail.map(([x]) => x)), [[-2, -1, 0]]);
+  const [h] = m.held;
+  assert.deepEqual([h.figure.x, h.figure.defeated, h.until], [f.x + 2, false, m.marks.find((x) => x.kind === "down").delay]);
+});
+
 test("先伤后治写两下；没写明细的（手动修正）还照前后的差写", () => {
   const [a, b] = base.figures.filter((x) => x.x !== null && !x.defeated);
   const lines = [line(base.seq + 1, "", { changes: [{ kind: "damage", figureId: a.id, amount: 3, sourceFigureId: b.id, order: 1 }, { kind: "heal", figureId: a.id, amount: 2, order: 2 }] })];
@@ -117,6 +127,8 @@ test("开枪从开火的指向目标闪一道；面板里演过的那一下伤�
   const hurt = { figures: base.figures.map((f) => (f.id === b.id ? { ...f, damage: f.damage + 2 } : f)) };
   const m = played(lines, { ...hurt, rolls: [...base.rolls, roll] });
   assert.deepEqual(m.marks.map((x) => x.text), [""]);
+  // 面板里落骰、抗电、格挡、结论一拍一拍出，地图上的血条等到结论那一刻才变。
+  assert.deepEqual(m.held.map((h) => [h.until, h.figure.id, h.figure.damage]), [[780, b.id, b.damage]]);
   assert.deepEqual(m.lights.find((l) => l.line).line, [[a.x + a.w / 2, a.y + a.h / 2], [b.x + b.w / 2, b.y + b.h / 2]]);
   const before = { ...base, rolls: [...base.rolls, { ...roll, applied: false }] };
   const again = played([line(base.seq + 1, "重掷", { rollId: "shot", order: 1 })], { rolls: [...base.rolls, { ...roll, applied: false, dice: [{ ...die, rerolled: true, rerollCount: 1 }] }] }, before);

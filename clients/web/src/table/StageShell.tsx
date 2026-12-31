@@ -8,7 +8,7 @@ import { zhName } from "./labels";
 import { reducedMotion, STAGE_STEP } from "./moments";
 import { StageRow, useDuelKeys } from "./stageParts";
 
-const FAST_KEY = "battle-fast";
+export const FAST_KEY = "battle-fast";
 
 /**
  * 过程面板怎么走：骰子落定后一行行出，停在结论上，点“继续”才收起。攻击和检定共用，各自只画自己的几行。

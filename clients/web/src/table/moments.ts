@@ -26,6 +26,8 @@ export type Moments = {
   /** 下面两样只有新的演法才有：晚几毫秒才落下的（按编号），和地图上闪一下的。 */
   late?: Record<string, number>;
   lights?: Light[];
+  /** 演到那一刻以前，血、疲劳、状态还照原来的画：until 是第几毫秒。 */
+  held?: { until: number; figure: Figure }[];
 };
 
 /** 地图上闪一下：line 是从谁指向谁，box 是框住哪几格。at 是从哪一刻起（和 Moments.at 同一只钟）。 */

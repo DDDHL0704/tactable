@@ -1,6 +1,6 @@
 // 新的演法里地图那一半：把 play.ts 排好的时间线落到地图上，谁几时走到哪、几时冒什么字、哪里闪一下。
 
-import type { LogChange, TableView } from "../api/types";
+import type { Figure, LogChange, TableView } from "../api/types";
 import { doorObjects } from "./objects";
 import type { Light, Mark, Moments, Slide } from "./moments";
 import type { Cue } from "./play";
@@ -54,6 +54,12 @@ export function onMap(prev: TableView, next: TableView, cues: Cue[], moments: Mo
   const late: Record<string, number> = {};
   const walks = new Map<string, { trail: Slide["trail"]; times: number[] }>();
   const put = new Set<string>();
+  const held = new Map<string, number>();
+  /** 这一步以后不在图上了：被打倒，或走出去撤离了。 */
+  const off = (id: string) => {
+    const f = now.get(id);
+    return !f || f.x === null || f.y === null || f.defeated;
+  };
   let opened = 0;
   const light = (at: number, ms: number, what: Pick<Light, "line" | "box">) => lights.push({ key: `${next.seq}:${next.log.length}:${lights.length}`, at, ms, ...what });
   /** 从谁指向谁闪一下：两头都看得见才画。 */
@@ -61,18 +67,20 @@ export function onMap(prev: TableView, next: TableView, cues: Cue[], moments: Mo
 
   for (const cue of cues) {
     if (cue.kind === "walk") {
-      const f = now.get(cue.move.figureId);
+      const id = cue.move.figureId;
       const stops = cue.move.path.slice(cue.from, cue.to + 1);
-      if (!f || f.x === null || f.y === null || stops.some((p) => p.x === null || p.y === null)) continue;
-      const end = middle({ x: f.x, y: f.y, w: f.w, h: f.h });
-      const walk = walks.get(f.id) ?? { trail: [], times: [] };
-      walks.set(f.id, walk);
+      if (stops.some((p) => p.x === null || p.y === null)) continue;
+      // 走到半路倒下的，停在倒下的那一格。
+      const end = middle((off(id) ? cue.move.path.at(-1) : now.get(id)) as Base);
+      const walk = walks.get(id) ?? { trail: [], times: [] };
+      walks.set(id, walk);
+      if (off(id)) held.set(id, cue.at + cue.ms);
       stops.forEach((p, i) => {
         const [x, y] = middle(p as Base);
         walk.trail.push([x - end[0], y - end[1]]);
         walk.times.push(cue.at + (cue.ms * i) / Math.max(1, stops.length - 1));
       });
-      spot.set(f.id, stops.at(-1) as Base);
+      spot.set(id, stops.at(-1) as Base);
     } else if (cue.kind === "put") {
       const to = cue.move.path.at(-1);
       if (to && to.x !== null && to.y !== null) spot.set(cue.move.figureId, to as Base);
@@ -97,6 +105,8 @@ export function onMap(prev: TableView, next: TableView, cues: Cue[], moments: Mo
         const word = WORDS[c.kind]?.(c.amount ?? 0);
         if (!word) continue;
         told.add(id);
+        // 倒下的留到倒下那一刻，别的在头一下变化时换成新的。
+        if (c.figureId && (off(id) || !held.has(id))) held.set(id, cue.at);
         const seen = main(c);
         if (!seen && c.sourceFigureId && c.sourceFigureId !== c.figureId && c.kind === "damage") shoot(Math.max(0, cue.at - SHOT_MS), baseOf({ figureId: c.sourceFigureId }), at);
         marks.push({ ...word, ...(seen ? { text: "" } : {}), id, conditionId: c.conditionId, ...at, delay: cue.at });
@@ -109,7 +119,8 @@ export function onMap(prev: TableView, next: TableView, cues: Cue[], moments: Mo
     if (b) light(0, TURN_MS, { box: b });
   }
 
-  const moved = base.moved.flatMap((s): Slide[] => {
+  const gone = [...walks].filter(([id, w]) => off(id) && w.trail.length > 1).map(([id, w]): Slide => ({ id, trail: w.trail, ms: w.times.at(-1)! }));
+  const moved = [...base.moved, ...gone].flatMap((s): Slide[] => {
     if (put.has(s.id)) return [];
     const walk = walks.get(s.id);
     if (!walk) return [s];
@@ -122,6 +133,13 @@ export function onMap(prev: TableView, next: TableView, cues: Cue[], moments: Mo
   });
   const placed = [...base.placed, ...base.moved.filter((s) => put.has(s.id)).map((s) => s.id)];
   const rest = base.marks.filter((m) => m.kind === "come" || !told.has(m.id)).map((m) => ({ ...m, delay: late[m.id] ?? base.after }));
-  const all = { ...base, moved, placed, late, marks: [...marks, ...rest], lights, doors: base.doors.map((d) => ({ ...d, at: d.at + opened })) };
+  const keep = prev.figures.flatMap((was): { until: number; figure: Figure }[] => {
+    const until = held.get(was.id) ?? 0;
+    if (!until || was.x === null) return [];
+    if (off(was.id)) return [{ until, figure: { ...was, ...spot.get(was.id) } }];
+    const { damage, health, strain, conditions, flags } = was;
+    return [{ until, figure: { ...now.get(was.id)!, damage, health, strain, conditions, flags } }];
+  });
+  const all = { ...base, moved, placed, late, held: keep, marks: [...marks, ...rest], lights, doors: base.doors.map((d) => ({ ...d, at: d.at + opened })) };
   return moments || marks.length || lights.length ? all : null;
 }

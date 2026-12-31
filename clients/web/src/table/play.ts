@@ -104,8 +104,8 @@ function startOf(m: Movement, prev: TableView): number {
   return 0;
 }
 
-/** 排时间线。路上触发的（pathIndex）先停下来演完再接着走；同一种变化落在不同的人身上就一起演。加起来超过上限时整条一起加快。 */
-export function cuesOf(lines: LogEntry[], thrown: Thrown[], prev: TableView): Cue[] {
+/** 排时间线。ended 是这一步打完的骰卡：面板里抗电、格挡、结论一拍一拍出，结果排在这三拍后面。路上触发的（pathIndex）先停下来演完再接着走；同一种变化落在不同的人身上就一起演。加起来超过上限时整条一起加快。 */
+export function cuesOf(lines: LogEntry[], thrown: Thrown[], prev: TableView, ended: ReadonlySet<string> = new Set()): Cue[] {
   const cues: Cue[] = [];
   let at = 0;
   // 分开写每一种，不然联合类型去掉 at 以后只剩公共的几项。
@@ -128,6 +128,7 @@ export function cuesOf(lines: LogEntry[], thrown: Thrown[], prev: TableView): Cu
       rolls.add(line.rollId);
       const t = thrown.find((x) => x.rollId === line.rollId);
       if (t) add({ kind: "roll", thrown: t, ms: t.again ? AGAIN_MS : THROW_MS });
+      if (ended.has(line.rollId)) at += 3 * BEAT_MS;
     }
     const move = line.movement;
     if (!move) continue;
@@ -157,7 +158,8 @@ export function cuesOf(lines: LogEntry[], thrown: Thrown[], prev: TableView): Cu
 export function playOf(prev: TableView, next: TableView, lines: LogEntry[] | null): Play | null {
   if (!lines) return null;
   const thrown = thrownIn(prev.rolls, next.rolls);
-  const cues = cuesOf(lines, thrown, prev);
+  const was = new Set(prev.rolls.filter((r) => r.applied).map((r) => r.id));
+  const cues = cuesOf(lines, thrown, prev, new Set(next.rolls.filter((r) => r.applied && !was.has(r.id)).map((r) => r.id)));
   const land = thrown.length ? (thrown.at(-1)!.again ? AGAIN_MS : THROW_MS) : 0;
   const moments = onMap(prev, next, cues, diffMoments(prev, next, 0, { walk: WALK_MAX, step: WALK_STEP, after: land }));
   // 旧记录没有明细时，至少把看得出的走动演完。

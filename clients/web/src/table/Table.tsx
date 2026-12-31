@@ -87,6 +87,7 @@ import { actionsFix, fixableTrackers, fixKey, freelyCounted, freeObjects, MAX_AC
 import { pinned, seenSeq, watch, type Seen } from "./seen";
 import { followFoe, trailOf, type FoeWalk } from "./foeTrail";
 import { carryOver, diffMoments, jumped, lastFoeStep, reducedMotion, type FoeTrail, type Moments } from "./moments";
+import { FAST_KEY } from "./StageShell";
 import { describe, MapTip, type Pointed } from "./MapTip";
 import { MapView, regionLabelAt, routeOpen, type Cover, type MapCell, type MapViewProps, type Ping } from "./MapView";
 import { costText } from "./moveCost";
@@ -1125,6 +1126,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   // 面板盖着地图时先攒着，收起来再冒：打完点“继续”，看得到谁头上掉了多少。
   // 新的演法里换轮那一道不挡着后面的：半秒后下一步就接着演。
   const hits = useBursts(live, moments, stageOn || storyOn || (recapOn && !follow?.motion), conditions);
+  const drawn = useHeld(view, moments);
   const bursts = useMemo(
     () => hits.list.map((b) => (b.kind === "down" ? { ...b, name: sayFigure(live.figures.find((f) => f.id === b.id), units, live).replace(/^\?$/, "") } : b)),
     [hits.list, units],
@@ -1631,7 +1633,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const squad = (seat: Seat) => (
     <Squad
       seat={seat}
-      view={view}
+      view={drawn}
       pkg={pkg}
       units={units}
       selectedId={selectedId}
@@ -1690,7 +1692,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             map: drawnMap,
             movementLinks: view.movementLinks,
             bothRoutes,
-            figures: view.figures,
+            figures: drawn.figures,
             tokens: mapTokens,
             movingTokenId: view.action?.choice?.movingTokenId ?? null,
             units,
@@ -2514,6 +2516,25 @@ function useMoments(view: TableView, online: boolean, follow: Follower | null): 
   }
   const moments = follow?.motion ? follow.play?.moments : ref.current.moments;
   return moments && performance.now() - moments.at < 2000 ? moments : null;
+}
+
+/** 画在地图和两侧头像上的棋子：这一步还没演到它挨打那一刻，血、疲劳、状态先照原来的画，到点换一次。快速结算不等。 */
+function useHeld(view: TableView, moments: Moments | null): TableView {
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const now = moments ? performance.now() - moments.at : 0;
+  const held = reducedMotion() || localStorage.getItem(FAST_KEY) === "1" ? [] : (moments?.held ?? []).filter((h) => h.until > now);
+  const wait = held.length ? Math.min(...held.map((h) => h.until)) - now : 0;
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = window.setTimeout(redraw, wait + 5);
+    return () => window.clearTimeout(t);
+  }, [moments, held.length]);
+  return useMemo(() => {
+    if (!held.length) return view;
+    const old = new Map(held.map((h) => [h.figure.id, h.figure]));
+    const here = new Set(view.figures.map((f) => f.id));
+    return { ...view, figures: [...view.figures.map((f) => old.get(f.id) ?? f), ...held.flatMap((h) => (here.has(h.figure.id) ? [] : [h.figure]))] };
+  }, [view, moments, held.length]);
 }
 
 /** 这一步还在演就是 true，演完重画一次。 */
