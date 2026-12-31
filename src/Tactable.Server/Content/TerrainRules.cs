@@ -35,6 +35,10 @@ public sealed record EdgePassage : TerrainScope
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AdjacentGroup { get; init; }
 
+    // 按场上符合条件的棋子判断，整扇门对所有人放行。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OpenForAll { get; init; }
+
     // 只放行移动和推动。数格、相邻和视线仍被这条边挡住。
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool MovementOnly { get; init; }
@@ -49,6 +53,7 @@ internal static partial class PackageValidation
                 && ValidTerrainScope(rule)
                 && rule.Cells.All(cell => cell is { Length: 2 } && IsPlayableCell(map, cell[0], cell[1])))
             && map.Edges.All(edge => (edge.PassThrough ?? []).All(rule => rule is not null && ValidTerrainScope(rule)
+                && (!rule.OpenForAll || rule.Adjacent && edge.Kind == "door")
                 && (rule.AdjacentGroup is null || edge.Kind == "door" && rule.Adjacent && !string.IsNullOrWhiteSpace(rule.AdjacentGroup)))),
             $"{label} 的地形覆盖或通行例外无效");
     }

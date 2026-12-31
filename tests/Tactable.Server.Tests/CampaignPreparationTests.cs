@@ -318,6 +318,8 @@ public sealed class CampaignPreparationTests
         Assert.True((bool)sold["preparation"]!["canUndo"]!);
         Assert.DoesNotContain(sold["ownedCards"]!.AsArray(), card => (string?)card!["id"] == starterId);
         var saleUndone = await Change(heroHttp, "undo", new { version });
+        Assert.Equal(shop["ownedCards"]!.AsArray().Select(card => (string?)card!["id"]),
+            saleUndone["ownedCards"]!.AsArray().Select(card => (string?)card!["id"]));
         Assert.Equal(75, Balance(saleUndone, "p2", "credits"));
         Assert.False((bool)saleUndone["preparation"]!["canUndo"]!);
         Assert.False((bool)(await heroHttp.GetFromJsonAsync<JsonObject>(path, token))!["preparation"]!["canUndo"]!);
