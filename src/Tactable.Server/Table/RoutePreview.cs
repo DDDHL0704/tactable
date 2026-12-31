@@ -66,6 +66,7 @@ internal static class RoutePreview
         var destination = new Cell(request.X, request.Y);
         var start = MovementFootprint.Of(actor);
         MovementFootprint[] route;
+        MovementEngine? engine = null;
         int[]? costs = null;
         var spaces = false;
         if (choice is not null)
@@ -96,7 +97,8 @@ internal static class RoutePreview
             }
             try
             {
-                var plan = ActionEngine.PlanMovement(room, board, seat, actor, destination, request.Path);
+                engine = ActionEngine.Movement(room, board, actor);
+                var plan = ActionEngine.PlanMovement(room, board, seat, actor, destination, request.Path, engine);
                 costs = plan.Costs;
                 route = plan.Footprints ?? [.. plan.Path.Select(cell => start with { Cell = cell })];
             }
@@ -107,15 +109,15 @@ internal static class RoutePreview
         }
         if (route.Length == 0)
             return invalid;
-        return new(order, true, Describe(rules, actor, route, costs, spaces));
+        return new(order, true, Describe(rules, actor, route, costs, spaces,
+            engine ?? ActionEngine.Movement(room, board, actor)));
     }
 
     private static RouteStep[] Describe(RuleBatchContext rules, FigureView actor, MovementFootprint[] route,
-        int[]? costs, bool spaces)
+        int[]? costs, bool spaces, MovementEngine engine)
     {
         var board = rules.Board;
         var index = board.Figures.IndexOf(actor);
-        var engine = ActionEngine.Movement(rules.Room, board, actor);
         var previous = MovementFootprint.Of(actor);
         var legal = previous;
         var result = new RouteStep[route.Length];

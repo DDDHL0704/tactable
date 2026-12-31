@@ -978,16 +978,18 @@ internal static class ActionEngine
         : null);
 
     public static (int[] Costs, IReadOnlyList<Cell> Path, MovementFootprint[]? Footprints) PlanMovement(
-        RoomState room, BoardState board, string seat, FigureView figure, Cell destination, JsonElement path)
+        RoomState room, BoardState board, string seat, FigureView figure, Cell destination, JsonElement path,
+        MovementEngine? preview = null)
     {
         RequireFigure(board, seat, figure.Id);
         if (MoveBlocked(room, board, figure) is { } blocked)
             throw new OperationError(blocked);
         var points = board.ActionState.MovementPoints;
-        var movement = Movement(room, board, figure);
+        var movement = preview ?? Movement(room, board, figure);
         if (path.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
         {
-            var reachable = movement.Reach(points).FirstOrDefault(cell => cell.Cell == destination && cell.CanEnd);
+            var reachable = movement.Reach(points, destination: preview is null ? null : destination)
+                .FirstOrDefault(cell => cell.Cell == destination && cell.CanEnd);
             if (reachable is null)
                 throw new OperationError("移动点不足或无法到达目标格");
             return PlanPath(reachable.Path);

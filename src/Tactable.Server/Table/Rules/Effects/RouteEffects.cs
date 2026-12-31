@@ -51,7 +51,7 @@ internal static partial class EffectRuntime
                     events.Add(new(at, "stop", source.FigureId, label, Possible: optional));
                 else
                     events.Add(new(at, "reaction", source.FigureId, label, Possible: optional || op.Type is
-                        "choose" or "if" or "roll" or "extraAttack" or "insertAction" or "forEachTarget"));
+                        "choose" or "if" or "roll" or "test" or "extraAttack" or "insertAction" or "forEachTarget"));
                 // 选择、检定和嵌套动作会改变后面的条件。不要把后续分支当成确定伤害。
                 if (op.Type is "choose" or "if" or "roll" or "test" or "extraAttack" or "insertAction")
                     optional = true;

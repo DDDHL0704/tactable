@@ -55,6 +55,22 @@ public sealed class RoutePreviewTests
     }
 
     [Fact]
+    public void DestinationSearchMatchesAllPredecessorsOnTheFullMap()
+    {
+        var room = Room();
+        var board = room.Board;
+        var movement = ActionEngine.Movement(room, board, board.Figures[0]);
+        foreach (var result in movement.Reach(6))
+        {
+            var single = Assert.Single(movement.Reach(6, destination: result.Cell));
+            Assert.Equal(result.Path, single.Path);
+            Assert.Equal(result.Cost, single.Cost);
+            Assert.Equal(result.Previous, single.Previous);
+        }
+        Assert.Empty(movement.Reach(1, destination: new Cell(4, 1)));
+    }
+
+    [Fact]
     public void RouteShowsNewFootprintCostsAndRotation()
     {
         var room = Room(2);
@@ -107,6 +123,25 @@ public sealed class RoutePreviewTests
             JsonSerializer.SerializeToUtf8Bytes(Ask(room, 3, 1, path), Database.Json));
         board.Story.UnrevealedReserveGroups.Clear();
         Assert.Equal(1, Ask(room, 3, 1, path).Steps[0].EnemyExtra);
+    }
+
+    [Fact]
+    public void GuardStopsTheMoverAtTheFirstAdjacentCell()
+    {
+        var room = Room();
+        var guard = new ConditionDef("watch", "警戒", "#008844") { PreventAdjacentSmallEnemyExit = true };
+        room = room with { Package = room.Package with { Conditions = [guard] } };
+        var b = room.Board;
+        BoardActions.AddGroup(b, room.Package.Units[0], "p1", "守卫");
+        b.Figures[1] = b.Figures[1] with { X = 3, Y = 1, Conditions = [guard.Id] };
+        var path = new[] { new Cell(1, 1), new Cell(2, 1) };
+        var answer = Ask(room, 2, 1, path);
+        Assert.Empty(answer.Steps[0].Events);
+        var stop = Assert.Single(answer.Steps[1].Events);
+        Assert.Equal("stop", stop.Kind);
+        Assert.Equal(path[1], stop.At);
+        Assert.False(stop.Possible);
+        Assert.False(Ask(room, 2, 0, path.Append(new Cell(2, 0))).Ok);
     }
 
     [Fact]

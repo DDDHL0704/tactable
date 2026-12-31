@@ -168,7 +168,7 @@ internal sealed class MovementEngine
     }
 
     // 路径从起点之后的第一步开始。可路过的占用格也返回，调用方用 CanEnd 区分落点。
-    public IReadOnlyList<MovementReach> Reach(int movementPoints, bool countSpaces = false)
+    public IReadOnlyList<MovementReach> Reach(int movementPoints, bool countSpaces = false, Cell? destination = null)
     {
         if (_start is not { } start || movementPoints < 0)
             return [];
@@ -179,6 +179,12 @@ internal sealed class MovementEngine
         while (queue.TryDequeue(out var from, out var cost))
         {
             if (cost != reached[from].Cost)
+                continue;
+            // 单点预览沿用同一队列和同价前驱。出队才确定最低费用，不在第一次遇到时停。
+            if (from == destination)
+                return [Result(from, reached[from])];
+            // 没有特殊进格费用时，每步至少花一点。点数花完的边界格无需再展开。
+            if (destination is not null && cost == movementPoints && _entryCosts is null)
                 continue;
 
             foreach (var to in MovementNeighbors(from, Footprint(from)))
@@ -201,13 +207,15 @@ internal sealed class MovementEngine
             }
         }
 
+        if (destination is not null)
+            return [];
         return reached.OrderBy(item => item.Key.Y).ThenBy(item => item.Key.X)
-            .Select(item => new MovementReach(item.Key, item.Value.Cost, item.Value.CanEnd, BuildPath(item.Key, reached))
-            {
-                Previous = item.Value.Previous,
-                DifficultExtra = item.Value.DifficultExtra, EnemyExtra = item.Value.EnemyExtra
-            })
-            .ToArray();
+            .Select(item => Result(item.Key, item.Value)).ToArray();
+
+        MovementReach Result(Cell cell, PathNode node) => new(cell, node.Cost, node.CanEnd, BuildPath(cell, reached))
+        {
+            Previous = node.Previous, DifficultExtra = node.DifficultExtra, EnemyExtra = node.EnemyExtra
+        };
     }
 
     // allowShort 表示不必走满，可在途中任一合法落点停下。
