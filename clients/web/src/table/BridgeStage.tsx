@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type Ref, type RefObject } from "react";
 import { assetUrl } from "../api/rest";
 import type { DieDef, Roll } from "../api/types";
-import { playCue } from "../ui/sound";
 import type { Combatant } from "./attackPlan";
 import type { Term } from "./battle";
 import type { ChoiceOption } from "./choiceDice";
@@ -338,10 +337,10 @@ function Lane({ marks, name, tip }: { marks: Counter[]; name: string; tip?: stri
  * 屏幕上方那一排：够不够得着、几点电、几点伤害、挡住几点。符号从骰子上飞出来排好，抗电撞掉电，格挡撞掉伤害，
  * 剩下亮着的就是真打出去的。children 是最后压下来的大数字。
  */
-export function CounterBoard({ roll, c, step, quick, impact, still, children }: { roll: Roll; c: Counters; step: number; /** 新的演法：飞得快。 */ quick?: boolean; impact: Impact | null; /** 直接摆结果，不动。 */ still: boolean; children?: ReactNode }) {
+export function CounterBoard({ roll, c, step, quick, impact, still, onPaid, children }: { roll: Roll; c: Counters; step: number; /** 新的演法：飞得快。 */ quick?: boolean; impact: Impact | null; /** 直接摆结果，不动。 */ still: boolean; /** 刚真花掉了电。 */ onPaid?: () => void; children?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   useFlights(box, step, quick ? FLY.quick : FLY.slow, impact);
-  usePaid(box, roll, still);
+  usePaid(box, roll, still, onPaid);
   const total = c.surge.length + c.damage.length + c.guard.length;
   const reach = c.range && c.range.total >= c.range.need;
   return (
@@ -425,15 +424,14 @@ function useFlights(box: RefObject<HTMLElement | null>, step: number, fly: typeo
   }, [step]);
 }
 
-/** 刚花掉电的那一拍：花掉的缩一下变暗（样式表管），加到的地方亮一圈，响一声。免费的只亮不响。 */
-function usePaid(box: RefObject<HTMLElement | null>, roll: Roll, still: boolean) {
+/** 刚花掉电的那一拍：花掉的缩一下变暗（样式表管），加到的地方亮一圈。免费的只亮，不算花掉。 */
+function usePaid(box: RefObject<HTMLElement | null>, roll: Roll, still: boolean, onPaid?: () => void) {
   const seen = useRef(roll);
   useLayoutEffect(() => {
     const got = paidFor(seen.current, roll);
     seen.current = roll;
-    if (!got || document.hidden) return;
-    if (still) return;
-    if (got.cost) playCue("spend");
+    if (!got || still || document.hidden) return;
+    if (got.cost) onPaid?.();
     if (reducedMotion()) return;
     const all = (name: string) => [...box.current!.querySelectorAll<HTMLElement>(name)];
     const lit = [

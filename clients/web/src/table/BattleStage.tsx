@@ -283,7 +283,7 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, querySu
           </BridgeCard>
         }
         above={
-          <CounterBoard roll={r} c={board} step={step} quick={battle.motion} impact={impact} still={shell.fast}>
+          <CounterBoard roll={r} c={board} step={step} quick={battle.motion} impact={impact} still={shell.fast} onPaid={() => battle.motion && playCue("spend")}>
             {settled && result && (
               <Verdict big={result.big} word={missed} miss={missed || result.big === 0}>
                 {result.line}

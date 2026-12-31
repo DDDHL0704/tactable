@@ -64,8 +64,7 @@ const CUES: Record<Cue, Sound> = {
 };
 
 const KEY = "tactable.muted";
-// 单测里没有 localStorage，战斗画面的组件又都会带到这里。
-let muted = globalThis.localStorage?.getItem(KEY) === "1";
+let muted = localStorage.getItem(KEY) === "1";
 const watchers = new Set<() => void>();
 
 let audio: AudioContext | null = null;
