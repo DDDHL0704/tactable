@@ -62,22 +62,27 @@ internal sealed class TableSession : IAsyncDisposable
             Assert.True(result.Ok, result.Error);
         }
         Assert.NotNull(result.Seq);
-        return await View(view => view.Seq == result.Seq, token);
+        var choiceId = op.GetType().GetProperty("choiceId")?.GetValue(op) as string;
+        return await View(view => view.Seq == result.Seq, token, choiceId);
     }
 
-    public async Task<TableView> View(Func<TableView, bool> matches, CancellationToken token)
+    public async Task<TableView> View(Func<TableView, bool> matches, CancellationToken token, string? answeredChoiceId = null)
     {
         while (true)
         {
             var view = await views.Reader.ReadAsync(token);
+            // 连续待选可能共用步号。临时答复撤销的连接断开时会重发桌面，代答前先排除已答的那一问。
+            if (answeredChoiceId is not null && view.Action.Choice?.Id == answeredChoiceId)
+                continue;
             // 攻击可能由另一席的操作引出，只有收到确认选项的会话能代答。
             if (ConfirmAttacks && view.Action.Choice is { Kind: "attack.confirm" } choice)
             {
                 var result = await Do(new { type = "choice.resolve", choiceId = choice.Id, optionId = "attack",
                     seq = view.Seq, requestId = Guid.NewGuid().ToString() }, token);
                 Assert.True(result.Ok, result.Error);
+                answeredChoiceId = choice.Id;
                 if (matches(view))
-                    return await View(next => next.Seq == result.Seq, token);
+                    matches = next => next.Seq == result.Seq;
                 continue;
             }
             if (matches(view))

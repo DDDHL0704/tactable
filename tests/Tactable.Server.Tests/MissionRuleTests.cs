@@ -63,14 +63,9 @@ public sealed class MissionRuleTests
         Assert.Equal("activation", undone.Phase);
         Assert.Equal("p2", undone.Initiative);
 
-        async Task<TableView> Resolve(TableView view, string optionId)
-        {
-            var choice = view.Action.Choice!;
-            var response = await chooser.Do(new { type = "choice.resolve", choiceId = choice.Id, optionId,
+        Task<TableView> Resolve(TableView view, string optionId) =>
+            chooser.Apply(new { type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId,
                 seq = view.Seq, requestId = Guid.NewGuid().ToString("N") }, token);
-            Assert.True(response.Ok, response.Error);
-            return await chooser.View(v => v.Seq == response.Seq && v.Action.Choice?.Id != choice.Id, token);
-        }
     }
 
     [Theory]

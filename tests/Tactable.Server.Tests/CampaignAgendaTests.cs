@@ -1112,7 +1112,7 @@ public sealed class CampaignAgendaTests
         var pending = await officer.Connect(room, "守卫", game.Token);
         var opponent = await hero.Connect(room, "运输队", game.Token);
         while (pending.Action.Choice is { Kind: "story.placeCell" } placement)
-            pending = await ResolveOpeningChoice(pending, placement.Options![0].Id);
+            pending = await Choose(officer, pending, placement.Options![0].Id, game.Token);
 
         Assert.Contains(Cards(pending, "p1-hand"), card => card.OwnedCardId == ownedId && !card.FaceUp);
         Assert.DoesNotContain(Cards(opponent, "p1-hand"), card => card.OwnedCardId == ownedId);
@@ -1121,7 +1121,7 @@ public sealed class CampaignAgendaTests
             opponent = await hero.View(view => view.Seq == pending.Seq, game.Token);
         Assert.NotNull(opponent.Action.Choice);
         Assert.Null(opponent.Action.Choice.Source);
-        pending = await ResolveOpeningChoice(pending, "play");
+        pending = await Choose(officer, pending, "play", game.Token);
         opponent = await hero.View(view => view.Seq == pending.Seq, game.Token);
         Assert.Equal(pending.Action.Choice!.Source, opponent.Action.Choice!.Source);
         var tracked = Assert.Single(pending.Groups, group => group.Owner == "p2" && group.UnitDefId == "p2-unit-3");
@@ -1129,7 +1129,7 @@ public sealed class CampaignAgendaTests
         Assert.True(publicCard.FaceUp);
         Assert.Equal(2, pending.Action.Choice!.Options!.Length);
         var trackedId = Assert.Single(tracked.FigureIds);
-        var ready = await ResolveOpeningChoice(pending, trackedId);
+        var ready = await Choose(officer, pending, trackedId, game.Token);
         Assert.Null(ready.Action.Choice);
         Assert.Contains(Cards(ready, "p1-play"), card => card.Id == publicCard.Id);
 
@@ -1147,11 +1147,11 @@ public sealed class CampaignAgendaTests
             type = "attack.declare", attackerFigureId = attackerId, target = new { kind = "figure", id = trackedId }
         }, game.Token);
         Assert.Equal("effect", declaring.Action.Choice!.Kind);
-        var resolved = await ResolveOpeningChoice(declaring, "activate");
+        var resolved = await Choose(officer, declaring, "activate", game.Token);
         while (resolved.Action.Choice is { } position)
         {
             Assert.Equal("attack.cell", position.Kind);
-            resolved = await ResolveOpeningChoice(resolved, position.Options![0].Id);
+            resolved = await Choose(officer, resolved, position.Options![0].Id, game.Token);
         }
 
         var roll = Assert.Single(resolved.Rolls);
@@ -1174,17 +1174,6 @@ public sealed class CampaignAgendaTests
 
         Task<TableView> Place(TableSession session, string figureId, int x) =>
             session.Apply(new { type = "figure.move", figureId, x, y = 0, reason = "布置观察范围" }, game.Token);
-
-        async Task<TableView> ResolveOpeningChoice(TableView view, string optionId)
-        {
-            var choiceId = view.Action.Choice!.Id;
-            var result = await officer.Do(new
-            {
-                type = "choice.resolve", choiceId, optionId, view.Seq, requestId = Guid.NewGuid()
-            }, game.Token);
-            Assert.True(result.Ok, result.Error);
-            return await officer.View(table => table.Seq == result.Seq && table.Action.Choice?.Id != choiceId, game.Token);
-        }
     }
 
     [Fact]
@@ -1235,11 +1224,11 @@ public sealed class CampaignAgendaTests
         var guard = Assert.Single(setup.Groups, group => group.Owner == "p1" && group.UnitDefId == "p1-unit-1");
         var reward = Assert.Single(Cards(setup, "p1-play"), card => card.OwnedCardId == ownedId);
         while (setup.Action.Choice is { Kind: "story.placeCell" } placement)
-            setup = await ResolveOpeningChoice(setup, placement.Options![0].Id);
+            setup = await Choose(officer, setup, placement.Options![0].Id, game.Token);
         Assert.Equal("effect", setup.Action.Choice!.Kind);
         Assert.Equal(new[] { guide.FigureIds[0], scout.FigureIds[0] }.Order(),
             setup.Action.Choice.Options!.Select(option => option.Id).Order());
-        var placed = await ResolveOpeningChoice(setup, scout.FigureIds[0]);
+        var placed = await Choose(officer, setup, scout.FigureIds[0], game.Token);
         Assert.Null(placed.Action.Choice);
         var rewardZone = Assert.Single(placed.Zones, zone => zone.Cards.Any(card => card.Id == reward.Id));
         Assert.Equal("p2-hero-scout", rewardZone.Id);
@@ -1270,18 +1259,6 @@ public sealed class CampaignAgendaTests
         Assert.Equal(2, nextRound.Action.ActionsLeft);
         Assert.Contains(Cards(nextRound, "p1-play"), card => card.Id == reward.Id);
         Assert.Equal(ownedId, OwnedId(await game.Read(game.OfficerHttp), "false-orders"));
-
-        async Task<TableView> ResolveOpeningChoice(TableView view, string optionId)
-        {
-            var choiceId = view.Action.Choice!.Id;
-            var result = await officer.Do(new
-            {
-                type = "choice.resolve", choiceId, optionId, view.Seq, requestId = Guid.NewGuid()
-            }, game.Token);
-            Assert.True(result.Ok, result.Error);
-            // 开场连续待选共用 seq，连接时收到的旧桌面也可能有同一个 seq。
-            return await officer.View(table => table.Seq == result.Seq && table.Action.Choice?.Id != choiceId, game.Token);
-        }
     }
 
     [Theory]
@@ -3252,7 +3229,8 @@ public sealed class CampaignAgendaTests
 
         if (action == "@skip")
         {
-            var skipped = await Resolve(officer, offered, action);
+            var skipped = await Choose(officer, offered, action, game.Token);
+            Assert.Equal(offered.Seq, skipped.Seq);
             Assert.Null(skipped.Action.Choice);
             Assert.Equal(initial.CampaignVersion, skipped.CampaignVersion);
             Assert.Equal(4, await Influence());
@@ -3260,7 +3238,8 @@ public sealed class CampaignAgendaTests
             return;
         }
 
-        var played = await Resolve(officer, offered, "play");
+        var played = await Choose(officer, offered, "play", game.Token);
+        Assert.Equal(offered.Seq, played.Seq);
         Assert.Equal(Threat(offered) + 3, Threat(played));
         Assert.Equal(initial.CampaignVersion + 1, played.CampaignVersion);
         Assert.Equal(2, await Influence());
@@ -3284,7 +3263,8 @@ public sealed class CampaignAgendaTests
 
         if (abandon)
         {
-            var shuffled = await Resolve(officer, played, action);
+            var shuffled = await Choose(officer, played, action, game.Token);
+            Assert.Equal(played.Seq, shuffled.Seq);
             Assert.Null(shuffled.Action.Choice);
             Assert.True(await IsInPool());
             Assert.DoesNotContain(cardId, (await game.Read(game.OfficerHttp))["ownedCards"]!.ToJsonString());
@@ -3336,7 +3316,8 @@ public sealed class CampaignAgendaTests
         await rejoinedHero.Connect(room, "运输队", game.Token);
         await rejoinedObserver.Connect(room, "观战者", game.Token);
         Assert.Equal(["discard", "shuffle"], resumed.Action.Choice!.Options!.Select(option => option.Id));
-        var finished = await Resolve(rejoined, resumed, action);
+        var finished = await Choose(rejoined, resumed, action, game.Token);
+        Assert.Equal(resumed.Seq, finished.Seq);
         Assert.Null(finished.Action.Choice);
         Assert.Equal(played.CampaignVersion + 1, finished.CampaignVersion);
         Assert.DoesNotContain(cardId, (await game.Read(game.HeroHttp))["ownedCards"]!.ToJsonString());
@@ -3356,17 +3337,6 @@ public sealed class CampaignAgendaTests
         Assert.Contains(Cards(observerUndo, "p1-hand"), card => card.OwnedCardId == cardId && card.FaceUp);
         Assert.Equal(cardId, OwnedId(await game.Read(game.HeroHttp), "secret-agenda"));
         Assert.False(await IsInPool());
-
-        async Task<TableView> Resolve(TableSession player, TableView view, string optionId)
-        {
-            var choiceId = view.Action.Choice!.Id;
-            var result = await player.Do(new
-            {
-                type = "choice.resolve", choiceId, optionId, view.Seq, requestId = Guid.NewGuid()
-            }, game.Token);
-            Assert.True(result.Ok, result.Error);
-            return await player.View(table => table.Seq == view.Seq && table.Action.Choice?.Id != choiceId, game.Token);
-        }
 
         async Task<double> Influence() => Balance((await game.Read(game.OfficerHttp))["sides"], "p1", "influence");
 

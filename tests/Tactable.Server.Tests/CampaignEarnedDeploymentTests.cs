@@ -252,17 +252,9 @@ public sealed class CampaignEarnedDeploymentTests
         Task<JsonObject> Buy(JsonObject saved) => Change(officerHttp, "preparation/buy",
             new { version = (int)saved["version"]!, cardDefId = "class-support" });
 
-        async Task<TableView> Resolve(TableView view, string optionId)
-        {
-            var choiceId = view.Action.Choice!.Id;
-            var result = await officer.Do(new
-            {
-                type = "choice.resolve", choiceId, optionId, seq = view.Seq, requestId = Guid.NewGuid()
-            }, token);
-            Assert.True(result.Ok, result.Error);
-            // 开场待选共用 seq。用当前待选编号排除入座时已排队的旧投影。
-            return await officer.View(updated => updated.Seq == result.Seq && updated.Action.Choice?.Id != choiceId, token);
-        }
+        Task<TableView> Resolve(TableView view, string optionId) =>
+            officer.Apply(new { type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId,
+                seq = view.Seq, requestId = Guid.NewGuid() }, token);
     }
 
     [Theory]
