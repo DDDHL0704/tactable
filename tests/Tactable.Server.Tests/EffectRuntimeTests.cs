@@ -5338,7 +5338,8 @@ public sealed partial class EffectRuntimeTests
     [Theory]
     [InlineData("oncePerRoundKey")]
     [InlineData("suppressGroupKey")]
-    public async Task GroupEndInsertsAnEntireFriendlyActivationBeforeHandingOver(string limit)
+    [InlineData("oncePerRoundKey", true)]
+    public async Task GroupEndInsertsAnEntireFriendlyActivationBeforeHandingOver(string limit, bool stay = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -5409,16 +5410,19 @@ public sealed partial class EffectRuntimeTests
         var started = await reconnected.Apply(new { type = "activation.figure", figureId = patrol.FigureIds[1] }, token);
         Assert.Equal(patrol.FigureIds[1], started.Activation?.FigureId);
         Assert.Equal(2, started.Action.ActionsLeft);
-        var waiting = await reconnected.Apply(new { type = "activation.end" }, token);
-        Assert.Equal([patrol.FigureIds[1]], waiting.Activation!.DoneFigureIds);
-        var next = await reconnected.Apply(new { type = "activation.figure", figureId = patrol.FigureIds[0] }, token);
-        Assert.Equal(patrol.FigureIds[0], next.Activation?.FigureId);
-        Assert.Equal(2, next.Action.ActionsLeft);
-        var finished = await reconnected.Apply(new { type = "activation.end" }, token);
+        if (!stay)
+        {
+            var waiting = await reconnected.Apply(new { type = "activation.end" }, token);
+            Assert.Equal([patrol.FigureIds[1]], waiting.Activation!.DoneFigureIds);
+            var next = await reconnected.Apply(new { type = "activation.figure", figureId = patrol.FigureIds[0] }, token);
+            Assert.Equal(patrol.FigureIds[0], next.Activation?.FigureId);
+            Assert.Equal(2, next.Action.ActionsLeft);
+        }
+        var finished = await reconnected.Apply(new { type = "activation.end", endRemaining = stay }, token);
         Assert.Null(finished.Action.Choice);
         Assert.Null(finished.Activation);
         Assert.True(finished.Groups.Single(group => group.Id == patrol.Id).Activated);
-        Assert.Contains(finished.Log.SelectMany(l => l.Changes ?? []),
+        Assert.Single(finished.Log.SelectMany(l => l.Changes ?? []),
             c => c.Event == "end" && c.From?.GroupId == patrol.Id && c.To is null);
         var opponentTurn = await blue.Apply(new { type = "activation.start", groupId = enemy.Id }, token);
         Assert.Equal(enemy.Id, opponentTurn.Activation?.GroupId);

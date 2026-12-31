@@ -42,12 +42,18 @@ public sealed partial record LogChange
     [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     internal string? DestinationAudience { get; init; }
 
-    private LogChange ForViewer(string? seat) => this with
+    private LogChange ForViewer(string? seat)
     {
-        Audience = null,
-        Destination = StoryVisibility.Allows(DestinationAudience, seat) ? Destination : null,
-        DestinationAudience = null
-    };
+        // 公开项可复用。按席重排只替换本席数组中的记录，不修改原记录。
+        if (Audience is null && DestinationAudience is null)
+            return this;
+        return this with
+        {
+            Audience = null,
+            Destination = StoryVisibility.Allows(DestinationAudience, seat) ? Destination : null,
+            DestinationAudience = null
+        };
+    }
 
     internal static LogChange Reveal(string? cardId, string? destination, string[]? units = null) =>
         new("reveal") { RevealId = RoomState.NewId(), CardId = cardId, Destination = destination, Revealed = units };

@@ -374,7 +374,9 @@ public sealed class CampaignSupplyTests
             if (direct)
             {
                 Assert.Null(view.Story!.SupplyCrates);
-                Assert.Equal(["p1-unit-3"], Assert.Single(shows).Revealed);
+                var revealed = Assert.Single(shows).Revealed;
+                Assert.NotNull(revealed);
+                Assert.Equal(["p1-unit-3"], revealed);
             }
             else
             {
