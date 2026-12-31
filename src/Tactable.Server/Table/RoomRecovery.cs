@@ -12,9 +12,9 @@ internal sealed partial class RoomService
     public Task<(RecoveredSeat? Seat, int RetryAfter)> RecoverSeat(RecoverSeat request, Guid player, IPAddress address) =>
         Locked<(RecoveredSeat?, int)>(() =>
         {
-            const int limit = 5;
+            const int limit = 30;
             const int window = 60_000;
-            const int cooldown = 300_000;
+            const int cooldown = 60_000;
             var now = Environment.TickCount64;
             if (now >= nextRecoveryCleanup)
             {

@@ -130,7 +130,7 @@ internal sealed partial class CampaignStore
         }
 
         // 按存档给出的房号查，含已归档的任务。老活动房可能只在内存中补过席主。
-        var roomIds = campaign.Tasks.Select(task => task.RoomId).ToList();
+        var roomIds = campaign.Tasks.Select(task => task.RoomId).ToHashSet();
         if (campaign.ActiveRoomId is { } active)
             roomIds.Add(active);
         command.Parameters.AddWithValue("$rooms", JsonSerializer.Serialize(roomIds));
