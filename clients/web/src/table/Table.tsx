@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type DragEvent, type ReactNode } from "react";
 import type { ConnectionState } from "../api/hub";
 import { assetUrl } from "../api/rest";
 import type {
@@ -1108,7 +1108,9 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const duel = !skin || battle.review ? undefined : stageOn ? (battle.roll!.id === fightId ? fightAt : undefined) : confirming ? pairCells(confirming.props.attackerId, confirming.props.target, confirming.props.settled) : undefined;
   // 念剧情也盖着地图。攻击、检定引出来的剧情，等看完结果收起面板再念。
   const news = useStoryNews(live);
-  const storyOn = news.told && !stageOn;
+  // 新的演法里等这一步演完：看得到棋子走到那一格，再弹出它引来的剧情。
+  const playing = usePlaying(follow);
+  const storyOn = news.told && !stageOn && !playing;
   // 换轮说一声变了什么，排在看结果、念剧情后面。任务打完了就不说了。
   const { recap, open: openRound, done: closeRecap, cut: cutRecap } = useRecap(live, follow?.motion);
   const recapOn = recap !== null && !briefOpen && !stageOn && !storyOn && !armiesShown && !live.story?.result && !live.skirmishResult?.winner;
@@ -2094,7 +2096,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
           ask={storyAsk}
           hold={armiesShown}
           news={news}
-          busy={stageOn}
+          busy={stageOn || playing}
           onStart={openRound}
           onBrief={setBriefOpen}
           onSettle={() => setSettling(true)}
@@ -2512,6 +2514,19 @@ function useMoments(view: TableView, online: boolean, follow: Follower | null): 
   }
   const moments = follow?.motion ? follow.play?.moments : ref.current.moments;
   return moments && performance.now() - moments.at < 2000 ? moments : null;
+}
+
+/** 这一步还在演就是 true，演完重画一次。 */
+function usePlaying(follow: Follower | null): boolean {
+  const play = follow?.play ?? null;
+  const left = play && !reducedMotion() ? play.at + play.ms - performance.now() : 0;
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    if (left <= 0) return;
+    const t = window.setTimeout(redraw, left + 10);
+    return () => window.clearTimeout(t);
+  }, [play]);
+  return left > 0;
 }
 
 /** 对方这次激活走过的路和最后打的人，画在地图上（foeTrail.ts）。走过的路只有当场看着桌面推送才知道，刷新后就只剩攻击那条线。 */
