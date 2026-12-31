@@ -55,6 +55,8 @@ internal sealed class RuleHooks
         RegisterContinuation(EffectExecution.TestRollContinuationId, EffectExecution.ContinueTestRoll);
         RegisterContinuation(EffectExecution.TestBeforeRollContinuationId, EffectExecution.ContinueTestBeforeRoll);
         RegisterContinuation(EffectExecution.TestResolveContinuationId, EffectExecution.FinishTest);
+        RegisterChoice("movement.resume", (rules, option, _) => rules.ResumeMovementAt(option));
+        RegisterChoice("movement.place", (rules, option, _) => rules.PlaceInterruptedMover(option));
         RegisterChoice(InsertedAction.HandlerId, InsertedAction.Resolve);
         CommandPlay.Register(this);
         BoardActions.RegisterStatusPlacement(this);
