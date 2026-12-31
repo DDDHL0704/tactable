@@ -194,8 +194,16 @@ public sealed class CampaignSupplyTests
         var token = timeout.Token;
         await using var copy = new TactableApp();
         await using var game = new SupplyGame(token);
-        var start = await game.Open(customize: package => ConfigureSupplyPair(package, false));
+        var start = await game.Open(customize: package =>
+        {
+            ConfigureWoundedSupply(package);
+            ConfigureSupplyPair(package, false);
+        });
+        var figureId = Hero(start, "scout").Id;
+        await game.Hero.Apply(new { type = "figure.adjust", figureId, damage = 20 }, token);
+        start = await game.Hero.Apply(new { type = "figure.defeatConfirm", figureId }, token);
         var active = await game.Activate(start);
+        Assert.Equal(2, Hero(active, "scout").Speed);
         var initial = Assert.Single(game.Store.LoadActive());
         var deck = initial.Board.Zones.Single(zone => zone.Id == "supply-deck").Cards;
 
@@ -213,7 +221,7 @@ public sealed class CampaignSupplyTests
             return [For(Guid.Parse(game.Officer.PlayerId)), For(Guid.Empty)];
         }
 
-        async Task<string[]> Play(TableView ready)
+        async Task<string[]> Play(TableView ready, string? path = null)
         {
             var effect = Assert.Single(ready.Action.Available, option => option.Type == "effect.activate"
                 && option.Label == "领取物品");
@@ -221,13 +229,16 @@ public sealed class CampaignSupplyTests
             var choice = Assert.IsType<ChoiceView>(waiting.Action.Choice);
             Assert.Equal(deck[0].Id, choice.Options![0].Id);
             var pending = Views();
+            var restored = await game.ReconnectHero(path);
+            Assert.Equal(choice.Id, restored.Action.Choice!.Id);
+            var reconnected = Views();
             var result = await game.Hero.Apply(new
             {
                 type = "choice.resolve", choiceId = choice.Id, optionId = deck[1].Id,
                 seq = waiting.Seq, requestId = Guid.NewGuid().ToString()
             }, token);
             Assert.Equal(deck[1].Id, Assert.Single(HeroZone(result).Cards, c => c.Supply == true).Id);
-            return [choice.Options[0].Label, .. pending, .. Views()];
+            return [choice.Options[0].Label, .. pending, .. reconnected, .. Views()];
         }
 
         // 两条分支从同一步开始，连操作历史一起复制，避免在原库重复写同一步号。
@@ -238,7 +249,7 @@ public sealed class CampaignSupplyTests
         // 只换第一张的定义，第二张和全部实例编号都不动。
         deck[0] = deck[0] with { DefId = "field-kit" };
         copy.Services.GetRequiredService<RoomStore>().Save(initial);
-        var after = await Play(await game.ReconnectHero(copy.DataPath));
+        var after = await Play(await game.ReconnectHero(copy.DataPath), copy.DataPath);
         Assert.NotEqual(before[0], after[0]);
         for (var i = 1; i < before.Length; i++)
             Assert.Equal(before[i], after[i]);
@@ -1208,21 +1219,23 @@ public sealed class CampaignSupplyTests
         Assert.False((await game.Hero.Do(interact, token)).Ok);
     }
 
+    private static void ConfigureWoundedSupply(JsonObject package)
+    {
+        var unit = package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p2-unit-3")!;
+        unit["strain"] = 3;
+        unit["speed"] = 5;
+        unit["wounded"] = JsonNode.Parse("""{"health":7,"speed":2,"strain":3}""");
+        package["cards"]!.AsArray().Last()!["supplyBonus"] =
+            JsonNode.Parse("""{"woundedSpeed":2,"woundedEndurance":1}""");
+    }
+
     [Fact]
     public async Task SupplyStatsApplyOnlyOnTheWoundedFaceOfTheHolder()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
-        var start = await game.Open(customize: package =>
-        {
-            var unit = package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p2-unit-3")!;
-            unit["strain"] = 3;
-            unit["speed"] = 5;
-            unit["wounded"] = JsonNode.Parse("""{"health":7,"speed":2,"strain":3}""");
-            package["cards"]!.AsArray().Last()!["supplyBonus"] =
-                JsonNode.Parse("""{"woundedSpeed":2,"woundedEndurance":1}""");
-        });
+        var start = await game.Open(customize: ConfigureWoundedSupply);
         var figureId = Hero(start, "scout").Id;
         await game.Activate(start);
         var held = await game.Hero.Apply(new { type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId }, token);
@@ -2012,6 +2025,8 @@ public sealed class CampaignSupplyTests
             var commander = Officer.PlayerId;
             await Hero.DisposeAsync();
             await Officer.DisposeAsync();
+            if (restarted is not null)
+                await restarted.DisposeAsync();
             restarted = new TactableApp(dataPath ?? app.DataPath);
             Officer = new TableSession(restarted, commander);
             Hero = new TableSession(restarted, player);

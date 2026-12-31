@@ -18171,10 +18171,14 @@ public sealed partial class EffectRuntimeTests
             Assert.Equal(new[] { ally.FigureIds[0], extra.FigureIds[0] }.Order(),
                 view.Action.Choice!.Options!.Select(o => o.Id).Order());
             view = await red.Apply(Choose(view, extra.FigureIds[0]), token);
-            var options = view.Action.Choice!.Options!;
-            Assert.Equal(2, options.Length);
-            var hidden = await blue.View(v => v.Seq == view.Seq, token);
+        }
+        if (mode is "single" or "multiple")
+        {
+            var options = Assert.IsType<ChoiceView>(view.Action.Choice).Options!;
+            Assert.Equal(mode == "single" ? 1 : 2, options.Length);
+            var hidden = await blue.View(v => v.Seq == view.Seq && v.Action.Choice?.OptionCount == 0, token);
             Assert.Null(hidden.Action.Choice!.Options);
+            Assert.Equal(0, hidden.Action.Choice.OptionCount);
             view = await red.Apply(Choose(view, options.Single(o => o.Label.Contains("演习甲")).Id), token);
         }
         var drew = mode is "single" or "multiple";

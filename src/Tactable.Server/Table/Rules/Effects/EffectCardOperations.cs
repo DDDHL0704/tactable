@@ -680,7 +680,7 @@ internal sealed partial class EffectExecution
                            select new ChoiceOptionView(card.Id, ContentName.Display(def.Name, def.NameZh))).ToArray();
             if (matches.Length > 0)
             {
-                if (Pick("searchCard", matches, "抽取并展示哪张指令牌？", hideOptionCount: true) is not { } selected)
+                if (Pick("searchCard", matches, "抽取并展示哪张指令牌？", always: true, hideOptionCount: true) is not { } selected)
                     return;
                 var index = deck.Cards.FindIndex(c => c.Id == selected);
                 var card = deck.Cards[index];
