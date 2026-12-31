@@ -6536,11 +6536,14 @@ public sealed partial class EffectRuntimeTests
         var look = await red.Apply(start, token);
         Assert.Equal(2, look.Action.Choice!.Options!.Length);
         var waiting = await blue.View(view => view.Seq == look.Seq && view.Action.Choice is not null, token);
-        Assert.Null(waiting.Action.Choice!.Options);
+        Assert.Equal(0, waiting.Action.Choice!.OptionCount);
+        Assert.Null(waiting.Action.Choice.Options);
         Assert.DoesNotContain(look.Zones.Single(zone => zone.Id == "p2-hand").Cards, card => card.DefId is not null);
 
         var payment = await red.Apply(Choose(look, target.Id), token);
         Assert.Equal(new[] { pay.Id, "@skip" }, payment.Action.Choice!.Options!.Select(option => option.Id));
+        await using var observer = new TableSession(app);
+        Assert.Equal(0, (await observer.Connect(room, "旁观", token)).Action.Choice!.OptionCount);
         var skipped = await red.Apply(Choose(payment, "@skip"), token);
         Assert.Empty(skipped.Zones.Single(zone => zone.Id == "p2-discard").Cards);
         await red.Apply(new { type = "undo" }, token);
@@ -9746,7 +9749,8 @@ public sealed partial class EffectRuntimeTests
             Assert.All(view.Zones.Single(zone => zone.Id == "p1-deck").Cards, card => Assert.Null(card.DefId));
             Assert.Empty(view.Rolls);
             Assert.Equal(0, view.Figures.Single(figure => figure.Id == attackerId).Damage);
-            var watching = await blue.View(item => item.Action.Choice?.OptionCount == choice.OptionCount, token);
+            // 宣告攻击带攻击编号，掷骰前的弃牌数量由公开的牌堆厚度决定。
+            var watching = await blue.View(item => item.Seq == view.Seq && item.Action.Choice?.Source == choice.Source, token);
             Assert.Equal(new ChoiceView(choice.OptionCount) { Source = choice.Source }, watching.Action.Choice);
             var pick = Choose(view, discarded == 0 ? "@skip" : discarded.ToString());
             Assert.Equal("choiceSeat", (await blue.Do(pick, token)).Code);
@@ -16837,6 +16841,8 @@ public sealed partial class EffectRuntimeTests
                 view = await red.Apply(Choose(view, "attack"), token);
             view = await red.Apply(Choose(view, b), token);
             Assert.Equal(a, Assert.Single(view.Action.Choice!.Options!).Id);
+            await using var observer = new TableSession(app);
+            Assert.Equal(0, (await observer.Connect(room, "旁观", token)).Action.Choice!.OptionCount);
             view = await red.Apply(Choose(view, a), token);
         }
         else

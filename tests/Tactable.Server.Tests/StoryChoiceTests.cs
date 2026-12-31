@@ -457,10 +457,12 @@ public sealed class StoryChoiceTests
             Assert.Equal("p1", waiting.Action.WaitingFor);
             Assert.True(waiting.StatusEnding);
             await using var observer = new TableSession(app);
-            Assert.True((await observer.Connect(room, "旁观", token)).StatusEnding);
+            var observing = await observer.Connect(room, "旁观", token);
+            Assert.True(observing.StatusEnding);
+            Assert.Equal(0, observing.Action.Choice!.OptionCount);
             // 这个事件只有指挥官方知道，不能因为任务本身公开就提示剧情选择。
             Assert.Null(waiting.Action.Choice?.WaitText);
-            Assert.Equal(new ChoiceView(2) { Source = choice.Source }, waiting.Action.Choice);
+            Assert.Equal(new ChoiceView(0) { Source = choice.Source }, waiting.Action.Choice);
             Assert.Empty(waiting.Action.Available);
             Assert.Equal("choicePending", (await hero.Do(new { type = "round.end" }, token)).Code);
             Assert.Equal("choicePending", (await hero.Do(new { type = "activation.start",

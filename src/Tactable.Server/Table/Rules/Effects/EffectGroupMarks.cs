@@ -39,7 +39,7 @@ internal sealed partial class EffectExecution
                 break;
             var key = $"secret:{i}";
             var id = Pick(key, open, $"把「{markers[i].Label}」暗放在哪个还没放标记的组？（第{i + 1}/{markers.Length}枚）{(markers[i].Optional ? "可跳过" : "必须放置")}", always: true,
-                optional: markers[i].Optional);
+                optional: markers[i].Optional, hideOptionCount: true);
             if (id is not null)
                 chosen[id] = new(id, Seat, markers[i].MarkerId!, markers[i].Label!);
             else if (!state.Selections.ContainsKey(key))

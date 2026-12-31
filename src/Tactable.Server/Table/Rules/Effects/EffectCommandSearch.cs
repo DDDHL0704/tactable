@@ -99,7 +99,7 @@ internal sealed partial class EffectExecution
                            let def = UsableCommandDefinition(card, Seat)
                            where def?.CommandUser?.Tags?.Contains(tag) == true || def?.CommandUser?.TagsAny?.Contains(tag) == true
                            select new ChoiceOptionView(card.Id, ContentName.Display(def.Name, def.NameZh))).ToArray();
-            var selected = Pick("match", options, "展示哪张指令牌并加入手牌？");
+            var selected = Pick("match", options, "展示哪张指令牌并加入手牌？", hideOptionCount: true);
             if (rules.IsPaused)
                 return false;
             if (selected is not null)

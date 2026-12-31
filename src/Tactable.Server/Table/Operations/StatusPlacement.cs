@@ -77,7 +77,7 @@ internal sealed partial class BoardActions
                     rules.Ask("p1", StoryEngine.PlacementChoiceKind, "部署在哪格？", options, StatusPlacementHandler,
                         JsonSerializer.SerializeToElement(pending with { Selected = selected }, Database.Json),
                         new(figure.Id, GroupDisplay.InSentence(room, board, figure, seat), selected.Length + 1, placing.Length, selected),
-                        deploymentCell: true);
+                        hideOptionCount: !StoryVisibility.CanSeeGroup(board, pending.GroupId, null), deploymentCell: true);
                     return ChoosingPosition;
                 }
                 cell = candidates[0].Cell;
