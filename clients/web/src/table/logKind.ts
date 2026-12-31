@@ -16,6 +16,7 @@ const OLD: Record<Kind, RegExp> = {
   "story.trigger": /触发剧情「/,
   "agenda.reveal": /公开议程「/,
   "score.tie": /^同分/,
+  "activation.reselect": /改由.+行动$/,
 };
 
 export const isKind = (l: LogEntry, kind: Kind): boolean => (l.kind ? l.kind === kind : OLD[kind].test(l.text));

@@ -16,7 +16,7 @@ const vite = await createServer({
 });
 after(() => vite.close());
 const { undoTalk } = await vite.ssrLoadModule("/src/table/UndoAsk.tsx");
-const { undoOp, undoView } = await vite.ssrLoadModule("/src/table/missionFixture.ts");
+const { undoOp, undoView, stepsView } = await vite.ssrLoadModule("/src/table/missionFixture.ts");
 
 const asked = undoView("p1");
 
@@ -47,4 +47,12 @@ test("对方接着走了一步，请求作废要说；自己接着走的不用�
   const over = (seat) => ({ ...asked, undoRequest: undefined, undoResult: { requestId: "ask1", status: "expired" }, log: [...asked.log, { ...asked.log.at(-1), seq: 99, seat }] });
   assert.equal(undoTalk(over("p2"), null).kind, "expired");
   assert.equal(undoTalk(over("p1"), null), null);
+});
+
+test("一次撤好几步：说共几步、回到哪一步之前，看不到那一步就写步号", () => {
+  const four = stepsView("p1", true);
+  assert.deepEqual(undoTalk(four, ["移动 4 格"]), { kind: "answer", id: "ask4", steps: 4, what: "回到“移动 4 格”之前" });
+  assert.equal(undoTalk(four, null).what, `回到第 ${four.undoRequest.seq} 步之前`);
+  const asked = undoOp(stepsView("p1", false), { type: "undo", undoTargetId: four.undoPoints[2].id });
+  assert.equal(asked.undoRequest.steps, 3);
 });

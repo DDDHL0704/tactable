@@ -1697,6 +1697,25 @@ select {
   font: 700 17px/1 var(--font-num);
   color: var(--text);
 }
+/* 点开看每一箱开出了什么：平时和旁边的数一个样。 */
+button.crates {
+  position: relative;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: inherit;
+}
+button.crates::after {
+  content: "";
+  position: absolute;
+  inset: -12px -6px;
+}
+button.crates:hover:not(:disabled) {
+  background: none;
+  color: var(--text);
+}
 .crates small {
   display: inline-block;
   font-size: 12px;
@@ -3097,6 +3116,228 @@ button.initiative:hover {
   box-shadow: var(--modal-shadow);
   animation: choice-in 0.25s ease-out;
 }
+/* 开箱：牌在正中翻过来，翻完才写它去了哪；让对方亮出来的部署牌接着一张张排在右边。 */
+.crate-back {
+  background: rgba(4, 7, 9, 0.78);
+}
+.crate-reveal {
+  display: grid;
+  justify-items: center;
+  gap: 18px 40px;
+  max-width: calc(100vw - 32px);
+  perspective: 1200px;
+}
+.crate-reveal.wide {
+  grid-template-columns: 240px minmax(0, 1fr);
+  align-items: center;
+}
+.crate-got {
+  width: 240px;
+  display: grid;
+  gap: 12px;
+}
+.crate-got > .crate-card {
+  width: 100%;
+  max-width: none;
+  cursor: default;
+  transform-origin: center;
+  animation: crate-flip 0.62s cubic-bezier(0.2, 0.8, 0.25, 1) backwards;
+}
+.crate-got > .crate-card:hover {
+  transform: none;
+}
+.crate-got > p {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+  text-align: center;
+  color: var(--ok);
+}
+.crate-got > p.used {
+  color: var(--accent);
+}
+.crate-got > :not(.crate-card),
+.crate-shown h3,
+.crate-reveal > .primary {
+  animation: crate-in 0.25s 0.4s ease-out backwards;
+}
+.crate-reveal > .primary {
+  grid-column: 1 / -1;
+  min-width: 160px;
+  min-height: 48px;
+  font-size: 17px;
+}
+.crate-shown h3 {
+  margin: 0 0 14px;
+  font-size: 18px;
+  font-weight: 650;
+}
+.crate-shown ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 12px;
+  max-width: 660px;
+}
+.crate-shown li {
+  width: 122px;
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  font-size: 13px;
+  text-align: center;
+  animation: crate-in 0.28s ease-out backwards;
+}
+.crate-unit {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: none;
+}
+.crate-unit > img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.crate-unit.unit-art {
+  display: grid;
+  place-items: center;
+  background: var(--panel-2);
+  aspect-ratio: 5 / 7;
+  font-size: 30px;
+}
+@keyframes crate-flip {
+  from {
+    opacity: 0;
+    transform: rotateY(-180deg) scale(0.6);
+  }
+  45% {
+    opacity: 1;
+  }
+}
+@keyframes crate-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@media (max-width: 600px) {
+  .crate-reveal,
+  .crate-reveal.wide {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    width: calc(100vw - 32px);
+  }
+  .crate-got {
+    width: 210px;
+  }
+  .crate-reveal.wide .crate-got {
+    width: 100%;
+    grid-template-columns: 116px minmax(0, 1fr);
+    align-items: center;
+  }
+  .crate-reveal.wide .crate-card {
+    grid-row: 1 / 3;
+  }
+  .crate-reveal.wide .crate-got > p {
+    align-self: end;
+    text-align: left;
+  }
+  .crate-reveal.wide .crate-got > .peek-zh {
+    align-self: start;
+  }
+  .crate-shown {
+    width: 100%;
+  }
+  .crate-shown ul {
+    gap: 10px;
+  }
+  .crate-shown li {
+    width: calc((100% - 20px) / 3);
+  }
+  .crate-reveal > .primary {
+    width: 100%;
+  }
+}
+/* 矮屏、手里牌多：整块滚，不裁掉下面的按钮。 */
+@media (max-height: 760px), (max-width: 600px) {
+  .crate-back {
+    overflow-y: auto;
+    padding-block: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .crate-reveal * {
+    animation: none;
+  }
+}
+/* 点物资箱的数：开过的每一箱。 */
+.crate-list {
+  width: min(380px, calc(100vw - 32px));
+  border-radius: var(--radius-l);
+  border: 1px solid var(--line-2);
+  background: var(--panel);
+  box-shadow: var(--modal-shadow);
+}
+.crate-lost {
+  margin: 0;
+  padding: 14px 16px 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.crate-list ol {
+  list-style: none;
+  margin: 0;
+  padding: 8px 16px;
+}
+.crate-list li {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-content: center;
+  gap: 2px 14px;
+  padding: 8px 0;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.crate-list li + li {
+  border-top: 1px solid var(--line);
+}
+.crate-list strong {
+  align-self: end;
+  font-size: 16px;
+  color: var(--text);
+}
+.crate-thumb {
+  grid-row: 1 / 3;
+  width: 52px;
+  height: 72px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--panel-2);
+}
+.crate-thumb > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.crate-list footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line-2);
+}
 .reveal-sides {
   overflow: auto;
   display: grid;
@@ -3248,7 +3489,9 @@ button.initiative:hover {
 .og-card {
   position: relative;
   display: grid;
-  grid-template-rows: 112px auto 1fr;
+  grid-template-rows: 112px;
+  grid-auto-rows: auto;
+  align-content: start;
   gap: 6px;
   padding: 0 0 10px;
   overflow: hidden;
@@ -3265,6 +3508,23 @@ button.initiative:hover {
 }
 .og-card[aria-disabled="true"] {
   opacity: 0.45;
+}
+.og-stock {
+  font-size: 13px;
+  color: var(--muted);
+}
+/* 牌被本关用完了：整张压暗，原因照常看得清。 */
+.og-card.gone {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: none;
+}
+.og-card.gone > :not(.og-stock) {
+  opacity: 0.4;
+  filter: grayscale(1);
+}
+.og-card.gone > .og-stock {
+  color: var(--accent);
 }
 .og-art {
   display: grid;
@@ -3490,6 +3750,67 @@ button.initiative:hover {
 .log li.undone {
   text-decoration: line-through;
   opacity: 0.45;
+}
+/* 行数多时往下滚，不压矮：下面给了最小高度的行，不写这句会被压到那么矮，几行字叠在一起。 */
+.log > li {
+  flex: none;
+}
+/* 正要撤掉的几步：划掉，左边一道红。 */
+.log li.log-batch.cutting {
+  border-left-color: var(--danger);
+  color: var(--danger);
+  text-decoration: line-through;
+}
+/* 撤到这里：鼠标指着这一步才出来，那一角一直空着，指上去字不重排；手机上没有悬停，一直给，淡一点。 */
+.log-batch.cuttable {
+  position: relative;
+  padding-right: 66px;
+}
+.log-cut-here {
+  position: absolute;
+  right: 0;
+  top: -2px;
+  padding: 0 8px;
+  min-height: 0;
+  font-size: 12px;
+  line-height: 20px;
+  opacity: 0;
+}
+.log-batch:hover > .log-cut-here,
+.log-cut-here:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .log-batch.cuttable {
+    min-height: 44px;
+    padding-right: 76px;
+  }
+  .log-cut-here {
+    top: 0;
+    min-height: 44px;
+    border-color: transparent;
+    background: none;
+    color: var(--muted);
+    opacity: 1;
+  }
+}
+/* 战报里没有的一步，只有步号。 */
+.log-batch.log-step {
+  color: var(--muted);
+}
+.log-cut {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 0 0;
+}
+.log-cut > button:nth-last-child(2) {
+  flex: 1;
+}
+@media (hover: none) {
+  .log-cut > button {
+    min-height: 44px;
+  }
 }
 /* 一批日志：结论一句一行，展开钮跟在最后一句后面；展开后逐句列出，接在上一句后面的明细缩进。 */
 .log-batch > span {
@@ -4107,6 +4428,34 @@ button.initiative:hover {
 .drop-ghost.base {
   fill: rgba(232, 177, 74, 0.38);
   stroke-width: 3;
+}
+/* 走到这儿花几点。 */
+.base-note {
+  fill: #fff;
+  font: 700 20px var(--font-num);
+  text-anchor: middle;
+  dominant-baseline: central;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.85);
+  stroke-width: 4;
+}
+/* 落在那里打得到谁：红线连到他脚下的圈，要再用一个特殊行动的画虚线。 */
+.strike {
+  fill: none;
+  stroke: #ff5546;
+  stroke-width: 4;
+}
+.strike.by line {
+  stroke-dasharray: 9 6;
+}
+.strike text {
+  fill: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: central;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.85);
 }
 /* 拖着正在行动的棋子走过的路线：松手就按这条路走。 */
 .move-trail {
@@ -6692,6 +7041,19 @@ a.button.primary {
 .goal-seek.goal-count {
   display: grid;
 }
+/* 能动手完成的目标：还差什么写在后面，做得了就亮起来，能赢的最亮。 */
+.goal-seek.goal-deed {
+  padding-block: 4px;
+  color: var(--text-2);
+}
+.goal-seek.goal-deed.ready {
+  color: var(--accent);
+  font-weight: 600;
+}
+.goal-seek.goal-deed.win {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
 .goal-hp {
   display: inline-flex;
   flex-wrap: wrap;
@@ -6959,8 +7321,14 @@ button:disabled .deploy-cost {
 .undo-pop p {
   margin: 0;
 }
-.undo-pop .undo-changed {
+.undo-pop .undo-changed,
+.log-cut > .undo-changed {
   color: var(--danger);
+}
+.log-cut > .undo-changed {
+  flex: 1 0 100%;
+  margin: 0;
+  font-size: 13px;
 }
 /* 撤销请求：横在顶栏下面，压过战斗舞台和待选面板，对方正忙着选也看得见。 */
 .undo-ask {
@@ -7685,6 +8053,11 @@ button:disabled .deploy-cost {
 .choice-mark.pick.hot {
   fill: rgba(255, 229, 138, 0.5);
   stroke: #ffe58a;
+}
+/* 还没动过，点他就换他行动：只描一道细边。 */
+.choice-mark.pick.soft {
+  fill: none;
+  animation: none;
 }
 /* 能打的目标：亮一点的红，四角加粗成准星。指着的那个再亮一档。 */
 .choice-mark.target {

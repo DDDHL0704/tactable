@@ -1,7 +1,8 @@
 // 待选里的落点：棋子放下去占哪几格、横放还是竖放。能放哪都由服务器列好，这里只挑出来给地图画。
 import type { ChoiceView, MovementCost } from "../api/types";
 
-export type Base = { x: number; y: number; w: number; h: number };
+/** note 写在底座正中：走到这儿花几点。 */
+export type Base = { x: number; y: number; w: number; h: number; note?: string };
 /** 一种落法：x、y 是底座左上格，key 是提交用的选项编号。 */
 export type Landing = Base & { key: string; moveCost?: MovementCost | null };
 export type Pose = "wide" | "tall";

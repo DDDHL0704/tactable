@@ -15,7 +15,7 @@ import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type 
 import { extraTags } from "./moveCost";
 import type { DoorObject } from "./objects";
 import { moving } from "./skin";
-import { DOOR_GRIP, onLitCell } from "./tap";
+import { DOOR_GRIP, givesWay, HOLD_MS, onLitCell } from "./tap";
 import { TOKEN_ICONS, iconInk, tokenIconKind } from "./tokenIcons";
 
 /*
@@ -883,6 +883,9 @@ class Board3D {
   private pickLayer = new THREE.Group();
   /** 对方刚才走的路和打的人，和 2D 画同一份数据。 */
   private foeLayer = new THREE.Group();
+  /** 指着的落点：花几点，从那里打得到谁。 */
+  private noteLayer = new THREE.Group();
+  private strikeLayer = new THREE.Group();
   /** 掉血数字、落下去的门板：放完就清。burst 记已经放过的，接着来的一步带着它也不重放。 */
   private burstLayer = new THREE.Group();
   private burst = new Set<string>();
@@ -952,6 +955,8 @@ class Board3D {
     y: number;
     pick: Pick | null;
     moved: boolean;
+    /** 按住看过资料了，松手不再算点。 */
+    held?: boolean;
     cell: [number, number] | null;
     /** 记路线时（和 2D 一样只给正在花移动点的单格棋子）：原来的格子、走过的每一步、鼠标真正走到过格子中间的格。 */
     from?: [number, number];
@@ -991,7 +996,7 @@ class Board3D {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.02;
     this.mapLayer.add(this.doorLayer);
-    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.foeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer);
+    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.foeLayer, this.noteLayer, this.strikeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer);
 
     this.ghost = flatSquare(0, 0, 1, 1, ink.accent, 0.4, 0.06);
     this.ghost.visible = false;
@@ -1007,6 +1012,7 @@ class Board3D {
     this.controls.minDistance = 3;
     this.controls.maxDistance = 90;
     this.controls.addEventListener("start", () => {
+      this.calm = { touched: this.viewTouched, gliding: this.gliding };
       this.viewTouched = true;
       this.gliding = null;
     });
@@ -1032,6 +1038,7 @@ class Board3D {
   }
 
   dispose() {
+    clearTimeout(this.holding);
     this.renderer.setAnimationLoop(null);
     this.ro.disconnect();
     this.controls.dispose();
@@ -1042,13 +1049,22 @@ class Board3D {
     this.box.removeEventListener("wheel", this.onZoom);
     this.box.removeEventListener("lostpointercapture", this.onLost);
     this.box.removeEventListener("contextmenu", this.onContext);
-    for (const layer of [this.deck, this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.foeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer])
+    for (const layer of [this.deck, this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.foeLayer, this.noteLayer, this.strikeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer])
       clearGroup(layer);
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
 
   private onContext = (e: Event) => e.preventDefault();
+
+  /** 按下之前镜头的样子。没拖动就松手不算转过镜头：看完资料、点完格子，棋盘照旧自己摆正。 */
+  private calm: { touched: boolean; gliding: Board3D["gliding"] } | null = null;
+  private stayPut() {
+    if (!this.calm) return;
+    this.viewTouched = this.calm.touched;
+    this.gliding = this.calm.gliding;
+    this.calm = null;
+  }
 
   /** 镜头正在滑过去：两头的位置和对准点。 */
   private gliding: { start: number; from: [THREE.Vector3, THREE.Vector3]; to: [THREE.Vector3, THREE.Vector3] } | null = null;
@@ -2212,7 +2228,7 @@ class Board3D {
           this.choiceLayer.add(q);
         };
         const { x, y, w, h } = box;
-        const t = m.hot ? 0.13 : 0.09;
+        const t = m.soft ? 0.045 : m.hot ? 0.13 : 0.09;
         /** 往外退 out、宽 t 的一圈边。 */
         const ring = (out: number, t: number) => [
           ...[y - out, y + h + out].map((at) => ({ x: x - out - t / 2, y: at - t / 2, w: w + 2 * out + t, h: t })),
@@ -2220,7 +2236,7 @@ class Board3D {
         ];
         const bars = [...ring(0, t), ...(m.target ? cornerBars(box, t) : [])];
         // 准星的底压在棋子的底座上，淡一点，免得看不清是谁。
-        put(0, color, m.target ? (m.hot ? 0.28 : 0.12) : m.hot ? 0.45 : 0.2, x, y, w, h);
+        if (!m.soft) put(0, color, m.target ? (m.hot ? 0.28 : 0.12) : m.hot ? 0.45 : 0.2, x, y, w, h);
         // 目标站在红色部署区、红边房间里时，靠最外面这道浅边和底色分开。
         if (m.target) for (const b of ring(t / 2 + 0.045, 0.03)) put(1, 0xffe3df, 1, b.x, b.y, b.w, b.h);
         for (const b of bars) put(2, 0x0b0c0f, 1, b.x - 0.03, b.y - 0.03, b.w + 0.06, b.h + 0.06);
@@ -2734,7 +2750,26 @@ class Board3D {
     return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   }
 
+  /** 点到的是什么。亮着的格子先接点击，挡在前面、又不用选的棋子和标记让开。 */
   private pick(e: { clientX: number; clientY: number }): Pick | null {
+    const pick = this.pieceAt(e);
+    if (pick?.kind !== "figure" && pick?.kind !== "token") return pick;
+    const { aim, figures, tokens } = this.latest.current;
+    return givesWay(aim, this.cellAt(e), pick.id, figures.find((f) => f.id === pick.id) ?? tokens.find((t) => t.id === pick.id)) ? null : pick;
+  }
+
+  /** 右键和长按：不管现在在挑什么，指着谁就看谁的资料。 */
+  private inspect(e: { clientX: number; clientY: number }) {
+    const pick = this.pieceAt(e);
+    if (pick?.kind !== "figure" && pick?.kind !== "token") return;
+    if (this.down) this.down.held = true;
+    this.latest.current.onInspect?.({ kind: pick.kind, id: pick.id });
+  }
+  private holding = 0;
+  /** 右键按下的位置：没挪开就松手才是看资料，按着拖是转镜头。 */
+  private right: { x: number; y: number } | null = null;
+
+  private pieceAt(e: { clientX: number; clientY: number }): Pick | null {
     this.ray.setFromCamera(this.ndc(e), this.camera);
     // 转向钮画在最上层，先认它。
     const knob = this.ray.intersectObjects(this.rotateLayer.children.filter((o) => o.userData.pick), false)[0];
@@ -2825,6 +2860,7 @@ class Board3D {
 
   /** 这次按下不算数：拖起来的放回去，不交落点，也不当点击。 */
   private cancelDrag() {
+    clearTimeout(this.holding);
     const id = this.down?.pick?.id;
     this.down = null;
     this.showGhost(null);
@@ -2843,12 +2879,16 @@ class Board3D {
   private fixedToken = (pick: Pick) => pick.kind === "token" && !this.latest.current.onTokenDrop;
 
   private onDown = (e: PointerEvent) => {
+    this.calm = null;
+    this.right = e.button === 2 ? { x: e.clientX, y: e.clientY } : null;
     if (e.button !== 0) return;
     this.point(null);
     // 第二根手指落下就不拖了，和 2D 一样（ZS-033）。先按住的是空地时镜头没停，接着就能双指缩放。
     if (this.down || !e.isPrimary) return this.cancelDrag();
     const pick = this.pick(e);
     this.down = { x: e.clientX, y: e.clientY, pick, moved: false, cell: null };
+    const at = { clientX: e.clientX, clientY: e.clientY };
+    if (e.pointerType !== "mouse") this.holding = window.setTimeout(() => this.down && !this.down.moved && this.inspect(at), HOLD_MS);
     // 只给单格棋子记路线：大棋子按哪一格算步子说不清，照旧只交落点（和 2D 一样）。
     const p = this.latest.current;
     const f = pick?.kind === "figure" && pick.id === p.routeFigureId ? p.figures.find((g) => g.id === pick.id) : undefined;
@@ -2874,9 +2914,11 @@ class Board3D {
     const f = this.latest.current.figures.find((x) => x.id === d.pick!.id);
     const w = f?.w ?? 1;
     const h = f?.h ?? 1;
-    this.showGhost(d.cell, w, h);
+    const b = d.cell && this.latest.current.landing?.(...d.cell);
+    const at: [number, number] | null = b ? [b.x, b.y] : d.cell;
+    this.showGhost(at, w, h);
     const g = this.pieces.get(d.pick.id);
-    if (g && d.cell) g.position.set(d.cell[0] + w / 2, 0.25, d.cell[1] + h / 2);
+    if (g && at) g.position.set(at[0] + w / 2, 0.25, at[1] + h / 2);
     if (d.from && d.route && d.firm && d.cell) {
       d.route = extendRoute(this.latest.current.map, d.from, d.route, d.cell, d.firm, this.latest.current.movementLinks, f?.owner);
       // 鼠标离格子中心不到三分之一格，算真的走进了这格，拉直时不去掉它。
@@ -2894,6 +2936,34 @@ class Board3D {
     const { landing, landed } = this.latest.current;
     const b = (over && landing?.(...over)) ?? landed;
     this.showGhost(b ? [b.x, b.y] : null, b?.w, b?.h);
+    const key = b ? `${b.x},${b.y},${b.w},${b.h},${b.note ?? ""}` : "";
+    if (key === this.landKey) return;
+    this.landKey = key;
+    clearGroup(this.noteLayer);
+    if (b?.note) {
+      const s = textSprite(b.note);
+      s.position.set(b.x + b.w / 2, 0.08, b.y + b.h / 2);
+      this.noteLayer.add(s);
+    }
+    this.latest.current.onLand?.(b ?? null);
+  }
+  private landKey = "";
+
+  /** 从落点打得到谁，画法和 2D 一样：红线连过去，他脚下一圈；要靠特殊行动的画虚线，每个行动的名字写一次。 */
+  setStrikes(strikes: MapViewProps["strikes"]) {
+    clearGroup(this.strikeLayer);
+    for (const s of strikes ?? []) {
+      const t = trimmed(s);
+      if (t) dashes(this.strikeLayer, t.x1, t.y1, t.x2, t.y2, 0.08, s.by ? 0.2 : 99, s.by ? 0.13 : 0, 0.075, true, ink.target);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(s.r, s.r + 0.09, 40), new THREE.MeshBasicMaterial({ color: ink.target, transparent: true, opacity: 0.95, depthWrite: false }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(s.to[0], 0.07, s.to[1]);
+      this.strikeLayer.add(ring);
+      if (!s.by || !s.named || !t) continue;
+      const word = textSprite(s.by);
+      word.position.set((t.x1 + t.x2) / 2, 0.1, (t.y1 + t.y2) / 2);
+      this.strikeLayer.add(word);
+    }
   }
 
   /** 鼠标指着能走到的格子：画出会走的路线（和 2D 一样），换了一格才重画。 */
@@ -2957,14 +3027,24 @@ class Board3D {
   }
 
   private onUp = (e: PointerEvent) => {
+    clearTimeout(this.holding);
+    if (e.button === 2) {
+      if (this.right && Math.hypot(e.clientX - this.right.x, e.clientY - this.right.y) < 4) {
+        this.stayPut();
+        this.inspect(e);
+      }
+      this.right = null;
+      return;
+    }
     const d = this.down;
     this.down = null;
     this.controls.enabled = true;
+    if (d && !d.moved) this.stayPut();
     this.showLanding();
     this.showTrail(null);
     this.routeKey = "";
     this.updateZones();
-    if (!d) return;
+    if (!d || (d.held && !d.moved)) return;
     const p = this.latest.current;
     const mods = { altKey: e.altKey, shiftKey: e.shiftKey };
     if (!d.pick) {
@@ -3176,6 +3256,10 @@ export function MapView3D(props: MapViewProps & { duel?: { x: number; y: number 
   useEffect(() => {
     if (ready) boardRef.current?.showLanding();
   }, [ready, props.landing, props.landed]);
+
+  useEffect(() => {
+    if (ready) boardRef.current?.setStrikes(latest.current.strikes);
+  }, [ready, props.strikes]);
 
   // 走了一步、换了要看的范围：原来那条路线不作数，按现在指着的格子重画。
   useEffect(() => {
