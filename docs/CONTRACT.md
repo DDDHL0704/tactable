@@ -176,7 +176,7 @@ type SurgePreview = {
 
 - `ok=true` 时，顶层是花完整组的结果。`preview` 沿用选项上的短句，`estimate` 沿用骰卡小计。`hit` 表示是否命中，`netDamage` 是扣除格挡后的预计伤害，`netSurge` 是余电。
 - `options` 按当前待选的顺序返回每个能力，不含结束。用 `id` 对应按钮。每项独立算在这组最后再加一次的总结果。不能再买时 `canSelect=false`，读 `reason`，预计和短句为 null。
-- `possible=true` 时显示“可能”。只计确定的变化和列出的费用。需要再选、掷骰、额外付费或响应的结果留待实际结算。整组和追加项各自判断。只读查询不花电、不答题、不记战报、不存档、不增加步号或撤销点。
+- `possible=true` 时显示“可能”。只计确定的变化。部署或增援按排到该项时的余电检查合法目标，标价已计入总价，只另扣最低补费。此时 `netSurge` 是最多能剩的电，连最便宜的合法组也付不起就不能追加。实际选组、掷骰或响应的结果留待结算。整组和追加项各自判断。只读查询不花电、不答题、不记战报、不存档、不增加步号或撤销点。
 - 其他席、过期待选、非法组合都回 `ok=false`，短句、小计和选项均为 null。按 `viewOrder`、待选编号和本地排单顺序丢弃旧回包。同一桌面编辑多次时只采用最后一次查询。实际购买仍交 `choice.resolve`，提交时重新校验。
 
 `QueryTargetReason({figureId, action, target:{kind,id}, weaponId?, effectId?, choiceId?, optionId?})` 只按本席已知局面预查，不扣费或推送。用 `attack`、`interact` 或 `effect.activate`，目标种类为 `figure/token/door/region`。武器用当前武器选项的牌编号，未指定时任一可用即成功。能力用按钮编号，待选只查本席本次的选项。页面按 `viewOrder`、棋子、操作和目标丢弃过期回复。
@@ -1282,7 +1282,7 @@ type AttackSteps = {
 
 - `kind: "surge"` 的 `surgeCost` 单位是电。`surgeLabel` 是不含费用前缀的能力名，保留同名项的区分文字。仅加距离、仅加穿透、只加这两项时，`surgeOnly` 分别为 `accuracy`、`pierce`、`accuracyPierce`。不确定或另有收益时省略，不能据此判断白花。
 - 花电时 `surgeUsesLeft` 是这项本次攻击还可购买几次，仍受剩余电限制。旧待选可能没有该字段，按原来逐项问。想一次交一组，用 `choice.resolve` 的 `optionId` 交首项，`nextSurgeIds: string[]` 顺序交后面的选项 ID。传 `[]` 表示只花首项，余电不用。省略或传 null 按原来买一项再问。`finish` 表示结束，不能夹在订单中间或后面。
-- 仅花电可带 `nextSurgeIds`，不能与 `combined: true` 合用。服务端先校验整单的选项、必选对象、次数和总费用，再逐项执行。途中选对象、响应或重掷时暂停，答完重验下一项。失效且还有可选项时，只向原席重问未花部分，`choice.nextSurgeIds` 从失效那一项起供改选，须重新提交。没有可选项就结束。重连和读档保留进度。对席只按 `steps.surgesSpent` 看已经支付的项。每次答复重试沿用原 requestId，撤销仍按整次攻击。
+- 仅花电可带 `nextSurgeIds`，不能与 `combined: true` 合用。服务端先校验整单的选项、必选对象、次数和总费用，按排单顺序计入每项标价和最低补费。已知付不起的整单在首笔扣费前拒绝。逐项执行时，选对象、重掷、部署引出的响应和后续选择全部结清，再按实际余电重验下一项。失效且还有可选项时，只向原席重问未花部分，`choice.nextSurgeIds` 从失效那一项起供改选，须重新提交。没有可选项就结束。重连和读档保留进度。对席的 `steps.surgesSpent`、预计和战报只含已经支付的项，`steps.surge.spent` 含实际补费。每次答复重试沿用原 requestId，撤销仍按整次攻击。
 - 只剩数值加成，且按公开信息能证明所有可付组合都不影响命中、实伤和后续效果时，自动结束花电，`attackDetails` 写“剩 N 电，花了也不改变结果”。恢复、状态、范围、脚本花费、可能改骰或无法判断的仍问。
 - 掷前移骰、换出、换入分别用 `purpose: "removeDie" | "replaceFrom" | "replaceTo"`。选已掷骰时用 `rollId` 和 `dieIndex` 找到原骰及其 `pool`。换骰重掷时 `dieId` 指换入的骰种。指定骰面时 `face` 是从 0 起的目标面号，含横置牌改面。重掷的 `finish` 表示结束。
 - `campaign.reward` 的 `grantId` 对应本次结算 `rewardPreview.cardGrants` 或 `resourceGrants` 中的 `id`，包括选牌和决定领取方式。

@@ -51,7 +51,7 @@ internal sealed partial class BoardActions
             return null;
 
         var actions = ResumeAttack(rules);
-        var (total, sources) = actions.ValidateSurgeOrder(rules, choice, ids, includeOptions: true);
+        var (total, scripts) = actions.ValidateSurgeOrder(rules, choice, ids, includeOptions: true);
         var available = total.Options.ToDictionary(o => o.Ability.Id);
         // 只查公开定义，不能依照对方实际持有的手牌给提示。
         var dodged = total.Outcome!.MissReason == AttackMissReason.Dodge;
@@ -69,8 +69,7 @@ internal sealed partial class BoardActions
             var id = option.Id;
             if (available.TryGetValue(id, out var candidate) && candidate.Reason is { } reason)
                 return new SurgePreviewOption(id, false, reason);
-            if (candidate is null || attack.ContentSurges?.GetValueOrDefault(id) is { } source
-                && !sources.ContainsKey(source))
+            if (candidate is null)
                 return new SurgePreviewOption(id, false, "这项电能力已没有合法目标或不能使用");
             var result = Forecast(Append(prefix, id), [.. attack.Purchases, .. ids, id]);
             return new SurgePreviewOption(id, true, null, result.Preview, result.Estimate, result.Possible);
@@ -79,8 +78,16 @@ internal sealed partial class BoardActions
 
         PlannedSurges Append(PlannedSurges current, string id)
         {
-            if (attack.ContentSurges?.GetValueOrDefault(id) is { } source)
-                return current.AddScript(sources[source].Definition);
+            if (scripts.TryGetValue(id, out var script))
+            {
+                // 只在预计副本上预留最少补费。真选组后仍由部署结算按实际价格扣除。
+                var state = current.Attack;
+                var next = current with { Attack = state with
+                {
+                    SurgeFundedDeploymentSpent = state.SurgeFundedDeploymentSpent + script.Extra
+                } };
+                return next.AddScript(script.Source.Definition);
+            }
             return available[id].Ability.Effects.Cleave > 0 ? current with { Possible = true } : current;
         }
 
