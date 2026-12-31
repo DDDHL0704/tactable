@@ -3807,6 +3807,11 @@ button.initiative:hover {
 .log-cut > button:nth-last-child(2) {
   flex: 1;
 }
+@media (hover: none) {
+  .log-cut > button {
+    min-height: 44px;
+  }
+}
 /* 一批日志：结论一句一行，展开钮跟在最后一句后面；展开后逐句列出，接在上一句后面的明细缩进。 */
 .log-batch > span {
   display: block;
