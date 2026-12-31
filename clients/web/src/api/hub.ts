@@ -2,7 +2,7 @@ import * as signalR from "@microsoft/signalr";
 import { once } from "./once";
 import { api, ApiError } from "./rest";
 import { NOT_SENT, resend, withRequestId, type Unsure } from "./resend";
-import type { AttackPreview, AttackPreviewRequest, CommandPlay, CommandPlays, InteractionPreview, InteractionPreviewRequest, Measure, MeasureTarget, Op, ReachCell, Result, Seat, TableView, Watching } from "./types";
+import type { AttackPreview, AttackPreviewRequest, CommandPlay, CommandPlays, InteractionPreview, InteractionPreviewRequest, LandingTargets, Measure, MeasureTarget, Op, ReachCell, Result, Seat, TableView, Watching } from "./types";
 
 /** offline 只在进房被服务器拒绝（房间没了、身份无效）时出现，原因在 failure 里；网络问题一直重试。 */
 export type ConnectionState = "connecting" | "online" | "reconnecting" | "offline";
@@ -262,6 +262,9 @@ export class TableClient {
   }
   queryMeasure(from: MeasureTarget, to: MeasureTarget) {
     return this.conn.invoke<Measure>("QueryMeasure", from, to);
+  }
+  queryLanding(figureId: string, x: number, y: number) {
+    return this.conn.invoke<LandingTargets>("QueryLanding", { figureId, x, y });
   }
   queryCommandPlays(plays: CommandPlay[]) {
     return this.conn.invoke<CommandPlays>("QueryCommandPlays", plays);

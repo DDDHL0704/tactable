@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { otherSeat, type Seat, type TableView, type Token, type TokenDef } from "../api/types";
 import { storyZh } from "../campaign/story";
+import type { GoalLine } from "./deeds";
 import { breakables, countedBy, type guarded, woundedHeroes } from "./goals";
 import { tokenLook, tokenName } from "./labels";
 import { moving } from "./skin";
@@ -70,7 +71,7 @@ function Count({ label, done, total, main, seek }: { label: string; done: number
 const plain = (text: string) => text.trim().replace(/。$/, "");
 
 /** onSeek：指着（或点了）目标里的一种东西，地图上把这几个框出来；hold 是点的，手指抬起后还要留一会儿。 */
-export function GoalBoard({ view, me, name, tokenDefs, isHero, guard, onSeek }: { view: TableView; me: Seat; name: (s: Seat) => string; tokenDefs: Map<string, TokenDef>; isHero: (unitDefId: string) => boolean; guard?: ReturnType<typeof guarded>; onSeek: (ids: string[] | null, hold?: boolean) => void }) {
+export function GoalBoard({ view, me, name, tokenDefs, isHero, guard, lines = [], onSeek }: { /** 能动手完成的目标：现在做得了没有，还差什么。 */ lines?: GoalLine[]; view: TableView; me: Seat; name: (s: Seat) => string; tokenDefs: Map<string, TokenDef>; isHero: (unitDefId: string) => boolean; guard?: ReturnType<typeof guarded>; onSeek: (ids: string[] | null, hold?: boolean) => void }) {
   const objectives = view.story?.objectives ?? [];
   const progress = view.story?.progress ?? [];
   // 打开桌面时就在的目标不算新的。
@@ -108,6 +109,19 @@ export function GoalBoard({ view, me, name, tokenDefs, isHero, guard, onSeek }: 
               {counts.map((p, i) => (
                 <Count key={i} label={storyZh(p.label)} done={p.done} total={p.total} main={same(storyZh(p.label), goals)} seek={p.tokenIds?.length ? seeking(p.tokenIds) : undefined} />
               ))}
+              {lines
+                .filter((l) => l.seat === s)
+                .map((l, _, all) => {
+                  // 只有这一件、还做不了时，上面的目标原文说的就是它，只写还差什么。
+                  const named = l.ready || (all.length > 1 && !same(l.label, goals));
+                  if (!named && !l.lacks.length) return null;
+                  return (
+                    <button key={l.key} className={["goal-seek goal-deed", l.ready && "ready", l.wins && "win"].filter(Boolean).join(" ")} {...seeking([l.target.id])}>
+                      {named && <span>{l.label}</span>}
+                      {l.lacks.length > 0 && <span>{l.lacks.join("，")}</span>}
+                    </button>
+                  );
+                })}
             </div>
           </div>
         );

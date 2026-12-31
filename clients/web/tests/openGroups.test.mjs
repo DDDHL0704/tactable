@@ -49,6 +49,10 @@ test("一张候选一张牌，写费用和枚数；没挑齐不能确认", () =>
   const { openGroups } = openGroupsView().action.choice;
   const html = renderToStaticMarkup(createElement(OpenGroups, { ask: openGroups, units: new Map(pkg.units.map((u) => [u.id, u])), pkg, sending: false, onConfirm() {} }));
   assert.equal(html.match(/og-card/g).length, 60);
+  // 牌用完的也列出来，写原因，点不了；剩几张写清楚，只有一张的不写。
+  assert.match(html, /<div class="og-card gone">(?:(?!<\/li>).)*本关已用完 2 张/);
+  assert.equal(html.match(/剩 1 张，共 2 张/g).length, 1);
+  assert.equal(html.match(/>共 2 张/g).length, 1);
   assert.equal(html.match(/og-seat empty/g).length, 3);
   assert.match(html, /disabled=""[^>]*>还差 3 组/);
   assert.match(html, /暗中带上 3 组/);

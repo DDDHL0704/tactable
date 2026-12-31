@@ -53,6 +53,7 @@ export const fixturePackage: ContentPackage = {
     // 补给牌（第 12 节）：领补给箱抽到，只在本任务用。
     { id: "c-medkit", name: "急救包", deck: "supply", cost: 0, text: "恢复 3 点生命，然后弃掉。" },
     { id: "c-flare", name: "信号弹", deck: "supply", cost: 0, text: "本回合一名友方棋子的攻击加 1 颗骰子。" },
+    { id: "c-intel", name: "截获的名单", deck: "supply", cost: 0, text: "看指挥官方手里的部署牌，然后弃掉这张牌。" },
     { id: "c-scope", name: "瞄准镜", deck: "item", cost: 0, text: "攻击时可以重掷 1 颗骰子。" },
   ],
   tokens: [
@@ -336,9 +337,9 @@ function turnFor(v: TableView, prefer: Seat): Seat | null {
 function applyOp(view: TableView, op: Op): { view: TableView; result: Result } {
   const v: TableView = structuredClone(view);
   const seatLabel = v.you ? v.seats[v.you].label : "旁观";
-  const log = (text: string, kind?: LogEntry["kind"]) => {
+  const log = (text: string, kind?: LogEntry["kind"], changes?: LogEntry["changes"]) => {
     v.seq += 1;
-    v.log = [...v.log, { seq: v.seq, at: new Date().toISOString(), seat: v.you, text: `${seatLabel} ${text}`, undone: false, ...(kind ? { kind } : {}) }];
+    v.log = [...v.log, { seq: v.seq, at: new Date().toISOString(), seat: v.you, text: `${seatLabel} ${text}`, undone: false, ...(kind ? { kind } : {}), ...(changes ? { changes } : {}) }];
   };
   const figure = (id: unknown) => v.figures.find((f) => f.id === id);
   const object = (t: AttackTarget) => (t.kind === "token" ? v.tokens.find((x) => x.id === t.id) : t.kind === "door" ? v.map.edges.find((x) => x.id === t.id) : undefined);
@@ -457,7 +458,7 @@ function applyOp(view: TableView, op: Op): { view: TableView; result: Result } {
       return { view: v, result: { ok: true, seq: v.seq } };
     }
     case "token.claimSupply": {
-      // 拿走箱子，补给牌堆顶一张正面放进这位英雄的区；本地样例轮流抽两种牌。
+      // 拿走箱子，补给牌堆顶一张正面放进这位英雄的区；本地样例轮流抽三种，情报牌当场用掉，亮出对方的部署牌。
       const t = v.tokens.find((x) => x.id === op.tokenId);
       const f = figure(op.figureId as string);
       const heroId = v.groups.find((g) => g.id === f?.groupId)?.heroId;
@@ -465,11 +466,20 @@ function applyOp(view: TableView, op: Op): { view: TableView; result: Result } {
       if (!t || !heroId || !deck || deck.count === 0) return { view, result: { ok: false, error: "领不了这个物资箱" } };
       v.tokens = v.tokens.filter((x) => x !== t);
       deck.count -= 1;
+      const defId = ["c-flare", "c-medkit", "c-intel"][deck.count % 3];
+      const used = defId === "c-intel";
+      const crates = v.story?.supplyCrates;
+      if (crates) v.story = { ...v.story!, supplyCrates: { ...crates, total: crates.total + 1, opened: [...(crates.opened ?? []), { heroId, cardId: defId, used }] } };
+      const changes = [{ kind: "supply" as const, figureId: f!.id, cardId: defId, used, ...(used ? { revealed: v.groups.filter((g) => g.owner === "p1").map((g) => g.unitDefId) } : {}) }];
+      if (used) {
+        log(`${f!.label} 领取物资箱`, undefined, changes);
+        return { view: v, result: { ok: true, seq: v.seq } };
+      }
       let zone = v.zones.find((z) => z.id === `p2-hero-${heroId}`);
       if (!zone) v.zones.push((zone = { id: `p2-hero-${heroId}`, owner: "p2", kind: "play", name: f!.label, visibility: "all", count: 0, cards: [] }));
-      zone.cards.push({ id: `s${v.seq}`, defId: deck.count % 2 ? "c-flare" : "c-medkit", faceUp: true, exhausted: false, supply: true });
+      zone.cards.push({ id: `s${v.seq}`, defId, faceUp: true, exhausted: false, supply: true });
       zone.count = zone.cards.length;
-      log(`${f!.label} 领取物资箱`);
+      log(`${f!.label} 领取物资箱`, undefined, changes);
       return { view: v, result: { ok: true, seq: v.seq } };
     }
     case "token.remove": {

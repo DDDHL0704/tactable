@@ -10,6 +10,8 @@ export type Headline = {
   mine: boolean;
   who: string;
   act?: string;
+  /** 这一句说的是再做一步就赢，两席都要一眼看见。 */
+  win?: boolean;
 };
 
 /** 桌面这会儿停在哪一步，由牌桌告诉：正在行动的棋子，图上正等我点什么，亮着哪些格子和目标。 */
@@ -30,12 +32,15 @@ export type Doing = {
   /** 有打得到的目标，脚下描了圈。 */
   hit: string | null;
   actionsLeft: number;
+  /** 正在行动的那枚再做一步就赢的那句，两席都写。 */
+  win?: string | null;
   /** 对方还在看哪一段演出，等着的时候写出来。 */
   watching?: string | null;
 };
 
 const actLine = (d: Doing) => {
   if (d.prompt) return d.prompt;
+  if (d.win) return d.win;
   // 差的就是这一步，压过“接着走”：停在入口上看不出还没算撤离。
   if (d.step) return d.step;
   // 人已经到了，别再叫他“点要去的格子”，走开就白站了。只说补了能做什么，不催：也可能是在等队友。
@@ -47,7 +52,7 @@ const actLine = (d: Doing) => {
 };
 
 /** 对方那边：还在看哪一段；看完了就写谁在动，还能动几下，心里有数什么时候轮到自己。 */
-const theirs = (d: Doing) => d.watching ?? (d.figure ? `${d.figure} 正在行动${d.actionsLeft > 0 ? `，还剩 ${d.actionsLeft} 个行动` : ""}` : undefined);
+const theirs = (d: Doing) => d.win ?? d.watching ?? (d.figure ? `${d.figure} 正在行动${d.actionsLeft > 0 ? `，还剩 ${d.actionsLeft} 个行动` : ""}` : undefined);
 
 /** 座位还没坐满、自己又没坐下时由底座给座位按钮，这里只写一句。 */
 export function headlineOf(view: TableView, name: (s: Seat) => string, doing: Doing): Headline {
@@ -56,7 +61,7 @@ export function headlineOf(view: TableView, name: (s: Seat) => string, doing: Do
   if (asked) {
     const other = otherSeat(asked.requester);
     if (you === asked.requester) return { seat: other, mine: false, who: `等${name(other)}答复撤销请求` };
-    return { seat: asked.requester, mine: you !== null, who: `${name(asked.requester)}想撤销一步` };
+    return { seat: asked.requester, mine: you !== null, who: `${name(asked.requester)}想撤销${(asked.steps ?? 1) > 1 ? ` ${asked.steps} 步` : "一步"}` };
   }
   if (view.campaignTaskStatus === "settled") return { seat: null, mine: false, who: "任务已结算" };
   const lead = leadOf(view, name);
@@ -72,8 +77,8 @@ export function headlineOf(view: TableView, name: (s: Seat) => string, doing: Do
   if (view.statusStarting) return { seat: null, mine: false, who: "正在结算这一轮" };
   if (view.statusEnding) return { seat: null, mine: false, who: "正在换轮" };
   if (view.activation && lead) {
-    if (lead.mine) return { seat: lead.who, mine: true, who: doing.figure ? `轮到你：${doing.figure}` : "轮到你", act: doing.figure || doing.prompt ? actLine(doing) : "选下一个行动的" };
-    return { seat: lead.who, mine: false, who: lead.text, act: theirs(doing) };
+    if (lead.mine) return { seat: lead.who, mine: true, who: doing.figure ? `轮到你：${doing.figure}` : "轮到你", act: doing.figure || doing.prompt ? actLine(doing) : "选下一个行动的", ...(doing.win && !doing.prompt && { win: true }) };
+    return { seat: lead.who, mine: false, who: lead.text, act: theirs(doing), ...(doing.win && { win: true }) };
   }
   if (lead?.start && lead.mine) return { seat: lead.who, mine: true, who: "轮到你", act: doing.prompt ?? (you === "p1" ? "选一组开始行动" : "选一名英雄开始行动") };
   if (lead) return { seat: lead.who, mine: lead.mine, who: lead.text, act: (lead.mine ? doing.prompt : doing.watching) ?? undefined };

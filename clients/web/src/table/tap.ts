@@ -5,11 +5,22 @@
  */
 type Cell = { x: number; y: number };
 
-/** 现在点哪里有结果。any：点哪一格都行（给标记挑新位置、从备战区摆上来）；cells：要点的亮格；edges：这次能选的门的边。 */
-export type Aim = { any: boolean; cells: Cell[]; edges: string[] };
+/** 现在点哪里有结果。any：点哪一格都行（给标记挑新位置、从备战区摆上来）；cells：要点的亮格；edges：这次能选的门的边；take：本身就是要点的棋子和标记。 */
+export type Aim = { any: boolean; cells: Cell[]; edges: string[]; take?: string[] };
 
 export const onLitCell = (aim: Aim | undefined, cell: [number, number] | null) =>
   Boolean(aim && cell && (aim.any || aim.cells.some((c) => c.x === cell[0] && c.y === cell[1])));
+
+/**
+ * 指尖在亮格里、碰到的却是一枚不用选的棋子或标记：让给亮格。立体地图上棋子高，斜着看会盖住身后的格子，点哪都点到人。
+ * 它自己就站在这一格的不让，桌面会当成点那一格；要看它的资料用右键或长按。
+ */
+export const givesWay = (aim: Aim | undefined, cell: [number, number] | null, id: string, at?: { x: number | null; y: number | null; w?: number; h?: number }) =>
+  Boolean(aim && cell && !aim.any && !aim.take?.includes(id) && onLitCell(aim, cell)) &&
+  !(at && at.x !== null && at.y !== null && cell![0] >= at.x && cell![0] < at.x + (at.w ?? 1) && cell![1] >= at.y && cell![1] < at.y + (at.h ?? 1));
+
+/** 手指按住不动这么久（毫秒）就是要看资料，不是点。 */
+export const HOLD_MS = 450;
 
 /** 门线两侧各多宽算点在门上，以格为单位：和 styles.css 里 .door-hit 的 18 像素一致（一格 48）。 */
 export const DOOR_GRIP = 9 / 48;

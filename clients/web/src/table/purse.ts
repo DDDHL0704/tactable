@@ -36,10 +36,11 @@ export function usePurse(view: TableView | null): Purse | null {
   return purse;
 }
 
-/** 已领的物资箱和任务结束时能换多少信用点。没领过、已经结算（钱已经进余额）时是 null。 */
+/** 还有几个物资箱、任务结束时能换多少信用点。花光了但开过箱的照样给，好翻看开出过什么；没领过、已经结算（钱已经进余额）时是 null。 */
 export function cratesOwed(view: TableView, book: Storybook | null): { count: number; credits: number | null } | null {
-  const count = view.story?.supplyCrates?.total ?? 0;
-  if (count === 0 || view.campaignTaskStatus === "settled") return null;
+  const crates = view.story?.supplyCrates;
+  const count = crates?.total ?? 0;
+  if ((count === 0 && !crates?.opened?.length) || view.campaignTaskStatus === "settled") return null;
   const each = book?.preparation?.supply?.creditsPerCrate;
-  return { count, credits: each ? count * each : null };
+  return { count, credits: each && count ? count * each : null };
 }

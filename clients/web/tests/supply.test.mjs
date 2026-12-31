@@ -1,0 +1,77 @@
+// 开箱：从战报里认出刚开的那一箱，牌面写清去了哪；亮出来的部署牌一并排开。
+// 跑法：cd clients/web && npm test
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createServer } from "vite";
+
+const vite = await createServer({
+  configFile: false,
+  root: fileURLToPath(new URL("..", import.meta.url)),
+  logLevel: "error",
+  appType: "custom",
+  server: { middlewareMode: true, ws: false },
+  // 只转用到的文件，不用扫依赖做预打包（扫到一半关服务会报错）。
+  optimizeDeps: { noDiscovery: true, include: [] },
+});
+after(() => vite.close());
+const { cratesIn } = await vite.ssrLoadModule("/src/table/supply.ts");
+const { CrateList, CrateReveal } = await vite.ssrLoadModule("/src/table/CrateReveal.tsx");
+const { missionPackage: pkg, missionView, openCrate } = await vite.ssrLoadModule("/src/table/missionFixture.ts");
+
+const units = new Map(pkg.units.map((u) => [u.id, u]));
+const supply = (more) => ({ kind: "supply", figureId: "mf0", cardId: "c-medkit", used: false, ...more });
+const line = (seq, changes, more = {}) => ({ seq, at: "", seat: "p2", text: "", undone: false, changes, ...more });
+
+test("只认没撤掉的箱，按先后", () => {
+  const log = [line(3, [supply()]), line(5, [supply({ cardId: "c-flare" })], { undone: true }), line(7, [{ kind: "interact" }]), line(8, [supply({ cardId: "c-intel" })])];
+  assert.deepEqual(cratesIn(log).map((c) => c.key), ["3:c-medkit", "8:c-intel"]);
+});
+
+test("一步里先抽到、再生效写成两行，并成一次", () => {
+  const [one, ...rest] = cratesIn([line(8, [supply()]), line(8, [supply({ used: true, revealed: [] })])]);
+  assert.equal(rest.length, 0);
+  assert.equal(one.used, true);
+  assert.deepEqual(one.revealed, []);
+});
+
+const show = (you, used) => {
+  const view = openCrate(missionView(you), used);
+  const crate = cratesIn(view.log)[0];
+  return renderToStaticMarkup(createElement(CrateReveal, { crate, view, pkg, units, seatName: (s) => (s === "p1" ? "指挥官方" : "英雄方"), onDone() {} }));
+};
+
+test("进了手里和当场用掉写得出区别，开箱的一席才有按钮", () => {
+  assert.match(show("p2", false), /收进手里/);
+  assert.match(show("p2", false), /<button[^>]*>收下</);
+  assert.doesNotMatch(show("p2", false), /crate-shown/);
+  assert.match(show("p2", true), /当场用掉/);
+  assert.match(show("p2", true), /<button[^>]*>继续</);
+  assert.doesNotMatch(show("p1", false), />收下</);
+});
+
+test("亮出来的部署牌一张张排开，被看到的一方写成你", () => {
+  assert.equal(show("p2", true).match(/<li/g).length, 5);
+  assert.match(show("p2", true), /指挥官方手里的部署牌/);
+  assert.match(show("p1", true), /你手里的部署牌/);
+});
+
+test("点物资箱看每一箱开出了什么，结算换多少只写一次", () => {
+  const view = missionView("p2");
+  const html = renderToStaticMarkup(createElement(CrateList, { opened: view.story.supplyCrates.opened, count: 3, each: 50, view, pkg, units, onClose() {} }));
+  assert.equal(html.match(/<li/g).length, 3);
+  assert.match(html, /急救包/);
+  assert.match(html, /结算时每箱 <b>50<\/b> 信用点/);
+});
+
+test("升级前开的箱子没有记录：照实说，不写可能偏少的数；花光了照样能翻", () => {
+  const view = missionView("p2");
+  const list = (opened, count) => renderToStaticMarkup(createElement(CrateList, { opened, count, each: 50, view, pkg, units, onClose() {} }));
+  assert.match(list(view.story.supplyCrates.opened, 5), /更早开的没有记录/);
+  assert.match(list(view.story.supplyCrates.opened, 5), /还有 <b>5<\/b> 箱/);
+  assert.doesNotMatch(list(view.story.supplyCrates.opened, 3), /crate-lost/);
+  assert.match(list([], 3), /更早开的没有记录/);
+  assert.match(list(view.story.supplyCrates.opened, 0), /箱子都花掉了/);
+});

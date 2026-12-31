@@ -8,6 +8,10 @@ import { useUnitPeek } from "./Peek";
 
 type Candidate = OpenGroupChoice["candidates"][number];
 
+/** 这种牌还剩几张。只有一张、又没被用掉的不写。 */
+export const stockText = ({ remaining, total }: Pick<Candidate, "remaining" | "total">) =>
+  !total || (total === 1 && remaining === 1) ? null : remaining < total ? `剩 ${remaining} 张，共 ${total} 张` : `共 ${total} 张`;
+
 /** 名单占掉几个名额：共用的几份合起来算一个，其余一份一个。 */
 export function slotsUsed(picked: readonly string[], candidates: readonly Candidate[]) {
   const shared = new Set(candidates.filter((c) => c.shared).map((c) => c.unitDefId));
@@ -41,7 +45,11 @@ export function OpenGroups({ ask, units, pkg, sending, onConfirm }: { ask: OpenG
   const [seen, setSeen] = useState<string | null>(null);
   const { bind, layer } = useUnitPeek(pkg);
   const list = useMemo(
-    () => ask.candidates.flatMap((c) => (units.has(c.unitDefId) ? [{ ...c, unit: units.get(c.unitDefId)! }] : [])).sort((a, b) => a.cost - b.cost || zhName(a.unit).localeCompare(zhName(b.unit), "zh")),
+    () =>
+      // 用完了的也留在原来该在的位置，压暗写原因：找的人一眼看到它，不会以为漏了一种（用户 12-31）。
+      [...ask.candidates.map((c) => ({ ...c, gone: null })), ...(ask.unavailable ?? []).map((c) => ({ ...c, remaining: 0, shared: false, gone: c.reason }))]
+        .flatMap((c) => (units.has(c.unitDefId) ? [{ ...c, unit: units.get(c.unitDefId)! }] : []))
+        .sort((a, b) => a.cost - b.cost || zhName(a.unit).localeCompare(zhName(b.unit), "zh")),
     [ask, units],
   );
   const used = slotsUsed(picked, ask.candidates);
@@ -74,18 +82,29 @@ export function OpenGroups({ ask, units, pkg, sending, onConfirm }: { ask: OpenG
           {list.map((c) => {
             const n = picked.filter((id) => id === c.unitDefId).length;
             const more = canAdd(c.unitDefId, picked, ask);
+            const stock = c.gone ?? stockText(c);
+            const face = (
+              <>
+                <span className="og-art">{c.unit.image ? <img src={assetUrl(c.unit.image)} alt="" loading="lazy" /> : zhName(c.unit).slice(0, 1)}</span>
+                <b className="og-cost">{c.cost}</b>
+                <strong title={origName(c.unit)}>
+                  {zhName(c.unit)}
+                  {c.unit.figures > 1 && <small>{c.unit.figures} 枚</small>}
+                </strong>
+                {stock && <span className="og-stock">{stock}</span>}
+                <UnitBasics face={c.unit} pkg={pkg} />
+              </>
+            );
             return (
               // 挑满了别的牌照样能指着看，所以按钮不真的禁用。
               <li key={c.unitDefId} {...bind(c.unit, "p1")}>
-                <button className="og-card" aria-pressed={n > 0} aria-disabled={!n && !more} onClick={() => tap(c.unitDefId)}>
-                  <span className="og-art">{c.unit.image ? <img src={assetUrl(c.unit.image)} alt="" loading="lazy" /> : zhName(c.unit).slice(0, 1)}</span>
-                  <b className="og-cost">{c.cost}</b>
-                  <strong title={origName(c.unit)}>
-                    {zhName(c.unit)}
-                    {c.unit.figures > 1 && <small>{c.unit.figures} 枚</small>}
-                  </strong>
-                  <UnitBasics face={c.unit} pkg={pkg} />
-                </button>
+                {c.gone !== null ? (
+                  <div className="og-card gone">{face}</div>
+                ) : (
+                  <button className="og-card" aria-pressed={n > 0} aria-disabled={!n && !more} onClick={() => tap(c.unitDefId)}>
+                    {face}
+                  </button>
+                )}
                 {n > 0 && c.remaining > 1 && (
                   <button className="og-more" disabled={!more} aria-label={`再带一份${zhName(c.unit)}`} onClick={() => add(c.unitDefId)}>
                     {n} 份{more && " +"}

@@ -61,6 +61,10 @@ test("物资箱按每箱金额算任务结束能拿多少，没领过和结算�
   assert.deepEqual(cratesOwed(hero, null), { count: 3, credits: null });
   assert.equal(cratesOwed({ ...hero, story: { ...hero.story, supplyCrates: null } }, book), null);
   assert.equal(cratesOwed({ ...hero, campaignTaskStatus: "settled" }, book), null);
+  // 花光了但开过：入口留着，不写能换多少。
+  const spent = (opened) => ({ ...hero, story: { ...hero.story, supplyCrates: { total: 0, byHero: {}, opened } } });
+  assert.deepEqual(cratesOwed(spent(hero.story.supplyCrates.opened), book), { count: 0, credits: null });
+  assert.equal(cratesOwed(spent([]), book), null);
 });
 
 test("能用的能力按来源牌分开，牌上才有“使用”", () => {

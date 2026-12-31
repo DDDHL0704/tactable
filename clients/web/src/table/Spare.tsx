@@ -50,6 +50,21 @@ export function EndAsk({ onEnd, onStay }: { onEnd: () => void; onStay: () => voi
   );
 }
 
+/** 做一步就赢，却要就此结束、或者把最后一个行动花在别处：问一句，同一次激活只问一次。 */
+export function WinAsk({ label, onWin, onOther }: { label: string; onWin: () => void; onOther: () => void }) {
+  return (
+    <span className="hud-spare win" role="alert">
+      现在{label}就能赢
+      <button className="primary" onClick={onWin}>
+        {label}
+      </button>
+      <button className="hud-end" onClick={onOther}>
+        做别的
+      </button>
+    </span>
+  );
+}
+
 export function SpareNote({ spare, onUndo }: { spare: Spare; onUndo: () => void }) {
   return (
     <span className="hud-spare" role="status">
