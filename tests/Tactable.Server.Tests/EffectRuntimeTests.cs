@@ -7932,7 +7932,10 @@ public sealed class EffectRuntimeTests
             """{"type":"applyCondition","conditionId":"stalled","target":{"kind":"target"}}""", Database.Json)!;
         var recover = JsonSerializer.Deserialize<EffectOp>(
             """{"type":"recover","resource":"damage","amount":1,"target":{"kind":"attacker"}}""", Database.Json)!;
-        EffectOp[] operations = [.. surge.Operations, applyCondition, recover];
+        var self = JsonSerializer.Deserialize<EffectOp>(
+            """{"type":"applyCondition","conditionId":"disoriented","target":{"kind":"self"},"requiresAttackDamage":true}""",
+            Database.Json)!;
+        EffectOp[] operations = [.. surge.Operations, self, applyCondition, recover];
         if (forceMiss)
         {
             var miss = JsonSerializer.Deserialize<EffectOp>(
@@ -8000,6 +8003,7 @@ public sealed class EffectRuntimeTests
         Assert.NotNull(effectLog.BatchId);
         Assert.True(texts.IndexOf("确认电花费") < texts.IndexOf("结算演习爆破"));
         Assert.False(Assert.Single(purchased.Rolls).Applied);
+        Assert.DoesNotContain("disoriented", purchased.Figures.Single(item => item.Id == attacker.FigureIds[0]).Conditions);
         var pendingDefender = purchased.Figures.Single(item => item.Id == defender.FigureIds[0]);
         Assert.DoesNotContain("stalled", pendingDefender.Conditions);
         Assert.Equal(forceMiss, pendingDefender.Conditions.Contains("disoriented"));
@@ -8018,6 +8022,7 @@ public sealed class EffectRuntimeTests
         // 命中并承伤时，攻击方也在爆破范围内，恢复后会受到 1 点伤害。
         Assert.Equal(dealtDamage ? 1 : 0, finished.Figures.Single(item => item.Id == attacker.FigureIds[0]).Damage);
         Assert.Equal(dealtDamage ? 1 : 0, finished.Figures.Single(item => item.Id == nearby.FigureIds[0]).Damage);
+        Assert.Equal(dealtDamage, finished.Figures.Single(item => item.Id == attacker.FigureIds[0]).Conditions.Contains("disoriented"));
         var finishedDefender = finished.Figures.Single(item => item.Id == defender.FigureIds[0]);
         Assert.Equal(dealtDamage, finishedDefender.Damage > 0);
         Assert.Equal(dealtDamage, finishedDefender.Conditions.Contains("stalled"));

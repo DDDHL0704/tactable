@@ -42,6 +42,40 @@ public sealed class SkirmishNearestTests
     private static string[] Options(TableView view) => view.Action.Choice!.Options!.Select(o => o.Id).ToArray();
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RoundPlacementUsesDesignatedSpaceOrInitiativeChoosesNearestVacancy(bool occupied)
+    {
+        await using var game = new Game();
+        var package = await Package(game, occupied ? [new("exit", 8, 0)] : [], """
+            [{"type":"forEachSeat","limit":1,"operations":[
+              {"type":"forEachTarget","limit":1,"target":{"kind":"region","selector":"yard","objectKind":"space"},
+               "operations":[{"type":"placeToken","tokenDefId":"rover",
+               "destination":{"kind":"range","range":120,"objectKind":"space","anchor":"iteration.target","nearest":true,"emptySpaceOnly":true}}]}]}]
+            """);
+        await game.Join(package with
+        {
+            Tokens = package.Tokens.Select(t => t.Id == "exit" ? t with { NeutralFigure = true } : t).ToArray(),
+            Scenarios = package.Scenarios.Select(s => s.Id != "supplies" ? s : s with
+            {
+                Regions = [new("yard", "Yard", null, [[8, 0]], null)]
+            }).ToArray()
+        });
+        await Place(game, "p1", 3, 0, 0);
+        await Place(game, "p2", 3, 11, 0);
+        var asked = await EndRound(game);
+        if (!occupied)
+        {
+            Assert.Equal((8, 0), Cell(asked, "rover"));
+            return;
+        }
+        Assert.All(asked.Action.Choice!.Options!, option => Assert.Equal(1,
+            Math.Max(Math.Abs(option.Cell!.Value.X - 8), Math.Abs(option.Cell.Value.Y))));
+        var placed = await game.Choose(game.Red, asked, "cell:7:0");
+        Assert.Equal((7, 0), Cell(placed, "rover"));
+    }
+
+    [Theory]
     [InlineData(2, 0)]
     [InlineData(3, 2)]
     [InlineData(4, 2)]

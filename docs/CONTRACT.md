@@ -655,7 +655,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `addCleave` | `amount` 为非负整数或数值引用。在 `attack.declare`、`attack.beforeSurges`、`attack.surgeSpend`、`attack.surgeResolve` 或 `attack.resolve` 为本次攻击增加顺劈。默认与已有顺劈相加。填 `separate: true` 时单独保留这一项。普通合计项先选，再按登记顺序逐项使用 `attack.cleave`，每项可独立选择目标或跳过，全部选完再结算。未命中、主目标没有实际受伤或顺劈被禁止时均不询问。 |
 | `recover` | `resource`（`damage`、`strain`、`strainThenDamage` 或 `both`）、`amount` ≥ 0、`target`。用 `strainThenDamage` 时，战役英雄先按总额度恢复疲劳，再用剩余额度恢复伤害。 |
 | `restoreHeroFace` | `target` 可选取在场、未失能且没有伤害的负伤英雄。`allowDamaged: true` 也允许有伤害的英雄，原伤害保留。翻回健康面并保留生命加成，疲劳按翻面后的耐力（含持续效果加成）裁剪。可填正整数 `remainingHealth`，翻面后额外承受健康面总生命超过该值的部分。 |
-| `applyCondition` | `conditionId`（包内状态编号）、`target`。可加 `duration: {type}`，支持当前攻击、激活、轮次或任务。花电时点对主目标施加的状态默认等该目标实际受到攻击伤害后结算。若独立于攻击伤害，填 `requiresAttackDamage: false` 即可当场施加。`attack.beforeSurges` 可显式填 `requiresAttackDamage: true`，同样等主目标实际受到攻击伤害再施加。 |
+| `applyCondition` | `conditionId`（包内状态编号）、`target`。可加 `duration: {type}`，支持当前攻击、激活、轮次或任务。花电时点对主目标施加的状态默认等该目标实际受到攻击伤害后结算。若独立于攻击伤害，填 `requiresAttackDamage: false` 即可当场施加。给攻击者自身的状态关键词须显式填 `requiresAttackDamage: true`，直接获得状态的句子不填。`attack.beforeSurges` 也可对攻方或主目标显式填 `true`。这些状态都等主目标实受至少 1 点攻击伤害才施加。 |
 | `replaceAppliedCondition` | 仅用于 `condition.applied`。填 `category`，由效果所属方将棋子刚施加的状态换成同类另一种。原实例须仍在场且可弃置。候选不含已持有或免疫的状态。作为首步时，没有候选不询问、不付费。仅一种可选时自动选中。弃置和新获得分别触发通知，替换不会再算作原棋子施加。 |
 | `gainConditions` | `target`、`category`、`count`（正整数或数值引用）、`chooseSeat?`。逐个为目标选择该类别中尚未持有且未免疫的不同状态。默认由效果所属座位选择，填 `opponent` 时由对手选择。候选不足时按可用数结算，数量引用为零时跳过。全部选完按次序获得，沿用状态触发和整批撤销。 |
 | `discardConditionOrPower` | `target`、`optional?`。由效果方选择有可弃置状态或强化标记的棋子，再弃置一个状态或一枚强化标记。排除保留状态和免疫该牌效的棋子。同类标记只列一次。填 `optional: true` 可在选棋子时跳过。 |
