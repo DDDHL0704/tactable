@@ -4324,7 +4324,12 @@ public sealed class AttackPipelineTests
         var conclusion = Assert.Single(current.Log, line => line.Kind == "attack.result");
         Assert.Equal(completed.Id, conclusion.RollId);
         Assert.NotNull(conclusion.Summary);
+        Assert.StartsWith(completed.Label, conclusion.Summary);
+        Assert.Contains("攻击", completed.Label);
+        Assert.Contains(completed.TargetLabel!, completed.Label);
         Assert.Contains("命中", conclusion.Summary);
+        Assert.Contains("生命3→0", conclusion.Summary);
+        Assert.Contains("电2→0", conclusion.Summary);
         var firstRoll = rolled.Log.First(line => line.RollId == completed.Id);
         Assert.NotNull(firstRoll.Order);
         Assert.True(firstRoll.Order < Assert.Single(current.Log, line => line.Kind == "attack.result").Order);

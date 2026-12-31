@@ -494,7 +494,9 @@ internal static class ActionEngine
                 if (!stay)
                 {
                     var done = startedFigure.DoneFigureIds.Length;
-                    rules.Log("activation.figure", BoardActions.StartFigureLog(rules.Room, board, nextFigure, done + 1, done + remainingFigures.Length));
+                    var total = done + remainingFigures.Length;
+                    rules.ActivationProgress = BoardActions.FigureProgress(done + 1, total);
+                    rules.Log("activation.figure", BoardActions.StartFigureLog(rules.Room, board, nextFigure, done + 1, total));
                 }
                 previous = startedFigure;
                 continue;
@@ -830,6 +832,7 @@ internal static class ActionEngine
                 board.Phase = BoardState.ActivationPhase;
                 return "部署和增援已结束，轮末激活哪组？";
             }
+            rules.Prompt = new("round.statusDone");
             return story.FinishStatus();
         }
 

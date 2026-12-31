@@ -142,4 +142,8 @@ internal sealed record StoryLog(string Type, string Text, string? Audience = nul
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CommanderSummary { get; init; }
+
+    // 只在本次生成战报时使用。只有已经点名的结果才替代起步行。
+    [JsonIgnore]
+    internal string? NamedMoverId { get; init; }
 }

@@ -7,7 +7,7 @@ namespace Tactable.Server.Table;
 internal static class BattleReport
 {
     // 只整理本次写入战报的副本。触发顺序、操作流水和演出的 Order 都不动。
-    internal static void Summarize(List<LogEntry> log, string? operation, string text, StoryLog[] details)
+    internal static void Summarize(List<LogEntry> log, string? operation, StoryLog[] details)
     {
         var head = log[^1];
         if (operation == "effect.activate" && details.Any(line =>
@@ -20,7 +20,7 @@ internal static class BattleReport
             // 不能因为一席看到私有结果就把两席的提示都藏起来。
             if (line.Audience is not null || head.Audience is not null)
                 continue;
-            if (operation == "activation.end" && text == "结束当前棋子的激活" && line.Type == "activation.figure.end")
+            if (operation == "activation.end" && line.Type == "activation.figure.end")
             {
                 log[^1] = head with { Summary = line.Summary };
                 details[i] = line with { Summary = "" };
@@ -37,17 +37,17 @@ internal static class BattleReport
                 log[^1] = head with { Summary = "" };
 
             // 移动、换轮或互动有时要答完待选才写结果。只回看同批，不动旧快照。
-            var prompt = line switch
+            ReportPrompt? prompt = line switch
             {
-                { Type: "figure.move", Movement: not null } => "开始移动",
-                { Kind: "round.start" } => "部署和增援完成",
-                { Type: "interact" or "token.pickup" or "token.claimSupply" } => "请求选择互动",
+                { Type: "figure.move", NamedMoverId: { } id } => new("figure.move", id),
+                { Kind: "round.start" } => new("round.statusDone"),
+                { Type: "interact" or "token.pickup" or "token.claimSupply" } => new("interact"),
                 _ => null
             };
             if (prompt is not null)
                 for (var j = log.Count - 1; j >= 0 && log[j].BatchId == head.BatchId; j--)
                     if (log[j] is { Audience: null, Undone: false } previous
-                        && previous.Text.EndsWith(" " + prompt, StringComparison.Ordinal))
+                        && previous.Prompt == prompt)
                     {
                         log[j] = previous with { Summary = "" };
                         break;

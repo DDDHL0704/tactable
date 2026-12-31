@@ -243,7 +243,12 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             {
                 if (rules.StartMovement(figure, footprints ?? steps.Select(cell => start with { Cell = cell }).ToArray(),
                     costs[0], strain ?? 0))
-                    return payment ?? $"{label} 开始移动";
+                {
+                    if (payment is not null)
+                        return payment;
+                    rules.Prompt = new("figure.move", figure.Id);
+                    return $"{label} 开始移动";
+                }
             }
             else
             {

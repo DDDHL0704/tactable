@@ -546,7 +546,9 @@ public sealed class StatusDeploymentTests
         await commander.Apply(new { type = "round.end" }, token);
         var roundTwo = await commander.Apply(new { type = "round.statusDone" }, token);
         Assert.Equal(2, roundTwo.Round);
-        Assert.Contains(roundTwo.Log, row => row.Seq == roundTwo.Seq && row.Text.EndsWith("部署和增援完成") && row.Summary == "");
+        var done = Assert.Single(roundTwo.Log, row => row.Seq == roundTwo.Seq && row.Text.EndsWith("部署和增援完成"));
+        Assert.Equal("", done.Summary);
+        Assert.Null(done.Prompt);
         Assert.Contains(roundTwo.Log, row => row.Seq == roundTwo.Seq && row.Kind == "round.start" && row.Summary != "");
         var secondStatus = await commander.Apply(new { type = "round.end" }, token);
         Assert.Equal(11, Threat(secondStatus));

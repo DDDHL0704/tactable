@@ -174,13 +174,21 @@ public sealed class ActivationTurnTests
         Assert.False((await red.Do(other, ct)).Ok);
         Assert.False((await red.Do(new { type = "activation.figure", figureId = team.FigureIds[0] }, ct)).Ok);
         var changed = await red.Apply(new { type = "activation.figure", figureId = team.FigureIds[2] }, ct);
-        foreach (var view in new[] { waiting, next, changed })
+        var nextOther = await blue.View(view => view.Seq == next.Seq, ct);
+        var changedOther = await blue.View(view => view.Seq == changed.Seq, ct);
+        foreach (var view in new[] { waiting, next, changed, nextOther, changedOther })
         {
             var pair = view.Log.Where(line => line.Seq == view.Seq).ToArray();
             Assert.Equal(2, pair.Length);
             Assert.NotEqual("", pair[0].Summary);
             Assert.Equal("", pair[1].Summary);
             Assert.Contains(view == waiting ? "激活结束" : "开始行动", pair[1].Text);
+            if (view.Seq != waiting.Seq)
+            {
+                Assert.StartsWith(view.Seq == next.Seq ? "接着激活" : "改由", pair[0].Summary);
+                Assert.EndsWith("（本组第 2/3 个）", pair[0].Summary);
+                Assert.Contains(pair[1].Text.Split("开始行动")[0], pair[0].Summary);
+            }
         }
         Assert.Equal([team.FigureIds[0]], changed.Activation!.DoneFigureIds);
         Assert.Equal(waiting.UndoPoints, changed.UndoPoints.Skip(1));
