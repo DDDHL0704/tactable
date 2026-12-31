@@ -327,7 +327,7 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, querySu
               </Key>
             ))}
             {done && surging && (
-              <span className={`duel-options surge${order.picked.length ? " stacked" : ""}${order.stale ? " stale" : ""}`}>
+              <span className={order.stale ? "duel-options surge stale" : "duel-options surge"}>
                 {(ask.mine!.options ?? []).map((o) => {
                   const cost = surgeCostOf(o);
                   const { off, why, estimate } = order.next(o);
@@ -385,8 +385,8 @@ function Stage({ look, battle, choice, panel, hints, sending, onResolve, querySu
           {step >= 2 && surging && (
             <>
               {again && <p className="duel-hint">{again}</p>}
-              {order.picked.length > 0 && <SurgeList order={order} sending={sending} />}
               <SurgeButtons choice={ask.mine!} roll={r} order={order} sending={sending} onResolve={onResolve} />
+              {order.picked.length > 0 && <SurgeList order={order} sending={sending} />}
             </>
           )}
         </StageRow>
@@ -467,7 +467,7 @@ const spend = ({ picked: [first, ...rest] }: SurgeOrder, onResolve: Resolve) => 
 const Total = ({ roll, order, end }: { roll: Roll; order: SurgeOrder; end: string }) => (
   <>
     {order.total && <b>{foretold(roll, order.total)}</b>}
-    {order.left > 0 && surgeEnd(end, order.left)}
+    {order.left > 0 && <span>{surgeEnd(end, order.left)}</span>}
   </>
 );
 

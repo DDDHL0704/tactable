@@ -771,7 +771,7 @@
     font-size: 15px;
   }
   /* 花电排好的单子：和顶上的电一样金色，写着第几个，点一项拿掉。占的就是问话那两行，键不挪位。 */
-  .bt-say:has(.duel-order) {
+  .bt-say:has(+ .bt-keys .surge) {
     min-height: 50px;
     align-content: center;
   }
@@ -931,7 +931,7 @@
   .bt .bt-key.power {
     background: linear-gradient(#ffe6a6, #f6c04d);
   }
-  .bt .bt-key.power small {
+  .bt .bt-key:is(.power, .go) small {
     color: #5c4413;
   }
   .bt .bt-key.idle {
@@ -1217,12 +1217,6 @@
       width: 12px;
       height: 12px;
     }
-    /* 名字长、花法多，一屏放不下时，确认键留在屏幕下沿。 */
-    .bt .stacked .bt-key.go {
-      position: sticky;
-      bottom: 0;
-      z-index: 1;
-    }
     .bt-keys {
       width: 100%;
       gap: 10px;
@@ -1230,6 +1224,24 @@
     .bt .bt-key {
       flex: 1 1 130px;
       padding-inline: 12px;
+    }
+    /* 六种花法也一屏放得下：键收矮一点，确认键占一整行时两句连着写。名字长、还是放不下时，确认键留在屏幕下沿。 */
+    .bt-keys:has(.surge) {
+      gap: 9px;
+    }
+    .bt .surge .bt-key {
+      min-height: 57px;
+      padding-block: 1px;
+    }
+    .bt .surge .bt-key:not(.power) {
+      min-height: 48px;
+      position: sticky;
+      bottom: 0;
+      z-index: 1;
+    }
+    .bt .surge .bt-key small b {
+      display: inline-block;
+      margin-inline: 4px;
     }
     /* 问能力：来源和问题连着写，两个键并排，地方才够，屏幕不用往上让。 */
     .bt .duel-ask,
