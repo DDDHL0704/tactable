@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { canActivate, endInto, inStatusPhase, nextFigures, startable, swapFigures } = await vite.ssrLoadModule("/src/table/activation.ts");
+const { canActivate, endInto, inStatusPhase, startable, swapFigures } = await vite.ssrLoadModule("/src/table/activation.ts");
 const fixture = await vite.ssrLoadModule("/src/table/missionFixture.ts");
 
 const group = (extra) => ({ id: "g1", owner: "p1", unitDefId: "u-raider", label: "游击手", activated: false, activationTokens: 1, activationsUsed: 0, figureIds: ["f1"], ...extra });
@@ -46,7 +46,7 @@ test("刚选了人还没动：别的组能直接换过去；动过以后、有�
   assert.equal(swapFigures({ ...v, you: "p1" }).length, 0);
 });
 
-test("一枚没动就结束，不会变成换人：其余留守能把整组走完", () => {
+test("一枚没动就结束，不会变成换人", () => {
   const ids = ["f1", "f2", "f3"];
   const at = (figureId, done, fresh) => ({
     groups: [group({ figureIds: ids })],
@@ -58,13 +58,4 @@ test("一枚没动就结束，不会变成换人：其余留守能把整组走�
   assert.deepEqual(endInto(at("f1", [], true), second), { type: "activation.end" });
   assert.deepEqual(endInto(at("f1", [], false), second), { type: "activation.figure", figureId: "f2" });
   assert.deepEqual(endInto(at(null, ["f1"], false), second), { type: "activation.figure", figureId: "f2" });
-  // 照服务器的规矩走：没动过就发下一枚是换人，原来那枚还在名单里。
-  let [now, done, fresh] = ["f1", [], true];
-  for (let i = 0; i < 6 && done.length < 3; i++) {
-    const v = at(now, done, fresh), op = endInto(v, nextFigures(v)[0]);
-    if (now && !(fresh && op.type === "activation.figure")) done = [...done, now];
-    fresh = op.type === "activation.figure" && !now;
-    now = op.figureId ?? null;
-  }
-  assert.deepEqual(done, ids);
 });

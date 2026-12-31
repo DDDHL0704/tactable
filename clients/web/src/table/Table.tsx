@@ -1240,24 +1240,12 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
     if (firstFigures(view, g).length < 2) return void run({ type: "activation.start", groupId: g.id });
     setFigurePick(pickGroup?.id === g.id ? null : g.id);
   };
-  // “其余留守”：服务器没有整组一起结束的操作，一枚一枚替他点过去。中途有人要选、撤回了、没成功，就停在那儿。
-  const [resting, setResting] = useState<string | null>(null);
-  /** 上一步过后组里还剩多少事没完，只会越来越少；没少就是撤回来了，或者桌面被别的事动过，不再接着点。 */
-  const restLeft = useRef(Infinity);
-  useEffect(() => {
-    if (resting === null) return;
-    const nexts = nextFigures(view);
-    const left = nexts.length * 2 + (view.activation?.figureId ? 1 : 0);
-    if (view.activation?.groupId !== resting || view.action?.choice || view.undoRequest || left >= restLeft.current) return setResting(null);
-    restLeft.current = left;
+  // “其余留守”：正在行动的这枚和组里还没动的都不动了，服务器一步结束整组，撤回也是一步。
+  const restAll = () => {
     endSure.current = true;
-    void run(endInto(view, nexts[0])).then((ok) => ok || setResting(null));
+    void run({ type: "activation.end", endRemaining: true });
     // 是他自己说都不动的，不再提醒“还有行动没用”。
     setSpare(null);
-  }, [resting, view.seq]);
-  const restAll = () => {
-    restLeft.current = Infinity;
-    setResting(view.activation?.groupId ?? null);
   };
   // 部署栏里鼠标指着或键盘停在哪个部署区按钮上，地图上就描亮这个区的格子（审计 TAU-045）。
   const [hotRegion, setHotRegion] = useState<string | null>(null);
@@ -3177,7 +3165,7 @@ function StatusHud({
                       {nexts.map((f) => (
                         <DeskPick key={f.id} face={figureFace(units.get(f.unitDefId), f, view, pkg)} name={nameOf(f)} onClick={() => void run({ type: "activation.figure", figureId: f.id })} />
                       ))}
-                      {view.action && nexts.length > 1 && <RestKey key={view.seq} view={view} n={nexts.length} onRest={onRest} />}
+                      {view.action && nexts.length > 0 && <RestKey key={view.seq} view={view} n={nexts.length} onRest={onRest} />}
                       {(!view.action || nexts.length === 0) && <DeskKey kind="end" look="ready" label="结束" title="用掉这一组的一个激活标记，轮到下一组" on onClick={() => void run({ type: "activation.end" })} />}
                     </>,
                   ]
@@ -4222,7 +4210,7 @@ function RestKey({ view, n, plain, onRest }: { view: TableView; n: number; plain
   const [armed, setArmed] = useState(false);
   const lose = unspent(view);
   const go = () => (armed ? onRest() : setArmed(true));
-  const ask = `${n} 枚都不动？`;
+  const ask = n > 1 ? `${n} 枚都不动？` : "剩下的不动？";
   if (plain)
     return (
       <button className={armed ? "danger hud-end" : "hud-end"} onClick={go}>
@@ -4253,7 +4241,7 @@ function ActivationStatus(p: ActingProps) {
               {sayFigure(f, units, view)}
             </button>
           ))}
-        {mine && view.action && nexts.length > 1 && <RestKey key={view.seq} view={view} n={nexts.length} plain onRest={onRest} />}
+        {mine && view.action && nexts.length > 0 && <RestKey key={view.seq} view={view} n={nexts.length} plain onRest={onRest} />}
         {mine && (!view.action || nexts.length === 0) && (
           <button className={nexts.length ? "hud-end" : "primary hud-end"} title="用掉这一组的一个激活标记，轮到下一组" onClick={() => void run({ type: "activation.end" })}>
             结束激活
