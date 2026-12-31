@@ -1391,18 +1391,22 @@ internal static partial class EffectRuntime
                     || effect.Cost is not null || effect.Fallback == "manual")
                     continue;
                 foreach (var operation in effect.Operations)
-                {
-                    if (operation.Type != "modifyStat" || operation.Arguments is not { } args
-                        || Text(args.GetValueOrDefault("stat")) is not ("health" or "speed" or "strain")
-                        || !args.TryGetValue("duration", out var duration) || duration.GetProperty("type").GetString() != "task"
-                        || !args.TryGetValue("target", out var target) || target.GetProperty("kind").GetString() != "self"
-                        || !args.TryGetValue("delta", out var delta) || delta.ValueKind != JsonValueKind.Number)
-                        continue;
-                    var stat = args["stat"].GetString()!;
-                    yield return new(hero.Id, stat, delta.GetInt32(), "task", "task") { SourceCardId = card.Id };
-                }
+                    if (EquipmentStat(operation, hero, card) is { } stat)
+                        yield return stat;
             }
         }
+    }
+
+    private static EffectStat? EquipmentStat(EffectOp operation, FigureView hero, CardView card)
+    {
+        if (operation.Type != "modifyStat" || operation.Arguments is not { } args
+            || Text(args.GetValueOrDefault("stat")) is not ("health" or "speed" or "strain")
+            || !args.TryGetValue("duration", out var duration) || duration.GetProperty("type").GetString() != "task"
+            || !args.TryGetValue("target", out var target) || target.GetProperty("kind").GetString() != "self"
+            || !args.TryGetValue("delta", out var delta) || delta.ValueKind != JsonValueKind.Number)
+            return null;
+        var stat = args["stat"].GetString()!;
+        return new(hero.Id, stat, delta.GetInt32(), "task", "task") { SourceCardId = card.Id };
     }
 
     internal static void RefreshHealth(RoomState room, BoardState board, string id)
