@@ -280,6 +280,8 @@ internal sealed partial class StoryEngine
         var log = entries.TakeLast(200).Select(entry => new LogEntry(0, room.UpdatedAt, null, entry.Text, false)
         {
             Audience = entry.Audience,
+            CommanderText = entry.CommanderText,
+            CommanderSummary = entry.CommanderSummary,
             Summary = entry.Summary,
             ResultOrder = entry.ResultOrder,
             Kind = entry.Kind,
@@ -307,9 +309,10 @@ internal sealed partial class StoryEngine
         RunActions(new(null, 0, null, false));
     }
 
-    internal void BeginOpeningHeroes(RuleBatchContext rules)
+    internal void BeginOpeningHeroes(RuleBatchContext rules, string[]? deploying = null)
     {
-        var remainingHeroes = OpeningHeroPlacement.PlaceFixed(rules, script.Setup?.FixedHeroPlacements);
+        var remainingHeroes = OpeningHeroPlacement.PlaceFixed(rules, script.Setup?.FixedHeroPlacements,
+            deploying ?? rules.DeployingHeroes());
         if (OpeningHeroPlacement.Begin(rules, remainingHeroes))
             return;
         PlaceOpeningHeroesFallback(remainingHeroes);
@@ -399,8 +402,8 @@ internal sealed partial class StoryEngine
     private void PlaceOpeningHeroesFallback(string[] remainingHeroes)
     {
         var scenario = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId);
-        var cells = Regions.Where(region => region.Deployment?.Seat == "p2" && state.ActiveRegions.Contains(region.Id))
-            .SelectMany(region => region.Cells).ToArray();
+        var points = Regions.Where(region => region.Deployment?.Seat == "p2" && state.ActiveRegions.Contains(region.Id)).ToArray();
+        var cells = points.SelectMany(region => region.Cells).ToArray();
         if (cells.Length == 0)
             cells = scenario.Zones.Where(zone => zone.Seat == "p2").SelectMany(zone => zone.Cells).ToArray();
         // 无入口的剧本可以在开场动作里自选空格。只略过已安排选位的英雄，其他人仍要报告缺位。
@@ -412,7 +415,7 @@ internal sealed partial class StoryEngine
                     (action.UnitDefId is null || action.UnitDefId == group.UnitDefId)
                     && (action.HeroId is null || action.HeroId == state.HeroIdsByGroup.GetValueOrDefault(groupId))))
                 continue;
-            RecordLog(PlaceGroup(group, cells, "英雄方部署区")!);
+            RecordLog(PlaceGroup(group, cells, points.Length == 1 ? points[0] : null)!);
         }
     }
 
