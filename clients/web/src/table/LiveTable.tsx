@@ -142,6 +142,7 @@ function Desk({ roomId, reviewOf, onMoved }: { roomId: string; reviewOf?: string
     queryAttackPreview: (request) => client.queryAttackPreview(request),
     querySurgePreview: (request) => client.querySurgePreview(request),
     queryLanding: (figureId, x, y) => client.queryLanding(figureId, x, y),
+    queryTargetReason: (ask) => client.queryTargetReason(ask),
     queryInteractionPreview: (request) => client.queryInteractionPreview(request),
     ping: (x, y) => void client.ping(x, y),
     chat: (text) => void client.chat(text),

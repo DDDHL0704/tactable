@@ -1217,7 +1217,15 @@ class Board3D {
     this.rim.position.setFromSphericalCoords(1, Math.PI / 2 - 0.3, turn + Math.PI - 0.7);
     // 地上的字转到正对镜头的那一边，按直角转，不斜出格子。
     const side = Math.round(turn / (Math.PI / 2)) * (Math.PI / 2);
-    for (const layer of [this.markLayer, this.hintLayer]) for (const o of layer.children) if (o.userData.note) o.rotation.z = side;
+    const words = this.lifeWords();
+    for (const layer of [this.markLayer, this.hintLayer])
+      for (const o of layer.children) {
+        if (!o.userData.note) continue;
+        o.rotation.z = side;
+        // 前面那枚头顶写着“12/12”，正好落在这格的步数上：步数先不写，免得连成一个数。
+        const p = words.length && o.localToWorld(at.set(0.33, -0.29, 0)).project(this.camera);
+        o.visible = !p || !words.some((w) => p.x > w.left && p.x < w.right && p.y > w.bottom && p.y < w.top);
+      }
     // 带生命条的小牌和棋子的生命条同一个倍数，远了一起变小，不会比旁边的棋子还大。
     const fitLife = (badge: THREE.Sprite | null | undefined, px: number) => {
       if (!badge?.userData.life) return;
@@ -1257,6 +1265,26 @@ class Board3D {
       if (hud.tag.userData.px) sizeBadge(hud.tag);
       if (hud.bar.userData.px) sizeBadge(hud.bar);
     }
+  }
+
+  /** 头顶写着点数的小牌盖住屏幕上哪几块（-1 到 1 的屏幕坐标），四周多算半个字。 */
+  private lifeWords() {
+    const out: { left: number; right: number; top: number; bottom: number }[] = [];
+    const v = new THREE.Vector3();
+    for (const g of this.pieces.values()) {
+      const bar = (g.userData.hud as Hud | undefined)?.bar;
+      // 旧皮肤的生命条一直写着数，新的只在指到、选中、打得到时写。
+      if (!bar?.visible || (bar.userData.plate && !bar.userData.hot) || !bar.userData.px) continue;
+      const zoom = (bar.userData.zoom as number | undefined) ?? 1;
+      const [w, h] = (bar.userData.px as [number, number]).map((n) => (n * zoom * 2) / this.viewHeight);
+      const slim = this.camera.aspect;
+      bar.getWorldPosition(v).project(this.camera);
+      const pad = 16 / this.viewHeight;
+      const left = v.x - (bar.center.x * w + pad) / slim;
+      const bottom = v.y - bar.center.y * h - pad;
+      out.push({ left, right: left + (w + 2 * pad) / slim, bottom, top: bottom + h + 2 * pad });
+    }
+    return out;
   }
 
   /** 头顶小牌的上沿离地图顶多少像素：指着的名字写在它上面，不盖住刚写出来的点数。没有小牌是无穷大。 */
@@ -2961,7 +2989,7 @@ class Board3D {
       this.strikeLayer.add(ring);
       if (!s.by || !s.named || !t) continue;
       const word = textSprite(s.by);
-      word.position.set((t.x1 + t.x2) / 2, 0.1, (t.y1 + t.y2) / 2);
+      word.position.set(t.x1 + (t.x2 - t.x1) * (s.mid ?? 0.5), 0.1, t.y1 + (t.y2 - t.y1) * (s.mid ?? 0.5));
       this.strikeLayer.add(word);
     }
   }
