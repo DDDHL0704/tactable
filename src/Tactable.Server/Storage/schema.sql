@@ -32,7 +32,8 @@ UPDATE rooms SET snapshot = json_remove(snapshot, '$.package')
 WHERE archived = 0 AND json_type(snapshot, '$.package') = 'object';
 COMMIT;
 
--- 桌面操作明细。撤销也占一条，undone_seq 指向被撤销的操作。
+-- SQLite 桌面操作明细，可重复建表。整段撤销只写一行，从 undone_seq 往回到 undone_to_seq（含）。
+-- 单步撤销和直接换人只填 undone_seq。旧库由 Database 启动时检查并补列，不改旧行。
 CREATE TABLE IF NOT EXISTS room_operations (
     room_id TEXT NOT NULL REFERENCES rooms(id),
     seq INTEGER NOT NULL,
@@ -41,6 +42,7 @@ CREATE TABLE IF NOT EXISTS room_operations (
     type TEXT NOT NULL,
     text TEXT NOT NULL,
     undone_seq INTEGER,
+    undone_to_seq INTEGER,
     PRIMARY KEY (room_id, seq)
 );
 

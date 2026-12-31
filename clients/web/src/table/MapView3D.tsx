@@ -8,7 +8,7 @@ import { maxHealth } from "./activation";
 import { barSpots, pickSpots, type BarSpot, type Box } from "./hudSpots";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { clearShift, cornerBars, cornerMark, doorFrame, doorSpan, edgeSegment, extendRoute, fitTop, FOLLOW_CELL, followShift, hpBarColor, inHexagon, isVoid, landOf, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, strayed, tokenLayout, ZONE_INSET, zoneShape, type Cover, type Frame, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
+import { clearShift, cornerBars, cornerMark, doorBrackets, doorFrame, doorSpan, edgeSegment, extendRoute, fitTop, FOLLOW_CELL, followShift, hpBarColor, inHexagon, isVoid, landOf, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, strayed, tokenLayout, ZONE_INSET, zoneShape, type Cover, type Frame, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import { BELOW, lifeOf, LINE, linesAbove, linesOver, rowAt } from "./bursts";
 import { around, clears, closeUp, frameMap, type Head, type Placed, READ_CELL, roomAt, shortTop, spreads, spreadTop, TILT, TINY_CELL, within } from "./frameMap";
 import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
@@ -2182,7 +2182,7 @@ class Board3D {
     for (const d of doors ?? []) {
       const box = inRange?.includes(d.id) ? doorFrame(d.edgeIds) : null;
       for (const [i, grow] of box ? [[0, 0.03], [1, 0]] : []) {
-        for (const b of cornerBars(box!, 0.09)) {
+        for (const b of doorBrackets(box!, 0.08)) {
           const bar = flatSquare(b.x - grow, b.y - grow, b.w + 2 * grow, b.h + 2 * grow, i ? 0xffffff : 0x0b0c0f, 1, 0.07);
           bar.renderOrder = 8 + i / 4;
           (bar.material as THREE.MeshBasicMaterial).depthTest = false;

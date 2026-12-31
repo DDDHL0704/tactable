@@ -375,7 +375,10 @@ public sealed class StoryVisibilityTests
         Assert.Equal(officerView.UndoTarget?.Id, hiddenTarget.GetProperty("id").GetString());
         Assert.Equal("requested", (await officer.Do(new { type = "undo" }, token)).UndoStatus);
         var privateRequest = (await officer.View(v => v.UndoRequest != null, token)).UndoRequest!;
-        Assert.Equal("上一步操作", privateRequest.Summary);
+        Assert.Equal($"回到第 {privateAction.Seq} 步之前，上一步操作", privateRequest.Summary);
+        var point = hiddenStep.GetProperty("undoPoints")[0];
+        Assert.Equal(privateAction.Seq, point.GetProperty("seq").GetInt64());
+        Assert.Equal(new[] { "id", "seq" }, point.EnumerateObject().Select(item => item.Name));
         Assert.True((await Do(new { type = "undo.answer", undoRequestId = privateRequest.RequestId, accept = false }))
             .GetProperty("ok").GetBoolean());
         var group = await Do(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" });
@@ -389,7 +392,7 @@ public sealed class StoryVisibilityTests
             item.TryGetProperty("batchId", out var batch) && batch.GetString() == groupBatchId);
         var staleUndo = await Do(new
         {
-            type = "undo", undoTargetId = hiddenTarget.GetProperty("id").GetString(),
+            type = "undo", undoTargetId = "missing",
             seq = placed.GetProperty("seq").GetInt64()
         });
         Assert.Equal("staleUndoTarget", staleUndo.GetProperty("code").GetString());

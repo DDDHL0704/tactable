@@ -345,6 +345,9 @@
   }
   .bt-from > button {
     white-space: normal;
+    /* 放不下时在名字和“挨着”之间折，不把词拆开。 */
+    word-break: keep-all;
+    overflow-wrap: anywhere;
     text-align: left;
     cursor: help;
   }

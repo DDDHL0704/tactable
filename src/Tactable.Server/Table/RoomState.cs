@@ -8,7 +8,12 @@ using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
 
-internal sealed record SeatState(string Label, Guid? PlayerId = null, string? Nickname = null);
+internal sealed record SeatState(string Label, Guid? PlayerId = null, string? Nickname = null)
+{
+    // 战役席主可暂时旁观。重连按存档重新入座，不保存这次离座。
+    [JsonIgnore]
+    public bool Spectating { get; init; }
+}
 internal sealed record ZoneState(string Id, string? Owner, string Kind, string Name, string Visibility, List<CardView> Cards)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -134,6 +139,25 @@ internal sealed record RoomState(
     public UndoResultView? UndoResult { get; init; }
     public string? UndoResultSeat { get; init; }
     public List<UndoSnapshot> UndoSnapshots { get; init; } = [];
+    // 保密开场只能连续退自己的步骤。视图和提交共用同一段，知道旧编号也不能跨席。
+    public IEnumerable<UndoSnapshot> UndoSteps(string? seat)
+    {
+        if (seat is null || CampaignTaskStatus == SettledTask)
+            yield break;
+        for (var i = UndoSnapshots.Count - 1; i >= 0; i--)
+        {
+            var step = UndoSnapshots[i];
+            if (Board.SkirmishReadySeats is not null && step.Seat != seat)
+                yield break;
+            yield return step;
+        }
+    }
+
+    public UndoSnapshot? ReselectStep(string? seat) =>
+        seat is not null && Board.Activation?.Seat == seat && PendingBatch is null
+        && UndoSnapshots.LastOrDefault() is { CanReselect: true } last && last.Seat == seat && last.Seq == Seq
+            ? last : null;
+
     public List<RequestReplay> RequestReplays { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RuleBatch? PendingBatch { get; init; }
@@ -149,7 +173,21 @@ internal sealed record RoomState(
         UndoResult = UndoRequest is { } request ? new(request.RequestId, status) : null
     };
 
-    public string? SeatOf(Guid player) => Seats.FirstOrDefault(entry => entry.Value.PlayerId == player).Key;
+    public string? SeatOf(Guid player) =>
+        Seats.FirstOrDefault(entry => entry.Value.PlayerId == player && !entry.Value.Spectating).Key;
+
+    // 旧活动房可能只记了进过房的人。按存档认席主，不能把旧昵称转给另一个人。
+    public RoomState WithOwners(Dictionary<string, Guid> players)
+    {
+        var seats = new Dictionary<string, SeatState>(Seats);
+        foreach (var (seat, state) in Seats)
+        {
+            Guid? owner = players.TryGetValue(seat, out var id) ? id : null;
+            if (state.PlayerId != owner)
+                seats[seat] = new(state.Label, owner);
+        }
+        return this with { Seats = seats };
+    }
 
     public TableView View(Guid player, HashSet<Guid> connected,
         Func<StatusDeploymentOrder, bool>? canCompleteDeployment = null)
@@ -216,6 +254,7 @@ internal sealed record RoomState(
             .Select(roll => roll with { Seed = null, TargetInstanceId = null, TargetAudience = null, Steps = roll.Steps?.For(seat) }).ToArray();
         var log = StoryVisibility.Log(this, seat, rolls.Select(roll => roll.Id).ToHashSet());
         var action = ActionProjection.Create(this, seat, canCompleteDeployment);
+        var undo = UndoSteps(seat).ToArray();
         var pending = figures.FirstOrDefault(figure => PendingBatch?.PendingDefeats.Contains(figure.Id) != true
             && FigureDamage.CanConfirmDefeat(this, Board, figure));
         var projectedFigures = figures.Select(figure =>
@@ -266,9 +305,9 @@ internal sealed record RoomState(
             MovementLinks = StoryMovementLinks.View(this),
             UndoRequest = seat is null ? null : UndoRequest,
             UndoResult = seat is not null && seat == UndoResultSeat ? UndoResult : null,
-            UndoTarget = seat is not null && CampaignTaskStatus != SettledTask && UndoSnapshots.LastOrDefault() is { } undo
-                ? undo.ViewFor(seat)
-                : null,
+            UndoTarget = undo.FirstOrDefault()?.ViewFor(seat!),
+            UndoPoints = undo.Select(step => new UndoPointView(step.TargetId, step.Seq,
+                StoryVisibility.Allows(step.Audience, seat) ? step.Seat : null)).ToArray(),
             StatusDeployment = seat == "p1" && Mode == "campaign" && Board.Phase == BoardState.StatusPhase
                 && Board.Story?.ResultId is null && canCompleteDeployment is not null
                 ? StatusDeployment.View(this, canCompleteDeployment) : null
@@ -296,7 +335,7 @@ internal sealed record RoomState(
         };
 
         DoorObjects.Initialize(board, scenario.Doors ?? []);
-        return new(NewId(), code, request.Name.Trim(), request.Mode, package, scenario.Id, DateTimeOffset.UtcNow,
+        var room = new RoomState(NewId(), code, request.Name.Trim(), request.Mode, package, scenario.Id, DateTimeOffset.UtcNow,
             new()
             {
                 ["p1"] = new(story is null ? campaign ? "指挥官" : "红方" : ContentName.Display(story.Book.Sides.P1.Name, story.Book.Sides.P1.NameZh)),
@@ -308,6 +347,7 @@ internal sealed record RoomState(
             MissionId = story is null ? null : request.MissionId,
             CampaignTaskStatus = request.CampaignId is null ? null : ActiveTask
         };
+        return story is null ? room : room.WithOwners(story.Players);
     }
 
     // 选任务和撤销都从同一份桌面快照恢复场景，避免地图已换、规则来源仍指向旧任务。
@@ -365,6 +405,8 @@ internal sealed record UndoSnapshot(
     public string? Seat { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? UndoId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CanReselect { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BoardState? ScoreBaseline { get; init; }
 

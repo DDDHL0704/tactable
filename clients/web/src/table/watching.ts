@@ -21,6 +21,9 @@ function nthAttack(view: TableView, r: Roll): number | undefined {
   return view.rolls.filter((x) => ids.has(x.id) && isBattle(x) && group?.figureIds.includes(x.attackerFigureId ?? "")).length || undefined;
 }
 
+/** 说得出是战报里哪一批才报；说不出的（旧房间、战报截掉了），服务器也当没在看。 */
+const within = (kind: Watching["kind"], batchId: string | undefined, index?: number): Watching | null => (batchId ? { kind, batchId, index } : null);
+
 /**
  * 正在念的剧情，对方也全都看得到才报。有一条只给本席看就整段不报：对方那边什么都没弹，一说“在看剧情”就知道有秘密情报。
  * 只是记账的步骤不算在念的内容。指挥官方看得到全部目标，只给他的才算秘密。
@@ -28,22 +31,22 @@ function nthAttack(view: TableView, r: Roll): number | undefined {
 function sharedStory(view: TableView, { fresh, objectives }: Pick<StoryNews, "fresh" | "objectives">): Watching | null {
   const told = fresh.filter((e) => !isStep(e));
   if (!told.length || told.some((e) => e.onlySeat) || objectives.some((o) => (o.audience ?? o.seat) === "p1")) return null;
-  return { kind: "story", batchId: view.log.find((l) => l.seq === told[0].seq && l.batchId)?.batchId };
+  return within("story", view.log.find((l) => l.seq === told[0].seq && l.batchId)?.batchId);
 }
 
 /** 现在盖着、放着的是哪一段，从最上面一层往下认；都没有就是看完了。story 是正在念的剧情，brief 是开着任务简报。 */
 export function watchingNow(view: TableView, on: { story: Pick<StoryNews, "fresh" | "objectives"> | null; brief: boolean; roll: Roll | null; recap: boolean; step: LogBatch | null }): Watching | null {
   const r = on.roll;
   if (r) {
-    const batchId = view.log.find((l) => l.rollId === r.id)?.batchId;
-    if (isCheck(r)) return { kind: "check", batchId };
-    return { kind: "attack", batchId, index: nthAttack(view, r) };
+    // 检定停在重掷时结果还没写进战报，等写了再报。
+    const batchId = view.log.find((l) => l.rollId === r.id && !l.undone && (!isCheck(r) || isKind(l, "check.result")))?.batchId;
+    return isCheck(r) ? within("check", batchId) : within("attack", batchId, nthAttack(view, r));
   }
-  if (on.brief) return { kind: "story" };
+  if (on.brief) return { kind: "briefing" };
   if (on.story) return sharedStory(view, on.story);
   if (on.recap) return { kind: "round" };
-  return on.step?.lines.some((l) => l.movement) ? { kind: "move", batchId: on.step.lines[0].batchId } : null;
+  return on.step?.lines.some((l) => l.movement) ? within("move", on.step.lines[0].batchId) : null;
 }
 
-const WHAT = { check: "检定", move: "刚才的移动", story: "剧情", round: "换轮" };
+const WHAT = { check: "检定", move: "刚才的移动", story: "剧情", briefing: "任务简报", round: "换轮" };
 export const watchingText = (w: Watching) => `对方在看${w.kind === "attack" ? (w.index ? `第 ${w.index} 次攻击` : "攻击") : WHAT[w.kind]}`;

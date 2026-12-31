@@ -203,6 +203,8 @@ public sealed class HeroActivationTests
             var start = await hero.Apply(new { type = "activation.start", groupId }, token);
             var moved = await hero.Apply(new { type = "choice.resolve", choiceId = start.Action.Choice!.Id,
                 optionId = groups[1].FigureIds[0], seq = start.Seq, requestId = "handover" }, token);
+            Assert.DoesNotContain(moved.Action.Available, o => o.Reselect);
+            Assert.False((await hero.Do(new { type = "activation.start", groupId = groups[1].Id }, token)).Ok);
             Assert.Equal(groups[1].Id, Assert.Single(moved.Groups, g => g.ActivationTokens == 2).Id);
             await using var restarted = new TactableApp(app.DataPath);
             await using var reader = new TableSession(restarted, hero.PlayerId);
@@ -226,6 +228,21 @@ public sealed class HeroActivationTests
         await Exhaust(officer, initial, "p1-play");
         await Exhaust(hero, initial, firstHeroZone);
         await Exhaust(hero, initial, secondHeroZone);
+        var picked = await hero.Apply(new { type = "activation.start", groupId }, token);
+        Assert.False(CardIn(picked, firstHeroZone).Exhausted);
+        var other = new { type = "activation.start", groupId = groups[1].Id };
+        var changed = await hero.Apply(other, token);
+        Assert.True(CardIn(changed, firstHeroZone).Exhausted);
+        Assert.False(CardIn(changed, secondHeroZone).Exhausted);
+        await hero.Apply(new { type = "undo" }, token);
+        var direct = await hero.Apply(other, token);
+        Assert.Equal(changed.Groups.Select(g => (g.ActivationsUsed, g.ActivationTokens)),
+            direct.Groups.Select(g => (g.ActivationsUsed, g.ActivationTokens)));
+        Assert.Equal(changed.Trackers, direct.Trackers);
+        Assert.Equal(changed.Figures.SelectMany(f => f.Conditions), direct.Figures.SelectMany(f => f.Conditions));
+        Assert.Equal(changed.Zones.SelectMany(z => z.Cards).Select(c => (c.Id, c.Exhausted)),
+            direct.Zones.SelectMany(z => z.Cards).Select(c => (c.Id, c.Exhausted)));
+        await hero.Apply(new { type = "undo" }, token);
         await hero.Apply(new { type = "group.setActivated", groupId, activated = true }, token);
         var tooSoon = await hero.Do(new { type = "activation.start", groupId }, token);
         Assert.False(tooSoon.Ok);
