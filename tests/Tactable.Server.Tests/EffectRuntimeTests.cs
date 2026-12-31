@@ -14,6 +14,89 @@ namespace Tactable.Server.Tests;
 public sealed partial class EffectRuntimeTests
 {
     [Fact]
+    public async Task PaidAttacksNeedAVisibleFirstTargetAndAPartnerWhoCanReachIt()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        const string attack = """{"type":"extraAttack","attacker":{"kind":"self"}}""";
+        var series = Effect("series", "unit", Unit, RuleTiming.EffectActivate, attack, attack, attack,
+            """{"type":"damage","target":{"kind":"self"},"amount":3}""") with
+            { Mode = "activated", NameZh = "连续试射", Cost = new("action", 2) };
+        var pair = Effect("pair", "unit", Unit, RuleTiming.EffectActivate,
+            """{"type":"choose","choiceId":"partner","required":true,"source":{"kind":"ally","objectKind":"figure","excludeRef":"source.figure"}}""",
+            """{"type":"if","condition":{"type":"hasTargets","target":{"kind":"enemy","objectKind":"figure","attackableBy":["source.figure","choice.partner"]}},"then":[{"type":"choose","choiceId":"enemy","required":true,"source":{"kind":"enemy","objectKind":"figure","attackableBy":["source.figure","choice.partner"]}}]}""") with
+            { Mode = "activated", NameZh = "协同试射", Cost = new("action", 1) };
+        var room = TestRoom(package with
+        {
+            Units = package.Units.Select(u => u with { Attack = new("melee", ["strike"]) }).ToArray(),
+            Effects = [series, pair]
+        });
+        var board = room.Board with { Story = new("yard", "training", 1) };
+        room = room with { Board = board };
+        board.Map = new("training-ground", "训练场", 6, 3, ["......", "......", "......"], [], null);
+        board.Figures.Add(NoticeFigure("actor", "group", "p2", Unit, 1, 1));
+        board.Groups.Add(new("group", "p2", Unit, "演习组", false, ["actor"]));
+        board.Figures.Add(NoticeFigure("partner", "backup", "p2", Enemy, 3, 1));
+        board.Groups.Add(new("backup", "p2", Enemy, "支援组", false, ["partner"]));
+        board.Activation = new("group", "p2", "actor", 2, []);
+        ActionOptionView Option(string name) => Assert.Single(EffectRuntime.Options(room, "p2",
+            new(board.Phase, "p2", null, null, null, 0, 2, 0, 0, [], null, null)), o => o.Label == name);
+
+        var blocked = Option("连续试射");
+        var alone = Option("协同试射");
+        Assert.False(blocked.Enabled);
+        Assert.Contains("第一次攻击", blocked.Reason);
+        Assert.False(alone.Enabled);
+        Assert.Contains("共同目标", alone.Reason);
+        board.Figures.Add(NoticeFigure("enemy", "reserve", "p1", Enemy, 2, 1));
+        board.Groups.Add(new("reserve", "p1", Enemy, "对练组", false, ["enemy"]));
+        board.Story.UnrevealedReserveGroups["reserve"] = ["enemy"];
+        Assert.Equal(blocked.Reason, Option("连续试射").Reason);
+        Assert.Equal(alone.Reason, Option("协同试射").Reason);
+        board.Story.UnrevealedReserveGroups.Clear();
+        Assert.True(Option("连续试射").Enabled);
+        Assert.True(Option("协同试射").Enabled);
+        board.Figures[1] = NoticeFigure("partner", "backup", "p2", Enemy, 5, 1);
+        Assert.False(Option("协同试射").Enabled);
+        Assert.True(Option("连续试射").Enabled);
+    }
+
+    [Fact]
+    public async Task EmptyRecoveryWarnsWithoutBlockingAndAccountsForAlternativeConditionRemoval()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var heal = Effect("patch", "unit", Unit, RuleTiming.EffectActivate,
+            """{"type":"choose","choiceId":"mode","source":["heal","clear"]}""",
+            """{"type":"if","condition":{"type":"compare","ref":"choice.mode","operator":"eq","value":"heal"},"then":[{"type":"recover","resource":"damage","target":{"kind":"self"},"amount":2}],"else":[{"type":"removeCondition","target":{"kind":"self"}}]}""") with
+            { Mode = "activated", NameZh = "自行调整" };
+        var aid = Effect("aid", "unit", Unit, RuleTiming.EffectActivate,
+            """{"type":"choose","choiceId":"recipient","required":true,"source":{"kind":"ally","objectKind":"figure","excludeRef":"source.figure"}}""",
+            """{"type":"recover","resource":"strainThenDamage","target":{"kind":"context","selector":"choice.recipient"},"amount":1}""") with
+            { Mode = "activated", NameZh = "队友调整" };
+        var room = TestRoom(package with { Effects = [heal, aid] });
+        var board = room.Board;
+        board.Figures.Add(NoticeFigure("actor", "group", "p1", Unit, 1, 1));
+        board.Groups.Add(new("group", "p1", Unit, "演习组", false, ["actor"]));
+        board.Figures.Add(NoticeFigure("ally", "other", "p1", Enemy, 2, 1));
+        board.Groups.Add(new("other", "p1", Enemy, "支援组", false, ["ally"]));
+        board.Activation = new("group", "p1", "actor", 2, []);
+        ActionOptionView[] Options() => [.. EffectRuntime.Options(room, "p1",
+            new(board.Phase, "p1", null, null, null, 0, 2, 0, 0, [], null, null))];
+        Assert.Equal(2, Options().Length);
+        Assert.All(Options(), o =>
+        {
+            Assert.True(o.Enabled);
+            Assert.Contains("现在没有可恢复的", o.Description);
+        });
+        board.Figures[0] = board.Figures[0] with { Conditions = ["focus"] };
+        board.Figures[1] = board.Figures[1] with { Strain = 1 };
+        Assert.All(Options(), o => Assert.DoesNotContain("现在没有可恢复的", o.Description ?? ""));
+    }
+
+    [Fact]
     public void PowerSummaryUsesOnlyTheFinalSelection()
     {
         InstanceMarkerView[] before = [new("power.damage", "伤害强化标记", 2)];
