@@ -254,20 +254,32 @@ public sealed partial class EffectRuntimeTests
         Assert.Equal(expected, InstanceMarkers.Count(room.Board.Figures.Single().Markers, "charge"));
     }
 
-    [Fact]
-    public async Task InterruptedMoveBacktracksToLegalStopWithoutRefundingEnteredSpaces()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InterruptedMoveReplansFromSharedCellOrPlacesAtNearestStop(bool stun)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
-        var stall = Effect("stall", "scenario", "supplies", RuleTiming.FigureEnterSpace,
-            """{"type":"applyCondition","conditionId":"stun","target":{"kind":"context","selector":"activation.figure"}}""") with
+        var stall = (stun ? Effect("stall", "scenario", "supplies", RuleTiming.FigureEnterSpace,
+            """{"type":"applyCondition","conditionId":"stun","target":{"kind":"context","selector":"activation.figure"}}""") :
+            Effect("enter", "unit", Enemy, RuleTiming.FigureEnterSpace,
+                """{"type":"move","target":{"kind":"self"},"destination":{"x":3,"y":1},"points":1}""")) with
         {
             Conditions = new("compare") { Ref = "movement.toSpace", Operator = "eq",
                 Value = JsonSerializer.SerializeToElement("cell:2:1") }
         };
-        var room = await Create(http, token, [stall], package => package with
+        var leave = Effect("on-place-leave", "scenario", "supplies", RuleTiming.FigureLeaveSpace,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""") with
+        {
+            Conditions = new("compare") { Ref = "movement.mode", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement("place") }
+        };
+        var enter = Effect("on-place-enter", "scenario", "supplies", RuleTiming.FigureEnterSpace,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":10}""") with { Conditions = leave.Conditions };
+        var room = await Create(http, token, [stall, leave, enter], package => package with
         {
             Conditions = [.. package.Conditions, new("stun", "眩晕", "#8866aa")],
             Maps = package.Maps.Select(map => map with { Edges = [],
@@ -277,20 +289,43 @@ public sealed partial class EffectRuntimeTests
         await red.Join(room, "红方", "p1", token);
         var actor = await Place(red, "p1", 0, 1, token);
         var ally = await Place(red, "p1", 2, 1, token);
+        if (!stun)
+            await Place(red, "p2", 3, 2, token);
         var figureId = actor.FigureIds[0];
         await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
         var ready = await red.Apply(new { type = "action.move" }, token);
         var moved = await red.Apply(new { type = "figure.move", figureId, x = 3, y = 1,
             path = new[] { new { x = 1, y = 1 }, new { x = 2, y = 1 }, new { x = 3, y = 1 } } }, token);
-        Assert.Equal(1, moved.Figures.Single(f => f.Id == figureId).X);
+        Assert.Equal(2, moved.Figures.Single(f => f.Id == figureId).X);
         Assert.Equal(2, moved.Figures.Single(f => f.Id == ally.FigureIds[0]).X);
-        Assert.Contains("stun", moved.Figures.Single(f => f.Id == figureId).Conditions);
-        Assert.Equal(ready.Action.MovementPoints - 2, moved.Action.MovementPoints);
+        Assert.Equal(stun ? 0 : ready.Action.MovementPoints - 2, moved.Action.MovementPoints);
+        Assert.All(moved.Action.Choice!.Options!, option =>
+        {
+            Assert.NotNull(option.Cell);
+            Assert.NotEqual("2,1", option.Id);
+            if (stun)
+                Assert.Null(option.MoveCost);
+            else
+                Assert.True(option.MoveCost?.Cost <= moved.Action.MovementPoints);
+        });
 
+        await using (var blue = new TableSession(app))
+        {
+            var waiting = await blue.Join(room, "蓝方", "p2", token);
+            Assert.Null(waiting.Action.Choice!.Options);
+            Assert.Equal(2, waiting.Figures.Single(f => f.Id == figureId).X);
+        }
         await using var restarted = new TactableApp(app.DataPath);
         await using var restored = new TableSession(restarted, red.PlayerId);
         var read = await restored.Connect(room, "红方", token);
-        Assert.Equal(1, read.Figures.Single(f => f.Id == figureId).X);
+        var pick = Assert.Single(read.Action.Choice!.Options!, o => o.Id == "2,0");
+        var finished = await restored.Apply(Choose(read, pick.Id), token);
+        Assert.Null(finished.Action.Choice);
+        Assert.Equal(stun ? 11 : 0, finished.Trackers.Single(t => t.Id == "vp-p1").Value);
+        Assert.Equal(0, finished.Figures.Single(f => f.Id == figureId).Y);
+        Assert.Equal(stun ? 0 : ready.Action.MovementPoints - 3, finished.Action.MovementPoints);
+        Assert.Contains(finished.Log, item => item.Movement is { Mode: "move" } move
+            && move.FigureId == figureId && move.Cost == (stun ? 2 : 3));
         var undone = await restored.Apply(new { type = "undo" }, token);
         Assert.Equal(0, undone.Figures.Single(f => f.Id == figureId).X);
         Assert.DoesNotContain("stun", undone.Figures.Single(f => f.Id == figureId).Conditions);
