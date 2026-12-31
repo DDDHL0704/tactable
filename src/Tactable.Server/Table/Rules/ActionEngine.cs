@@ -364,7 +364,8 @@ internal static class ActionEngine
                 return;
             if (wasInserted)
                 previous = board.Activation;
-            if (isPaused())
+            // 部署窗口不产生待选。留守要等关窗后再继续，下一枚才能按部署后的站位结算。
+            if (isPaused() || board.ActionState.EndRemaining && board.Story?.DeploymentWindowOpen == true)
             {
                 // 击败或负伤可能发生在提出待选的同一个钩子里。
                 if (previous is { FigureId: not null } && (CurrentFigure(board) is not { } current || BecameWounded(rules, current)))
