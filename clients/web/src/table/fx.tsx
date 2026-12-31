@@ -32,8 +32,8 @@ export const FX: Record<FxKind, Line[]> = {
     { d: "M34 32H113", ink: "--fx-core", w: 11 },
   ],
   slash: [
-    { d: "M20 4Q139 32 20 60 104 32 20 4Z", ink: "--fx-cleave", w: 2, fill: true },
-    { d: "M20 4Q139 32 20 60", ink: "--fx-lit", w: 2 },
+    { d: "M20 4Q139 32 20 60 62 32 20 4Z", ink: "--fx-cleave", w: 2, fill: true },
+    { d: "M20 4Q139 32 20 60", ink: "--fx-lit", w: 4 },
   ],
 };
 

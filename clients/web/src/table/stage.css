@@ -1203,10 +1203,10 @@ button.duel-die.empty {
 }
 /* 波及那几行里的符号，代替冒号。 */
 .duel-sign {
-  width: 1em;
-  height: 1em;
-  margin: 0 0.3em;
-  vertical-align: -0.12em;
+  width: 1.4em;
+  height: 1.4em;
+  margin: -0.2em 0.3em;
+  vertical-align: -0.3em;
 }
 .duel-sign .under {
   display: none;
