@@ -2350,7 +2350,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
                 </div>
               }
               goals={goalBoard}
-              tally={tallyOf(live, me, seatName)}
+              tally={tallyOf(live, me)}
               // 地图下沿正说着这一步：这里只留翻战报的入口，说完了再写回来。
               last={lastStep ? [foeBeat && !beatRead && foeStep?.key === lastStep.key ? "战报" : lastLine(lastStep, { view, units })] : []}
               log={<Log view={live} online={connection === "online"} onChat={actions.chat} undo={undo} only="log" onBottom={setLogLow} />}

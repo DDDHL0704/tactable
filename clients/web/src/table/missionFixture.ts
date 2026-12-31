@@ -278,6 +278,12 @@ export function swapView(): TableView {
   return pickHero({ ...v, rolls: [] }, "mg0");
 }
 
+/** 手里两把武器的观测员：used 是刚用第二把打过一枪，不然还没开火。 */
+export function armsView(you: Seat, used: boolean): TableView {
+  const v = pickHero(missionView(you), "mg2");
+  return { ...v, rolls: used ? [{ ...shot, id: "mr2", attackerFigureId: "mf2", weaponCardId: "mc2-1" }] : [], action: { ...v.action!, available: you === "p2" ? missionView(you).action!.available : [] } };
+}
+
 export function pickHero(v: TableView, groupId: string): TableView {
   const others = v.groups.filter((g) => g.heroId && g.id !== groupId && !g.activated).map((g) => g.id);
   const figureId = v.groups.find((g) => g.id === groupId)!.figureIds[0];

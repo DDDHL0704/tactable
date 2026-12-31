@@ -70,14 +70,14 @@ function Count({ label, done, total, main, seek }: { label: string; done: number
 /** 目标里数得出来的一样：现在几个紧挨着要到几个。够了变绿；几枚还在图上的能点着找。 */
 function Tell({ label, now, limit, met, main, seek }: { label: string; now: number; limit: string; met: boolean; main: boolean; seek?: object }) {
   const rise = useRise(now);
-  const look = ["goal-count", main && "main", rise.up && "up"].filter(Boolean).join(" ");
+  const look = ["goal-count goal-tell", main && "main", rise.up && "up"].filter(Boolean).join(" ");
   const line = (
     <>
-      <span>{label}</span>
       <b className={met ? "met" : undefined}>
         {now}
         {limit && <small>{limit}</small>}
       </b>
+      <span>{label}</span>
     </>
   );
   return seek ? (
@@ -137,7 +137,7 @@ export function GoalBoard({ view, me, name, tokenDefs, isHero, guard, lines = []
                   return (
                     <Fragment key={o.id}>
                       <p className={known.current.has(o.id) ? undefined : "goal-new"}>{storyZh(o)}</p>
-                      {tells.map((c) => row(c, countName(c, name), false))}
+                      {tells.map((c) => row(c, countName(c, (s) => `${name(s)}单位`), false))}
                     </Fragment>
                   );
                 })}

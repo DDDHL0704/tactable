@@ -238,7 +238,8 @@
     padding-inline: 12px;
   }
   /* 上面正问着一句：底座暗下去，键照样按得动。 */
-  .desk-dock:has(> .desk-strip > .hud-spare[role="alert"]) .desk-plate {
+  .desk-dock:has(> .desk-strip > .hud-spare[role="alert"]) .desk-plate,
+  .table.desk:has(.undo-ask[role="alertdialog"]) .desk-plate {
     filter: brightness(0.5) saturate(0.7);
   }
   .desk-dock:has(> .desk-strip > .hud-spare[role="alert"]) .desk-key {
@@ -421,7 +422,7 @@
     --art-w: calc(var(--face-w) - 14px);
   }
   .solo > .desk-face {
-    width: 100%;
+    flex: 1;
   }
   .solo .desk-art {
     inset: 0 auto 0 0;
@@ -605,6 +606,7 @@
   /* 能完成目标的那件事排在最前、占得最宽；能赢的再重一档，一闪一闪。 */
   .desk-keys:has(> .desk-deed) {
     grid-template-columns: minmax(0, 2fr) repeat(var(--n), minmax(0, 1fr));
+    gap: 10px;
   }
   .desk-deed {
     display: grid;
@@ -650,7 +652,7 @@
     align-content: center;
     justify-items: center;
     gap: 1px;
-    padding: 4px 6px 7px;
+    padding: 4px 4px 7px;
     border: 0;
     border-radius: var(--radius-l);
     background: var(--key-face);
@@ -1097,6 +1099,17 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     color: #9aa8a6;
+  }
+  /* 对方的目标收成一行：数留住，原文短了截。 */
+  .desk-goal:not(.open) .goal-side + .goal-side .goal-tell.main {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .desk-goal:not(.open) .goal-side + .goal-side .goal-tell.main > b {
+    order: 1;
+    flex: none;
+    margin: 0;
   }
   .desk-goal:not(.open) .goal-side + .goal-side .goal-count.main > span {
     overflow: hidden;
