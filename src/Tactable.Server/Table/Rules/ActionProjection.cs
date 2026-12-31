@@ -87,7 +87,9 @@ internal static class ActionProjection
             : choice is { Kind: "interact.checkThreat", RollId: not null, ResumeSeat: { } actorSeat, FigureId: { } tester }
                 && StoryVisibility.Allows(actorSeat, viewer) && StoryVisibility.CanSeeFigure(board, tester, viewer);
         var seesRoll = choiceRollId is not null && SeesChoiceRoll(seat);
-        choice = choice?.ForViewer(room, seat, (choiceRoll is not null || choice.RollId is not null) && !seesRoll);
+        // 宣告攻击时效果先带上攻击编号，此时还没掷骰，不能据此隐藏公开选项。
+        var privateRoll = !seesRoll && (choiceRoll is not null || choice?.Kind == "interact.checkThreat");
+        choice = choice?.ForViewer(room, seat, privateRoll);
         var choiceView = choice?.View(seat);
         if (choiceView is not null && board.Attack is { } attack &&
             choice!.Kind is "attack.confirm" or "attack.weapon" or "attack.target" or "attack.cell"
