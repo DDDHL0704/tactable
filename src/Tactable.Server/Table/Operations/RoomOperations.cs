@@ -770,7 +770,6 @@ internal sealed partial class RoomService
                 entry = entry with { Changes = [.. changes ?? [], .. interaction] };
             details = [.. details[..duplicate], .. details[(duplicate + 1)..]];
         }
-        BattleReport.OrderAttacks(details);
         var log = room.Log.TakeLast(199 - details.Length).Select(item =>
             item.Seq >= (undoneToSeq ?? undoneSeq) && item.Seq <= undoneSeq ? item with { Undone = true } : item).ToList();
         log.Add(entry);
@@ -787,6 +786,7 @@ internal sealed partial class RoomService
             Changes = detail.Changes,
             Movement = detail.Movement
         }));
+        BattleReport.OrderAttacks(log, details.Length);
         return room.FinishUndoRequest(entry.Kind == "undo" ? "accepted" : "expired") with { Seq = seq, Log = log };
     }
 

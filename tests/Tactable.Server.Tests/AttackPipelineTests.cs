@@ -4176,6 +4176,11 @@ public sealed class AttackPipelineTests
         Assert.Null(dropped.Action.Choice);
         Assert.Equal(resumed.Seq, dropped.Seq);
         Assert.True(dropped.Figures.Single(figure => figure.Id == transport.Id).Defeated);
+        var attack = dropped.Log.Where(row => row.Seq == dropped.Seq).ToList();
+        var hit = attack.FindIndex(row => row.Kind == "attack.result");
+        Assert.True(hit > 0);
+        Assert.Equal("attack.primary", attack[hit - 1].Kind);
+        Assert.Equal(attack[hit].RollId, attack[hit - 1].RollId);
         var droppedMarker = Assert.Single(dropped.Tokens, item => item.Id == marker.Id);
         Assert.Equal((4, 1), (droppedMarker.X, droppedMarker.Y));
 

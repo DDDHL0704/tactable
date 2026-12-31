@@ -55,19 +55,25 @@ internal static class BattleReport
         }
     }
 
-    // 主目标受伤行在页面会折起。让同一骰卡的结论紧跟它，先读到命中和伤害，再读击败、爆炸和剧情。
-    internal static void OrderAttacks(StoryLog[] details)
+    // 击败后可能先要选落点，答完才有攻击结论。只在同一批、同一受众的主目标行后插入。
+    internal static void OrderAttacks(List<LogEntry> log, int added)
     {
-        for (var i = 1; i < details.Length; i++)
+        for (var i = log.Count - added; i < log.Count; i++)
         {
-            if (details[i] is not { Kind: "attack.result", RollId: { } id } result)
+            if (log[i] is not { Kind: "attack.result", RollId: { } id } result)
                 continue;
-            var primary = Array.FindLastIndex(details, i - 1, line =>
-                line.Kind == "attack.primary" && line.RollId == id && line.Audience == result.Audience);
-            if (primary < 0 || primary == i - 1)
-                continue;
-            Array.Copy(details, primary + 1, details, primary + 2, i - primary - 1);
-            details[primary + 1] = result;
+            for (var j = i - 1; j >= 0 && log[j].BatchId == result.BatchId; j--)
+            {
+                var line = log[j];
+                if (line.Kind != "attack.primary" || line.RollId != id || line.Audience != result.Audience)
+                    continue;
+                if (j + 1 != i)
+                {
+                    log.RemoveAt(i);
+                    log.Insert(j + 1, result);
+                }
+                break;
+            }
         }
     }
 
