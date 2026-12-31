@@ -14,7 +14,7 @@ const vite = await createServer({
 });
 after(() => vite.close());
 const { doorActor, fillable, regionShort, regionStep, shortText, soleInteraction, tokenUse } = await vite.ssrLoadModule("/src/table/activation.ts");
-const { optionFace, placed } = await vite.ssrLoadModule("/src/table/choiceText.ts");
+const { optionFace, placed, regionLabel, tileCellsOf, tileName } = await vite.ssrLoadModule("/src/table/choiceText.ts");
 const { errorText } = await vite.ssrLoadModule("/src/table/errorText.ts");
 const { roomEntry } = await vite.ssrLoadModule("/src/campaign/activeChoices.ts");
 
@@ -147,4 +147,25 @@ test("选带哪组盟友时画它的部署卡，编号本来就是牌的照旧",
   assert.equal(optionFace("c-form", cards, units)?.id, "c-form");
   assert.equal(optionFace("unit:plain", cards, units), undefined);
   assert.equal(optionFace("skip", cards, units), undefined);
+});
+
+test("区域互动一项一个价：没写进名字的补上，0 点写不花，没给的照原文", () => {
+  const at = (label, more) => regionLabel({ label, region: { id: "exit", label: "出口", cells: [], ...more } });
+  assert.equal(at("花移动点撤离", { actionLabel: "花移动点撤离", movementPointCost: 2 }), "花移动点撤离（2 移动点）");
+  assert.equal(at("花移动点撬锁（技术检定）", { actionLabel: "花移动点撬锁", movementPointCost: 1 }), "花移动点撬锁（1 移动点）（技术检定）");
+  assert.equal(at("花移动点撤离", { actionLabel: "花移动点撤离", movementPointCost: 0 }), "花移动点撤离（不花移动点）");
+  assert.equal(at("撤离（1 移动点）", { actionLabel: "撤离", movementPointCost: 1 }), "撤离（1 移动点）");
+  assert.equal(at("搜查", { actionLabel: "搜查" }), "搜查");
+  assert.equal(regionLabel({ label: "攻击" }), "攻击");
+});
+
+test("板块按钮只写板块名，带前缀的也认；剧本自己起名的区域照原文", () => {
+  const map = { tileCells: { "01A": [[2, 3]] } };
+  assert.equal(tileName("01A", map, []), "01A");
+  assert.equal(tileName("tile:01A", map, []), "01A");
+  assert.deepEqual(tileCellsOf("tile:01A", map, []), [[2, 3]]);
+  const own = [{ id: "01A", cells: [[5, 5]] }];
+  assert.equal(tileName("tile:01A", map, own), null);
+  assert.deepEqual(tileCellsOf("tile:01A", map, own), [[5, 5]]);
+  assert.equal(tileName("token:1", map, []), null);
 });

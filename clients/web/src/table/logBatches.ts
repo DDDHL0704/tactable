@@ -101,6 +101,8 @@ const EFFECT = /」 ?生效[，。]/;
 // 来源和能力同名时只有一对括号。折叠时只看第一句做了什么，后面的持有数是明细；
 // 这批里有了单步行，同一能力那句光秃秃的「……」生效。」就是重复的。
 const EFFECT_STEP = /^(「[^」]+」(?:的「[^」]+」)?)，/;
+// 有短句的行正文只写结果，是谁的哪个能力在原文开头，从那里取回来。
+const SOURCE = /^(「[^」]+」)(?:的(「[^」]+」))? ?(?:生效[，。]|，)/;
 const BARE_EFFECT = /^(「[^」]+」(?:的「[^」]+」)?) ?生效。$/;
 
 function summarize(lines: LogEntry[], rolls: Roll[]): Pick<LogBatch, "summary" | "from" | "folded"> {
@@ -113,10 +115,17 @@ function summarize(lines: LogEntry[], rolls: Roll[]): Pick<LogBatch, "summary" |
   // 整批都藏了（比如攻击还在等选电），显示最新一行，不让这批空着。
   const shown = keep.length ? keep : lines.filter((l) => l.summary !== "").slice(-1);
   let folded = lines.some((l) => detail(l) && !shown.includes(l));
+  // 同一个来源接连几句，只在头一句写。
+  let last = "";
   const summary = shown.map((l) => {
+    const names = (l.summary && SOURCE.exec(l.text)?.slice(1).filter(Boolean)) || [];
+    const repeat = names.join() === last;
+    last = names.join();
     if (l.summary) {
       folded ||= l.summary !== l.text;
-      return l.summary;
+      // 短句里已经写出来的名字不再写一遍。
+      const from = repeat ? [] : names.filter((n) => !l.summary!.includes(n.slice(1, -1)));
+      return from.length ? `${from.join("的")}，${l.summary}` : l.summary;
     }
     const parts = sentences(l, rolls);
     if (parts.length > 1 && (isKind(l, "attack.result") || EFFECT.test(parts[0]) || EFFECT_STEP.test(parts[0]))) {
