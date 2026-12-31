@@ -1,7 +1,7 @@
 // 有剧本的战役任务样例（#/fixture/mission，加 /p2 坐英雄方）：四名英雄各带武器和几张牌，看常驻状态、平铺的牌和指挥官方的剧本。
 // 内容全部是原创占位，不对应任何现成游戏。
 
-import type { ActionOption, CardDef, CardInstance, ContentPackage, Figure, Group, MovementCost, Op, ReachCell, Roll, Seat, TableView, Token, UnitDef, Zone } from "../api/types";
+import type { ActionOption, CardDef, CardInstance, ContentPackage, Figure, Group, LandingTargets, MovementCost, Op, ReachCell, Roll, Seat, TableView, Token, UnitDef, Zone } from "../api/types";
 import { otherSeat } from "../api/types";
 import { storybooks, storyPackage, storyView } from "../campaign/storyFixture";
 import type { MissionScript } from "../campaign/story";
@@ -46,9 +46,10 @@ const troop = (id: string, name: string, figures: number, health: number, more: 
 /** 队伍多的那一局才上场，头目排最后。 */
 const crowd = [troop("u-sapper", "工兵", 2, 3), troop("u-gunner", "机枪组", 1, 6), troop("u-breacher", "破门手", 3, 3), troop("u-watchman", "哨兵", 2, 4), troop("u-chief", "守备司令", 1, 16, { unique: true })];
 const guide = troop("u-guide", "向导", 1, 6, { side: "p2" });
-missionPackage.units.push(...crowd, guide);
+const walker = troop("u-walker", "步行机甲", 1, 10, { size: { w: 2, h: 2 } });
+missionPackage.units.push(...crowd, guide, walker);
 missionPackage.storybooks = structuredClone(storybooks);
-missionPackage.storybooks[0].preparation = { supply: { cardIds: ["c-medkit", "c-flare"], creditsPerCrate: 50 } } as (typeof storybooks)[number]["preparation"];
+missionPackage.storybooks[0].preparation = { supply: { cardIds: ["c-medkit", "c-flare", "c-intel"], creditsPerCrate: 50 } } as (typeof storybooks)[number]["preparation"];
 
 const groups: Group[] = crew.map(([u], i) => ({
   id: `mg${i}`, owner: "p2", unitDefId: u.id, label: u.name, heroId: u.id, activated: false,
@@ -143,7 +144,7 @@ export function missionView(you: "p1" | "p2"): TableView {
       ],
       ...(you === "p2" ? { roundLimit: 6, progress: [{ seat: "p2" as const, label: { text: "摧毁终端" }, done: 1, total: 4, tokenIds: ["term0", "term1", "term2"] }, { seat: "p1" as const, label: { text: "英雄负伤" }, done: 1, total: 4 }] } : {}),
       events: [{ id: "fortify", seq: 4, title: { text: "加固" }, actions: [] }, { id: "east", seq: 4, title: { text: "东侧机枪" }, actions: [] }],
-      supplyCrates: { total: 3, byHero: { "m-scout": 2, "m-watch": 1 } },
+      supplyCrates: { total: 3, byHero: { "m-scout": 2, "m-watch": 1 }, opened: [{ heroId: "m-scout", cardId: "c-medkit", used: false }, { heroId: "m-watch", cardId: "c-flare", used: false }, { heroId: "m-scout", cardId: "c-intel", used: true }] },
       // 和服务器一样，剧本只发给指挥官方。
       script: you === "p1" ? script : null, pending: [], result: null,
     },
@@ -251,11 +252,79 @@ export function undoView(you: Seat): TableView {
   return { ...v, log: [step], undoTarget: { id: "u1", seat: foe, batchId: "b1", seq: v.seq }, undoRequest: { requestId: "ask1", requester: foe, targetId: "u1", summary: step.text } };
 }
 
+/** 走了六步，哪一步都能撤到。asking 是对方已经发来请求，一次要撤四步。 */
+export function stepsView(you: Seat, asking: boolean): TableView {
+  const v = { ...missionView(you), seq: 126 }, foe = otherSeat(you);
+  const said = ["斥候·阿黎 开始激活", "斥候·阿黎 花 1 个行动移动，移动点增加 4", "斥候·阿黎 移动到第 5 行第 3 列，花费 3 点移动", "斥候·阿黎 移动到第 6 行第 4 列，花费 1 点移动", "斥候·阿黎 领取物资箱，获得「急救包」", "斥候·阿黎 恢复 2 点疲劳"];
+  const log = said.map((text, i) => ({ seq: v.seq - 5 + i, batchId: `s${i}`, at: `2026-12-07T19:0${i}:00+08:00`, seat: "p2" as const, text, undone: false }));
+  const undoPoints = log.map((l) => ({ id: `u${l.seq}`, seq: l.seq, seat: l.seat })).reverse();
+  return {
+    ...v, rolls: [], log, undoPoints, undoTarget: { ...undoPoints[0], batchId: "s5" },
+    ...(asking ? { undoRequest: { requestId: "ask4", requester: foe, targetId: undoPoints[3].id, summary: "撤销 4 步", steps: 4, seq: undoPoints[3].seq } } : {}),
+  };
+}
+
+/** 英雄方开了一箱：used 是当场用掉、亮出对方手里部署牌的那种，不然收进手里。 */
+export function openCrate(v: TableView, used: boolean): TableView {
+  const hand = ["u-heavy", "u-assault", "u-assault", "u-chief", "u-gunner"];
+  const change = { kind: "supply" as const, figureId: "mf0", cardId: used ? "c-intel" : "c-medkit", used, ...(used ? { revealed: hand } : {}) };
+  return { ...v, seq: v.seq + 1, log: [...v.log, { seq: v.seq + 1, batchId: "crate", at: "2026-12-07T19:09:00+08:00", seat: "p2", text: "斥候·阿黎 领取物资箱", undone: false, changes: [change] }] };
+}
+
+/** 刚选了斥候，什么都没做：另外几名英雄点一下就换过去。 */
+export function swapView(): TableView {
+  const v = missionView("p2");
+  return pickHero({ ...v, rolls: [] }, "mg0");
+}
+
+export function pickHero(v: TableView, groupId: string): TableView {
+  const others = v.groups.filter((g) => g.heroId && g.id !== groupId && !g.activated).map((g) => g.id);
+  const figureId = v.groups.find((g) => g.id === groupId)!.figureIds[0];
+  return {
+    ...v,
+    seq: v.seq + 1,
+    activation: { ...v.activation!, groupId, figureId },
+    action: { ...v.action!, groupId, figureId, available: [{ id: "move", type: "move", label: "移动", enabled: true }, { id: "activationStart", type: "activation.start", label: "换人", enabled: true, reselect: true, targetIds: others }] },
+  };
+}
+
+/** 指挥官方占四格的机甲正要走：看落地后占哪四格、从那里打得到谁、扑得到谁。 */
+export function bigView(): TableView {
+  const v = missionView("p1");
+  const g: Group = { id: "bg0", owner: "p1", unitDefId: "u-walker", label: "步行机甲", activated: false, activationTokens: 1, activationsUsed: 0, figureIds: ["bf0"] };
+  const f: Figure = { id: "bf0", groupId: "bg0", owner: "p1", unitDefId: "u-walker", label: "步行机甲", x: 9, y: 4, w: 2, h: 2, damage: 0, strain: 0, conditions: [], flags: {}, defeated: false };
+  const full = new Set(v.figures.filter((x) => x.x !== null).map((x) => `${x.x},${x.y}`));
+  const spots = Array.from({ length: 30 }, (_, i): [number, number] => [6 + (i % 6), 2 + Math.floor(i / 6)])
+    .filter(([x, y]) => (x !== 9 || y !== 4) && [[0, 0], [1, 0], [0, 1], [1, 1]].every(([a, b]) => !full.has(`${x + a},${y + b}`)));
+  const cost = ([x, y]: [number, number]) => Math.max(Math.abs(x - 9), Math.abs(y - 4));
+  return {
+    ...v,
+    rolls: [],
+    groups: [...v.groups, g],
+    figures: [...v.figures, f],
+    activation: { groupId: "bg0", figureId: "bf0", seat: "p1", actionsLeft: 1 } as TableView["activation"],
+    action: {
+      ...v.action!, activeSeat: "p1", groupId: "bg0", figureId: "bf0", actionsLeft: 1, movementPoints: 4, waitingFor: null,
+      available: [{ id: "walk", type: "figure.move", label: "花费移动点", enabled: true, cellOptions: spots, moveCosts: spots.map((s) => ({ cost: cost(s), difficultExtra: 0, enemyExtra: 0 })) }],
+    },
+  };
+}
+
+/** 站到 (x, y) 打得到四格内的英雄，扑得到两格内的。 */
+export function landingOf(v: TableView, x: number, y: number): LandingTargets {
+  const near = (n: number) => v.figures.filter((f) => f.owner === "p2" && f.x !== null && !f.defeated && Math.max(x - f.x, f.x - x - 1, y - f.y!, f.y! - y - 1) <= n).map((f) => f.id);
+  return { viewOrder: v.viewOrder ?? 0, attackTargetIds: near(4), effects: [{ id: "pounce", label: "践踏", targetIds: near(2) }] };
+}
+
 /** 撤销请求的来回：只改请求和结果，桌面不动。 */
 export function undoOp(v: TableView, op: Op): TableView | null {
   const ask = v.undoRequest;
   const next = { ...v, viewOrder: (v.viewOrder ?? v.seq) + 1, undoResult: undefined };
-  if (op.type === "undo") return { ...next, undoRequest: { requestId: `ask${next.viewOrder}`, requester: v.you!, targetId: v.undoTarget?.id ?? "", summary: v.log.at(-1)?.text ?? "上一步操作" } };
+  if (op.type === "undo") {
+    const at = v.undoPoints?.findIndex((t) => t.id === op.undoTargetId) ?? -1;
+    if (at > 0) return { ...next, undoRequest: { requestId: `ask${next.viewOrder}`, requester: v.you!, targetId: v.undoPoints![at].id, summary: `撤销 ${at + 1} 步`, steps: at + 1, seq: v.undoPoints![at].seq } };
+    return { ...next, undoRequest: { requestId: `ask${next.viewOrder}`, requester: v.you!, targetId: v.undoTarget?.id ?? "", summary: v.log.at(-1)?.text ?? "上一步操作" } };
+  }
   if (!ask || (op.type !== "undo.answer" && op.type !== "undo.cancel")) return null;
   const status = op.type === "undo.cancel" ? ("cancelled" as const) : op.accept ? ("accepted" as const) : ("declined" as const);
   return { ...next, undoRequest: undefined, ...(ask.requester === v.you ? { undoResult: { requestId: ask.requestId, status } } : {}) };
@@ -281,7 +350,7 @@ export function landView(): TableView {
   };
 }
 
-/** 开局选开放组：六十来张候选，头两种能带两份，另有两种共用一个名额。 */
+/** 开局选开放组：六十来张，头两种共两张（一种已经用掉一张），有一种用完了，另有两种共用一个名额。 */
 export function openGroupsView(): TableView {
   const v = missionView("p1");
   const names = ["巡逻兵", "重装兵", "侦察机", "机枪组", "破门手", "工兵", "督战官", "狙击手", "猎犬", "火炮车"];
@@ -290,14 +359,16 @@ export function openGroupsView(): TableView {
     defense: ["def-armor"], attack: { type: i % 4 ? "ranged" : "melee", dice: i % 2 ? ["atk-heavy", "atk-precise"] : ["atk-precise"] }, surges: [], cost: 2 + (i % 11),
   }));
   for (const u of units) if (!missionPackage.units.some((x) => x.id === u.id)) missionPackage.units.push(u);
-  const candidates = units.map((u, i) => ({ unitDefId: u.id, cost: u.cost, remaining: i < 2 ? 2 : 1, shared: i === 4 || i === 5 }));
+  // 最前面两种本关用掉过：一种还剩一张，一种用完了。
+  const candidates = units.filter((_, i) => i !== 11).map((u, i) => ({ unitDefId: u.id, cost: u.cost, remaining: i === 1 ? 2 : 1, total: i < 2 ? 2 : 1, shared: i === 4 || i === 5 }));
+  const unavailable = [{ unitDefId: "og11", cost: units[11].cost, total: 2, reason: "本关已用完 2 张" }];
   return {
     ...v,
     activation: null,
     rolls: [],
     action: {
       ...v.action!, figureId: null, groupId: null, activationId: null, waitingFor: "p1", available: [],
-      choice: { id: "groups", kind: "story.openGroups", prompt: "选择开放组", waitText: "选开放组", optionCount: 1, options: [{ id: "confirm", label: "确认开放组" }], openGroups: { count: 3, candidates } },
+      choice: { id: "groups", kind: "story.openGroups", prompt: "选择开放组", waitText: "选开放组", optionCount: 1, options: [{ id: "confirm", label: "确认开放组" }], openGroups: { count: 3, candidates, unavailable } },
     },
   };
 }

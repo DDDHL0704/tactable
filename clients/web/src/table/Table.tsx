@@ -7,6 +7,7 @@ import type {
   AttackPreviewRequest,
   InteractionPreview,
   InteractionPreviewRequest,
+  LandingTargets,
   AttackTarget,
   Campaign,
   CardDef,
@@ -50,10 +51,11 @@ import { useArm, useSeatPalette } from "../campaign/StoryParts";
 import { finger } from "../ui/finger";
 import { announceCampaignVersion } from "../campaign/versionPing";
 import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, type StoryText, type Storybook } from "../campaign/story";
-import { canActivate, doorActor, faceOf, figureFace, fillable, firstFigures, hasActivations, inStatusPhase, maxHealth, maxStrain, nextFigures, noOwnActivation, perFigure, regionShort, regionStep, shortText, tokensOf, tokenUse, turnKnown, usedOf, soleInteraction, startable, stateTags, option, storyDeployWindow, storyDeploySeat, whoseTurn, WOUNDED } from "./activation";
+import { canActivate, doorActor, faceOf, figureFace, fillable, firstFigures, hasActivations, inStatusPhase, maxHealth, maxStrain, nextFigures, noOwnActivation, perFigure, regionShort, regionStep, shortText, tokensOf, tokenUse, turnKnown, usedOf, soleInteraction, startable, swapFigures, stateTags, option, storyDeployWindow, storyDeploySeat, whoseTurn, WOUNDED } from "./activation";
 import { awaitingMe, leadOf } from "./awaiting";
 import { SkirmishEnd } from "./SkirmishEnd";
 import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
+import { CrateList, CrateReveal } from "./CrateReveal";
 import { OpenGroups } from "./OpenGroups";
 import { CheckConfirm } from "./CheckConfirm";
 import { AttackConfirm, type AttackConfirmProps, type AttackOrder } from "./AttackConfirm";
@@ -84,7 +86,7 @@ import { conditionTip, figureName, figureNo, groupName, groupNumber, groupSuffix
 import { useUnitPeek, ZoomArt } from "./Peek";
 import { AttributeDice, cardImage, UnitAbilities, UnitStats } from "./UnitStats";
 import { mapHints, roughHints, tokenRules } from "./hints";
-import { coveredBy, inPose, landingAt, landings, optionCell, posesOf, TEST_TARGET, type Pose } from "./landing";
+import { coveredBy, inPose, landingAt, landings, optionCell, posesOf, TEST_TARGET, type Base, type Pose } from "./landing";
 import { actionsFix, fixableTrackers, fixKey, freelyCounted, freeObjects, MAX_ACTIONS, PRESET_TRACKERS, settledByRules, trackerFix, withReason, type Fix } from "./manual";
 import { pinned, seenSeq, watch, type Seen } from "./seen";
 import { followFoe, trailOf, type FoeWalk } from "./foeTrail";
@@ -107,12 +109,14 @@ import { PosePicker, type LandingControl } from "./PosePicker";
 import { GoalBoard } from "./GoalBoard";
 import { guarded } from "./goals";
 import { EndAsk, leftBehind, SpareNote, untouched, useSpare, type Spare } from "./Spare";
+import { spotAt, spread, strikesFrom, walkSpots, type Strike, type WalkSpot } from "./strikes";
 import { farCells, HitOrStepAsk, StrainAsk, strainRoom, type HitOrStep, type StrainStep } from "./strainWalk";
 import { ThreatCost, ThreatValue } from "./Threat";
 import { UndoAsk, undoTalk } from "./UndoAsk";
 import { WhyButton } from "./WhyButton";
 import { Statuses, Words } from "./Words";
 import { cratesOwed, type Purse } from "./purse";
+import { useCrate } from "./supply";
 import { terrainNow } from "./terrain";
 import { TOKEN_ICONS, iconInk, tokenDefMap, tokenIconKind } from "./tokenIcons";
 import { walkRoute, type MoveLink } from "./walkRoute";
@@ -140,6 +144,8 @@ export type TableActions = {
   queryAttackPreview: (request: AttackPreviewRequest) => Promise<AttackPreview | null>;
   /** 旧服务器没有这个接口时会失败，按不用确认处理。 */
   queryInteractionPreview: (request: InteractionPreviewRequest) => Promise<InteractionPreview | null>;
+  /** 这枚棋子站到那一格（底座左上格）能打到谁。旧服务器没有。 */
+  queryLanding?: (figureId: string, x: number, y: number) => Promise<LandingTargets>;
   ping: (x: number, y: number) => void;
   chat: (text: string) => void;
   /** 报给对方自己正在看哪一段演出。 */
@@ -219,7 +225,8 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
   // 对方连着走了几步、还在一步步放时，等放到那里再提醒；人不在这一页就按最新的来。
   const awaiting = awaitingMe(document.hidden && follow ? follow.live : live);
   const tableName = live.mode === "campaign" && scenario ? zhName(scenario) : live.name;
-  const undoAsk = undoTalk(live, live.undoTarget?.id === live.undoRequest?.targetId && live.undoTarget ? undoSummary(live, live.undoTarget) : null);
+  const undoing = live.undoRequest && [live.undoTarget, ...(live.undoPoints ?? [])].find((t) => t?.id === live.undoRequest!.targetId);
+  const undoAsk = undoTalk(live, undoing ? undoSummary(live, undoing) : null);
   useAttention(
     [
       ...(undoAsk?.kind === "answer" ? [{ key: `undo:${undoAsk.id}`, text: "对方想撤销", name: tableName }] : []),
@@ -1146,10 +1153,15 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
   const news = useStoryNews(live);
   // 新的演法里等这一步演完：看得到棋子走到那一格，再弹出它引来的剧情。
   const playing = usePlaying(follow);
-  const storyOn = news.told && !stageOn && !playing;
+  // 开箱排在看结果后面、念剧情和换轮前面：上一箱就是这一轮最后一步，被换轮盖掉了，开出什么没人看见。
+  const [crate, closeCrate] = useCrate(live);
+  const crateOn = crate !== null && !briefOpen && !stageOn && !playing;
+  const [cratesShown, setCratesShown] = useState(false);
+  const cratesOpened = live.story?.supplyCrates?.opened ?? [];
+  const storyOn = news.told && !stageOn && !playing && !crateOn;
   // 换轮说一声变了什么，排在看结果、念剧情后面。任务打完了就不说了。
   const { recap, open: openRound, done: closeRecap, cut: cutRecap } = useRecap(live, follow?.motion);
-  const recapOn = recap !== null && !briefOpen && !stageOn && !storyOn && !armiesShown && !live.story?.result && !live.skirmishResult?.winner;
+  const recapOn = recap !== null && !briefOpen && !stageOn && !crateOn && !storyOn && !armiesShown && !live.story?.result && !live.skirmishResult?.winner;
   // 左下角说着对方刚做了什么。换轮小结说着同一件事，它在的时候让开。
   const beatOn = Boolean(foeStep) && !stageOn && !battle.folded && !recapOn;
   const foeBeat = foeStep && beatOn && <FoeBeat step={foeStep} look={{ view: live, pkg, units, tokenDefs, doors }} follow={follow} />;
@@ -1160,7 +1172,7 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
   }, [stageOn]);
   // 面板盖着地图时先攒着，收起来再冒：打完点“继续”，看得到谁头上掉了多少。
   // 新的演法里换轮那一道不挡着后面的：半秒后下一步就接着演。
-  const hits = useBursts(live, moments, stageOn || storyOn || (recapOn && !follow?.motion), conditions);
+  const hits = useBursts(live, moments, stageOn || crateOn || storyOn || (recapOn && !follow?.motion), conditions);
   const drawn = useHeld(view, moments);
   const bursts = useMemo(
     () => hits.list.map((b) => (b.kind === "down" ? { ...b, name: sayFigure(live.figures.find((f) => f.id === b.id), units, live).replace(/^\?$/, "") } : b)),
@@ -1172,6 +1184,7 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
   // 正在看打完的结果：对方后面的动作先等着，点了“继续”再往下放。
   const watching = stageOn && !battle.review && battle.roll!.applied;
   useLayoutEffect(() => follow?.hold("stage", watching), [follow, watching]);
+  useLayoutEffect(() => follow?.hold("crate", crateOn), [follow, crateOn]);
   useLayoutEffect(() => follow?.hold("story", storyOn), [follow, storyOn]);
   useLayoutEffect(() => follow?.hold("round", recapOn && !follow.motion), [follow, recapOn]);
   // 这个待选就是正在打的这次攻击里的，在过程面板里选。
@@ -1227,6 +1240,11 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
   const pickFigures = pickGroup ? firstFigures(view, pickGroup) : [];
   // 一枚做完、等着挑下一枚：还没动的在地图上框出来，点它也行。
   const nextUp = view.activation && view.activation.seat === view.you && !view.activation.figureId && !view.action?.choice ? nextFigures(view) : [];
+  // 选错了人：还没动过就能直接点别人换过去（用户 12-31 那局 19 次撤销里 6 次只是选错了人）。
+  const swapTo = targeting || interacting ? [] : swapFigures(view);
+  const swapMarks = swapTo.flatMap((f) => figureCells(f).map((c, i) => ({ ...c, key: `swap:${f.id}:${i}`, pick: true, soft: true })));
+  const swap = (f: Figure) => void run(f.groupId === view.activation?.groupId ? { type: "activation.figure", figureId: f.id } : { type: "activation.start", groupId: f.groupId, figureId: f.id });
+  const swapGroups = useMemo(() => new Set(swapTo.map((f) => f.groupId).filter((id) => id !== view.activation?.groupId)), [view, targeting, interacting]);
   const pickMarks = [...pickFigures, ...nextUp].flatMap((f) => figureCells(f).map((c, i) => ({ ...c, key: `${f.id}:${i}`, hot: f.id === hotTarget, pick: true })));
   const pickFigure = (f: Figure) => {
     setFigurePick(null);
@@ -1286,13 +1304,16 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
   /** 走到标出来的一格。要补疲劳的先问一句，再点同一格也算答应。 */
   const walkTo = async (figureId: string, x: number, y: number) => {
     setOnto(null);
-    const strain = moveCells?.find((c) => c.x === x && c.y === y)?.strain;
-    if (strain && !(strainAsk?.x === x && strainAsk.y === y)) return setStrainStep({ x, y, strain, seq: view.seq });
+    const strain = moveCells?.find((c) => c.x === x && c.y === y)?.strain ?? 0;
+    // 手指没有悬停：占好几格的先点一下看清占哪几格、打得到谁，再点同一处才走。
+    const look = strain > 0 || (wide(walker) && finger.touching());
+    if (look && !(strainAsk?.x === x && strainAsk.y === y)) return setStrainStep({ x, y, strain, seq: view.seq });
     setStrainStep(null);
     // 疲劳和移动一次交上去，服务器算同一步：撤销一次就整趟退回。
     await run({ type: "figure.move", figureId, x, y, ...(strain ? { strain } : {}) });
   };
   const movingId = moveCells ? (view.action?.figureId ?? null) : null;
+  const wide = (f: Figure | null | undefined) => Boolean(f && f.w * f.h > 1);
   // 正在看别的棋子的移动范围（详情里点了“看移动范围”）：地图只画它的范围，点格子也不走正在行动的棋子，
   // 收起预览或换选中就恢复（审计 TAU-081）。
   const walkCells = reach !== null && selectedId !== movingId ? null : moveCells;
@@ -1308,9 +1329,19 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
     if ((!links.length && !farLinks.length) || !ends.size) return undefined;
     // 占好几格的棋子按底座左上格记路，线从底座中间画。
     const [dx, dy] = routeSize ? [(routeSize.w - 1) / 2, (routeSize.h - 1) / 2] : [0, 0];
-    return (x: number, y: number) => (ends.has(`${x},${y}`) ? walkRoute(mapReach || near.has(`${x},${y}`) ? links : farLinks, x, y)?.map(([a, b]): [number, number] => [a + dx, b + dy]) : undefined);
+    return (px: number, py: number) => {
+      const { x, y } = (wide(routeSize) && spotAt(stops, { x: px, y: py }, occupied)) || { x: px, y: py };
+      return ends.has(`${x},${y}`) ? walkRoute(mapReach || near.has(`${x},${y}`) ? links : farLinks, x, y)?.map(([a, b]): [number, number] => [a + dx, b + dy]) : undefined;
+    };
     // 桌面每动一次 view 都换新的，范围和落点跟着它变。
   }, [view, mapReach, walkCells === null, far]);
+  const faint = useMemo(() => (bridge && ahead ? ahead.map((c) => ({ ...c, faint: true })) : ahead), [bridge, ahead]);
+  // 指着落点就画出整块底座和花费，再问服务器从那里打得到谁：不用走过去才发现够不着、扑不到（用户 12-31 那局 8 次撤销都在这上面）。
+  const shownReach: MapCell[] | null = faint ?? walkCells ?? reach;
+  const stops = shownReach && routeSize ? walkSpots(shownReach, routeSize) : [];
+  const baseAt = (s: WalkSpot | undefined): Base | undefined => s && { x: s.x, y: s.y, w: s.w, h: s.h, ...(wide(routeSize) && s.cell.cost > 0 ? { note: String(s.cell.cost) } : {}) };
+  /** 点这一格是走到哪儿：占好几格的棋子，点底座会盖到的哪一格都行。 */
+  const stopAt = (x: number, y: number) => (walkCells && walker ? spotAt(walkSpots(walkCells, walker), { x, y }, occupied) : undefined);
   // 大棋子挪一格，新位置和自己的底座重叠，那格的高亮压在棋子底下；能停进去的别的棋子的格子也一样。都在棋子上面框一下。
   const occupiedWalk = myChoice || targeting || interacting || doorMode ? [] : (walkCells ?? []).filter(occupied);
   // 右栏目标里指着（或点了）“终端还剩 4 个”：地图上把这几个框出来。点的没有“离开”，过几秒自己收。
@@ -1360,6 +1391,8 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
         ? regionMarks
         : occupiedWalk.length
         ? occupiedWalk.map((c) => ({ x: c.x, y: c.y, key: `walk:${c.x},${c.y}`, cell: true }))
+        : swapMarks.length
+        ? swapMarks
         : undefined;
   const marks: MapViewProps["marks"] = seekMarks.length ? [...(pickable ?? []), ...seekMarks] : pickable;
 
@@ -1380,7 +1413,27 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
   useEffect(() => {
     if (bridge) previewMove(view.figures.find((f) => f.id === peekId) ?? null);
   }, [bridge, peekId, desk]);
-  const faint = useMemo(() => (bridge && ahead ? ahead.map((c) => ({ ...c, faint: true })) : ahead), [bridge, ahead]);
+  // 从指着的落点打得到谁。走过去以后没有行动了，打得到也没用，不画；挑特殊行动的落点时不算，放下就能打。
+  const lander = choiceCells.length ? view.figures.find((f) => f.id === myChoice?.figureId && f.x !== null) : routeSize;
+  const actsThen = choiceCells.length ? 1 : lander?.id === view.action?.figureId ? (view.action?.actionsLeft ?? 0) - (ahead ? 1 : 0) : 1;
+  const [strikes, setStrikes] = useState<Strike[] | null>(null);
+  const landOn = useRef<{ base: Base | null; n: number }>({ base: null, n: 0 });
+  const lookFrom = (base: Base | null) => {
+    const n = ++landOn.current.n;
+    landOn.current.base = base;
+    setStrikes(null);
+    if (!base || !lander || lander.owner !== view.you || actsThen < 1 || !actions.queryLanding) return;
+    // 鼠标一路划过去的不问，停住了才问。
+    window.setTimeout(() => {
+      if (landOn.current.n !== n) return;
+      actions.queryLanding!(lander.id, base.x, base.y).then(
+        (r) => landOn.current.n === n && setStrikes(strikesFrom(base, r, view.figures, view.tokens)),
+        () => {},
+      );
+    }, 80);
+  };
+  // 桌面动了一步，鼠标还停在原处：按新的局面再问一次。
+  useEffect(() => lookFrom(landOn.current.base), [view.seq, actsThen]);
   /** 直接点圈里的：当场打开这次攻击的预估。 */
   const lookAttack = (target: AttackTarget, cell?: { x: number; y: number }) => {
     setOnto(null);
@@ -1692,8 +1745,9 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
       selectedId={selectedId}
       hits={follow?.motion ? hits.list : undefined}
       onSelect={(id) => select(id)}
-      pickGroups={choiceGroupIds}
-      onPickGroup={resolveChoice}
+      pickGroups={choiceGroupIds.size ? choiceGroupIds : swapGroups}
+      softPick={!choiceGroupIds.size}
+      onPickGroup={choiceGroupIds.size ? resolveChoice : (id) => startGroup(view.groups.find((g) => g.id === id)!)}
       xp={purse?.xp}
       onCards={cardsOf(seat)}
       values={
@@ -1701,7 +1755,14 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
           ? numbers.map((t) => (t.id === "threat" ? <ThreatValue key={t.id} value={t.value} level={threatLevel} gain={view.threatPerRound} /> : <span key={t.id}>{t.name} <b>{t.value}</b></span>))
           : [
               purse?.credits != null && <span key="credits">信用点 <b>{purse.credits}</b></span>,
-              crates && <span key="crates" title={crates.credits != null ? `任务结束换 ${crates.credits} 信用点` : undefined}>物资箱 <b>{crates.count}</b></span>,
+              crates &&
+                (cratesOpened.length > 0 ? (
+                  <button key="crates" className="desk-crates" onClick={() => setCratesShown(true)}>
+                    物资箱 <b>{crates.count}</b>
+                  </button>
+                ) : (
+                  <span key="crates" title={crates.credits != null ? `任务结束换 ${crates.credits} 信用点` : undefined}>物资箱 <b>{crates.count}</b></span>
+                )),
             ]
       }
     />
@@ -1760,7 +1821,9 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
               ? choiceCells.map((c) => ({ x: c.x, y: c.y, canEnd: true, pick: true, ...(c.moveCost?.cost ? c.moveCost : { cost: -1 }) }))
               : targeting || interacting || doorMode || tokenOn
                 ? null
-                : (faint ?? walkCells ?? reach),
+                : wide(routeSize) && shownReach
+                  ? spread(stops, occupied)
+                  : shownReach,
             routeTo: choiceCells.length || targeting || interacting || doorMode || tokenOn ? undefined : routeTo,
             marks,
             // 待选要点的格子（落点、准星）、挑先动棋子时的候选，都没有时是正在交战的双方：被状态条、骰卡或详情盖住时地图让开，免得要先拖地图才看得见。
@@ -1791,8 +1854,14 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
             turnView,
             // 逐枚放置时已经选好的格子带序号，服务器记着。
             picked: myChoice?.placement?.selectedCells.map((c, i) => ({ ...c, n: i + 1 })),
-            landing: big ? (x, y) => landingAt(spots, x, y) : undefined,
-            landed: ready,
+            landing: big
+              ? (x, y) => landingAt(spots, x, y)
+              : stops.length && !choiceCells.length && !targeting && !interacting && !doorMode && !tokenOn
+                ? (x, y) => baseAt(spotAt(stops, { x, y }, occupied))
+                : undefined,
+            landed: ready ?? (strainAsk && wide(walker) ? baseAt(stops.find((s) => s.x === strainAsk.x && s.y === strainAsk.y)) : undefined),
+            onLand: lookFrom,
+            strikes,
             rotations,
             onPoint: (at) => mapPoint.current?.(at),
             onRotate: (key) => {
@@ -1835,6 +1904,7 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
               const under = cell && !(id && pickTargets.includes(id)) ? view.tokens.find((t) => t.x === cell.x && t.y === cell.y && pickTargets.includes(t.id)) : undefined;
               if (picked) pickSpotOption(picked, at ?? cell);
               else if (f && [...pickFigures, ...nextUp].some((x) => x.id === f.id)) pickFigure(f);
+              else if (f && swapTo.some((x) => x.id === f.id)) swap(f);
               else if (under && interacting) interactWith(interacting, { kind: "token", id: under.id });
               else if (under && targeting) attack(targeting, { kind: "token", id: under.id });
               // 互动模式下点别的棋子：以它为互动目标（#186），能不能互动由服务器按任务规则判断。
@@ -1875,12 +1945,14 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
                 setInteracting(null);
                 setDoorPick(null);
                 setFigurePick(null);
-              } else if (movingId && walkCells?.some((c) => c.x === x && c.y === y)) void walkTo(movingId, x, y);
+              } else if (movingId && stopAt(x, y)) void walkTo(movingId, stopAt(x, y)!.x, stopAt(x, y)!.y);
               else select(null);
             },
-            onFigureDrop: (figureId, x, y, route) => {
+            onFigureDrop: (figureId, dropX, dropY, route) => {
               if (!view.you) return;
               const f = view.figures.find((g) => g.id === figureId);
+              // 占好几格的拖到哪儿松手，和点那一格一样算。
+              const { x, y } = (figureId === movingId && wide(f) && stopAt(dropX, dropY)) || { x: dropX, y: dropY };
               // 拖到要补疲劳的格子上：和点那一格一样先问，路线由服务器挑省点的。
               if (figureId === movingId && moveCells?.some((c) => c.strain && c.x === x && c.y === y)) return void walkTo(figureId, x, y);
               // 拖着正在行动的棋子走（#184）：按拖过的格子交路线，经过哪些剧本区域就按这条路算；
@@ -1924,10 +1996,11 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
               // 走路时点到压在可落格上的标记（补给箱、部署点这类）：当作点那一格走过去，
               // 不打开标记详情，也不丢掉正在走的棋子。要看标记详情就等走完再点。描了圈的也打得到，先问要哪一样。
               const hit: AttackTarget | null = t && inRange.includes(t.id) ? { kind: "token", id: objectHost(view.tokens, t).id } : null;
-              if (t && movingId && walkCells?.some((c) => c.x === t.x && c.y === t.y)) {
-                if (!hit) return void walkTo(movingId, t.x, t.y);
+              const stop = t && movingId ? stopAt(t.x, t.y) : undefined;
+              if (stop) {
+                if (!hit) return void walkTo(movingId!, stop.x, stop.y);
                 setStrainStep(null);
-                return setOnto({ target: hit, step: { x: t.x, y: t.y }, seq: view.seq });
+                return setOnto({ target: hit, step: { x: stop.x, y: stop.y }, seq: view.seq });
               }
               if (hit) return lookAttack(hit);
               setSelectedId(null);
@@ -1949,7 +2022,7 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
             // 点了有结果的格子和这次能选的门：手指落在这些格子里时不被旁边的门、标记抢走（RE-014）。
             aim: {
               any: Boolean(tokenOn || benchOn),
-              cells: [...choiceCells, ...choiceMarks, ...(marks ?? []).filter((m) => !m.edges), ...(targeting || interacting || doorMode ? [] : (walkCells ?? []))],
+              cells: [...choiceCells, ...choiceMarks, ...(marks ?? []).filter((m) => !m.edges), ...(targeting || interacting || doorMode || !walkCells ? [] : wide(routeSize) ? spread(stops, occupied) : walkCells)],
               edges: doors.filter((d) => choiceDoorIds.has(d.id) || pickTargets.includes(d.id) || choiceMarks.some((m) => m.door === d.id)).flatMap((d) => d.edgeIds),
             },
             onDoorSlot: doorMode === "place" ? (edgeId) => submitDoor({ edgeId }) : undefined,
@@ -2020,7 +2093,7 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
               goals={goalBoard}
               tally={live.story?.progress?.find((p) => p.seat === me)}
               last={lastStep ? [lastLine(lastStep, { view, units })] : []}
-              log={<Log view={live} online={connection === "online"} onChat={actions.chat} only="log" />}
+              log={<Log view={live} online={connection === "online"} onChat={actions.chat} undo={undo} only="log" />}
             />
             {squad(foe)}
             {squad(me)}
@@ -2250,11 +2323,13 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
       {!bridge && (
         <aside className="side-right">
           {goalBoard}
-          <Log view={live} online={connection === "online"} onChat={actions.chat} />
+          <Log view={live} online={connection === "online"} onChat={actions.chat} undo={undo} />
         </aside>
       )}
       {live.you && <UndoAsk talk={undoAsk} seat={otherSeat(live.you)} name={seatName(otherSeat(live.you))} send={run} />}
       {armiesShown && <ArmyReveal view={live} pkg={pkg} units={units} onClose={closeArmies} />}
+      {crateOn && <CrateReveal key={crate.key} crate={crate} view={live} pkg={pkg} units={units} seatName={seatName} onDone={closeCrate} />}
+      {cratesShown && <CrateList opened={cratesOpened} each={storyBook?.preparation?.supply?.creditsPerCrate ?? null} view={live} pkg={pkg} units={units} onClose={() => setCratesShown(false)} />}
       {myChoice?.openGroups && !briefOpen && <OpenGroups key={myChoice.id} ask={myChoice.openGroups} units={units} pkg={pkg} sending={choiceSending !== null} onConfirm={(unitDefIds) => void resolveChoice("confirm", { unitDefIds })} />}
       {stageOn && (
         <BattleStage
@@ -2420,10 +2495,10 @@ function undoNeedsConfirm(view: TableView, t: NonNullable<TableView["undoTarget"
 
 /** 要撤的那一步在本席日志里的摘要（折叠时那几句）；找不到对应日志返回 null，用整步回退的说法。 */
 function undoSummary(view: TableView, t: NonNullable<TableView["undoTarget"]>) {
-  if (!t.batchId || t.seq === undefined) return null;
+  if (t.seq === undefined) return null;
   // 同一步里跟着的剧本动作序号相同、批次可能不同，撤销会一起退回，所以按序号取整步。
   const lines = view.log.filter((l) => l.seq === t.seq && !l.undone);
-  if (!lines.some((l) => l.batchId === t.batchId)) return null;
+  if (!lines.length || (t.batchId && !lines.some((l) => l.batchId === t.batchId))) return null;
   return logBatches(lines, view.rolls).flatMap((b) => b.summary);
 }
 
@@ -4997,6 +5072,8 @@ function TokenInspector(p: {
   // 标记在本场可以有自己的名字（服务器写在 label 里）；自己认得的暗面标记，label 只写“暗面标记”，用定义的名字。
   const name = def && back ? zhName(def) : tokenName(token, def);
   const free = freeObjects(view);
+  // 行动不归服务器管的桌子和自由桌面：不用先让棋子行动，谁都能补记。
+  const byHand = !view.action || free;
   const [manualOn, setManual] = useState(false);
   // 有待选时服务器只收选择和撤销（choicePending），先收起，选完自动回来。
   const paused = Boolean(view.action?.choice);
@@ -5070,19 +5147,22 @@ function TokenInspector(p: {
           </div>
         )}
         {/* 遭遇战没有剧本，任务标记（含随机暗放、只知道能拾取的暗面标记，#1092）也在这里拾取。 */}
-        {hands && (p.story || crate || objective) && mine.length > 0 && !carrier && (
+        {/* 自动结算的桌上，没有自己的棋子在行动就没有互动可做，整行不给（用户 12-31：增援时点了部署点，什么也没发生）。 */}
+        {hands && (use.actor || byHand) && (p.story || crate || objective) && mine.length > 0 && !carrier && (
           <div className="token-interact">
-            <select value={figureId} onChange={(e) => setPicked(e.target.value)}>
-              {mine.map((f) => {
-                const d = reachOf(f, token.x, token.y);
-                return (
-                  <option key={f.id} value={f.id}>
-                    {sayFigure(f, p.units, p.view)}
-                    {d > 1 ? `（${d} 格外）` : ""}
-                  </option>
-                );
-              })}
-            </select>
+            {mine.length > 1 && (
+              <select value={figureId} onChange={(e) => setPicked(e.target.value)}>
+                {mine.map((f) => {
+                  const d = reachOf(f, token.x, token.y);
+                  return (
+                    <option key={f.id} value={f.id}>
+                      {sayFigure(f, p.units, p.view)}
+                      {d > 1 ? `（${d} 格外）` : ""}
+                    </option>
+                  );
+                })}
+              </select>
+            )}
             <WhyButton
               className={noUse ? undefined : "primary"}
               on={noUse === null}
@@ -5366,7 +5446,8 @@ function Inspector(p: {
   const own = !roster && view.you === figure.owner && hasActivations(view) && group;
   const ready = own && !view.activation && !inStatusPhase(view) && canActivate(view, group);
   // 能不能开始：有 action 时以服务器为准（见 startable），旧服务器按轮次推算。
-  const canStart = Boolean(ready && group && startable(view, group));
+  // 刚选了别的人、还没动过时也给：点了直接换成他。
+  const canStart = Boolean(own && (ready || view.activation?.seat === view.you) && startable(view, group));
   // 本席还有别的组能开始（比如另一名英雄得先完成首次激活）时，这一组只灰着，不说“轮到对方”（审计 TAU-082）。
   const startOption = option(view, "activation.start");
   const startReason = startOption?.reason ?? (startOption?.enabled ? null : "轮到对方激活");
@@ -5587,7 +5668,7 @@ function Inspector(p: {
           {canStart && group && (
             // 状态条上已有主按钮，这里是次按钮：同屏只留一个信号黄。
             <button title="这一组开始激活，这个棋子先行动，有 2 个行动" onClick={() => void p.run({ type: "activation.start", groupId: group.id, ...(figure.x !== null && !figure.defeated ? { figureId: figure.id } : {}) })}>
-              开始激活
+              {view.activation ? "换它行动" : "开始激活"}
             </button>
           )}
           {ready && !canStart && (
@@ -5597,7 +5678,7 @@ function Inspector(p: {
             </span>
           )}
           {/* 有待选时服务器不给结束激活这一项，点了必被拒，不摆（ZS-035）；旧服务器没有选项列表，照旧能点。 */}
-          {busy && (endOption || !view.action) && (
+          {busy && !canStart && (endOption || !view.action) && (
             <button
               disabled={endOption ? !endOption.enabled : false}
               title={endOption && !endOption.enabled ? (endOption.reason ?? "") : "正在行动的棋子到此为止；这一组等下次轮到本方时再激活"}
@@ -5611,6 +5692,7 @@ function Inspector(p: {
               // 换了要看的棋子，就从头确认：放弃余点的确认只算给点过的那一枚（审计 TAU-083）。
               key={`${view.seq}:${figure.id}`}
               view={view}
+              free={option(view, "activation.figure")?.reselect}
               className="primary"
               title={view.activation?.figureId ? "正在行动的棋子到此为止，换这个棋子行动" : "组里下一枚由它激活"}
               onSwitch={() => void p.run({ type: "activation.figure", figureId: figure.id })}
@@ -5807,9 +5889,18 @@ function SeatTrackers({ view, pkg, seat, run }: { view: TableView; pkg: ContentP
  * 一批日志：折叠时只显示结论（每行第一句，过程行不显示），有藏起来的内容就在末尾给展开钮；
  * 展开后整批逐行列出，长行按句号拆开，一句一行。
  */
-function LogBatchItem({ batch: b, rolls, open, onToggle }: { batch: LogBatch; rolls: Roll[]; open: boolean; onToggle: () => void }) {
+function LogBatchItem({ batch: b, rolls, open, onToggle, cutting, onCut }: {
+  batch: LogBatch;
+  rolls: Roll[];
+  open: boolean;
+  onToggle: () => void;
+  /** 正要撤掉的几步里的一步。 */
+  cutting: boolean;
+  /** 能撤到这一步之前。 */
+  onCut?: () => void;
+}) {
   return (
-    <li className={["log-batch", b.seat ?? "", b.undone ? "undone" : "", open ? "open" : ""].join(" ")}>
+    <li className={["log-batch", b.seat ?? "", b.undone ? "undone" : "", open ? "open" : "", cutting ? "cutting" : "", onCut ? "cuttable" : ""].join(" ")}>
       {open ? (
         <ol className="log-detail">
           {b.lines.flatMap((l, i) =>
@@ -5830,6 +5921,11 @@ function LogBatchItem({ batch: b, rolls, open, onToggle }: { batch: LogBatch; ro
       {b.folded && (
         <button className="log-more" aria-expanded={open} title={open ? "收起" : "展开这一步的过程和数值"} onClick={onToggle}>
           {open ? "收起" : "明细"}
+        </button>
+      )}
+      {onCut && (
+        <button className="log-cut-here" onClick={onCut}>
+          撤到这里
         </button>
       )}
     </li>
@@ -5941,7 +6037,20 @@ function Feed({ className, items, tail, left }: { className: string; items: Feed
 }
 
 /** 右栏下半：上面是对局记录，下面是聊天，分成两栏，聊天不会被一串结算冲走。only：指挥舱里两样分开放，各摆各的。 */
-function Log({ view, online, onChat, only }: { view: TableView; online: boolean; onChat: (text: string) => void; only?: "log" | "chat" }) {
+function Log({ view, online, onChat, undo, only }: { view: TableView; online: boolean; onChat: (text: string) => void; undo?: (op: Op) => Promise<Result>; only?: "log" | "chat" }) {
+  // 撤到任意一步（指挥官方提的）：点了先把会撤掉的几步划掉给人看，再点一次才发，对方只答一次。
+  // 看着的时候桌面又走了一步，划掉的就不是要撤的那几步了，收起来重点。
+  const points = view.you && undo && !view.undoRequest ? (view.undoPoints ?? []) : [];
+  const [cut, setCut] = useState<{ id: string; at: number } | null>(null);
+  const [cutSending, setCutSending] = useState(false);
+  const cutAt = cut?.at === view.seq ? points.findIndex((t) => t.id === cut.id) : -1;
+  const cutFrom = cutAt >= 0 ? points[cutAt].seq : view.undoRequest?.seq;
+  const sendCut = async () => {
+    setCutSending(true);
+    await undo!({ type: "undo", undoTargetId: cut!.id, seq: view.seq });
+    setCutSending(false);
+    setCut(null);
+  };
   // 日志按批次折叠：默认只看结果，点开看每一步和数值。
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const toggle = (key: string) =>
@@ -5950,15 +6059,36 @@ function Log({ view, online, onChat, only }: { view: TableView; online: boolean;
       if (!n.delete(key)) n.add(key);
       return n;
     });
-  const log = useMemo<FeedItem[]>(
-    () =>
+  const log = useMemo<FeedItem[]>(() => {
+    // 一步可能有好几批（它引出的剧情另算一批），钮只放在最前面那批上。
+    const spots = new Map(points.map((t) => [t.seq, t.id]));
+    const spot = (b: LogBatch) => {
+      const id = b.undone ? undefined : spots.get(b.lines[0].seq);
+      spots.delete(b.lines[0].seq);
+      return id;
+    };
+    return (
       logBatches(view.log, view.rolls)
         // 整批都是别处说过的，收起时没有字可写。
         .filter((b) => b.summary.length > 0)
-        .map((b) => ({ key: b.key, at: b.at, end: Date.parse(b.lines.at(-1)!.at), mine: b.seat === view.you, node: <LogBatchItem key={b.key} batch={b} rolls={view.rolls} open={open.has(b.key)} onToggle={() => toggle(b.key)} /> }))
-        .sort((a, b) => a.at - b.at),
-    [view.log, view.rolls, view.you, open],
-  );
+        .map((b) => {
+          const id = spot(b);
+          const node = (
+            <LogBatchItem
+              key={b.key}
+              batch={b}
+              rolls={view.rolls}
+              open={open.has(b.key)}
+              onToggle={() => toggle(b.key)}
+              cutting={cutFrom !== undefined && !b.undone && b.lines[0].seq >= cutFrom}
+              onCut={id && cut?.id !== id ? () => setCut({ id, at: view.seq }) : undefined}
+            />
+          );
+          return { key: b.key, at: b.at, end: Date.parse(b.lines.at(-1)!.at), mine: b.seat === view.you, node };
+        })
+        .sort((a, b) => a.at - b.at)
+    );
+  }, [view.log, view.rolls, view.you, view.undoPoints, view.undoRequest, view.seq, open, cut]);
   const chat = useMemo<FeedItem[]>(() => {
     // key 不用下标：视图只带最近 50 条，满了以后下标整体前移。
     const nth = new Map<string, number>();
@@ -5990,6 +6120,14 @@ function Log({ view, online, onChat, only }: { view: TableView; online: boolean;
       {only !== "chat" && (
         <div className="log-box">
           <Feed className="log" items={log} left={left} tail={[view.log.length, lastLine?.seq, lastLine?.at, lastLine?.text].join("|")} />
+          {cutAt >= 0 && (
+            <div className="log-cut">
+              <button className="danger" disabled={cutSending} onClick={() => void sendCut()}>
+                撤掉这 {cutAt + 1} 步
+              </button>
+              <button onClick={() => setCut(null)}>算了</button>
+            </div>
+          )}
         </div>
       )}
       {only !== "log" && <div className="chat-box">
@@ -6020,9 +6158,9 @@ function unspent(view: TableView): string {
  * 换组里另一枚棋子行动（activation.figure）：正在行动的棋子还有行动或移动点时，换过去这些点就作废。
  * 这时第一下只把按钮换成“放弃几个行动、几点移动”，再点一下才换；没有余点时一下就换。桌面状态一变（key 换成新的 seq）就恢复原样。
  */
-function SwitchButton(p: { view: TableView; className: string; title: string; onSwitch: () => void; children: ReactNode }) {
+function SwitchButton(p: { view: TableView; /** 刚选了人、还没动过：换过去什么都不作废。 */ free?: boolean; className: string; title: string; onSwitch: () => void; children: ReactNode }) {
   const [armed, setArmed] = useState(false);
-  const lose = unspent(p.view);
+  const lose = p.free ? "" : unspent(p.view);
   return (
     <button
       className={armed ? `danger ${p.className.replace("primary", "").trim()}` : p.className}

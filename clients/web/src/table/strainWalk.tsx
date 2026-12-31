@@ -33,12 +33,14 @@ export function HitOrStepAsk({ on, onHit, onStep }: { on: AttackTarget["kind"]; 
   );
 }
 
+/** strain 是 0：花手里的点数就走得到，只是先看看落在哪儿。 */
 export type StrainStep = { x: number; y: number; strain: number; seq: number };
 
+/** 走之前先问一句：要补疲劳的，或者手机上占好几格的棋子（没有悬停，先看清占哪几格）。 */
 export function StrainAsk({ step, onGo, onStay }: { step: StrainStep; onGo: () => void; onStay: () => void }) {
   return (
     <span className="hud-spare" role="alert">
-      走到那格要再受 {step.strain} 点疲劳
+      {step.strain > 0 && `走到那格要再受 ${step.strain} 点疲劳`}
       <button className="primary" onClick={onGo}>
         走过去
       </button>

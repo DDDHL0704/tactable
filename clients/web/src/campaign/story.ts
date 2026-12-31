@@ -433,7 +433,7 @@ export type StoryState = {
   script?: MissionScript | null;
   pending?: PendingEvent[] | null;
   /** 这一局领到的物资箱：总数和各英雄领的；任务结束才换成信用点。一箱没领过就没有，旧房间只有总数。 */
-  supplyCrates?: { total: number; byHero: Record<string, number> } | null;
+  supplyCrates?: { total: number; byHero: Record<string, number>; /** 每一箱开出了什么，按先后；旧服务器没有。 */ opened?: { heroId: string; cardId: string; used?: boolean }[] } | null;
   /** 开局摆不下、要指挥官方手动处理的说明。 */
   setupNotes?: string[] | null;
   /** 当前启用的区域 ID，只发给指挥官方。 */

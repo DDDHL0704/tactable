@@ -592,7 +592,7 @@ export type AttackSteps = {
  * pathIndex 是走到第几步触发的，离开起点那一步是 1。来源棋子不公开时没有 sourceFigureId。
  */
 export type LogChange = {
-  kind: "damage" | "heal" | "strain" | "condition.add" | "condition.remove" | "defeat" | "wound" | "deploy" | "reinforce" | "token.remove" | "token.destroy" | "door.open" | "door.destroy" | "interact";
+  kind: "damage" | "heal" | "strain" | "condition.add" | "condition.remove" | "defeat" | "wound" | "deploy" | "reinforce" | "token.remove" | "token.destroy" | "door.open" | "door.destroy" | "interact" | "supply";
   figureId?: string;
   tokenId?: string;
   doorId?: string;
@@ -601,6 +601,10 @@ export type LogChange = {
   sourceFigureId?: string;
   pathIndex?: number;
   order?: number;
+  /** supply（开箱）：开出哪张牌（定义编号），当场用掉还是进了手里；让对方亮了部署牌的带上亮出来的单位，亮了但没有就是空的。 */
+  cardId?: string;
+  used?: boolean;
+  revealed?: string[];
 };
 /** batchId：一次操作和它引出的剧本连锁共用（契约第 7 节），日志按它折叠成一批。旧日志没有。 */
 export type LogEntry = {
@@ -614,11 +618,13 @@ export type LogEntry = {
   undone: boolean;
   movement?: Movement;
   /** 只有这几种行带，别的行和旧记录都没有（看 logKind.ts）。 */
-  kind?: "attack.result" | "attack.primary" | "check.result" | "undo" | "round.start" | "round.status" | "story.trigger" | "agenda.reveal" | "score.tie";
+  kind?: "attack.result" | "attack.primary" | "check.result" | "undo" | "activation.reselect" | "round.start" | "round.status" | "story.trigger" | "agenda.reveal" | "score.tie";
   /** 这条结论说的是哪张骰卡。骰卡只留最近 20 张，自己看不到那张时也没有。 */
   rollId?: string;
   /** 撤销那一行撤掉的是第几步。被撤的行看 undone。 */
   undoneSeq?: number;
+  /** 一次撤了好几步：往回撤到第几步，含这一步；上面那个是其中最新的一步。只撤一步的没有。 */
+  undoneToSeq?: number;
   /** 同一批里的先后，和 changes 里的 order 合在一起排；每份视图都从 1 重排。带路线、骰卡的行才有，旧记录没有。 */
   order?: number;
   changes?: LogChange[];
@@ -665,8 +671,10 @@ export type TableView = {
    * 看得到的一步带发起座位、批次号和序号，用它们在本席日志里找那一步；对方的私有操作和旧操作只有确认用的 id。
    */
   undoTarget?: { id: string; seat?: Seat; batchId?: string; seq?: number };
+  /** 能撤到的每一步，从新到旧：撤到它之前，它和后面的一起撤。文字按 seq 到日志里找。旧服务器没有，只能撤最近一步。 */
+  undoPoints?: { id: string; seq: number; seat?: Seat }[];
   /** 正等着另一席答复的撤销请求，两席都看得到。答复、收回都不动 seq。旧服务器没有，点撤销就直接撤。 */
-  undoRequest?: { requestId: string; requester: Seat; targetId: string; summary: string };
+  undoRequest?: { requestId: string; requester: Seat; targetId: string; summary: string; /** 一共撤几步，回到第几步之前。旧服务器没有，就是一步。 */ steps?: number; seq?: number };
   /** 上一次请求的结局，只给发起的一席，下一步操作后清掉。 */
   undoResult?: { requestId: string; status: "accepted" | "declined" | "cancelled" | "expired" };
   /** 战役这一轮进状态阶段威胁会涨多少，已算上等级、盟友追加和上限。0 是确定不涨；服务器算不准就不给。 */
@@ -792,6 +800,9 @@ export type Measure = {
   losLines: [number, number, number, number][] | null;
 };
 
+/** 站到某一格能打到谁（QueryLanding）：attackTargetIds 站在那里直接能打，effects 是还得用哪个特殊行动。都按落点算，不看还剩几个行动。 */
+export type LandingTargets = { viewOrder: number; attackTargetIds: string[]; effects: { id: string; label: string; targetIds: string[] }[] };
+
 /** 攻击预览的提问（QueryAttackPreview）：cell 是大型目标瞄准的那一格，attackDice 是要自己挑骰时已经挑好的。 */
 export type AttackPreviewRequest = { attackerFigureId: string; target: AttackTarget; weaponCardId?: string; cell?: { x: number; y: number }; attackDice?: string[] };
 /** 骰子和修正来自哪里：source 是专注、改装、技能这些的名字，单位和武器本身的不带。 */
@@ -905,6 +916,8 @@ export type ActionOption = {
   /** 开始激活项按组编号给的按钮名（#249），同一单位的几组带“第 N 组”；互动项按目标编号给的互动名和费用（#1202）。 */
   targetLabels?: Record<string, string> | null;
   cellOptions?: [number, number][] | null;
+  /** 刚选了人、还什么都没做：点一下直接换，不作废什么。换到别的组是 activation.start，组内是 activation.figure，两项都带。 */
+  reselect?: true;
   /** 走到上面每个格子的花费，下标一一对应。旧服务器没有。 */
   moveCosts?: MovementCost[] | null;
   /** 走到每一格的上一步 [x, y, 上一步x, 上一步y]，含只能路过的格子；大型棋子按底座左上格。旧服务器没有。 */
@@ -940,8 +953,15 @@ export type TargetRegion = { id: string; label: string; cells: { x: number; y: n
  * ability 是棋子那个能力的名字（#1454），能力没名字、来源不是棋子时没有。
  */
 export type ChoiceSource = { kind: "card" | "unit" | "condition" | "mission"; id: string; label: string; ability?: string | null };
-/** 开局选开放组（#1480）：count 是要占满的名额；remaining 是还能带几份；shared 的几份合起来只占一个名额。 */
-export type OpenGroupChoice = { count: number; candidates: { unitDefId: string; cost: number; remaining: number; shared: boolean }[] };
+/**
+ * 开局选开放组（#1480）：count 是要占满的名额；remaining 是还能带几份，total 是这种牌一共几张；shared 的几份合起来只占一个名额。
+ * unavailable 是牌被本关的初始组、预备组用完了的，reason 写给人看。旧服务器没有 total 和 unavailable。
+ */
+export type OpenGroupChoice = {
+  count: number;
+  candidates: { unitDefId: string; cost: number; remaining: number; total?: number; shared: boolean }[];
+  unavailable?: { unitDefId: string; cost: number; total: number; reason: string }[];
+};
 export type ChoiceView = {
   optionCount: number;
   /** 发给不选的一方：对方在选什么，一句能公开的话；牵涉暗牌、手牌时没有。 */

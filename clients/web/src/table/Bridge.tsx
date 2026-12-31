@@ -191,7 +191,7 @@ function reveal(row: HTMLElement | null, at: number) {
  * 一方的队伍：头像、名字、逐枚血条，这一轮用没用过；英雄多写疲劳、速度和经验。
  * 点头像看卡牌、能力和装备。还没上场的收成一行，点开才列。
  */
-export function Squad({ seat, view, pkg, units, selectedId, hits, onSelect, pickGroups, onPickGroup, xp, values, onCards }: {
+export function Squad({ seat, view, pkg, units, selectedId, hits, onSelect, pickGroups, softPick, onPickGroup, xp, values, onCards }: {
   seat: Seat;
   view: TableView;
   pkg: ContentPackage;
@@ -202,6 +202,8 @@ export function Squad({ seat, view, pkg, units, selectedId, hits, onSelect, pick
   onSelect: (id: string) => void;
   /** 自己的待选里能选的部署组：点整条就选它。 */
   pickGroups?: Set<string>;
+  /** 不催人选，只是现在点他就换他行动：淡一档。 */
+  softPick?: boolean;
   onPickGroup?: (groupId: string) => void;
   xp?: Record<string, number>;
   /** 威胁、信用点这类跟着这一方走的数。 */
@@ -257,7 +259,7 @@ export function Squad({ seat, view, pkg, units, selectedId, hits, onSelect, pick
           const pick = pickGroups?.has(g.id) ? onPickGroup : undefined;
           const name = groupName(g, unit);
           return (
-            <li key={g.id} className={["desk-mate", hero && "hero", g === boss && "boss", now && "now", spent && !now && "spent", gone && "gone", pick && "pickable", figures.some((f) => f.id === selectedId) && "chosen"].filter(Boolean).join(" ")}>
+            <li key={g.id} className={["desk-mate", hero && "hero", g === boss && "boss", now && "now", spent && !now && "spent", gone && "gone", pick && "pickable", pick && softPick && "soft", figures.some((f) => f.id === selectedId) && "chosen"].filter(Boolean).join(" ")}>
               <button className="desk-mate-hit" aria-label={name} disabled={!pick && !first} onClick={() => (pick ? pick(g.id) : onSelect(first.id))} />
               {hits?.filter((b) => g.figureIds.includes(b.id)).map((b) => <i key={b.key} className={`desk-lit ${b.kind}`} style={{ animationDelay: `${b.delay}ms` }} />)}
               <Art face={face} className="desk-art" />

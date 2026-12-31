@@ -251,7 +251,11 @@ export function lastFoeStep({ log, rolls }: Pick<TableView, "log" | "rolls">, me
     // 撤销的日志只写第几步，换成撤掉的那一句。那一步的日志自己看不到，或者太早没带回来，就照原样写。
     const seq = undoneSeq(said[0].line);
     const undone = seq === null ? undefined : logBatches(log.filter((l) => l.undone && l.seq === seq), rolls)[0]?.summary[0];
-    if (undone) return { ...b, summary: [`撤销了：${short(undone)}`], from: [said[0].line] };
+    // 一次撤了好几步的，说回到哪一步之前。
+    const back = said[0].line.undoneToSeq;
+    const first = back === undefined ? undefined : logBatches(log.filter((l) => l.undone && l.seq === back), rolls)[0]?.summary[0];
+    if (first) return { ...b, summary: [said[0].text.replace(/回到第 \d+ 步之前/, `回到“${short(first)}”之前`)], from: [said[0].line] };
+    if (undone && back === undefined) return { ...b, summary: [`撤销了：${short(undone)}`], from: [said[0].line] };
     return { ...b, summary: said.map((s) => s.text), from: said.map((s) => s.line) };
   }
   return null;
@@ -261,7 +265,7 @@ export function lastFoeStep({ log, rolls }: Pick<TableView, "log" | "rolls">, me
 export const centerOf = (f: Figure | undefined): [number, number] | null => (f && f.x !== null && f.y !== null ? [f.x + f.w / 2, f.y + f.h / 2] : null);
 
 /** 对方这次激活留在地图上的痕迹：谁从哪走到哪，最后一次攻击从谁打到谁。坐标是格，r 是终点那一方底座的半径。 */
-type Line = { from: [number, number]; to: [number, number]; r: number };
+export type Line = { from: [number, number]; to: [number, number]; r: number };
 /** moves 的 via 是中间拐过的格子中心，没有就是直线。 */
 export type FoeTrail = { seat: Seat; moves: (Line & { via?: Offset[] })[]; shot: Line | null };
 

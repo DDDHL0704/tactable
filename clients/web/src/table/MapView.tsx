@@ -5,9 +5,10 @@ import { maxHealth } from "./activation";
 import { figureNo, markersText, markerTotal, tokenLook, tokenName, zhName } from "./labels";
 import { MapDefs } from "./mapDefs";
 import { BELOW, LINE, linesAbove, linesOver, rowAt, type Burst } from "./bursts";
-import { BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, type FoeTrail, type Light, type Moments } from "./moments";
+import { BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Light, type Moments } from "./moments";
 import { around, closeUp, READ_CELL, shortTop, spreads, spreadTop, TINY_CELL, within } from "./frameMap";
 import type { Base } from "./landing";
+import type { Strike } from "./strikes";
 import type { Pointed } from "./MapTip";
 import { extraTags } from "./moveCost";
 import type { DoorObject } from "./objects";
@@ -39,7 +40,7 @@ export type MapViewProps = {
    * 都不带的是指着的那块板块、区域，逐格描亮。
    * 带 seek 的只是告诉人“目标说的是这几个”，不能点选，用强调色画。
    */
-  marks?: { x: number; y: number; key: string; hot?: boolean; tokenId?: string; cell?: boolean; seek?: boolean; pick?: boolean; target?: boolean; edges?: string[] }[];
+  marks?: { x: number; y: number; key: string; hot?: boolean; tokenId?: string; cell?: boolean; seek?: boolean; pick?: boolean; /** pick 的淡一档：不催人选，只是现在点它也行。 */ soft?: boolean; target?: boolean; edges?: string[] }[];
   /** 轮末逐枚移动危险标记时正在挪的那枚（#1060）：单独描一圈，和它能去的可落格对上。 */
   movingTokenId?: string | null;
   /** 现在必须看得见的格子（待选的落点、准星）：出了可视区或被状态条盖住时，地图挪最少的距离把它们露出来。 */
@@ -92,6 +93,10 @@ export type MapViewProps = {
   /** 正在挑占好几格的棋子放哪：给一格，返回放下去占的整个底座。鼠标指着就画出来；landed 是已经看好、等确认的。 */
   landing?: (x: number, y: number) => Base | undefined;
   landed?: Base;
+  /** 指着、点着的落点换了。没指着是 null。 */
+  onLand?: (b: Base | null) => void;
+  /** 从指着的落点打得到谁：一人一条线，要靠特殊行动的画虚线。 */
+  strikes?: Strike[] | null;
   /** 鼠标指着能走到的格子时画出会走的路线（含起点，按棋子中心给，占几格的可以带小数）；没有路线的格子返回 undefined。 */
   routeTo?: (x: number, y: number) => [number, number][] | undefined;
   /** 棋子头上冒的字，倒下的另在原来的格子上画一会儿红叉和名字（见 bursts.ts，只画，不接点击）。 */
@@ -473,6 +478,8 @@ export function MapView(props: MapViewProps) {
   /** 鼠标停在哪一格，只在挑落点时记。 */
   const [over, setOver] = useState<[number, number] | null>(null);
   const base = (over && props.landing?.(...over)) ?? props.landed;
+  const baseKey = base && `${base.x},${base.y},${base.w},${base.h}`;
+  useEffect(() => props.onLand?.(base ?? null), [baseKey]);
   // 拖着正在行动的棋子时走过的路线（含起点），松手就清掉。
   const [trail, setTrail] = useState<[number, number][] | null>(null);
   // 拖着棋子时画拖过的路，没拖就画指着那格会走的路。
@@ -1041,11 +1048,11 @@ export function MapView(props: MapViewProps) {
               {props.marks.map((m) => {
                 // 候选的框粗细按屏幕像素保底：手机上一格只有十来像素，照格子比例画就细得看不见。外面压一道深色边，草地、亮地板上都分得清。
                 // 能打的目标也一样，另把四角加粗成准星：红色部署区、红边房间里不靠颜色也认得出。
-                const line = m.pick || m.target ? Math.max(m.hot ? 6 : 4, (m.hot ? 3 : 2.2) / view.k) : 0;
+                const line = m.soft ? Math.max(2, 1.4 / view.k) : m.pick || m.target ? Math.max(m.hot ? 6 : 4, (m.hot ? 3 : 2.2) / view.k) : 0;
                 const drawn = (x: number, y: number, w: number, h: number, rx: number) => {
-                  const rim = Math.max(3, 1.8 / view.k);
+                  const rim = m.soft ? 2 : Math.max(3, 1.8 / view.k);
                   const corners = m.target && cornerBars({ x, y, w, h }, line).map((b) => `M${b.x} ${b.y}h${b.w}v${b.h}h${-b.w}z`).join("");
-                  const kind = `${m.target ? " target" : " pick"}${m.hot ? " hot" : ""}`;
+                  const kind = `${m.target ? " target" : " pick"}${m.soft ? " soft" : ""}${m.hot ? " hot" : ""}`;
                   return line ? (
                     <g key={`${m.key}@${m.x},${m.y}`}>
                       <rect className="choice-rim" x={x} y={y} width={w} height={h} rx={m.target ? 0 : rx} style={{ strokeWidth: line + rim }} />
@@ -1105,6 +1112,12 @@ export function MapView(props: MapViewProps) {
           )}
           {ghost && <rect className="drop-ghost" x={ghost[0] * CELL + 2} y={ghost[1] * CELL + 2} width={CELL - 4} height={CELL - 4} rx={8} />}
           {base && <rect className="drop-ghost base" x={base.x * CELL + 2} y={base.y * CELL + 2} width={base.w * CELL - 4} height={base.h * CELL - 4} rx={8} />}
+          {props.strikes?.map((s) => <StrikeLine key={s.id} strike={s} />)}
+          {base?.note && (
+            <text className="base-note" x={(base.x + base.w / 2) * CELL} y={(base.y + base.h / 2) * CELL} pointerEvents="none">
+              {base.note}
+            </text>
+          )}
           {props.pings.map((p) => (
             <circle key={p.id} className={`ping ${p.seat ?? ""}`} cx={(p.x + 0.5) * CELL} cy={(p.y + 0.5) * CELL} r={CELL / 2} />
           ))}
@@ -1425,6 +1438,22 @@ function FoeTrailMarks({ trail }: { trail: FoeTrail }) {
         </g>
       ))}
       {trail.shot && arrow(trail.shot, "shot", "shot")}
+    </g>
+  );
+}
+
+/** 从落点连到打得到的人：红线，他脚下一圈。要再用一个特殊行动才够得着的画虚线，行动名写在线中间。 */
+function StrikeLine({ strike }: { strike: Strike }) {
+  const t = trimmed(strike);
+  return (
+    <g className={strike.by ? "strike by" : "strike"} pointerEvents="none">
+      {t && <line x1={t.x1 * CELL} y1={t.y1 * CELL} x2={t.x2 * CELL} y2={t.y2 * CELL} />}
+      <circle cx={strike.to[0] * CELL} cy={strike.to[1] * CELL} r={(strike.r + 0.04) * CELL} />
+      {strike.by && t && (
+        <text x={((t.x1 + t.x2) / 2) * CELL} y={((t.y1 + t.y2) / 2) * CELL}>
+          {strike.by}
+        </text>
+      )}
     </g>
   );
 }

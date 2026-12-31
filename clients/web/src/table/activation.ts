@@ -44,12 +44,22 @@ export const option = (view: TableView, type: string): ActionOption | undefined 
  * 旧服务器按标记、在不在地图上和轮次推算。
  */
 export function startable(view: TableView, g: Group): boolean {
-  if (view.you === null || view.activation || inStatusPhase(view)) return false;
+  if (view.you === null || inStatusPhase(view)) return false;
   if (view.action) {
+    // 自己有人在行动时服务器还给这一项（reselect）：刚选了人、什么都没做，点别的组就是直接换过去。
     const start = option(view, "activation.start");
-    return Boolean(start?.enabled && start.targetIds?.includes(g.id));
+    return Boolean(start?.enabled && (!view.activation || start.reselect) && start.targetIds?.includes(g.id));
   }
-  return g.owner === view.you && hasActivations(view) && canActivate(view, g) && myTurn(view);
+  return !view.activation && g.owner === view.you && hasActivations(view) && canActivate(view, g) && myTurn(view);
+}
+
+/** 刚选了人、还什么都没做：点谁就直接换成谁，不用撤销，也不用对方点头。动过以后服务器收起这两项，这里就空了。 */
+export function swapFigures(view: TableView): Figure[] {
+  const a = view.activation;
+  if (!a?.figureId || a.seat !== view.you || view.action?.choice) return [];
+  const mates = option(view, "activation.figure");
+  const others = view.groups.filter((g) => g.id !== a.groupId && startable(view, g)).flatMap((g) => firstFigures(view, g));
+  return [...(mates?.enabled && mates.reselect ? nextFigures(view) : []), ...others];
 }
 
 /** 棋子的生命上限：服务器发了补偿后的就用它，否则用单位定义。 */
