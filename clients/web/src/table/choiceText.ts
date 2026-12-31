@@ -14,10 +14,10 @@ export function optionFace(id: string, cards: CardDef[], units: Map<string, Unit
 
 /**
  * 带估算的选项拆成两截：前面是花费，后面是得到什么。触屏第一下只摆出估算（armed），前面那截换成“再点确认”。
- * 两截分开画，前面那截宽度固定，换字时按钮不变宽，第二下还点在原处。
+ * 两截分开画，前面那截宽度固定，换字时按钮不变宽，第二下还点在原处。旧待选没分开给，从文字里拆。
  */
-export function optionParts(label: string, armed: boolean): [lead: string, gain: string] {
-  const [, lead = "", gain = label] = /^(花 \d+ 点：)([\s\S]+)$/.exec(label) ?? [];
+export function optionParts(o: Pick<ChoiceOption, "label" | "surgeCost" | "surgeLabel">, armed: boolean): [lead: string, gain: string] {
+  const [lead = "", gain = o.label] = o.surgeLabel ? [`花 ${o.surgeCost} 点：`, o.surgeLabel] : (/^(花 \d+ 点：)([\s\S]+)$/.exec(o.label)?.slice(1) ?? []);
   return [armed ? "再点确认" : lead, gain];
 }
 

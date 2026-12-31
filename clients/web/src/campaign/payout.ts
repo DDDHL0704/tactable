@@ -1,7 +1,7 @@
 // 任务结算的账：每一笔从哪来、给谁、多少，一笔只列一次。
 // 服务器逐笔列了的（resourceGrants、cardGrants、agendaDrawGrants）照着列；没逐笔列的看前后两份存档差多少；结算时手动改过的单独一笔。
 
-import type { CampaignSide, CampaignSides, Seat, TableView, UnitDef } from "../api/types";
+import type { CampaignSide, CampaignSides, ChoiceView, Seat, TableView, UnitDef } from "../api/types";
 import { faceOf } from "../table/activation";
 import { zhName } from "../table/labels";
 import type { HeroEnd } from "./BridgeEnd";
@@ -146,8 +146,12 @@ export const extraNotes = (notes: string[], listed: string[], hung: string[] = [
 export type Prize = { cardId: string } | { amount: string; label: string };
 const prizeOf = (g: CardGrant | ResourceGrant): Prize => ("cardDefId" in g ? { cardId: g.cardDefId } : { amount: signed(g.amount), label: RESOURCE_NAME[g.resource] });
 
-/** 服务器这会儿问的是哪一笔（问的顺序和服务器一样）：候选旁边摆出正在分的东西。对不上问句的不摆。 */
-export function askedGrant(preview: RewardPreview | null, prompt: string, cardName: (id: string) => string): Prize | null {
+/** 服务器这会儿问的是哪一笔：候选旁边摆出正在分的东西。旧待选没写是哪笔，按服务器问的顺序找，对不上问句的不摆。 */
+export function askedGrant(preview: RewardPreview | null, { grantId, prompt = "" }: Pick<ChoiceView, "grantId" | "prompt">, cardName: (id: string) => string): Prize | null {
+  if (grantId) {
+    const g = [...(preview?.cardGrants ?? []), ...(preview?.resourceGrants ?? [])].find((x) => x.id === grantId);
+    return g ? prizeOf(g) : null;
+  }
   const open = (g: CardGrant | ResourceGrant) => !g.deferred && (waiting(g) || g.mayDefer);
   const card = preview?.cardGrants?.find(open);
   if (card) return prompt.includes(cardName(card.cardDefId)) ? prizeOf(card) : null;

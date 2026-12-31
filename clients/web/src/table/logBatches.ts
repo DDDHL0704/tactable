@@ -6,14 +6,14 @@ import { isKind } from "./logKind";
  * 房间日志按批次折叠（#259–#263）：一次操作和它引出的连锁（攻击、效果、剧情、结算）共用一个 batchId，
  * 默认只看结果，展开才看每一步和数值明细，日志区不被一场攻击的十几行刷满。
  *
- * 攻击结论和主目标受伤照服务器标的认，别的靠写好的中文。认不出的行一律当结果显示，服务器改了措辞最多是多显示几行，不会漏信息。
+ * 服务器给每行写了收起时的短句就用它的。没写的（旧房间、少数还没写的行）从中文里认，认不出的一律当结果显示，最多是多显示几行，不会漏信息。
  */
 export type LogBatch = {
   key: string;
   at: number;
   seat: Seat | null;
   lines: LogEntry[];
-  /** 折叠时显示的：每行只留结论那一句。 */
+  /** 折叠时显示的：每行只留结论那一句。整批都是别处说过的才是空的。 */
   summary: string[];
   /** summary 每一句出自哪一行。 */
   from: LogEntry[];
@@ -55,7 +55,7 @@ export function logBatches(log: LogEntry[], rolls: Roll[] = []): LogBatch[] {
 export function sentences(l: LogEntry, rolls: Roll[] = []): string[] {
   const parts = l.text.match(/[^。]+。?/g)?.map((s) => s.trim()).filter(Boolean);
   if (!parts?.length) return [l.text];
-  if (isKind(l, "attack.result")) parts[0] = withRealDamage(parts[0], l, rolls);
+  if (l.summary == null && isKind(l, "attack.result")) parts[0] = withRealDamage(parts[0], l, rolls);
   return parts;
 }
 
@@ -103,13 +103,17 @@ function summarize(lines: LogEntry[], rolls: Roll[]): Pick<LogBatch, "summary" |
   // 主目标受伤那行，同一批里看得到同一次攻击的结论才是重复的。骰卡滚出列表时两行一起没了编号，照样对得上。
   const told = (l: LogEntry) => isKind(l, "attack.primary") && lines.some((x) => isKind(x, "attack.result") && x.rollId === l.rollId);
   const stepped = new Set(lines.map((l) => EFFECT_STEP.exec(l.text)?.[1]).filter(Boolean));
-  const noise = (l: LogEntry) => NOISE.some((p) => p.test(l.text)) || stepped.has(BARE_EFFECT.exec(l.text)?.[1]);
-  const detail = (l: LogEntry) => DETAIL.some((p) => p.test(l.text)) || told(l);
+  const noise = (l: LogEntry) => l.summary == null && (NOISE.some((p) => p.test(l.text)) || stepped.has(BARE_EFFECT.exec(l.text)?.[1]));
+  const detail = (l: LogEntry) => told(l) || l.summary === "" || (l.summary == null && DETAIL.some((p) => p.test(l.text)));
   const keep = lines.filter((l) => !noise(l) && !detail(l));
   // 整批都藏了（比如攻击还在等选电），显示最新一行，不让这批空着。
-  const shown = keep.length ? keep : lines.slice(-1);
+  const shown = keep.length ? keep : lines.filter((l) => l.summary !== "").slice(-1);
   let folded = lines.some((l) => detail(l) && !shown.includes(l));
   const summary = shown.map((l) => {
+    if (l.summary) {
+      folded ||= l.summary !== l.text;
+      return l.summary;
+    }
     const parts = sentences(l, rolls);
     if (parts.length > 1 && (isKind(l, "attack.result") || EFFECT.test(parts[0]) || EFFECT_STEP.test(parts[0]))) {
       folded = true;

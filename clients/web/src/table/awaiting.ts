@@ -8,7 +8,8 @@ function choiceText(c: ChoiceView) {
   if (c.kind === "attack.target") return "等你选目标";
   const use = diceUse(c);
   if (!use) return "等你选择";
-  return use === "defense" ? "等你选防御" : "等你改骰";
+  if (use === "defense") return "等你选防御";
+  return use === "removeDie" || use === "replaceFrom" || use === "replaceTo" ? "等你选骰子" : "等你改骰";
 }
 
 /**
@@ -48,7 +49,7 @@ export function leadOf(view: TableView, name: (s: Seat) => string): { who: Seat;
   if (choice) return lead(view.action!.waitingFor ?? view.action!.activeSeat, "轮到你选", choice.waitText ?? "选择");
   // 剧本部署窗口可能是几选一（部署、增援或者拿威胁），快照不告诉等待方是哪种，所以对方只写在选，不说破。
   const deploying = storyDeploySeat(view);
-  if (deploying) return lead(deploying, "轮到你部署", "选择");
+  if (deploying) return lead(deploying, "轮到你处理部署窗口，选一项", "选择");
   if (inStatusPhase(view)) return view.statusEnding ? null : lead("p1", "轮到你部署和增援", "部署和增援");
   if (view.action?.phase === "status") return lead(view.action.activeSeat, "轮到你", "进入下一回合");
   if (view.activation) return lead(view.activation.seat, "轮到你", "行动");

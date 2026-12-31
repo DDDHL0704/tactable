@@ -73,7 +73,10 @@ test("“互动”只有一个目标时写会做什么", () => {
 
 test("走到撤离口还差那 1 点移动：服务器列了才说，说清花几点", () => {
   const at = (o) => regionStep(interact({ targetIds: ["r"], targetRegions: [{ id: "r" }], targetLabels: { r: "撤离（1 移动点）" }, ...o }));
-  assert.equal(at(), "再花 1 点移动撤离，按“互动”");
+  assert.equal(at(), "按“互动”撤离，花 1 移动点");
+  // 服务器分开给了就照它，免费的不用说。
+  const now = (movementPointCost) => at({ targetRegions: [{ id: "r", actionLabel: "登船", movementPointCost }], targetLabels: {} });
+  assert.deepEqual([now(2), now(0), now(undefined)], ["按“互动”登船，花 2 移动点", null, null]);
   // 移动点不够时服务器不列；花行动的区域互动不是差这一步。
   assert.equal(at({ enabled: false }), null);
   assert.equal(at({ targetLabels: { r: "搜查货舱" } }), null);
