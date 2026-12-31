@@ -3678,6 +3678,8 @@ function ChoicePanel({
   const bigCard = big && view.you && <CardPeek def={big.def} rect={big.rect} seat={view.you} onClose={closeBig} />;
   const choice = view.action?.choice;
   if (!choice) return null;
+  // 来源只是这一关的任务名时不贴：左上角一直写着。
+  const source = choice.source?.kind === "mission" && !choice.source.ability ? null : choice.source;
   if (choice.id && choice.options?.length) {
     const cells = choice.options.filter((o) => optionCell(choice.kind, o)).length;
     // 插入行动：亮格是移动，和“攻击”并排让玩家二选一，写清楚点格子就是移动。
@@ -3753,9 +3755,9 @@ function ChoicePanel({
     };
     return (
       <div className={`choice-panel mine${picks.length ? " cards" : yields ? " clear-map" : ""}`} role="group" aria-label={choice.prompt}>
-        {(!told || choice.source) && (
+        {(!told || source) && (
           <p className="choice-prompt">
-            {choice.source && <ChoiceSourceTag source={choice.source} cards={cards} peeked={peek?.def} onPeek={setPeek} />}
+            {source && <ChoiceSourceTag source={source} cards={cards} peeked={peek?.def} onPeek={setPeek} />}
             {!told && <Words>{unquoted(choice.prompt ?? "")}</Words>}
           </p>
         )}
@@ -3820,12 +3822,12 @@ function ChoicePanel({
     );
   }
   const who = view.action?.waitingFor ?? view.action?.activeSeat ?? null;
-  if (bare && !choice.source) return null;
+  if (bare && !source) return null;
   // 来源公开时（#1169）等待方也看得到在选哪张牌、哪个单位的效果。
   return (
     <div className={`choice-panel wait ${who ?? ""}`} onMouseLeave={() => setPeek(null)}>
       {!bare && `等${who ? name(who) : "对方"}${choice.waitText ?? "选择"}`}
-      {choice.source && <ChoiceSourceTag source={choice.source} cards={cards} peeked={peek?.def} onPeek={setPeek} />}
+      {source && <ChoiceSourceTag source={source} cards={cards} peeked={peek?.def} onPeek={setPeek} />}
       {bigCard}
     </div>
   );
