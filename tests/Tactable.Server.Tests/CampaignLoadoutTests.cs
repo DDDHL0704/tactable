@@ -752,8 +752,85 @@ public sealed class CampaignLoadoutTests
         };
     }
 
-    [Fact]
-    public async Task RangedModificationIsCountedBeforeWeaponReroll()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FaceUpAttachmentAffectsBothRollEstimatesWithoutItsPrivateName(bool minimum)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        var token = game.Token;
+        await game.Setup(configure: package =>
+        {
+            var units = package["units"]!.AsArray();
+            var attacker = units.Single(u => (string?)u!["id"] == "p2-unit-3")!;
+            attacker["attack"] = JsonNode.Parse("""{"type":"melee","dice":["strike"],"rerolls":1}""");
+            attacker["surges"] = new JsonArray();
+            var guard = units.Single(u => (string?)u!["id"] == "p1-unit-1")!;
+            guard["figures"] = 1;
+            guard["health"] = 10;
+            guard["defense"] = new JsonArray("guard");
+            var dice = package["dice"]!.AsArray();
+            foreach (var die in dice.Where(d => (string?)d!["id"] is "strike" or "guard"))
+                die!["faces"] = new JsonArray(Enumerable.Range(0, 6).Select(_ =>
+                    (string?)die!["id"] == "strike" ? JsonNode.Parse("""{"damage":3}""") : JsonNode.Parse("""{"evade":1}""")).ToArray());
+            package["scenarios"]![0]!["script"]!["setup"]!["groups"] = JsonNode.Parse("""
+                [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}]
+                """);
+            var effects = JsonNode.Parse("""
+                [{"id":"attach","schemaVersion":1,"source":{"kind":"card","ref":"class-start","groupAttachment":"available"},
+                  "mode":"triggered","timing":["deploy.after"],"operations":[{"type":"attachToGroup"}]},
+                 {"id":"shield","schemaVersion":1,"source":{"kind":"card","ref":"class-start","groupAttachment":"attached"},
+                  "mode":"passive","visibility":"owner","timing":["attack.beforeSurges"],
+                  "conditions":{"type":"all","all":[
+                    {"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"attack.target"}},
+                    {"type":"compare","ref":"attack.defenseDie.guard.evade","operator":"gt","value":0}]},
+                  "operations":[{"type":"modifyRoll","field":"block","delta":2,"roll":"current"}]}]
+                """)!;
+            if (minimum)
+            {
+                var limit = effects[1]!;
+                limit["mode"] = "triggered";
+                limit["timing"]![0] = "attack.resolve";
+                limit["conditions"]!["all"]![1] = JsonNode.Parse("""
+                    {"type":"compare","ref":"attack.weaponType","operator":"eq","value":"melee"}
+                    """);
+                limit["operations"]![0] = JsonNode.Parse("""{"type":"requireAttackAccuracy","amount":1}""");
+            }
+            package["effects"] = effects;
+        });
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        var initial = await officer.Connect(room, "指挥员", token);
+        var target = Assert.Single(initial.Figures, f => f.Owner == "p1");
+        var equipped = await officer.Apply(ResolveChoice(initial, target.GroupId), token);
+        Assert.Contains(equipped.Zones.SelectMany(z => z.Cards), c => c.FaceUp && c.AttachedToGroupId == target.GroupId);
+        var joined = await hero.Join(room, "运输队", "p2", token);
+        var scout = Assert.Single(joined.Figures, f => f.UnitDefId == "p2-unit-3");
+        await hero.Apply(new { type = "figure.move", figureId = scout.Id, x = 2, y = 1, reason = "布置棋子" }, token);
+        await hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, token);
+        var offered = await hero.Apply(new { type = "attack.declare", attackerFigureId = scout.Id,
+            target = new { kind = "figure", id = target.Id } }, token);
+        Assert.Equal("attack.reroll", offered.Action.Choice?.Kind);
+        var other = await officer.View(v => v.Seq == offered.Seq && v.Rolls.Count == 1, token);
+        var roll = Assert.Single(offered.Rolls);
+        var estimate = Assert.IsType<AttackTally>(roll.Estimate);
+        Assert.Equal(estimate, Assert.Single(other.Rolls).Estimate);
+        Assert.Equal(minimum ? 1 : (int?)null, roll.Steps!.Accuracy.Need);
+        Assert.Equal(!minimum, estimate.Hit);
+        Assert.Equal(minimum ? 0 : 2, estimate.Block);
+        Assert.Equal(minimum ? 0 : 1, estimate.NetDamage);
+        if (!minimum)
+            Assert.Contains(roll.Steps.Modifiers, m => m.Field == "block" && m.Amount == 2 && m.Source is null);
+        var final = await hero.Apply(ResolveChoice(offered, "finish"), token);
+        Assert.Equal(estimate, Assert.Single(final.Rolls).Tally);
+    }
+
+    [Theory]
+    [InlineData("attack.declare")]
+    [InlineData("attack.beforeSurges")]
+    public async Task RangedModificationIsCountedBeforeWeaponReroll(string timing)
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
@@ -761,11 +838,14 @@ public sealed class CampaignLoadoutTests
         {
             ConfigureWeapons(package);
             Card(package, "hero-start")["weapon"]!["attack"]!["rerolls"] = 1;
+            foreach (var face in package["dice"]!.AsArray().Single(d => (string?)d!["id"] == "aim")!["faces"]!.AsArray())
+                face!["accuracy"] = 2;
             package["effects"]!.AsArray().Add(JsonNode.Parse("""
                 {"id":"scope","schemaVersion":1,"source":{"kind":"card","ref":"reward"},
-                 "mode":"triggered","timing":["attack.beforeSurges"],
+                 "mode":"passive","visibility":"owner","timing":["attack.beforeSurges"],
                  "operations":[{"type":"modifyRoll","roll":"attack","field":"accuracy","delta":2}]}
                 """));
+            package["effects"]!.AsArray().Last()!["timing"]![0] = timing;
         });
         var campaign = await JoinHeroes(game);
         var rifle = (string)Owned(campaign, "hero-start", "scout")["id"]!;
@@ -787,7 +867,7 @@ public sealed class CampaignLoadoutTests
         var rifleCardId = table.Zones.SelectMany(zone => zone.Cards)
             .Single(card => card.OwnedCardId == rifle).Id;
         await hero.Apply(new { type = "figure.move", figureId = scout.Id, x = 5, y = 4, reason = "布置巡线员" }, game.Token);
-        await officer.Apply(new { type = "figure.move", figureId = guard.Id, x = 4, y = 4, reason = "布置守卫" }, game.Token);
+        await officer.Apply(new { type = "figure.move", figureId = guard.Id, x = 2, y = 4, reason = "布置守卫" }, game.Token);
         await hero.Apply(new { type = "activation.passTurn", seat = "p2", reason = "巡线队开始任务" }, game.Token);
         table = await hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, game.Token);
         table = await hero.Apply(new
@@ -800,9 +880,16 @@ public sealed class CampaignLoadoutTests
 
         var roll = Assert.Single(table.Rolls);
         Assert.Equal("attack.reroll", table.Action.Choice?.Kind);
-        Assert.Equal(5, roll.Estimate!.Accuracy);
+        Assert.Equal(3, roll.Steps!.Accuracy.Need);
+        Assert.Equal(2, roll.Steps.Accuracy.Dice);
+        Assert.Equal(4, roll.Estimate!.Accuracy);
+        Assert.True(roll.Estimate.Hit);
+        var other = await officer.View(v => v.Seq == table.Seq && v.Rolls.Count == 1, game.Token);
+        var defense = Assert.Single(other.Rolls);
+        Assert.Equal(roll.Estimate, defense.Estimate);
+        Assert.Equal(roll.Steps.Modifiers, defense.Steps!.Modifiers);
         Assert.Equal(3, roll.Estimate.Damage);
-        Assert.Contains(roll.Steps!.Modifiers, m => m.Field == "accuracy" && m.Amount == 2 && m.Source is not null);
+        Assert.Contains(roll.Steps!.Modifiers, m => m.Field == "accuracy" && m.Amount == 2 && m.Source is null);
         table = await hero.Apply(ResolveChoice(table, "finish"), game.Token);
         if (table.Action.Choice?.Kind == "surge")
             table = await hero.Apply(ResolveChoice(table, "finish"), game.Token);

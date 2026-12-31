@@ -334,7 +334,7 @@ internal sealed partial class RoomService
         var rules = CreateRules(room, board, seat, seq, batch);
         if (choice.OpenGroups is { } menu)
             rules.Story!.SelectOpeningGroups(menu, input.TextArray("unitDefIds") ?? []);
-        rules.Resolve(optionId!);
+        rules.Resolve(optionId!, input.OptionalText("targetId"));
         ActionEngine.Drain(rules, () => batch.Choice is not null, "choice.resolve");
         FilterDeploymentChoices(room, board, batch);
         EffectRuntime.Expire(room, board);
@@ -566,7 +566,7 @@ internal sealed partial class RoomService
         var seat = rules.Seat;
         var engine = rules.Story;
         if (type == "effect.activate")
-            return (EffectRuntime.Activate(rules, input.Text("effectId")), seat);
+            return (EffectRuntime.Activate(rules, input.Text("effectId"), targetId: input.OptionalText("targetId")), seat);
 
         if (type == "story.doorPlacement")
         {

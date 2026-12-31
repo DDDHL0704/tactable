@@ -5938,7 +5938,7 @@ public sealed class AttackPipelineTests
                   "mode":"triggered","timing":["attack.beforeSurges"],"nameZh":"校准",
                   "operations":[{"type":"modifyRoll","roll":"attack","field":"accuracy","delta":3}]},
                  {"id":"cover","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
-                  "mode":"triggered","timing":["attack.beforeSurges"],"nameZh":"掩护",
+                  "mode":"triggered","timing":["attack.beforeSurges"],"visibility":"owner","nameZh":"掩护",
                   "operations":[{"type":"markOnce","key":"cover","scope":"attack","per":"shared","limit":1},
                     {"type":"modifyRoll","roll":"attack","field":"block","delta":1}]},
                  {"id":"more-cover","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
@@ -5967,6 +5967,15 @@ public sealed class AttackPipelineTests
         var watching = await opponent.Apply(Choose(response, "play"), token);
         var aiming = await player.View(v => v.Action.Choice?.Purpose == "reroll", token);
         var expected = Check(aiming);
+        // 在已保存的真实待选副本上检查旧骰卡缺字段时的投影边界。
+        if (!defendAgain)
+        {
+            var saved = Assert.Single(app.Services.GetRequiredService<RoomStore>().LoadActive(), r => r.RoomId == room);
+            var original = Assert.Single(saved.Board.Rolls);
+            foreach (var incomplete in new[] { original with { Target = null }, original with { Measure = null },
+                         original with { Measure = original.Measure! with { Distance = null } } })
+                Assert.Same(incomplete, BoardActions.ProjectRoll(saved, saved.PendingBatch!, incomplete, "p1"));
+        }
         Assert.Equal(aiming.Seq, watching.Seq);
         Assert.Equal(expected, Assert.Single(watching.Rolls).Estimate);
         var final = await player.Apply(Choose(aiming, "finish"), token);
@@ -5992,6 +6001,8 @@ public sealed class AttackPipelineTests
             Assert.Equal(melee ? null : (int?)distance, roll.Steps!.Accuracy.Need);
             Assert.Equal(2, roll.Steps.Accuracy.Dice);
             Assert.Equal(defendAgain ? 0 : 1, roll.Steps.BlockDice);
+            if (defendAgain)
+                Assert.Contains(roll.Steps.Modifiers, m => m.Field == "block" && m.Amount == 1 && m.Source is null);
             Assert.Contains(roll.Steps.Modifiers, m => m.Field == "accuracy" && m.Amount == -2);
             Assert.Contains(roll.Steps.Modifiers, m => m.Source == "校准" && m.Amount == 3);
             Assert.Equal(estimate.NetDamage, view.Action.Choice!.Options![0].MaxDamage);
@@ -6003,7 +6014,8 @@ public sealed class AttackPipelineTests
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
-    public async Task RepairSelectsAnInjuredAllyBeforePayingAndCanCancel(bool conditional, bool grantsFocus)
+    [InlineData(false, false, true)]
+    public async Task RepairTargetsAllowOneStepOrLegacyPayment(bool conditional, bool grantsFocus, bool legacy = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -6038,36 +6050,59 @@ public sealed class AttackPipelineTests
         await player.Join(room, "红方", "p1", token);
         var actor = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
         var ally = await Deploy(player, "p1-unit-2", "p1", grantsFocus ? 5 : 2, 1, token);
-        var active = await player.Apply(new { type = "activation.start", groupId = actor.GroupId }, token);
-        var button = Assert.Single(active.Action.Available, o => o.Type == "effect.activate");
-        var use = new { type = "effect.activate", effectId = button.Id };
-        if (grantsFocus)
+        var start = new { type = "activation.start", groupId = actor.GroupId };
+        if (!grantsFocus && !legacy)
         {
-            // 满血仍可获得其他收益。只剩自己可选时也要先问，不能自动扣费。
-            Assert.True(button.Enabled);
-            var select = await player.Apply(use, token);
-            Assert.Equal(2, select.Activation!.ActionsLeft);
-            Assert.Equal([actor.Id, "@skip"], select.Action.Choice!.Options!.Select(o => o.Id));
-            var applied = await player.Apply(Choose(select, actor.Id), token);
-            Assert.Equal(1, applied.Activation!.ActionsLeft);
-            Assert.Contains("focus", applied.Figures.Single(f => f.Id == actor.Id).Conditions);
-            return;
+            var empty = await player.Apply(start, token);
+            var disabled = Assert.Single(empty.Action.Available, o => o.Type == "effect.activate");
+            Assert.False(disabled.Enabled);
+            Assert.Empty(disabled.TargetIds!);
+            Assert.Equal("没有能恢复伤害的目标", disabled.Reason);
+            Assert.Equal(disabled.Reason, (await player.Do(new { type = "effect.activate", effectId = disabled.Id }, token)).Error);
+            await player.Apply(new { type = "undo" }, token);
         }
-        Assert.False(button.Enabled);
-        Assert.Equal("没有能恢复伤害的目标", button.Reason);
-        Assert.Equal(button.Reason, (await player.Do(use, token)).Error);
-        await player.Apply(new { type = "figure.adjust", figureId = ally.Id, damage = 1 }, token);
-        var pending = await player.Apply(use, token);
-        Assert.Equal(2, pending.Activation!.ActionsLeft);
-        Assert.Equal([ally.Id, "@skip"], pending.Action.Choice!.Options!.Select(o => o.Id));
-        var cancelled = await player.Apply(Choose(pending, "@skip"), token);
-        Assert.Equal(2, cancelled.Activation!.ActionsLeft);
-        Assert.Equal(1, cancelled.Figures.Single(f => f.Id == ally.Id).Damage);
-        pending = await player.Apply(use, token);
-        var finished = await player.Apply(Choose(pending, ally.Id), token);
+        if (!grantsFocus)
+            await player.Apply(new { type = "figure.adjust", figureId = ally.Id, damage = 1 }, token);
+        var active = await player.Apply(start, token);
+        var button = Assert.Single(active.Action.Available, o => o.Type == "effect.activate");
+        var targetId = grantsFocus ? actor.Id : ally.Id;
+        Assert.True(button.Enabled);
+        Assert.Equal([targetId], button.TargetIds);
+        TableView finished;
+        if (legacy)
+        {
+            var pending = await player.Apply(new { type = "effect.activate", effectId = button.Id }, token);
+            Assert.Equal(1, pending.Activation!.ActionsLeft);
+            Assert.Equal([targetId], pending.Action.Choice!.Options!.Select(o => o.Id));
+            finished = await player.Apply(Choose(pending, targetId), token);
+            Assert.Equal(pending.Seq, finished.Seq);
+        }
+        else
+        {
+            // 读候选、在本地退回均不执行操作。提交无效目标也不得影响换人。
+            Assert.False((await player.Do(new { type = "effect.activate", effectId = button.Id,
+                targetId = grantsFocus ? ally.Id : actor.Id }, token)).Ok);
+            Assert.Contains(active.Action.Available, o => o.Reselect && o.TargetIds!.Contains(ally.GroupId));
+            var other = await player.Apply(new { type = "activation.start", groupId = ally.GroupId }, token);
+            Assert.Equal(active.Seq + 1, other.Seq);
+            Assert.Equal(ally.Id, other.Activation!.FigureId);
+            active = await player.Apply(start, token);
+            button = Assert.Single(active.Action.Available, o => o.Type == "effect.activate");
+            finished = await player.Apply(new { type = "effect.activate", effectId = button.Id, targetId }, token);
+        }
+        Assert.Equal(active.Seq + 1, finished.Seq);
+        Assert.Null(finished.Action.Choice);
         Assert.Equal(1, finished.Activation!.ActionsLeft);
-        Assert.Equal(0, finished.Figures.Single(f => f.Id == ally.Id).Damage);
-        Assert.DoesNotContain(finished.Action.Available, o => o.Type == "effect.activate" && o.Enabled);
+        if (grantsFocus)
+            Assert.Contains("focus", finished.Figures.Single(f => f.Id == actor.Id).Conditions);
+        else
+        {
+            Assert.Equal(0, finished.Figures.Single(f => f.Id == ally.Id).Damage);
+            Assert.DoesNotContain(finished.Action.Available, o => o.Type == "effect.activate" && o.Enabled);
+        }
+        var restored = await player.Apply(new { type = "undo" }, token);
+        Assert.Equal(2, restored.Activation!.ActionsLeft);
+        Assert.Equal(grantsFocus ? 0 : 1, restored.Figures.Single(f => f.Id == ally.Id).Damage);
     }
 
     [Fact]

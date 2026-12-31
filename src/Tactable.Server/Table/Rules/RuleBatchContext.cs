@@ -433,7 +433,7 @@ internal sealed partial class RuleBatchContext
 
     internal void ResumeAs(string? seat) => Seat = seat ?? Seat;
 
-    public void Resolve(string optionId)
+    public void Resolve(string optionId, string? targetId = null)
     {
         var choice = batch.Choice!;
         batch.Choice = null;
@@ -442,7 +442,13 @@ internal sealed partial class RuleBatchContext
         // 另一方只代为作出响应，后续规则仍按原行动方执行。
         Seat = choice.ResumeSeat ?? Seat;
         var previous = Story?.CaptureHookState();
-        hooks.ChoiceHandler(choice.HandlerId)(this, optionId, choice.Data);
+        if (targetId is null)
+            hooks.ChoiceHandler(choice.HandlerId)(this, optionId, choice.Data);
+        else if (choice.HandlerId == InsertedAction.HandlerId
+            && choice.Options.Any(o => o.Id == optionId && o.TargetIds is not null))
+            InsertedAction.Resolve(this, optionId, choice.Data, targetId);
+        else
+            throw new OperationError("这个选项不能指定目标");
         SyncCarriedTokens();
         if (previous is not null && Story!.AfterHook(BeforeUnrecordedChanges(previous), timing: null, canRunEvents: batch.Choice is null))
             batch.Choice = null;

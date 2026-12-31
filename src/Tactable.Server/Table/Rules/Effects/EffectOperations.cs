@@ -302,9 +302,17 @@ internal sealed partial class EffectExecution
     {
         if (ResolveChoiceSeat() is not { } choosingSeat)
             return;
+        var key = "choice." + ArgText("choiceId");
+        // 新页面把已选目标随发动一起提交，入队前已按当前棋盘校验。旧页面仍在付费后提问。
+        if (HasOpeningTarget && state.Window.Values?.GetValueOrDefault("activation.target")
+            is { ValueKind: JsonValueKind.String } selectedTarget)
+        {
+            state.Values[key] = selectedTarget;
+            state.Changed = true;
+            return;
+        }
         var value = Arg("source");
         var excluded = ExcludedChoiceOption();
-        var key = "choice." + ArgText("choiceId");
         var oncePerOption = Arg("oncePerOption").ValueKind == JsonValueKind.True;
         var used = oncePerOption ? state.UsedChoiceOptions.GetValueOrDefault(key) : null;
         bool IsAvailable(string id) => id != excluded && used?.Contains(id) != true;
@@ -369,8 +377,7 @@ internal sealed partial class EffectExecution
         var choice = retained is not null ? options.FirstOrDefault(option => HeroId(option.Id) == retained)?.Id
             : previous is not null && options.Any(option => option.Id == previous)
             ? previous
-            : Pick("choose", options, prompt, always: true, optional: SelectBeforePayment || !Arg("required").GetBoolean(),
-                skipLabel: SelectBeforePayment ? "取消" : "跳过",
+            : Pick("choose", options, prompt, always: true, optional: !Arg("required").GetBoolean(),
                 choosingSeat: choosingSeat, figureId: promptFigureId,
                 hideOptionCount: source is not null && MayIncludePrivateTargets(source));
         if (rules.IsPaused)
@@ -485,7 +492,7 @@ internal sealed partial class EffectExecution
     {
         var candidates = Candidates(source, limit: false, targetable: true).Where(item => isAvailable(item.Id)
             && (item.Figure is null || Stories.StoryVisibility.CanSeeFigure(Board, item.Id, choosingSeat)));
-        if (SelectBeforePayment && RecoveryOnly())
+        if (HasOpeningTarget && RecoveryOnly())
             candidates = candidates.Where(item => item.Figure is { } figure && CanRepair(figure));
         if (Arg("maxCost").ValueKind != JsonValueKind.Undefined)
         {
@@ -1653,6 +1660,9 @@ internal sealed partial class EffectExecution
     {
         rules.EffectOutputs.Add(new(state.Trigger.Key, type, arguments, state.Window.AttackId, Seat)
         {
+            PublicRollValue = state.Window.AttackId is not null && type is ("modifyRoll" or "pierce" or "reducePierce"
+                or "convertRoll" or "lockAttackResults" or "addSurge" or "modifySurgeUses")
+                ? Revealed || Source.PublicRollValue(Board) : null,
             RerollFlag = rerollFlag,
             Source = type == "rerollDie" || state.Window.AttackId is not null ? ChoiceSource : null,
             PublicReroll = type == "rerollDie" && PublicEffectStarted

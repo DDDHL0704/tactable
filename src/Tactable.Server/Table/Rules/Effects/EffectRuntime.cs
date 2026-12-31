@@ -146,6 +146,10 @@ internal sealed record EffectChoiceMemory(string EffectId, string Seat, string K
 internal sealed record EffectOutput(string TriggerKey, string Type, Dictionary<string, JsonElement> Arguments,
     string? AttackId = null, string? Seat = null)
 {
+    // 来源可能在下一窗口前离开牌区，记录生成当时的数值可见范围。旧记录仍按原来源过滤。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? PublicRollValue { get; init; }
+
     public AttackFlag? RerollFlag { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool PublicReroll { get; init; }

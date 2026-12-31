@@ -31,7 +31,8 @@ internal sealed partial class BoardActions
             SharedAttackMarks = pending.SharedAttackMarks is { } marks ? [.. marks] : null,
             AttackChainUses = pending.AttackChainUses is { } uses ? [.. uses] : null,
             EffectOutputs = pending.EffectOutputs.Where(o => (o.TriggerKey == roll.Id || o.AttackId == roll.Id)
-                && (o.Source is null || o.Source.For(viewer) is not null)).ToList()
+                && (o.PublicRollValue is { } shared ? shared || o.Seat == viewer
+                    : o.Source is null || o.Source.For(viewer) is not null)).ToList()
         };
         return new(room with { Board = copy }, copy, roll.Seat, null, EstimateHooks, batch, preview: true);
     }
@@ -41,7 +42,7 @@ internal sealed partial class BoardActions
         if (roll.Test is not null)
             return EstimateTest(room, pending, roll, viewer);
         if (!roll.Automatic || room.Board.Attack is not { Position: not null } attack || roll.Id != attack.Id
-            || roll.Steps is null || attack.Completion is not null)
+            || roll.Steps is null || roll.Target is null || roll.Measure?.Distance is null || attack.Completion is not null)
             return roll;
 
         var rules = EstimateContext(room, room.Board, pending, roll, viewer);
@@ -61,25 +62,24 @@ internal sealed partial class BoardActions
 
     private RollView EstimateAttack(RuleBatchContext rules, RuleBatch pending, string viewer)
     {
-        rules.PreviewAttack = new(viewer, 0);
         var roll = CurrentAttackRoll;
         var data = JsonSerializer.SerializeToElement(AttackWindow(), Database.Json);
         if (roll.Tally is null)
         {
-            EffectRuntime.EstimateEffects(rules, pending, new(RuleTiming.AttackRoll, roll.Id, data, seat));
+            EffectRuntime.EstimateEffects(rules, pending, viewer, new(RuleTiming.AttackRoll, roll.Id, data, seat));
             if (room.Mode == "skirmish" && CurrentAttack.Position!.Target.Kind == "figure")
-                EffectRuntime.EstimateEffects(rules, pending, new(RuleTiming.AttackBeforeModifiers, roll.Id, data, seat));
+                EffectRuntime.EstimateEffects(rules, pending, viewer, new(RuleTiming.AttackBeforeModifiers, roll.Id, data, seat));
             ApplyAttackResultModifiers(rules);
             UpdateAttackRoll(RefreshResultConditions(rules, CurrentAttackRoll));
-            EffectRuntime.EstimateEffects(rules, pending, new(RuleTiming.AttackBeforeSurges, roll.Id, data, seat));
+            EffectRuntime.EstimateEffects(rules, pending, viewer, new(RuleTiming.AttackBeforeSurges, roll.Id, data, seat));
         }
         ApplyAttackResultModifiers(rules);
         if (CurrentAttack.ClosedSurges is null)
             UpdateAttackRoll(RefreshResultConditions(rules, CurrentAttackRoll));
         // 攻防结算还可能减穿透或提高最低距离。保留当前选择，不替玩家花电。
-        EffectRuntime.EstimateEffects(rules, pending, new(RuleTiming.DefenseResolve, roll.Id, data, seat));
+        EffectRuntime.EstimateEffects(rules, pending, viewer, new(RuleTiming.DefenseResolve, roll.Id, data, seat));
         ApplyAttackResultModifiers(rules);
-        EffectRuntime.EstimateEffects(rules, pending, new(RuleTiming.AttackResolve, roll.Id, data, seat));
+        EffectRuntime.EstimateEffects(rules, pending, viewer, new(RuleTiming.AttackResolve, roll.Id, data, seat));
         ApplyAttackResultModifiers(rules);
         return CurrentAttackRoll;
     }
@@ -99,10 +99,9 @@ internal sealed partial class BoardActions
         if (trigger is null)
             return roll;
         var rules = EstimateContext(room, room.Board, pending, roll, viewer);
-        rules.PreviewCheck = new(viewer);
         if (trigger.Timing == RuleTiming.TestRoll)
-            EffectRuntime.EstimateEffects(rules, pending, trigger);
-        EffectRuntime.EstimateEffects(rules, pending, trigger with { Timing = RuleTiming.TestResolve });
+            EffectRuntime.EstimateEffects(rules, pending, viewer, trigger);
+        EffectRuntime.EstimateEffects(rules, pending, viewer, trigger with { Timing = RuleTiming.TestResolve });
         var test = roll.Test!;
         var modifier = checked((test.SuccessModifier ?? 0) + TakeTestSuccessModifiers(rules, roll.Id));
         var actions = new BoardActions(rules.Room, rules.Board, roll.Seat, default);

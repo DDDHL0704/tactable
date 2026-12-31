@@ -53,7 +53,8 @@ internal sealed partial class BoardActions
 
     private static int? CurrentMaxDamage(RuleBatchContext rules, string chooser, RollView roll)
     {
-        if (rules.PreviewAttack is not null || rules.Board.Attack is not { Position: not null } attack
+        if (roll.Target is null || roll.Measure?.Distance is null
+            || rules.PreviewAttack is not null || rules.Board.Attack is not { Position: not null } attack
             || !StoryVisibility.CanSeeRoll(rules.Board, roll, chooser)
             || rules.Board.Figures.Find(f => f.Id == attack.AttackerId) is not { } attacker)
             return null;

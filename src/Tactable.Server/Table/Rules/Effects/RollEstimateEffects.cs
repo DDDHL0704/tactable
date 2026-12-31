@@ -17,22 +17,28 @@ internal static partial class EffectRuntime
     private static readonly string[] Later = [RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve,
         RuleTiming.AttackSurgeAfter, RuleTiming.AttackResolve, RuleTiming.DefenseResolve, RuleTiming.AttackDamage];
 
-    // 已入队的窗口只看尚未执行的部分。未来窗口按实战的响应次序查找来源。
-    internal static void EstimateEffects(RuleBatchContext rules, RuleBatch pending, RuleTrigger trigger)
+    // 每个窗口只查一次实例。只估计已确定的数值，不调用宣告前预览对可选响应的筛选。
+    internal static void EstimateEffects(RuleBatchContext rules, RuleBatch pending, string viewer, RuleTrigger trigger)
     {
-        var hooks = pending.Scheduled.Any(k => k.TriggerKey == trigger.Key && k.Timing == trigger.Timing)
-            ? pending.Queue.Where(h => h.Trigger.Key == trigger.Key && h.Trigger.Timing == trigger.Timing && !h.Continuation)
-            : ProjectedHooks.Effects(rules, trigger).Select(e => new QueuedRuleHook(e.EffectId, trigger));
-        foreach (var hook in hooks)
-        {
-            if (!hook.EffectId.StartsWith(IdPrefix, StringComparison.Ordinal) || Prepare(rules, hook) is not { } state)
-                continue;
-            var def = state.Source.Definition;
-            if (state.Awaiting is not null || def.Mode == "activated" || def.Cost is not null
-                || def.Source.CommandResponse is not null || def.Source.SecretAgenda || def.Fallback == "manual")
-                continue;
-            new EffectExecution(rules, state).EstimateModifiers();
-        }
+        var scheduled = pending.Scheduled.Any(k => k.TriggerKey == trigger.Key && k.Timing == trigger.Timing);
+        var hooks = pending.Queue.Where(h => h.Trigger.Key == trigger.Key && h.Trigger.Timing == trigger.Timing
+            && !h.Continuation && h.EffectId.StartsWith(IdPrefix, StringComparison.Ordinal)).ToArray();
+        if (scheduled && hooks.Length == 0)
+            return;
+        if (scheduled)
+            trigger = hooks[0].Trigger;
+        var sources = Discover(rules, trigger).Where(s => s.Definition is
+            { Mode: not "activated", Cost: null, Fallback: not "manual", Source: { CommandResponse: null, SecretAgenda: false } }
+            && (s.Seat == viewer || s.PublicRollValue(rules.Board))).DistinctBy(s => s.Id);
+        // 已经入队的只跑剩余部分，未来窗口按掷骰方优先，和正式队列一致。
+        var ordered = scheduled
+            ? hooks.Join(sources, h => h.EffectId, s => s.Id, (h, s) => (Hook: h, Source: s))
+            : sources.OrderBy(s => RuleHooks.Priority(s.Scope, trigger.Seat == "p2"))
+                .ThenBy(s => s.Order).ThenBy(s => s.Id, StringComparer.Ordinal)
+                .Select(s => (Hook: new QueuedRuleHook(s.Id, trigger), Source: s));
+        foreach (var (hook, source) in ordered)
+            if (Prepare(rules, hook, source: source) is { Awaiting: null } state)
+                new EffectExecution(rules, state).EstimateModifiers();
     }
 }
 

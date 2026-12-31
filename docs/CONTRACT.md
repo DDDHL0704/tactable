@@ -987,6 +987,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `attackFrom: "defeat.figure"` 用于 `figure.defeated` 的插入攻击，`actionKind` 填 `attack` 或 `moveThenAttack`，省略 `attack`。攻击借用事件棋子击败前单位面的攻击类型和骰池，包含该面声明的选骰规则。电能力由 `surges` 或行动棋子的当前单位面决定。攻击按借用类型的默认距离规则结算。没有单位面骰池时跳过整个插入行动，可先用 `compare` 检查 `defeat.hasAttack` 为 `true`，再提供可选付费。
 - `actionKind: "moveThenAttack"` 可先移动再攻击。`cell:x:y` 先结算移动及行动后效果，再按新位置和当时状态开始攻击。有合法目标时可选 `attack` 原地攻击，`pass` 跳过整段。移动后无合法目标时结束插入行动。
 - 已支付行动的特殊效果可用 `insertAction` 配置 `actionKind: "attack"`、`countsAsAttack: true`。棋子须正在激活，且符合当前的攻击额度、行动限制与目标规则。确认合法目标格时占用攻击额度，剩余行动数沿用效果扣费后的值。跳过或攻击目标未确认时保留额度。`countsAsAttack` 和 `countsAsAction` 二选一。可先使用 `move.mode: "voluntarySpaces"` 按格数移动，再给出这个攻击待选。 `countsAsAction` 在开始攻击时才扣行动，同样看剩余行动、攻击额度和合法目标。首步是这种计费攻击的主动能力，打不了时不列出。
+- 耗行动且首步必选自己或友方的能力，普通按钮和插入行动中的能力选项用 `targetIds` 列出可选棋子实例。仅恢复伤害时只列能实际恢复的目标。没有目标时普通按钮给 `enabled: false` 和 `reason`，插入行动不列该项。取消选人只关闭本地选择，不发操作、不生成日志、步号或撤销点。插入行动退回原菜单，只有明确选 `pass` 才跳过。目标过期或不合法时拒绝整次提交，不扣费。旧页面未带 `targetId` 时付费后按原待选继续。
 - `action.inserted` 待选可提供 `cell:x:y`（合法终点）、`attack`（进入普通攻击流水线）或 `pass`（跳过）。只有选择方能看到选项，使用 `choice.resolve` 提交。完成后执行行动后钩子，再处理下一项插入行动或恢复原流程。插入行动不占用行动数、已有移动点或激活标记。`countsAsAction: true` 只适用于攻击，选择攻击时按普通攻击行动校验并消耗当前激活的一个攻击行动。待选和结果随触发批次一并保存和撤销。
 - `claimInitiative` 和 `waitForReadyLead` 用于 `round.start` 或 `card.commandPlay`。轮初指令牌用 `commandWindow: "round.start"`。牌被取消时不改变先手和激活资格。暂缓期间不能插入整组激活，另一方也不能向暂缓方让过。
 - 任务用 `setRoundInitiative` 指定每轮先手。开局在 `mission.start` 设置即可。双方仍按常规规则交棒。有进行中的激活时，按原顺序把该轮打完。
@@ -1114,8 +1115,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `skirmish.unready` | 无 | 双方公开前，已确认的一方可取消准备并修改自己的阵容。 |
 | `skirmish.setupComplete` | 无 | 遭遇战首轮首次激活前由先手方确认双方完成开场布置。操作项由 `action.available` 提供。 |
 | `round.statusDone` | `askConfirmation?: boolean` | 战役由 p1 完成部署和增援，处理轮末剧本条件。传 `askConfirmation: true` 时先生成 `status.confirmFinish` 待选。遭遇战由本轮先手方确认进入下一轮 |
-| `effect.activate` | `effectId, requestId?, seq?` | `effectId` 取行动选项的 `id`。仅当前方可使用。可选部署期间，指挥官方可使用已列出的同伴部署效果。耗行动且先从自己和友方中必选一枚的能力，先选目标再付费。`@skip` 表示取消，不消耗行动或使用次数。仅恢复伤害时只列能实际恢复的目标。没有目标时按钮带 `enabled: false` 和 `reason`。 |
-| `choice.resolve` | `choiceId, optionId, requestId, seq` | 完成当前待选。只能由待选绑定的座位提交，成功后继续同一批次的剩余队列 |
+| `effect.activate` | `effectId, targetId?, requestId?, seq?` | `effectId` 取行动选项的 `id`。仅当前方可使用。可选部署期间，指挥官方可使用已列出的同伴部署效果。有 `targetIds` 时在本地选一枚棋子，随发动提交 `targetId`。服务端按当前棋盘验目标，再付费、执行，合为一步。不传时沿用先付费再选。 |
+| `choice.resolve` | `choiceId, optionId, requestId, seq, targetId?` | 完成当前待选。只能由待选绑定的座位提交。仅 `action.inserted` 中带 `targetIds` 的能力选项可附带 `targetId`。成功后继续同一批次的剩余队列 |
 | `undo` | `undoTargetId?` | 任一席可发起。传 `undoPoints` 中的任一编号，省略时只撤最后一步。编号失效返回 `staleUndoTarget`。两席都有人时返回 `undoStatus: "requested"`，只发请求。对席空缺或本席独自准备保密阵容时直接撤，返回 `"undone"` |
 | `undo.answer` | `undoRequestId, accept: boolean` | 只有另一席可答。一次同意撤销目标和之后的所有步骤，返回 `undoStatus: "undone"`。拒绝返回 `"declined"` |
 | `undo.cancel` | `undoRequestId` | 只有发起席可收回，返回 `undoStatus: "cancelled"` |
@@ -1172,7 +1173,9 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 界面上 accuracy 写作距离。自动攻击的骰卡增加 `steps?: AttackSteps`，待选期间显示当前进度，结算后显示最终结果。手动掷骰和旧存档可能没有此字段。骰子下标从 0 开始，对应当前 `dice`，含防御骰。看不到来源时只显示通用说明。额外受伤和状态只列公开棋子。
 
-重掷、指定骰面等窗口里，两席各按可见范围读取 `Roll.estimate`。它表示保留这些骰子、维持已作出的选择、不再额外花电时的预计，字段与 `tally` 相同。只在投影时计算，不写入房间。已经结算的攻击沿用 `tally`。旧房间缺字段时，仍可显示原骰面，不能据此断言打不中或没有伤害。
+重掷、指定骰面等窗口里，两席各按可见范围读取 `Roll.estimate`。它表示保留这些骰子、维持已作出的选择、不再额外花电时的预计，字段与 `tally` 相同。只在投影时计算，不写入房间。已经结算的攻击沿用 `tally`。旧骰卡缺少目标、测量结果或距离时原样返回，不能据此断言打不中或没有伤害。
+
+同一时刻，明置装备和职业牌、场上组的正面附牌、公开单位能力等已确定生效的数值两席都计入。来源文字限某席时，`steps.modifiers` 仍给 `field` 和 `amount`，不公开来源名。未公开的手牌、暗议程和暗标记不向另一席透露数值或名称。尚未选择的响应不提前计入。
 
 - 距离、伤害、格挡、电的骰面分别读 `steps.accuracy.dice`、`steps.damage.dice`、`steps.blockDice`、`steps.surge.dice`。逐项加减和公开来源读 `steps.modifiers` 的 `field/amount/source`，已购的电另见 `steps.surgesSpent`。加成已算入合计，不重复相加。
 - 合计依次读 `estimate.accuracy/damage/block/surge`。距离门槛用 `steps.accuracy.need`，空值表示不用比距离。按 `estimate.hit` 判断是否命中，`dodge` 是修正后大防御数，`netSurge` 是可用电，`netDamage` 是预计净伤害。伤害替代、分担和实际损血以最终战报为准。
@@ -1480,6 +1483,7 @@ type ChoiceView = {
               deployment?: DeploymentOption;
               surgeCost?: number; surgeLabel?: string; surgeOnly?: "accuracy" | "pierce" | "accuracyPierce";
               target?: {kind: string; id: string};
+              targetIds?: string[]; // 插入行动里的能力可选棋子
               region?: {id: string; label: string; cells: {x: number; y: number}[]; actionLabel?: string; movementPointCost?: number};
               maxDamage?: number;
               blastTargets?: { kind: "figure" | "door" | "token"; id: string }[];

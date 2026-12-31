@@ -6,30 +6,30 @@ namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed partial class EffectExecution
 {
-    // 先选友方再付行动。只处理首步必选、由发动者作答的棋子选择，不改变付费后才揭示的选项。
-    private bool SelectBeforePayment => !state.CostPaid && state.StepsRun == 0
+    // 只提前列出由发动者作答的首个必选友方，不揭示付费后才出现的选项。
+    private bool HasOpeningTarget => state.StepsRun == 0 && !Definition.Source.SecretAgenda
         && state.Trigger.Timing == RuleTiming.EffectActivate && ActionCost(Definition.Cost) > 0
         && Definition.Cost?.Optional != true && Definition.Choices is not { Length: > 0 }
         && state.Steps is [{ Operation.Type: "choose" }, ..] && Arg("required").ValueKind == JsonValueKind.True
         && Arg("source").ValueKind == JsonValueKind.Object && ArgText("chooseSeat") is null && ArgText("remember") is null
         && Read<TargetSpec>("source") is { ObjectKind: "figure", IncludeSelf: true, Relation: "ally" };
 
-    internal static string? OpeningReason(RuleBatchContext rules, ActiveEffect source, RuleTrigger trigger)
+    internal static (string[]? Ids, string? Reason) OpeningTargets(
+        RuleBatchContext rules, ActiveEffect source, RuleTrigger trigger)
     {
         var def = source.Definition;
         if (ActionCost(def.Cost) == 0 || def.Operations is not [{ Type: "choose" or "recover" or "exhaust" }, ..])
-            return null;
+            return default;
         var state = new EffectContinuation(source, trigger, EffectRuntime.ReadWindow(rules, trigger))
         {
             Steps = [.. def.Operations.Select(op => new EffectStep(op, null))]
         };
         var execution = new EffectExecution(rules, state);
-        if (execution.SelectBeforePayment)
+        if (execution.HasOpeningTarget)
         {
             var target = execution.Read<TargetSpec>("source")!;
-            if (execution.ChooseTargetOptions(target, _ => true, source.Seat).Length != 0)
-                return null;
-            return execution.RecoveryOnly() ? "没有能恢复伤害的目标" : "范围内没有可选的友方棋子";
+            var ids = execution.ChooseTargetOptions(target, _ => true, source.Seat).Select(o => o.Id).ToArray();
+            return (ids, ids.Length > 0 ? null : execution.RecoveryOnly() ? "没有能恢复伤害的目标" : "范围内没有可选的友方棋子");
         }
 
         // 横置自身再维修自身也不能空付。恢复之外还有其他收益时，满血仍可以使用。
@@ -39,8 +39,8 @@ internal sealed partial class EffectExecution
             && args.GetValueOrDefault("target").ValueKind == JsonValueKind.Object
             && args["target"].Deserialize<TargetSpec>(Database.Json)?.Kind == "self"
             && rules.Board.Figures.Find(f => f.Id == source.FigureId) is { } self && !execution.CanRepair(self))
-            return self.Damage == 0 ? "自己没有可恢复的伤害" : "自己现在不能恢复伤害";
-        return null;
+            return (null, self.Damage == 0 ? "自己没有可恢复的伤害" : "自己现在不能恢复伤害");
+        return default;
     }
 
     private bool CanRepair(FigureView figure) => figure.Damage > 0
