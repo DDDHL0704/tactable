@@ -35,6 +35,12 @@ test("“距离”“电”常是别的意思，不自动标；没给状态表�
   assert.deepEqual(marked("进入专注", [{ ...focus, category: null }]), []);
 });
 
+test("状态名带标点也认得，不会把整段话弄坏", () => {
+  const shield = { ...focus, id: "shield", nameZh: "护盾++" };
+  const cover = { ...focus, id: "cover", nameZh: "掩护(左" };
+  assert.deepEqual(marked("得到护盾++，再得到掩护(左", [shield, cover]), ["护盾++", "掩护(左"]);
+});
+
 test("状态的解释只留效果，不带括号和牌上那句台词", () => {
   assert.equal(conditionTip(focus, true), "有益状态。 攻击时加 1 颗绿骰。");
 });

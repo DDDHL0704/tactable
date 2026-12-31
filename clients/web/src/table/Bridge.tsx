@@ -1,7 +1,7 @@
 // 指挥舱桌面上的摆设：底座上的屏幕和按键、两边的队伍、目标窗、工具和聊天入口。
 // 只管样子。能不能点、点了发什么由 Table 算好传进来，和旧桌面用的是同一份。
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import type { ConnectionState } from "../api/hub";
 import { assetUrl } from "../api/rest";
 import type { ContentPackage, Figure, Group, Seat, TableView, UnitDef } from "../api/types";
@@ -39,9 +39,9 @@ export const DeskIcon = ({ name }: { name: keyof typeof ICONS }) => (
 );
 
 /** 底座上的大键。灰着的也点得动，点一下说原因；连原因都没有的就是按不动。 */
-export function DeskKey({ kind, label, note, on, reason, title, look = "", onClick }: { kind: KeyKind; label: ReactNode; note?: ReactNode; on: boolean; reason?: string | null; title?: string; look?: string; onClick: () => void }) {
+export function DeskKey({ ref, kind, label, note, on, reason, title, look = "", onClick }: { ref?: Ref<HTMLButtonElement>; kind: KeyKind; label: ReactNode; note?: ReactNode; on: boolean; reason?: string | null; title?: string; look?: string; onClick: () => void }) {
   return (
-    <WhyButton className={`desk-key ${kind} ${look}`} on={on} reason={reason} title={title} onClick={onClick}>
+    <WhyButton ref={ref} className={`desk-key ${kind} ${look}`} on={on} reason={reason} title={title} onClick={onClick}>
       <DeskIcon name={kind} />
       <b>{label}</b>
       {note && <small>{note}</small>}

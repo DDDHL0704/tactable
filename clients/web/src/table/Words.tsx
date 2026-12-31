@@ -49,6 +49,9 @@ export function Word({ tip, label, className, style, children }: { tip: string; 
 /** “距离”“电”在牌面和战报里太常见，又常是别的意思，不自动标，只挂在骰子的标记上。 */
 const IN_TEXT = Object.entries(TERMS).filter(([w]) => w !== "电" && w !== "距离");
 
+/** 状态名是内容包里写的，可能带“+”“（”这类在正则里另有意思的字。 */
+const literal = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 type Book = { tips: Map<string, string>; split: RegExp };
 const books = new WeakMap<readonly ConditionDef[], Book>();
 /** 认哪些词、每个词怎么说。战报一行一段，同一份内容包只备一次。 */
@@ -56,7 +59,7 @@ function bookOf(statuses: readonly ConditionDef[]): Book {
   let book = books.get(statuses);
   if (!book) {
     const tips = new Map<string, string>([...IN_TEXT, ...statuses.filter((c) => c.category).map((c) => [zhName(c), conditionTip(c, true)] as const)]);
-    books.set(statuses, (book = { tips, split: new RegExp(`(${[...tips.keys()].join("|")})`) }));
+    books.set(statuses, (book = { tips, split: new RegExp(`(${[...tips.keys()].map(literal).join("|")})`) }));
   }
   return book;
 }
