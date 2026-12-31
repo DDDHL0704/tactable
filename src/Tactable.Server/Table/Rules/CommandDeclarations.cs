@@ -118,8 +118,13 @@ internal static partial class CommandPlay
     internal static bool CanDeclareAttack(RuleBatchContext rules, FigureView figure, InsertedAction order) =>
         order.CanAttack(rules, figure) || Choices(rules, figure, order, []).Any();
 
-    internal static void DeclareAttack(RuleBatchContext rules, FigureView figure, InsertedAction order) =>
+    internal static void DeclareAttack(RuleBatchContext rules, FigureView figure, InsertedAction order)
+    {
+        // 接受插入时就交接。宣告前可能连续选牌或等待对方响应，续答复用同一行动者。
+        if (!order.UsesActionWindow && !order.ExtraAttack)
+            rules.StartInsertedTurn(figure, order);
         SelectAttackCards(rules, figure, order, []);
+    }
 
     private static void SelectAttackCards(RuleBatchContext rules, FigureView figure, InsertedAction order, Play[] selected)
     {

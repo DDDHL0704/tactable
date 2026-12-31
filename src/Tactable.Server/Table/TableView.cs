@@ -288,6 +288,9 @@ public sealed record ActionNoticeView(string Id, string Text);
 public sealed record ChoiceOptionView(string Id, string Label)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? TargetIds { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AttackTarget? Target { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public MovementCost? MoveCost { get; init; }
@@ -495,6 +498,12 @@ public sealed record TrackerView(string Id, string Name, string? Owner, int Valu
 }
 public sealed record LogEntry(long Seq, DateTimeOffset At, string? Seat, string Text, bool Undone)
 {
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? CommanderText { get; init; }
+
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? CommanderSummary { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Summary { get; init; }
 

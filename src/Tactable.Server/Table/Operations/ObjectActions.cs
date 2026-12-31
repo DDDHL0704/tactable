@@ -100,10 +100,11 @@ internal sealed partial class BoardActions
             if (index < 0)
                 throw new OperationError("没有足够的威胁进行响应");
             var previous = board.Trackers[index].Value;
-            var updated = ModePreset.SetTracker(room, board, index, previous - response.Cost);
+            var updated = ModePreset.SetTracker(room, board, index, previous - response.Cost, rules, "物件防御");
             var attack = CurrentAttack;
             rules.EffectOutputs.Add(new(attack.Id, "modifyRoll",
-                EffectRuntime.Fields(("roll", "current"), ("field", "block"), ("delta", response.Block)), attack.Id, "p1"));
+                EffectRuntime.Fields(("roll", "current"), ("field", "block"), ("delta", response.Block)), attack.Id, "p1")
+                { PublicRollValue = true });
             rules.Log(AttackObjectDefenseChoice,
                 $"花费 {response.Cost} 威胁，{previous} → {updated.Value}，本次攻击 +{response.Block}【格挡】。",
                 AttackAudience(attack.AttackerId, attack.Position!.Target));
@@ -137,11 +138,26 @@ internal sealed partial class BoardActions
 
     private string AdjustObject()
     {
-        var (token, door, state) = RequireObject(AttackTarget.Read(input));
+        var target = AttackTarget.Read(input);
+        var (token, door, state) = RequireObject(target);
         var damage = input.Int("damage");
         var previous = token?.Damage ?? state?.Damage ?? 0;
+        var current = NewDamage(previous, damage);
+        if (previous == current)
+            throw new NoChangeError();
         var label = ChangeDamage(token, door, state, damage);
-        return $"调整 {label} 的伤害，{previous} → {Math.Max(0, previous + (long)damage)}";
+        if (token is not null && !CanReportLife(token, ObjectAudience(board, target)))
+            return $"调整 {label} 的伤害";
+        if (rules is not null)
+        {
+            var health = (token?.Health ?? state!.Health)!.Value;
+            var before = Math.Max(0, health - previous);
+            var after = Math.Max(0, health - current);
+            rules.Note(new(current > previous ? "damage" : "heal", TokenId: token?.Id, DoorId: door?.Id,
+                Amount: Math.Abs(current - previous)) { HpBefore = before, HpAfter = after });
+            rules.CorrectionSummary = $"调整 {label}，" + BattleReport.Resource("生命", before, after);
+        }
+        return $"调整 {label} 的伤害，{previous} → {current}";
     }
 
     private string ChangeDamage(TokenView? token, StoryDoor? door, DoorObject? state, int delta)

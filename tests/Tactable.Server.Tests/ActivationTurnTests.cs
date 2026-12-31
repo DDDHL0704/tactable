@@ -144,6 +144,10 @@ public sealed class ActivationTurnTests
         Assert.Equal("expired", (await blue.View(v => v.Seq == second.Seq, ct)).UndoResult!.Status);
         Assert.False((await red.Do(new { type = "undo.answer", undoRequestId = pending.RequestId, accept = true }, ct)).Ok);
         Assert.Empty(second.Activation!.DoneFigureIds);
+        var replacement = Assert.Single(second.Log.SelectMany(l => l.Changes ?? []), c => c.Event == "replace");
+        Assert.Equal(first.Activation!.FigureId, replacement.From!.FigureId);
+        Assert.Equal(team.FigureIds[1], replacement.To!.FigureId);
+        Assert.Null(second.Action.Suspended);
         Assert.Equal(first.Seq + 1, second.Seq);
         await red.Apply(other, ct);
         var last = await red.Apply(start, ct);

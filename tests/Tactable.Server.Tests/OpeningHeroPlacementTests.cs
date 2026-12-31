@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Tactable.Server.Content;
 using Tactable.Server.Stories;
 using Tactable.Server.Table.Rules;
 using System.Net.Http.Json;
@@ -10,6 +11,49 @@ namespace Tactable.Server.Tests;
 
 public sealed class OpeningHeroPlacementTests
 {
+    [Fact]
+    public async Task SavedOrderAndPartlyPlacedOpeningUseOnlyTheHeroesRequiredByTheMission()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["chooseOpeningHeroPlacement"] = true;
+        script["regions"]!.AsArray().Add(JsonNode.Parse("""
+            {"id":"entrance","name":"入口","cells":[[5,4]],"deployment":{"seat":"p2","active":true}}
+            """));
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        var first = initial.Groups.Single(g => g.Label == "巡线员");
+        var other = initial.Groups.Single(g => g.Owner == "p2" && g.Id != first.Id);
+        var waiting = await Pick(hero, initial, first.Id, token);
+        Assert.Equal("story.placeCell", waiting.Action.Choice!.Kind);
+        Assert.DoesNotContain(waiting.Action.Choice.Options!, option => option.Id == "5,4");
+
+        // 用两人正常摆位生成旧格式的排位和选格快照，再按要求首人不部署的任务恢复。
+        var saved = Assert.Single(app.Services.GetRequiredService<RoomStore>().LoadActive(), r => r.RoomId == room);
+        var effect = new EffectDef("stow", 1, new("mission", "crate-run"), "script", ["mission.start"],
+            [new("returnGroup") { Arguments = new() { ["groupRef"] = System.Text.Json.JsonSerializer.SerializeToElement("scout") } }]);
+        saved = saved with { Package = saved.Package with { Effects = [effect] } };
+        var undo = saved.UndoSnapshots.Last();
+        Assert.Equal(OpeningHeroPlacement.ChooseHero, undo.PendingBatch!.Choice!.HandlerId);
+        foreach (var (board, batch) in new[] { (saved.Board, saved.PendingBatch!), (undo.Board, undo.PendingBatch!) })
+        {
+            var id = batch.Choice!.Id;
+            OpeningHeroPlacement.RestorePlacement(saved, board, batch);
+            Assert.Equal(id, batch.Choice!.Id);
+            Assert.Equal(OpeningHeroPlacement.PlaceHero, batch.Choice.HandlerId);
+            Assert.Equal(Assert.Single(other.FigureIds), batch.Choice.Placement!.FigureId);
+            Assert.Equal("5,4", Assert.Single(batch.Choice.Options).Id);
+            Assert.Null(board.Figures.Single(f => f.GroupId == first.Id).X);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

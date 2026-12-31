@@ -520,7 +520,7 @@ internal sealed partial class BoardActions
         {
             var before = modifiers;
             Apply(output);
-            var applied = Changes(before, modifiers, output.Source?.AttackLabel(CurrentAttack) ?? "攻击效果");
+            var applied = Changes(before, modifiers, output.Source is null ? "攻击效果" : output.Source.AttackLabel(CurrentAttack));
             changes.AddRange(applied);
             if (output.Type == "convertRoll" && applied.Length > 0)
             {

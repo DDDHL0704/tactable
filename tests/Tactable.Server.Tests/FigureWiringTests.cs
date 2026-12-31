@@ -129,6 +129,12 @@ public sealed class FigureWiringTests
         ActionEngine.StartFigure(board, new("patrol", "p1", null, 0, []), ally);
         var allyActivation = board.Activation!;
         Assert.False(FigureDamage.ApplyDamage(rules, figure.Id, unit.Health, sourceFigureId: ally.Id).Defeated);
+        var changes = rules.TakeChanges(figure.Id)!;
+        Assert.Contains(changes, c => c.Kind == "damage" && c.Amount == unit.Health);
+        var deferred = Assert.Single(changes, c => c.Kind == "ruling");
+        Assert.Equal("defeat", deferred.Subject);
+        Assert.Equal("defer", deferred.Reason);
+        Assert.Equal("activationEnd", deferred.Until);
         ActionEngine.EndActivation(rules, allyActivation);
         rules.Drain();
         Assert.Empty(defeats);
@@ -353,6 +359,12 @@ public sealed class FigureWiringTests
         Assert.Equal(defeated ? (int?)null : 3, resolved.X);
         Assert.Equal(0, resolved.Damage);
         Assert.Equal(defeated, finished.Log.Any(entry => entry.Seq == seq && entry.Text == "棋子已移除"));
+        var replacements = finished.Log.Where(entry => entry.Seq == seq).SelectMany(entry => entry.Changes ?? [])
+            .Where(change => change.Kind == "ruling" && change.Subject == "defeat" && change.Reason == "replace");
+        if (defeated)
+            Assert.Empty(replacements);
+        else
+            Assert.Equal(figureId, Assert.Single(replacements).FigureId);
 
         var undone = await playerAfterRestart.Apply(new { type = "undo" }, token);
         var original = undone.Figures.Single(item => item.Id == figureId);

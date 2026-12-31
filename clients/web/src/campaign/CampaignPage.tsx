@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, conflictCampaign, type PrepAction } from "../api/rest";
-import type { Campaign, CampaignSides, CampaignTask, ContentPackage, RoomSummary, Seat } from "../api/types";
+import type { Campaign, CampaignSides, CampaignTask, ContentPackage, RecoveredSeat, RoomSummary, Seat } from "../api/types";
 import { origName, zhName } from "../table/labels";
 import { usePages } from "../table/skin";
 import { Statuses } from "../table/Words";
@@ -19,6 +19,8 @@ import { Upgrade, upgradeOpen } from "./Upgrade";
 import { Loadout } from "./Loadout";
 import { CommanderOpening, SideDeckOpening } from "./Opening";
 import type { Picks } from "./PickTable";
+import { CodeEntry, SeatCode, SeatMoved } from "./SeatCode";
+import { goSeat, seatHash } from "./recovery";
 import { Shop, shopOpen } from "./Shop";
 import { onCampaignVersion } from "./versionPing";
 import { campaignWaits, choosingIn, type ActiveChoice } from "./activeChoices";
@@ -92,7 +94,14 @@ function takeReviewFailure(campaignId: string): { roomId: string; reason: string
   }
 }
 
-export function CampaignPage({ campaignId, invite }: { campaignId: string; invite?: boolean }) {
+/** 席位换到别的设备后整页卸掉：存档、草稿、轮询都不留。输码坐回来再从头读。 */
+export function CampaignPage(props: { campaignId: string; invite?: boolean }) {
+  const [moved, setMoved] = useState(false);
+  if (moved) return <SeatMoved campaignId={props.campaignId} onSeated={(r) => goSeat(r) || setMoved(false)} />;
+  return <SavedCampaign {...props} onMoved={() => setMoved(true)} />;
+}
+
+function SavedCampaign({ campaignId, invite, onMoved }: { campaignId: string; invite?: boolean; onMoved: () => void }) {
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [reviewFailure] = useState(() => takeReviewFailure(campaignId));
   const [edit, setEdit] = useState<Edit | null>(null);
@@ -172,6 +181,8 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
         if (!live) return;
         if (e instanceof ApiError && e.status === 403) {
           setReadError(null);
+          // 刚才还坐着，现在不让读了：本席用恢复码在别的设备上打开了。
+          if (now.current.campaign?.story?.you) return void (at === epoch.current && onMoved());
           // 还没入座：首次绑定发生在对方开的任务房间里入座时（契约第 11 节），这里只能等房间出现。
           const rooms = await api.rooms().catch(() => null);
           if (live && at === epoch.current) setWaiting((w) => (rooms ? rooms.filter((r) => r.campaignId === campaignId) : (w ?? [])));
@@ -331,7 +342,16 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
     }
   };
 
-  if (waiting) return <JoinWait rooms={waiting} onJoin={invite ? () => void join() : undefined} busy={joining} error={notice ?? readError ?? undefined} hint={invite ? inviteHint() : null} />;
+  /** 输恢复码坐回来：任务开着就进房，没有就留在这一页把存档读出来。 */
+  const seated = (r: RecoveredSeat) => {
+    epoch.current++;
+    if (r.activeRoomId) return void goSeat(r);
+    window.history.replaceState(null, "", seatHash(r));
+    // 读不到就等下一轮轮询。
+    api.campaign(campaignId).then(adopt, () => {});
+  };
+
+  if (waiting) return <JoinWait campaignId={campaignId} onSeated={seated} rooms={waiting} onJoin={invite ? () => void join() : undefined} busy={joining} error={notice ?? readError ?? undefined} hint={invite ? inviteHint() : null} />;
   // 故事书的名字、星图和整备都在内容包里：没读到之前不先画朴素版，免得打开时闪一下。读不到（有提示）时才退回去。
   if (campaign?.story && !pkg && !pkgError) return <div className="campaign-page"><p className="muted">载入中…</p></div>;
   if (!campaign || !edit) return <div className="campaign-page">{readError ? <p className="error">{readError}</p> : <p className="muted">载入中…</p>}</div>;
@@ -779,6 +799,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
             {notice ?? pkgError}
           </div>
         )}
+        {campaign.story?.you && <SeatCode campaignId={campaign.id} />}
         <MuteButton />
         {!active && (
           // 没有改动时“已保存”只是个状态，不占信号黄。
@@ -1007,8 +1028,8 @@ function inviteHint(): InviteHint | null {
  * 所以这里等房间出现（外面几秒读一次），出现了就给进房间的按钮；入座以后这页自己就能打开。
  * 打开的是入席邀请（onJoin）时不用等房间：点“加入战役”就入席，接着挑支线或做开局设置。
  */
-function JoinWait(props: { rooms: RoomSummary[]; onJoin?: () => void; busy?: boolean; error?: string; hint: InviteHint | null }) {
-  const { rooms, onJoin, busy, error, hint } = props;
+function JoinWait(props: { campaignId: string; rooms: RoomSummary[]; onJoin?: () => void; onSeated: (r: RecoveredSeat) => void; busy?: boolean; error?: string; hint: InviteHint | null }) {
+  const { campaignId, rooms, onJoin, onSeated, busy, error, hint } = props;
   // 邀请链接带着内容包和故事书：读一次内容包（服务器给 ETag，入席后战役页再读是 304），画出书名、两方和以哪方加入。
   // 旧链接没带、或内容包读不到，就退回只有一个“加入战役”按钮。
   const [book, setBook] = useState<Storybook | null>(null);
@@ -1058,6 +1079,8 @@ function JoinWait(props: { rooms: RoomSummary[]; onJoin?: () => void; busy?: boo
             </a>
           ))
         )}
+        {/* 坐过这一席、换了浏览器或地址的人，也会走到这里。 */}
+        <CodeEntry campaignId={campaignId} action="坐回原来的席位" onSeated={onSeated} />
       </section>
     </div>
   );

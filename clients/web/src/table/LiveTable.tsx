@@ -5,18 +5,27 @@ import { api } from "../api/rest";
 import type { ContentPackage, Watching } from "../api/types";
 import { getIdentity } from "../identity";
 import { reviewFailed } from "../campaign/CampaignPage";
+import { goSeat } from "../campaign/recovery";
+import { SeatMoved } from "../campaign/SeatCode";
 import type { Ping } from "./MapView";
 import { dimPressed, watchPresses } from "./pressed";
 import { usePurse } from "./purse";
 import { caughtUp, useFollow } from "./useFollow";
 import { Table, type TableActions } from "./Table";
 
+/** 席位换到别的设备后整桌卸掉：桌面、待选、没发完的操作都不留。输码坐回来再从头进房。 */
+export function LiveTable(props: { roomId: string; reviewOf?: string }) {
+  const [moved, setMoved] = useState<string | null>(null);
+  if (moved) return <SeatMoved campaignId={moved} onSeated={(r) => goSeat(r) || setMoved(null)} />;
+  return <Desk {...props} onMoved={setMoved} />;
+}
+
 /**
  * 连上服务器的桌面：建连接、拿内容包，把推送来的 TableView 交给 Table 显示。
  * 内容包读房间开局时的快照（#667），部署费用、卡牌、资源都按开局那一份；方案这类按包编号存的入口用快照里的包编号，照旧对得上。
  * reviewOf 是从哪个战役存档的任务记录来回看的（#664）：进房被拒（房间已归档、找不到）就带着原因回那条记录。
  */
-export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: string }) {
+function Desk({ roomId, reviewOf, onMoved }: { roomId: string; reviewOf?: string; onMoved: (campaignId: string) => void }) {
   const { follow, push, link } = useFollow();
   const view = follow?.view ?? null;
   const [pkg, setPkg] = useState<ContentPackage | null>(null);
@@ -44,6 +53,7 @@ export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: str
     };
     const offWatching = client.onWatching(sawFoe);
     const offState = client.onState((s) => {
+      if (client.transferred) return onMoved(client.transferred);
       setConnection(s);
       link(s === "online");
       if (s === "reconnecting") sawFoe(null);

@@ -18,6 +18,9 @@ internal sealed record EffectContinuation(ActiveEffect Source, RuleTrigger Trigg
     public Dictionary<string, string> Selections { get; init; } = [];
     public Dictionary<string, HashSet<string>> UsedChoiceOptions { get; init; } = [];
     public string? Awaiting { get; set; }
+    // 随待选一起存。只标识一次亮牌，绝不把手牌实例编号发给对席。
+    public string? PendingRevealId { get; set; }
+    public string? AgendaRevealId { get; set; }
     public string? SkipOption { get; set; }
     public List<string> Details { get; init; } = [];
     public string? LoopActor { get; set; }
@@ -271,7 +274,8 @@ internal static partial class EffectRuntime
     }
 
     // 排序只预检来源、条件和费用，实际执行仍重新检查，前一个效果可能让余项失效。
-    internal static EffectContinuation? Prepare(RuleBatchContext rules, QueuedRuleHook hook, bool onlyRecordDefeat = false)
+    internal static EffectContinuation? Prepare(RuleBatchContext rules, QueuedRuleHook hook, bool onlyRecordDefeat = false,
+        ActiveEffect? source = null)
     {
         if (hook.Trigger.Timing == RuleTiming.ActivationTurn && rules.Board.PendingGroupActivation?.ChoosingTurn != true)
             return null;
@@ -284,7 +288,7 @@ internal static partial class EffectRuntime
         var activationStart = hook.Trigger.Timing == RuleTiming.ActivationStart;
         var otherResponse = hook.Trigger.Timing == RuleTiming.DiceRoll || RuleTiming.IsInteractionResponse(hook.Trigger.Timing)
             || RuleTiming.IsResourceResponse(hook.Trigger.Timing) || hook.Trigger.Timing == RuleTiming.ConditionApplied;
-        var source = Discover(rules, hook.Trigger, offerActivated: attackWindow || testWindow || otherResponse,
+        source ??= Discover(rules, hook.Trigger, offerActivated: attackWindow || testWindow || otherResponse,
                 offerActivationChoices: activationStart)
             .FirstOrDefault(item => item.Id == hook.EffectId
                 && (!onlyRecordDefeat || item.Definition.RecordDefeatAtMissionEnd));
@@ -509,6 +513,12 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     private bool attackStarted;
     private bool waitingForHooks;
     private string EffectLabel => DescribeEffect(forPrompt: false);
+    // 不沿用日志里无名称时的内部编号。
+    private string? BalanceLabel => Source.AbilityName ?? Definition.NameZh
+        ?? (Source.Hidden && !Revealed || Source.Label == Definition.Id ? null : Source.Label);
+    private string? BalanceAudience => EffectRuntime.EventAudience(state.Window);
+    private string? BalanceSourceAudience => Definition.Visibility == "owner" ? StoryVisibility.Only(Seat)
+        : StoryVisibility.Intersect(Audience, Source.FigureId is { } id ? FigureDamage.Audience(Board, id) : null);
     private string PromptEffectLabel => DescribeEffect(forPrompt: true);
 
     private string DescribeEffect(bool forPrompt)

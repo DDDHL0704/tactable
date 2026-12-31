@@ -16,7 +16,8 @@ internal sealed partial class EffectExecution
         var amount = Number("amount", minimum: 1);
         var balance = PreparationRules.Balance(campaign.Sides, "p2", "credits", null);
         var pending = Board.CampaignCreditPayments.Skip(rules.Room.Board.CampaignCreditPayments.Count);
-        var canPay = balance - pending.Sum(payment => (double)payment) >= amount;
+        var current = balance - pending.Sum(payment => (double)payment);
+        var canPay = current >= amount;
         ChoiceOptionView[] options = canPay ? [new("pay", $"支付 {amount} 信用点")] : [];
         var picked = Pick("campaign-credit-payment", options, ArgText("prompt")!, optional: true, choosingSeat: "p2");
         if (rules.IsPaused)
@@ -24,6 +25,8 @@ internal sealed partial class EffectExecution
         if (picked == "pay")
         {
             Board.CampaignCreditPayments.Add(amount);
+            rules.Note(LogChange.Balance("p2", "credits", current, current - amount, BalanceLabel,
+                audience: BalanceAudience, sourceAudience: BalanceSourceAudience));
             rules.Log("campaign.credits.pay", $"英雄方支付 {amount} 信用点。");
             state.Changed = true;
         }
@@ -46,7 +49,10 @@ internal sealed partial class EffectExecution
                 return;
 
             // 与耗尽牌的桌面批次一起入账，随后同批的影响力费用也能使用这笔收入。
+            var before = AvailableInfluence(campaign);
             Board.AgendaEffects.Add(new(owned, "grantInfluence", -amount));
+            rules.Note(LogChange.Balance("p1", "influence", before, before + amount, Source.Label,
+                audience: BalanceAudience, sourceAudience: BalanceSourceAudience));
             rules.Log("campaign.influence.grant", $"「{Source.Label}」增加 {amount} 点影响力。", Audience);
             state.Changed = true;
             return;
@@ -125,7 +131,10 @@ internal sealed partial class EffectExecution
             return false;
 
         if (paysThreat)
-            ModePreset.SetTracker(rules.Room, Board, threatIndex, Board.Trackers[threatIndex].Value - amount);
+            ModePreset.SetTracker(rules.Room, Board, threatIndex, Board.Trackers[threatIndex].Value - amount, rules, Source.Label, EffectRuntime.EventAudience(state.Window));
+        else if (amount > 0)
+            rules.Note(LogChange.Balance("p1", "influence", current, current - amount, Source.Label,
+                audience: EffectRuntime.EventAudience(state.Window)));
         RevealAgenda(owned, paysThreat ? 0 : amount);
         state.CostPaid = true;
         state.Selections.Clear();
@@ -148,7 +157,9 @@ internal sealed partial class EffectExecution
     {
         CampaignCards.Reveal(Board, owned, placeIfMissing: false);
         Board.AgendaEffects.Add(new(owned, "reveal", influence));
-        rules.Log("agenda.reveal", $"公开议程「{Source.Label}」。", kind: "agenda.reveal");
+        var reveal = LogChange.Reveal(owned.CardDefId, null);
+        state.AgendaRevealId = reveal.RevealId;
+        rules.Log("agenda.reveal", $"公开议程「{Source.Label}」。", kind: "agenda.reveal", changes: [reveal]);
     }
 
     private void FinishAgenda()
@@ -170,6 +181,8 @@ internal sealed partial class EffectExecution
         if (action == "shuffle")
             change = change with { ShuffleIndex = rules.IsPreview ? 0 : rules.Room.Next(Board, "agenda", CurrentAgendaPool(campaign).Count + 1) };
         Board.AgendaEffects.Add(change);
+        rules.FinishReveal(state.AgendaRevealId, action, Audience);
+        state.AgendaRevealId = null;
         var summary = BattleReport.Agenda(Source.Label, action == "shuffle");
         rules.Log("agenda.finish", action == "shuffle"
             ? $"将议程「{Source.Label}」洗回议程牌堆。"

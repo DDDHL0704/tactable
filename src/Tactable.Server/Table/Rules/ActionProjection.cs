@@ -150,6 +150,9 @@ internal static class ActionProjection
                 ? FigureConditionHooks.PendingRoute(room, batch, seat) : null,
             ObjectiveInteractions = goals.Hints,
             TargetDistances = goals.Distances,
+            Suspended = ended ? null : RuleBatchContext.SuspendedTurns(board, room.PendingBatch, seat),
+            InsertedActor = !ended && RuleBatchContext.CurrentInsert(room.PendingBatch) is { } actor
+                && actor.Visible(board, seat) ? actor : null,
             BaseActions = baseActions,
             // 换点入口已经检查席位、行动限制和移动点来源。当前没有移动点也能补点。
             StrainMoveRemaining = available.Any(option => option.Type == "action.strainMove" && option.Enabled)

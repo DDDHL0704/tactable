@@ -508,9 +508,10 @@ internal sealed partial class CampaignStore(Database database, PackageStore pack
             throw new CampaignException(StatusCodes.Status409Conflict, "战役存档的活跃房间已变更");
 
         IReadOnlyList<StoryLog> logs = [];
+        var lastOrder = 0;
         if (settlement is not null && hooks is not null)
         {
-            (room, logs, var removedRewards) = CampaignSettlementRules.Run(room, campaign, hooks);
+            (room, logs, var removedRewards, lastOrder) = CampaignSettlementRules.Run(room, campaign, hooks);
             // 先移除任务前已有的实例，再发本次奖励。两步与房间快照一起提交。
             if (removedRewards is { Count: > 0 })
                 campaign = campaign with { OwnedCards = campaign.OwnedCards.Where(card => !removedRewards.Contains(card.Id)).ToArray() };
@@ -532,9 +533,19 @@ internal sealed partial class CampaignStore(Database database, PackageStore pack
         if (campaign is { Preparation: { } preparation, Story: { } currentStory } && settlement is not null)
         {
             var resolution = room.Board.Story!.Resolution!;
-            var confirmed = CampaignRewards.Confirm(campaign, settlement, resolution.RewardPreview);
+            var ledger = new List<LogChange>();
+            var confirmed = CampaignRewards.Confirm(campaign, settlement, resolution.RewardPreview, ledger);
             if (resolution is { NextStepId: null, Forced.Length: 0 })
-                confirmed = CampaignRewards.ClaimFinalRewards(confirmed);
+                confirmed = CampaignRewards.ClaimFinalRewards(confirmed, ledger: ledger);
+            if (ledger.Count > 0)
+            {
+                // 原结算行也容纳净额为零的逐笔奖励。排在结算钩子之后，不再逐行重算。
+                var entry = room.Log.Last();
+                room.Log[^1] = entry with
+                {
+                    Changes = [.. entry.Changes ?? [], .. ledger.Select(change => change with { Order = lastOrder + change.Order })]
+                };
+            }
             logs = [.. logs, .. CampaignSettlementLog.Cards(campaign, confirmed, room)];
             campaign = CampaignCards.SaveHeroChoices(room.Board, confirmed);
             campaign = CampaignCards.SaveHeroMarkers(room.Board, campaign);

@@ -212,7 +212,7 @@ internal sealed partial class EffectExecution
             return;
         var sharedKey = ArgText("oncePerRoundKey");
         var groupKey = ArgText("suppressGroupKey");
-        var queued = new QueuedGroupActivation(target.Id, sharedKey, groupKey);
+        var queued = new QueuedGroupActivation(target.Id, sharedKey, groupKey, ChoiceSource.For(null)?.Label);
         if (roundStart)
             rules.PendingRoundStartGroupActivation = new(target.Id, Seat, null, queued);
         else
@@ -376,12 +376,27 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
-    private GroupView ResolveStoryGroup(StoryState story, string value)
+    internal IEnumerable<string> OpeningReturns(StoryState story)
+    {
+        if (Definition is not { Mode: "script", Cost: null, Choices: null or [], Target: null }
+            || !Definition.Operations.Any(op => op.Type == "returnGroup") || !Matches(Definition.Conditions))
+            yield break;
+        foreach (var op in Definition.Operations.Where(op => op.Type == "returnGroup"))
+            if (op.Arguments?["groupRef"].GetString() is { } value)
+                yield return StoryGroupId(story, value);
+    }
+
+    private string StoryGroupId(StoryState story, string value)
     {
         var reference = Reference(value)!;
-        var id = story.Groups.GetValueOrDefault(reference) ??
+        return story.Groups.GetValueOrDefault(reference) ??
             story.HeroIdsByGroup.FirstOrDefault(pair => pair.Value == reference).Key ?? reference;
+    }
+
+    private GroupView ResolveStoryGroup(StoryState story, string value)
+    {
+        var id = StoryGroupId(story, value);
         return Board.Groups.Find(item => item.Id == id)
-            ?? throw new OperationError($"找不到剧本部署组「{reference}」");
+            ?? throw new OperationError($"找不到剧本部署组「{value}」");
     }
 }

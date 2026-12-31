@@ -134,6 +134,11 @@ public sealed class StoryActivationControlTests
                 """);
             if (useSourceGroup)
             {
+                script["chooseOpeningHeroPlacement"] = true;
+                package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p2-unit-2")!["figures"] = 1;
+                script["regions"]!.AsArray().Add(JsonNode.Parse("""
+                    {"id":"entrance","name":"入口","cells":[[5,4]],"deployment":{"seat":"p2","active":true}}
+                    """));
                 var driverSource = JsonNode.Parse("""{"kind":"unit","ref":"p2-unit-3"}""")!;
                 var effects = package["effects"]!;
                 effects[0]!["source"] = driverSource;
@@ -160,6 +165,14 @@ public sealed class StoryActivationControlTests
                 new { id = "saved-helper", unitDefId = "p2-unit-2", name = "助理" }
             } : null);
             var first = await hero.Connect(room, "运输队", token);
+            if (useSourceGroup)
+            {
+                Assert.Null(first.Action.Choice);
+                Assert.Contains(first.Figures, f => f is { UnitDefId: "p2-unit-2", X: 5, Y: 4 });
+                var report = Assert.Single(first.Log, e => e.Text.StartsWith("部署英雄 ") && e.Text.Contains("第 5 行第 6 列"));
+                var label = first.Groups.Single(g => g.UnitDefId == "p2-unit-2").Label;
+                Assert.Equal($"部署 {label} ×1，从入口进场", report.Summary);
+            }
             await officer.Join(room, "守卫", "p1", token);
             sourceId = first.Groups.Single(group => group.Label == "巡线员").Id;
             var source = first.Groups.Single(group => group.Id == sourceId);
