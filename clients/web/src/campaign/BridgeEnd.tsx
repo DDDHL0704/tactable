@@ -312,13 +312,9 @@ export function BridgeEnd(props: {
     props.onTold?.();
     props.onClose();
   };
-  // 自己这一下交成了就接着去战役页；对方先交的、回看旧局的留在这里，自己点“回到战役”。
-  const onConfirm = props.onConfirm && (async () => {
-    const failed = await props.onConfirm!();
-    if (!failed && campaignHref) location.hash = campaignHref;
-    return failed;
-  });
-  const { waiting, armed, busy, failure, confirmNow } = useConfirm({ ...props, onConfirm });
+  // 结算完两席都留在这一屏，奖励看够了自己点“回到战役”。
+  const { onConfirm } = props;
+  const { waiting, armed, busy, failure, confirmNow } = useConfirm(props);
   const [open, setOpen] = useState<"math" | "tale" | null>(null);
   const box = useRef<HTMLElement>(null);
   // 键自己要了焦点就留给键，读屏和回车都从那里开始。

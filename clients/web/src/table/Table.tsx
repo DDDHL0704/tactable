@@ -62,7 +62,7 @@ import { warmTray } from "./BridgeStage";
 import { useBursts } from "./bursts";
 import { RoundRecap } from "./RoundRecap";
 import { useRecap } from "./recap";
-import { deskPages, useSkin } from "./skin";
+import { useSkin } from "./skin";
 import { ChatEntry, DeskFigure, DeskIcon, DeskKey, DeskPick, DeskPips, GoalPanel, Squad, ToolMenu, TurnCall } from "./Bridge";
 import { headlineOf, type Doing, type Headline } from "./headline";
 import "./bridge.css";
@@ -2129,12 +2129,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             cards={pkg.cards}
             units={pkg.units}
             perCrate={storyBook?.preparation?.supply?.creditsPerCrate}
-            // 新画面里交成了就接着去战役页，不停在交完的桌面上。
-            onSettle={async (...args) => {
-              const failed = await settle(...args);
-              if (!failed && deskPages()) location.hash = `#/campaign/${encodeURIComponent(live.campaignId!)}`;
-              return failed;
-            }}
+            onSettle={settle}
             onClose={() => setSettling(false)}
           />
         )}
