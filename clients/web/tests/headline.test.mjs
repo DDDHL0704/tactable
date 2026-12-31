@@ -52,6 +52,7 @@ test("撤销请求压过别的，待选压过轮到谁", () => {
   assert.deepEqual(headlineOf(picking, name, { ...idle, figure: "步兵 1" }), { seat: "p2", mine: true, who: "轮到你选", act: "步兵 3，第 2/4 个" });
   const asked = { ...picking, undoRequest: { requestId: "u", requester: "p1", targetId: "t", summary: "" } };
   assert.equal(headlineOf(asked, name, idle).who, "红方想撤销一步");
+  assert.equal(headlineOf({ ...asked, undoRequest: { ...asked.undoRequest, steps: 4 } }, name, idle).who, "红方想撤销 4 步");
   assert.equal(headlineOf({ ...asked, you: "p1" }, name, idle).who, "等蓝方答复撤销请求");
 });
 

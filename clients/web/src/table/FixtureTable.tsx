@@ -7,7 +7,7 @@ import { answerBattle, beginBattle } from "./battleFixture";
 import { answerCheck, beginCheck, checkPreview, checkView, forcedChecks } from "./checkFixture";
 import { foePackage, foeTurn, foeView } from "./foeFixture";
 import { applyFixtureOp, fixtureCampaignView, fixtureInsertedView, fixturePackage, fixtureView } from "./fixture";
-import { costsView, crowdView, landView, missionPackage, missionPurse, missionView, openGroupsView, payStrain, undoOp, undoView, walkReach, walkView, withRoute } from "./missionFixture";
+import { bigView, goalOp, type GoalStage, goalView, costsView, crowdView, landingOf, landView, missionPackage, missionPurse, missionView, openCrate, openGroupsView, payStrain, pickHero, stepsView, swapView, undoOp, undoView, walkReach, walkView, withRoute } from "./missionFixture";
 import { caughtUp, useFollow } from "./useFollow";
 
 /** 以前的服务器：不给逐步明细，等人重掷时合计也还没算出来，待选里只有文字，没写是哪颗骰、花几点；战报也只有文字，没写是哪张骰卡。 */
@@ -45,6 +45,11 @@ function asSeen(v: TableView): TableView {
  * #/fixture/mission/costs/3 是手里有三个能力可用（1～6），看底座上那排键。
  * #/fixture/mission/crowd/7 是指挥官方有七组（4～7），看手机上那排头像放不下时怎么划；加 /p2 从英雄方看。
  * #/fixture/mission/undo 是对方想撤销，等自己答复；自己点撤销就看等对方那一条。
+ * #/fixture/mission/steps 是走了六步，看对局记录里撤到哪一步；/steps/ask 是对方要一次撤四步。
+ * #/fixture/mission/crate 是英雄方开出一张当场用掉、亮出对方手牌的情报；/crate/keep 是收进手里的。加 /p2 是开箱的那一席。
+ * #/fixture/mission/swap 是刚选了人还没动，点别的英雄直接换。
+ * #/fixture/mission/goal/win 是再做一步就赢；/goal/near 是能完成目标但不马上赢，/goal/far 是还差人数和距离。加 /p1 看对方那一席。
+ * #/fixture/mission/big 是占四格的单位正要走，看落地占哪四格、从那里打得到谁。
  * #/fixture/mission/land 是指挥官方正要放一架占两格的机枪，看整个底座的预览和换朝向；加 /p2 看另一方写着在等什么。
  */
 export function FixtureTable() {
@@ -62,6 +67,11 @@ export function FixtureTable() {
     if (costs) return costsView(Number(costs[1]));
     const crowd = /\/mission\/crowd\/(\d)/.exec(hash);
     if (crowd) return crowdView(hash.endsWith("/p2") ? "p2" : "p1", Number(crowd[1]));
+    if (hash.includes("/steps")) return stepsView(hash.endsWith("/p2") ? "p2" : "p1", hash.includes("/steps/ask"));
+    if (hash.includes("/swap")) return swapView();
+    if (hash.includes("/big")) return bigView();
+    const goal = /\/goal\/(far|near|win)/.exec(hash);
+    if (goal) return goalView(hash.endsWith("/p1") ? "p1" : "p2", goal[1] as GoalStage);
     if (hash.includes("/undo")) return undoView(hash.endsWith("/p2") ? "p2" : "p1");
     if (hash.includes("/land")) return { ...landView(), you: hash.endsWith("/p2") ? ("p2" as const) : ("p1" as const) };
     if (check) return checkView(check[1], hash.endsWith("/p2") ? "p2" : "p1");
@@ -104,6 +114,11 @@ export function FixtureTable() {
     return () => clearTimeout(t);
   }, []);
   useEffect(() => {
+    if (!location.hash.includes("/mission/crate")) return;
+    const t = setTimeout(() => put(openCrate(latest.current, !location.hash.includes("/keep"))), 1200);
+    return () => clearTimeout(t);
+  }, []);
+  useEffect(() => {
     if (!foe) return;
     // 轮到自己做的那几步（红方自己增援）要看完上一步才会去点，隔几秒再走。
     let at = 2500;
@@ -131,6 +146,9 @@ export function FixtureTable() {
         put({ ...back, seq: latest.current.seq + 1 });
         return { ok: true, seq: latest.current.seq };
       }
+      if (location.hash.includes("/swap") && raw.type === "activation.start") return show(pickHero(latest.current, raw.groupId as string));
+      const done = location.hash.includes("/goal/") && goalOp(latest.current, raw);
+      if (done) return show(done);
       if (mission && raw.type === "action.strainMove") return show(payStrain(latest.current));
       const talk = mission && undoOp(latest.current, raw);
       if (talk) {
@@ -147,6 +165,7 @@ export function FixtureTable() {
     }),
     takeSeat: async () => ({ ok: true }),
     queryReach: async (_, mp) => ({ cells: mission ? walkReach(mp) : [] }),
+    queryLanding: async (_, x, y) => landingOf(latest.current, x, y),
     queryMeasure: async (from, to) => (scene ? attackMeasure(latest.current, from, to) : { distance: null, adjacent: false, los: false, losLines: null }),
     queryCommandPlays: async () => ({ viewOrder: 0, canSubmit: false, cards: [] }),
     queryAttackPreview: async (request) => (scene && scene[1] !== "old" ? attackPreview(latest.current, request) : null),

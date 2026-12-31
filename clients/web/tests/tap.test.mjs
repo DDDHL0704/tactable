@@ -14,7 +14,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { DOOR_GRIP, onLitCell, pressedOn } = await vite.ssrLoadModule("/src/table/tap.ts");
+const { DOOR_GRIP, givesWay, onLitCell, pressedOn } = await vite.ssrLoadModule("/src/table/tap.ts");
 const { CELL } = await vite.ssrLoadModule("/src/table/MapView.tsx");
 
 const el = (attrs) => ({ getAttribute: (name) => attrs[name] ?? null });
@@ -47,6 +47,14 @@ test("真压在东西上就认压着的那个", () => {
 test("这次能选的门还是先认门，别的门不让", () => {
   assert.equal(pressedOn(door, null, aim({ edges: ["h:9,14"] })), door);
   assert.equal(pressedOn(door, null, aim({ edges: ["h:3,3"] })), null);
+});
+
+test("挡在亮格前面的棋子让开；要点的、站在那一格上的不让", () => {
+  assert.equal(givesWay(aim(), [9, 14], "f1", { x: 9, y: 15 }), true);
+  assert.equal(givesWay(aim(), [9, 13], "f1", { x: 9, y: 15 }), false);
+  assert.equal(givesWay(aim({ take: ["f1"] }), [9, 14], "f1", { x: 9, y: 15 }), false);
+  assert.equal(givesWay(aim(), [9, 14], "f1", { x: 8, y: 13, w: 2, h: 2 }), false);
+  assert.equal(givesWay(undefined, [9, 14], "f1"), false);
 });
 
 test("3D 认门线的宽度和 2D 门的点击线一样", () => {

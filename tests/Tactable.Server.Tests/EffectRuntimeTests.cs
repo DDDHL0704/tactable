@@ -14,6 +14,89 @@ namespace Tactable.Server.Tests;
 public sealed partial class EffectRuntimeTests
 {
     [Fact]
+    public async Task PaidAttacksNeedAVisibleFirstTargetAndAPartnerWhoCanReachIt()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        const string attack = """{"type":"extraAttack","attacker":{"kind":"self"}}""";
+        var series = Effect("series", "unit", Unit, RuleTiming.EffectActivate, attack, attack, attack,
+            """{"type":"damage","target":{"kind":"self"},"amount":3}""") with
+            { Mode = "activated", NameZh = "连续试射", Cost = new("action", 2) };
+        var pair = Effect("pair", "unit", Unit, RuleTiming.EffectActivate,
+            """{"type":"choose","choiceId":"partner","required":true,"source":{"kind":"ally","objectKind":"figure","excludeRef":"source.figure"}}""",
+            """{"type":"if","condition":{"type":"hasTargets","target":{"kind":"enemy","objectKind":"figure","attackableBy":["source.figure","choice.partner"]}},"then":[{"type":"choose","choiceId":"enemy","required":true,"source":{"kind":"enemy","objectKind":"figure","attackableBy":["source.figure","choice.partner"]}}]}""") with
+            { Mode = "activated", NameZh = "协同试射", Cost = new("action", 1) };
+        var room = TestRoom(package with
+        {
+            Units = package.Units.Select(u => u with { Attack = new("melee", ["strike"]) }).ToArray(),
+            Effects = [series, pair]
+        });
+        var board = room.Board with { Story = new("yard", "training", 1) };
+        room = room with { Board = board };
+        board.Map = new("training-ground", "训练场", 6, 3, ["......", "......", "......"], [], null);
+        board.Figures.Add(NoticeFigure("actor", "group", "p2", Unit, 1, 1));
+        board.Groups.Add(new("group", "p2", Unit, "演习组", false, ["actor"]));
+        board.Figures.Add(NoticeFigure("partner", "backup", "p2", Enemy, 3, 1));
+        board.Groups.Add(new("backup", "p2", Enemy, "支援组", false, ["partner"]));
+        board.Activation = new("group", "p2", "actor", 2, []);
+        ActionOptionView Option(string name) => Assert.Single(EffectRuntime.Options(room, "p2",
+            new(board.Phase, "p2", null, null, null, 0, 2, 0, 0, [], null, null)), o => o.Label == name);
+
+        var blocked = Option("连续试射");
+        var alone = Option("协同试射");
+        Assert.False(blocked.Enabled);
+        Assert.Contains("第一次攻击", blocked.Reason);
+        Assert.False(alone.Enabled);
+        Assert.Contains("共同目标", alone.Reason);
+        board.Figures.Add(NoticeFigure("enemy", "reserve", "p1", Enemy, 2, 1));
+        board.Groups.Add(new("reserve", "p1", Enemy, "对练组", false, ["enemy"]));
+        board.Story.UnrevealedReserveGroups["reserve"] = ["enemy"];
+        Assert.Equal(blocked.Reason, Option("连续试射").Reason);
+        Assert.Equal(alone.Reason, Option("协同试射").Reason);
+        board.Story.UnrevealedReserveGroups.Clear();
+        Assert.True(Option("连续试射").Enabled);
+        Assert.True(Option("协同试射").Enabled);
+        board.Figures[1] = NoticeFigure("partner", "backup", "p2", Enemy, 5, 1);
+        Assert.False(Option("协同试射").Enabled);
+        Assert.True(Option("连续试射").Enabled);
+    }
+
+    [Fact]
+    public async Task EmptyRecoveryWarnsWithoutBlockingAndAccountsForAlternativeConditionRemoval()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var heal = Effect("patch", "unit", Unit, RuleTiming.EffectActivate,
+            """{"type":"choose","choiceId":"mode","source":["heal","clear"]}""",
+            """{"type":"if","condition":{"type":"compare","ref":"choice.mode","operator":"eq","value":"heal"},"then":[{"type":"recover","resource":"damage","target":{"kind":"self"},"amount":2}],"else":[{"type":"removeCondition","target":{"kind":"self"}}]}""") with
+            { Mode = "activated", NameZh = "自行调整" };
+        var aid = Effect("aid", "unit", Unit, RuleTiming.EffectActivate,
+            """{"type":"choose","choiceId":"recipient","required":true,"source":{"kind":"ally","objectKind":"figure","excludeRef":"source.figure"}}""",
+            """{"type":"recover","resource":"strainThenDamage","target":{"kind":"context","selector":"choice.recipient"},"amount":1}""") with
+            { Mode = "activated", NameZh = "队友调整" };
+        var room = TestRoom(package with { Effects = [heal, aid] });
+        var board = room.Board;
+        board.Figures.Add(NoticeFigure("actor", "group", "p1", Unit, 1, 1));
+        board.Groups.Add(new("group", "p1", Unit, "演习组", false, ["actor"]));
+        board.Figures.Add(NoticeFigure("ally", "other", "p1", Enemy, 2, 1));
+        board.Groups.Add(new("other", "p1", Enemy, "支援组", false, ["ally"]));
+        board.Activation = new("group", "p1", "actor", 2, []);
+        ActionOptionView[] Options() => [.. EffectRuntime.Options(room, "p1",
+            new(board.Phase, "p1", null, null, null, 0, 2, 0, 0, [], null, null))];
+        Assert.Equal(2, Options().Length);
+        Assert.All(Options(), o =>
+        {
+            Assert.True(o.Enabled);
+            Assert.Contains("现在没有可恢复的", o.Description);
+        });
+        board.Figures[0] = board.Figures[0] with { Conditions = ["focus"] };
+        board.Figures[1] = board.Figures[1] with { Strain = 1 };
+        Assert.All(Options(), o => Assert.DoesNotContain("现在没有可恢复的", o.Description ?? ""));
+    }
+
+    [Fact]
     public void PowerSummaryUsesOnlyTheFinalSelection()
     {
         InstanceMarkerView[] before = [new("power.damage", "伤害强化标记", 2)];
@@ -47,6 +130,10 @@ public sealed partial class EffectRuntimeTests
         var owner = await Place(blue, "p2", 2, 2, token);
         await red.Apply(new { type = "activation.start", groupId = mover.Id }, token);
         await red.Apply(new { type = "action.move" }, token);
+        var route = await red.Invoke<RouteView>("QueryRoute", [new { figureId = mover.FigureIds[0], x = 2, y = 1 }], token);
+        var reaction = Assert.Single(Assert.Single(route.Steps).Events);
+        Assert.True(reaction.Possible);
+        Assert.Equal("巡道侧步", reaction.SourceLabel);
         var step = await red.Apply(new { type = "figure.move", figureId = mover.FigureIds[0], x = 2, y = 1 }, token);
         var prompt = await blue.View(v => v.Seq == step.Seq, token);
         Assert.StartsWith($"{mover.Label}刚走了1格，距{owner.Label}有1格。", prompt.Action.Choice!.Prompt);
@@ -254,20 +341,33 @@ public sealed partial class EffectRuntimeTests
         Assert.Equal(expected, InstanceMarkers.Count(room.Board.Figures.Single().Markers, "charge"));
     }
 
-    [Fact]
-    public async Task InterruptedMoveBacktracksToLegalStopWithoutRefundingEnteredSpaces()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InterruptedMoveReplansFromSharedCellOrPlacesAtNearestStop(bool stun)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
-        var stall = Effect("stall", "scenario", "supplies", RuleTiming.FigureEnterSpace,
-            """{"type":"applyCondition","conditionId":"stun","target":{"kind":"context","selector":"activation.figure"}}""") with
+        var stall = (stun ? Effect("stall", "scenario", "supplies", RuleTiming.FigureEnterSpace,
+            """{"type":"applyCondition","conditionId":"stun","target":{"kind":"context","selector":"activation.figure"}}""") :
+            Effect("enter", "unit", Enemy, RuleTiming.FigureEnterSpace,
+                """{"type":"move","target":{"kind":"self"},"destination":{"x":3,"y":1},"points":1}""")) with
         {
+            Visibility = "all", NameZh = "警戒带",
             Conditions = new("compare") { Ref = "movement.toSpace", Operator = "eq",
                 Value = JsonSerializer.SerializeToElement("cell:2:1") }
         };
-        var room = await Create(http, token, [stall], package => package with
+        var leave = Effect("on-place-leave", "scenario", "supplies", RuleTiming.FigureLeaveSpace,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""") with
+        {
+            Conditions = new("compare") { Ref = "movement.mode", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement("place") }
+        };
+        var enter = Effect("on-place-enter", "scenario", "supplies", RuleTiming.FigureEnterSpace,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":10}""") with { Conditions = leave.Conditions };
+        var room = await Create(http, token, [stall, leave, enter], package => package with
         {
             Conditions = [.. package.Conditions, new("stun", "眩晕", "#8866aa")],
             Maps = package.Maps.Select(map => map with { Edges = [],
@@ -277,20 +377,52 @@ public sealed partial class EffectRuntimeTests
         await red.Join(room, "红方", "p1", token);
         var actor = await Place(red, "p1", 0, 1, token);
         var ally = await Place(red, "p1", 2, 1, token);
+        if (!stun)
+            await Place(red, "p2", 3, 2, token);
         var figureId = actor.FigureIds[0];
         await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
         var ready = await red.Apply(new { type = "action.move" }, token);
+        var preview = await red.Invoke<RouteView>("QueryRoute", [new { figureId, x = 3, y = 1,
+            path = new[] { new { x = 1, y = 1 }, new { x = 2, y = 1 }, new { x = 3, y = 1 } } }], token);
+        Assert.Equal(ready.ViewOrder, preview.ViewOrder);
+        var warning = Assert.Single(preview.Steps[1].Events);
+        Assert.Equal(stun ? "stop" : "reaction", warning.Kind);
+        Assert.True(warning.Possible);
+        Assert.Equal(new Cell(2, 1), warning.At);
+        Assert.False(preview.Steps[2].Skipped);
+        Assert.Equal(1L, preview.Steps[2].Cost);
         var moved = await red.Apply(new { type = "figure.move", figureId, x = 3, y = 1,
             path = new[] { new { x = 1, y = 1 }, new { x = 2, y = 1 }, new { x = 3, y = 1 } } }, token);
-        Assert.Equal(1, moved.Figures.Single(f => f.Id == figureId).X);
+        Assert.Equal(2, moved.Figures.Single(f => f.Id == figureId).X);
         Assert.Equal(2, moved.Figures.Single(f => f.Id == ally.FigureIds[0]).X);
-        Assert.Contains("stun", moved.Figures.Single(f => f.Id == figureId).Conditions);
-        Assert.Equal(ready.Action.MovementPoints - 2, moved.Action.MovementPoints);
+        Assert.Equal(stun ? 0 : ready.Action.MovementPoints - 2, moved.Action.MovementPoints);
+        Assert.All(moved.Action.Choice!.Options!, option =>
+        {
+            Assert.NotNull(option.Cell);
+            Assert.NotEqual("2,1", option.Id);
+            if (stun)
+                Assert.Null(option.MoveCost);
+            else
+                Assert.True(option.MoveCost?.Cost <= moved.Action.MovementPoints);
+        });
 
+        await using (var blue = new TableSession(app))
+        {
+            var waiting = await blue.Join(room, "蓝方", "p2", token);
+            Assert.Null(waiting.Action.Choice!.Options);
+            Assert.Equal(2, waiting.Figures.Single(f => f.Id == figureId).X);
+        }
         await using var restarted = new TactableApp(app.DataPath);
         await using var restored = new TableSession(restarted, red.PlayerId);
         var read = await restored.Connect(room, "红方", token);
-        Assert.Equal(1, read.Figures.Single(f => f.Id == figureId).X);
+        var pick = Assert.Single(read.Action.Choice!.Options!, o => o.Id == "2,0");
+        var finished = await restored.Apply(Choose(read, pick.Id), token);
+        Assert.Null(finished.Action.Choice);
+        Assert.Equal(stun ? 11 : 0, finished.Trackers.Single(t => t.Id == "vp-p1").Value);
+        Assert.Equal(0, finished.Figures.Single(f => f.Id == figureId).Y);
+        Assert.Equal(stun ? 0 : ready.Action.MovementPoints - 3, finished.Action.MovementPoints);
+        Assert.Contains(finished.Log, item => item.Movement is { Mode: "move" } move
+            && move.FigureId == figureId && move.Cost == (stun ? 2 : 3));
         var undone = await restored.Apply(new { type = "undo" }, token);
         Assert.Equal(0, undone.Figures.Single(f => f.Id == figureId).X);
         Assert.DoesNotContain("stun", undone.Figures.Single(f => f.Id == figureId).Conditions);
@@ -3550,6 +3682,10 @@ public sealed partial class EffectRuntimeTests
         await red.Apply(new { type = "action.move" }, token);
 
         // 最终停在 4:1。第一个响应仍以实际进入的 2:1 查相邻棋子。
+        var empty = await red.Invoke<RouteView>("QueryRoute", [new { figureId, x = 1, y = 0 }], token);
+        Assert.Empty(Assert.Single(empty.Steps).Events);
+        var canPush = await red.Invoke<RouteView>("QueryRoute", [new { figureId, x = 2, y = 1 }], token);
+        Assert.Contains(Assert.Single(canPush.Steps).Events, e => e.Kind == "reaction" && e.Possible);
         var table = await red.Apply(new { type = "figure.move", figureId, x = 4, y = 1,
             path = new[] { new { x = 2, y = 1 }, new { x = 3, y = 1 }, new { x = 4, y = 1 } } }, token);
         Assert.Contains(table.Action.Choice!.Options!, option => option.Id == "cell:2:3");
@@ -9311,6 +9447,12 @@ public sealed partial class EffectRuntimeTests
             Assert.Equal("action.inserted", pending.Action.Choice!.Kind);
             Assert.DoesNotContain(pending.Action.Choice.Options!, option => option.Id == "cell:5:1");
             choiceId = pending.Action.Choice.Id!;
+            var query = new { figureId = attacker, x = 2, y = 1, choiceId };
+            var route = await blue.Invoke<RouteView>("QueryRoute", [query], token);
+            Assert.Equal(2, Assert.Single(route.Steps).X);
+            Assert.False((await red.Invoke<RouteView>("QueryRoute", [query], token)).Ok);
+            Assert.False((await blue.Invoke<RouteView>("QueryRoute",
+                [new { figureId = attacker, x = 2, y = 1, choiceId, path = new[] { new { x = 2, y = 1 } } }], token)).Ok);
             Assert.Equal("choiceSeat", (await red.Do(Choose(pending, "cell:2:1"), token)).Code);
         }
 
@@ -12983,6 +13125,13 @@ public sealed partial class EffectRuntimeTests
         var occupant = (await Place(blue, "p2", 2, 1, token)).FigureIds[0];
         await red.Apply(new { type = "activation.start", groupId = mover.Id }, token);
         var ready = await red.Apply(new { type = "action.move" }, token);
+        var preview = await red.Invoke<RouteView>("QueryRoute", [new { figureId, x = 2, y = 1 }], token);
+        var push = Assert.Single(Assert.Single(preview.Steps).Events);
+        Assert.Equal("push", push.Kind);
+        Assert.Equal(1, push.Count);
+        Assert.True(push.Possible);
+        Assert.Null(push.Amount);
+        Assert.Null(push.Outcome);
         var moved = await red.Apply(new { type = "figure.move", figureId, x = 2, y = 1 }, token);
         if (!lethal)
         {

@@ -9,7 +9,7 @@ namespace Tactable.Server.Table;
 internal sealed record RouteStep(int X, int Y, bool Rotate, long Cost, int DifficultExtra, int EnemyExtra,
     RouteEvent[] Events, bool Skipped = false);
 internal sealed record RouteEvent(Cell At, string Kind, string? SourceId = null, string? SourceLabel = null,
-    int? Amount = null, bool Possible = false, string? TargetId = null, string? Outcome = null)
+    int? Amount = null, bool Possible = false, string? TargetId = null, string? Outcome = null, int? Count = null)
 {
     internal bool Applied { get; init; }
 }
@@ -48,9 +48,12 @@ internal static class MovementPreview
         var previous = MovementFootprint.Of(actor);
         var legal = previous;
         var stopped = false;
-        var certain = true;
+        // 终点推离先于整段入格结算。只数公开的重叠棋子，不替双方选格或推算推离前的伤害。
+        var push = ActionEngine.IsMassive(rules.Room, actor)
+            ? BoardActions.Overlapping(board, actor, route[^1].Cells().ToHashSet())
+                .Count(f => ActionEngine.CanBePushed(rules.Room, board, f)) : 0;
+        var certain = push == 0;
         var seen = new HashSet<string>();
-        var massive = ActionEngine.IsMassive(rules.Room, actor);
         var leave = EffectRuntime.HasRouteRules(rules, RuleTiming.FigureLeaveSpace);
         var enter = EffectRuntime.HasRouteRules(rules, RuleTiming.FigureEnterSpace);
         for (var i = 0; i < route.Length; i++)
@@ -69,22 +72,8 @@ internal static class MovementPreview
             var entry = spaces ? new MovementCost(1, 0, 0) : engine.Entry(previous, next);
             var cost = costs is null ? entry.Cost : costs[i];
             var events = new List<RouteEvent>();
-            if (massive && last)
-            {
-                var cells = next.Cells().ToHashSet();
-                var displaced = BoardActions.Overlapping(board, actor, cells)
-                    .Where(f => ActionEngine.CanBePushed(rules.Room, board, f)).Select(f => f.Id).ToArray();
-                if (displaced.Length > 0)
-                {
-                    // 推离落点要由玩家确定。先按实战的重叠名单预告待选前的伤害。
-                    certain = false;
-                    var values = EffectRuntime.Fields(("movement.figure", actor.Id), ("movement.figure.owner", actor.Owner),
-                        ("movement.mode", "voluntary"), ("movement.toSpaces", EffectRuntime.CellRefs(cells)),
-                        ("movement.overlappingFigures", displaced));
-                    EffectRuntime.RouteEvents(rules, new(actor.Owner, actor.Id, Values: values),
-                        RuleTiming.FigureBeforeDisplacement, next.Cells(), seen, events);
-                }
-            }
+            if (last && push > 0)
+                events.Add(new(next.Cell, "push", Count: push));
 
             if (costs is not null)
             {
@@ -111,55 +100,51 @@ internal static class MovementPreview
                     EffectRuntime.RouteEvents(rules, window, RuleTiming.FigureEnterSpace, to.Except(from).ToArray(), seen, events);
             }
             rules.Story?.RouteEvents(actor, previous, next, seen, events);
-            // 按命中先后扣实伤。相同来源同格的两笔伤害不能去重。
+            // 一旦要问人，只画原路和可能事件，不能沿其中一种选择继续扣血或截断。
+            var canEnd = engine.CanEnd(to);
             var resolved = new List<RouteEvent>();
             foreach (var e in events)
             {
-                if (e.Possible || e.Kind == "reaction" && !e.Applied)
+                // 在过路格受阻还要选改道或放置。不能替玩家退到上一个空格。
+                if (e.Possible || e.Kind == "reaction" && !e.Applied || e.Kind == "stop" && !canEnd)
                     certain = false;
-                if (e.Kind != "damage" || e.Amount is not { } amount || e.Possible || e.TargetId is null)
+                if (!certain || e.Kind != "damage" || e.Amount is not { } amount)
                 {
-                    resolved.Add(e);
+                    resolved.Add(certain ? e : e with { Possible = true, Amount = null });
                     continue;
                 }
-                var target = board.Figures.FindIndex(f => f.Id == e.TargetId);
-                if (target < 0)
-                    continue;
-                var hit = board.Figures[target];
-                var actual = FigureDamage.SufferedDamage(board, hit, rules.Room.Package, amount);
+                var actual = FigureDamage.SufferedDamage(board, actor, rules.Room.Package, amount);
                 if (actual == 0)
                     continue;
-                hit = hit with { Damage = hit.Damage + actual };
-                board.Figures[target] = hit;
-                string? outcome = null;
-                if (FigureDamage.CanConfirmDefeat(rules.Room, board, hit))
+                actor = board.Figures[index] = actor with { Damage = actor.Damage + actual };
+                if (!FigureDamage.CanConfirmDefeat(rules.Room, board, actor))
                 {
-                    var result = DamageEngine.ResolveDefeat(hit, ActionEngine.Unit(rules.Room, hit),
-                        FigureDamage.IsHero(rules.Room, board, hit));
-                    outcome = result.Kind switch
-                    {
-                        FigureDefeatKind.Wounded => "wounded",
-                        FigureDefeatKind.Withdrawn => "withdrawn",
-                        _ => "defeated"
-                    };
-                    board.Figures[target] = result.Figure;
+                    resolved.Add(e with { Amount = actual });
+                    continue;
                 }
-                resolved.Add(e with { Amount = actual, Outcome = outcome });
-                if (outcome is not null && target == index)
+
+                var hero = FigureDamage.IsHero(rules.Room, board, actor);
+                var timing = hero && !actor.IsWounded ? RuleTiming.FigureBeforeWound : RuleTiming.FigureBeforeDefeat;
+                var window = new EffectWindow(actor.Owner, actor.Id, Values: EffectRuntime.Fields(
+                    ("defeat.fromDamage", true), ("defeat.source", e.SourceId)));
+                certain = !EffectRuntime.RouteResponses(rules, timing, window).Any();
+                var result = DamageEngine.ResolveDefeat(actor, ActionEngine.Unit(rules.Room, actor), hero);
+                resolved.Add(e with { Amount = actual, Outcome = result.Kind.ToString().ToLowerInvariant(), Possible = !certain });
+                if (certain)
                 {
+                    actor = board.Figures[index] = result.Figure;
                     resolved.Add(new(next.Cell, "stop", e.SourceId, e.SourceLabel));
                     break;
                 }
             }
-            actor = board.Figures[index];
             if (engine.MustStop(next) && !resolved.Any(e => e.Kind == "stop" && !e.Possible))
-                resolved.Add(new(next.Cell, "stop"));
-            if (engine.CanEnd(to))
+                resolved.Add(new(next.Cell, "stop", Possible: !certain));
+            if (canEnd)
                 legal = next;
             for (var j = 0; j < resolved.Count; j++)
                 if (resolved[j] is { Kind: "stop", Possible: false } stop)
                 {
-                    // 中断时还在场的棋子退回最近可停格。退场的棋子只标出事地点。
+                    // 负伤翻面结束激活时仍退回可停格，退场只标出事地点。
                     resolved[j] = stop with { At = StatusDeployment.IsOnMap(actor) ? legal.Cell : next.Cell };
                     stopped = true;
                 }

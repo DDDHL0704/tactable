@@ -268,6 +268,23 @@ internal sealed partial class RuleBatchContext
         EnqueueHooks(new(RuleTiming.FigureEnterSpace, key + ":enter", data, Seat), AppendedHookIndex, regionPush: regionPush);
     }
 
+    internal void EnqueueMovementEnd(EffectWindow end, EffectWindow passing)
+    {
+        // 原进出格已结算。只补从经过变成终点后才满足条件的效果。
+        var data = JsonSerializer.SerializeToElement(end, Storage.Database.Json);
+        foreach (var timing in new[] { RuleTiming.FigureLeaveSpace, RuleTiming.FigureEnterSpace })
+        {
+            var trigger = new RuleTrigger(timing, $"movement:end:{RoomState.NewId()}", data, Seat);
+            var added = EffectRuntime.Discover(this, trigger)
+                .Where(source => source.Definition.Conditions is { } conditions
+                    && new EffectExecution(this, new(source, trigger, end)).Matches(conditions)
+                    && !new EffectExecution(this, new(source, trigger, passing)).Matches(conditions))
+                .Select(source => source.Id).ToHashSet();
+            if (added.Count > 0)
+                EnqueueHooks(trigger, AppendedHookIndex, onlyEffects: added);
+        }
+    }
+
     internal void ApplyAccuracyRequirements(RuleTrigger trigger)
     {
         // 先执行无代价、无需选择的距离限制。沿用原触发键，完整窗口不会重复执行。
@@ -304,12 +321,12 @@ internal sealed partial class RuleBatchContext
     }
 
     private int EnqueueHooks(RuleTrigger trigger, int next, RuleHookScope? filter = null,
-        HashSet<(string Timing, string Effect)>? regionPush = null)
+        HashSet<(string Timing, string Effect)>? regionPush = null, HashSet<string>? onlyEffects = null)
     {
         var missionNext = trigger.ParentTiming is null ? next : HookInsertionIndex(trigger.ParentTiming);
         foreach (var (effectId, scope, orderBy) in hooks.Effects(this, trigger))
         {
-            if (filter is not null && scope != filter)
+            if (filter is not null && scope != filter || onlyEffects is not null && !onlyEffects.Contains(effectId))
                 continue;
             if (batch.Scheduled.Any(item => item.EffectId == effectId && item.Timing == trigger.Timing && item.TriggerKey == trigger.Key))
                 continue;

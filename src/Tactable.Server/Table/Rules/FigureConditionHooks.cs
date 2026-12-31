@@ -317,6 +317,15 @@ internal static class FigureConditionHooks
             ("movement.enteredSpaces", to.Except(from).Select(SpaceId).ToArray()));
     }
 
+    internal static void NotifyEarlyEnd(RuleBatchContext context, FigureView figure,
+        MovementFootprint from, MovementFootprint to)
+    {
+        var values = StepValues(context, figure, from, to, "voluntary");
+        values["movement.lastStep"] = JsonSerializer.SerializeToElement(true);
+        var passing = new Dictionary<string, JsonElement>(values) { ["movement.lastStep"] = JsonSerializer.SerializeToElement(false) };
+        context.EnqueueMovementEnd(new(figure.Owner, figure.Id, Values: values), new(figure.Owner, figure.Id, Values: passing));
+    }
+
     internal static void NotifyMovementPath(RuleBatchContext? context, FigureView figure, IReadOnlyList<Cell> steps,
         string mode = "voluntary", IReadOnlyList<MovementFootprint>? footprints = null, string? pathId = null,
         bool hasMoreSteps = false, bool regionExit = false)

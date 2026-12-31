@@ -25,7 +25,7 @@ const ROUND_MS = 500;
 const CHANGE_MS: Partial<Record<LogChange["kind"], number>> = {
   damage: 320, heal: 320, strain: 320, "condition.add": 320, "condition.remove": 320,
   wound: 300, defeat: 300, deploy: 300, reinforce: 300,
-  interact: 240, "door.open": 240, "door.destroy": 240, "token.remove": 240, "token.destroy": 240,
+  interact: 240, supply: 240, "door.open": 240, "door.destroy": 240, "token.remove": 240, "token.destroy": 240,
 };
 
 /** 哪张骰卡、哪几颗在滚（下标）；again 是重掷。 */

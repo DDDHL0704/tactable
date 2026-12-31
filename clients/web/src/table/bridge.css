@@ -171,7 +171,15 @@
     line-height: 1.4;
     color: var(--amber);
   }
-  .desk-line.wait .desk-act {
+  .desk-act.win {
+    justify-self: center;
+    padding: 2px 14px;
+    border-radius: 999px;
+    background: var(--amber);
+    color: var(--accent-ink);
+    font-weight: 700;
+  }
+  .desk-line.wait .desk-act:not(.win) {
     color: #b9c4c2;
   }
 
@@ -484,6 +492,33 @@
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 14px;
+  }
+  /* 能完成目标的那件事排在最前、占得最宽；能赢的再重一档，一闪一闪。 */
+  .desk-keys:has(> .desk-deed) {
+    grid-template-columns: minmax(0, 2fr) repeat(var(--n), minmax(0, 1fr));
+  }
+  .desk-deed {
+    display: grid;
+    min-width: 0;
+  }
+  .desk-key.goal {
+    --key-face: linear-gradient(#ffd48b, #f3a63b 60%, #d98a1d);
+  }
+  .desk-key.goal b {
+    font-size: 20px;
+    text-wrap: balance;
+  }
+  .desk-key.goal small {
+    color: #4a2f08;
+  }
+  .desk-key.goal.win {
+    --key-face: linear-gradient(#fff2cf, #ffc45c 55%, #f09a22);
+    outline: 3px solid var(--lit);
+    outline-offset: 3px;
+    animation: desk-beat 1.4s infinite;
+  }
+  .desk-key.goal.win b {
+    font-weight: 700;
   }
   .desk-fin {
     grid-area: 1 / 2 / 3 / 3;
@@ -932,6 +967,10 @@
     font-size: 20px;
     color: var(--lit);
   }
+  /* 对方的平时不占地方，做得了才露出来。 */
+  .desk-goal:not(.open) .goal-side + .goal-side .goal-deed:not(.ready) {
+    display: none;
+  }
   .desk-goal .goal-bar {
     height: 7px;
     background: rgba(165, 216, 238, 0.18);
@@ -1009,6 +1048,9 @@
     .table.desk:has(.desk-squad.near .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate) .desk-goal:not(.open) {
       max-height: 200px;
     }
+    .table.desk:has(.desk-squad.near .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate) .desk-goal:not(.open) .goal-side > h4 {
+      display: none;
+    }
     .table.desk:has(.desk-squad.near .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate ~ .desk-mate) .desk-goal:not(.open) .desk-last > span {
       -webkit-line-clamp: 1;
     }
@@ -1027,6 +1069,27 @@
     align-items: center;
     gap: 4px 12px;
     white-space: nowrap;
+  }
+  /* 物资箱点开看每一箱开出了什么：平时和旁边的数一个样，指着才露底。上下留出够点的高度，不把这一行撑高。 */
+  .desk-crates {
+    min-height: 0;
+    margin: -8px -6px;
+    padding: 8px 6px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline dotted color-mix(in srgb, currentColor 60%, transparent);
+    text-underline-offset: 4px;
+  }
+  .desk-crates:hover:not(:disabled) {
+    color: var(--lit);
+  }
+  @media (max-width: 600px) {
+    .desk-crates {
+      margin-block: -13px;
+      padding-block: 13px;
+    }
   }
   /* 有的任务要多数几样东西：一行放不下就往下折，不伸到地图上，也不把“牌”挤出去。 */
   .desk-values {
@@ -1151,6 +1214,9 @@
   }
   .desk-mate.pickable {
     box-shadow: inset 0 0 0 2px var(--amber), 0 0 14px rgba(243, 166, 59, 0.5);
+  }
+  .desk-mate.pickable.soft {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 70%, transparent);
   }
   .desk-mate.spent > :not(.desk-lit) {
     opacity: 0.5;
@@ -1899,6 +1965,44 @@
     .desk-keys {
       gap: 9px;
     }
+    /* 手机上单占一行，底座跟着高一行。 */
+    .desk-keys:has(> .desk-deed) {
+      grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+      grid-template-rows: 48px minmax(0, 1fr);
+    }
+    .desk-deed {
+      grid-column: 1 / -1;
+    }
+    .desk-deed > .desk-key {
+      grid-template-columns: auto auto;
+      place-content: center;
+      align-items: center;
+      gap: 0 8px;
+    }
+    .desk-deed > .desk-key b {
+      font-size: 17px;
+    }
+    .desk-deed > .desk-key small {
+      display: block;
+    }
+    .desk-body.act:has(.desk-deed) {
+      --key-h: 115px;
+    }
+    .desk-body.act:has(.desk-deed) .desk-fin {
+      align-items: stretch;
+    }
+    .table.desk:has(.desk-deed) {
+      --dock-h: 235px;
+    }
+    .table.desk:has(.desk-deed):has(.desk-free .hud-effects > :nth-child(3)) {
+      --dock-h: 285px;
+    }
+    .table.desk:has(.desk-deed):has(.desk-free .hud-effects > :nth-child(4)) {
+      --dock-h: 335px;
+    }
+    .table.desk:has(.desk-deed):has(.desk-free .hud-effects > :nth-child(6)) {
+      --dock-h: 385px;
+    }
     .desk-key {
       padding: 2px 2px 4px;
     }
@@ -2041,6 +2145,7 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
+    .desk-key.goal.win,
     .desk-key.ready:not(:disabled, [aria-disabled]),
     .desk-detail,
     .detail-sheet .desk-detail {
