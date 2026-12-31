@@ -11,10 +11,14 @@ internal sealed partial class EffectExecution
     {
         // 被携带的标记跟着棋子走，不参与换位。
         bool Free(EffectTarget item) => item.Kind == "token" && !Board.Interaction.Carriers.ContainsKey(item.Id);
+        var firstLimit = TargetSpecFor("target").WithoutMark is null ? "" : "尚未移动的";
+        var secondLimit = TargetSpecFor("with").WithoutMark is null ? "" : "尚未移动的";
+        var optional = Read<bool>("optional");
+        var skip = optional ? "可跳过" : "";
         var partners = TargetCandidates(TargetSpecFor("with"), Free);
-        if (Target(legal: item => Free(item) && partners.Any(partner => partner.Id != item.Id), prompt: "选择要交换位置的标记",
-                optional: Read<bool>("optional")) is not { } first
-            || Target("with", item => Free(item) && item.Id != first.Id, $"选择和 {first.Label} 交换位置的标记") is not { } second)
+        if (Target(legal: item => Free(item) && partners.Any(partner => partner.Id != item.Id), prompt: $"交换哪枚{firstLimit}标记的位置？{skip}",
+                optional: optional) is not { } first
+            || Target("with", item => Free(item) && item.Id != first.Id, $"让{first.Label}和哪枚{secondLimit}其他标记交换位置？") is not { } second)
             return;
         var a = Board.Tokens.FindIndex(token => token.Id == first.Id);
         var b = Board.Tokens.FindIndex(token => token.Id == second.Id);
@@ -34,6 +38,7 @@ internal sealed partial class EffectExecution
             .Select(id => rules.Room.Package.Tokens.Single(token => token.Id == id)).ToArray();
         var candidates = TargetCandidates(Read<TargetSpec>("destination")!).DistinctBy(item => item.Point.Cell).ToArray();
         var apart = Number("apart", 0, 0);
+        var spacing = apart > 0 && definitions.Length > 1 ? $"与其他暗放格须相距超过{apart}格" : "";
         var geometry = Geometry(null);
         var cells = new List<Cell>();
         for (var i = 0; i < definitions.Length; i++)
@@ -44,7 +49,7 @@ internal sealed partial class EffectExecution
             if (open.Length == 0)
                 break;
             var id = Pick($"hidden:{i}", open.Select(TargetOption).ToArray(),
-                $"选择暗放 {ContentName.Display(definitions[i].Name, definitions[i].NameZh)} 的格子（{i + 1}/{definitions.Length}）", always: true);
+                $"把{ContentName.Display(definitions[i].Name, definitions[i].NameZh)}暗放在哪格？（第{i + 1}/{definitions.Length}枚）{spacing}", always: true);
             // 全部选完才一起放上桌，中途只有选择方看得到自己的待选。
             if (id is null)
                 return;

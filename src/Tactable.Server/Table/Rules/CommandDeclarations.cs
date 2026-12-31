@@ -135,7 +135,7 @@ internal static partial class CommandPlay
         }
         if (selected.Length == 0 ? order.CanAttack(rules, figure) : CanAttackWith(rules, figure, order, selected))
             choices.Add(new("attack", selected.Length == 0 ? "直接攻击" : "打出所选指令并攻击"));
-        rules.Ask(figure.Owner, "effect", "宣告攻击前是否使用指令牌？", [.. choices], DeclarationChoice,
+        rules.Ask(figure.Owner, "effect", "宣告攻击前要不要打出指令牌？", [.. choices], DeclarationChoice,
             JsonSerializer.SerializeToElement(batch, Database.Json), resumeSeat: rules.Seat, figureId: figure.Id);
     }
 

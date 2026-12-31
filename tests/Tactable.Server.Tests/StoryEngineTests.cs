@@ -543,13 +543,13 @@ public sealed class StoryEngineTests
         Assert.Equal($"{second.Label}（第 2 组）", second.DisplayLabel);
         var figures = new[] { first, second };
         var moving = Assert.Single(figures, figure => figure.Id == pending.Action.Choice.FigureId);
-        Assert.Equal($"{moving.DisplayLabel}可以插入行动", pending.Action.Choice.Prompt);
+        Assert.Equal($"{moving.DisplayLabel}可以插入行动，要怎么做？", pending.Action.Choice.Prompt);
         var waiting = Assert.Single(figures, figure => figure.Id != moving.Id);
         var optionId = pending.Action.Choice.Options!.First(option => option.Id.StartsWith("cell:")).Id;
         var coordinates = optionId.Split(':');
         var next = await guard.Apply(new { type = "choice.resolve", choiceId = pending.Action.Choice.Id,
             optionId, seq = pending.Seq, requestId = "patrol" }, token);
-        Assert.Equal($"{waiting.DisplayLabel}可以插入行动", next.Action.Choice!.Prompt);
+        Assert.Equal($"{waiting.DisplayLabel}可以插入行动，要怎么做？", next.Action.Choice!.Prompt);
         Assert.Equal(waiting.Id, next.Action.Choice.FigureId);
         Assert.Contains(next.Log, entry => entry.Seq == pending.Seq
             && entry.Text.Contains($"移动 {moving.DisplayLabel}") && entry.Movement?.FigureId == moving.Id);

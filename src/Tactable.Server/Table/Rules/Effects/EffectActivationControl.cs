@@ -136,10 +136,10 @@ internal sealed partial class EffectExecution
         ChoiceOptionView Option(GroupView group) => new(group.Id, GroupDisplay.Group(Board, group));
         var pairs = GroupExchanges().ToArray();
         var choices = pairs.Select(pair => pair.Ready).DistinctBy(group => group.Id).Select(Option).ToArray();
-        if (Pick("exhaust", choices, "选择要横置的部署组", always: true) is not { } first)
+        if (Pick("exhaust", choices, "横置哪个己方就绪组？只能重置部署费用不高于该组且有共同特性的另一组", always: true) is not { } first)
             return;
         var matches = pairs.Where(pair => pair.Ready.Id == first).ToArray();
-        if (Pick("restore", matches.Select(pair => Option(pair.Used)).ToArray(), "选择要重置的部署组",
+        if (Pick("restore", matches.Select(pair => Option(pair.Used)).ToArray(), "重置哪个己方已用组？部署费用不能更高，且须与刚横置的组有共同特性",
                 always: true) is not { } second)
             return;
 
@@ -207,7 +207,7 @@ internal sealed partial class EffectExecution
         if (GroupActivationFilter() is not { } legal)
             return;
         var target = Target(legal: legal,
-            prompt: "选择立即激活的部署组", optional: Arg("optional").ValueKind == JsonValueKind.True);
+            prompt: "立即激活哪个部署组？", optional: Arg("optional").ValueKind == JsonValueKind.True);
         if (target is null)
             return;
         var sharedKey = ArgText("oncePerRoundKey");
@@ -286,7 +286,7 @@ internal sealed partial class EffectExecution
             .Any(key => key == limitOwnerId || key == $"{limitOwnerId}:{companion.UnitDefId}"))
             return;
         if (Arg("optional").ValueKind == JsonValueKind.True
-            && Pick("activate", [new("activate", "激活同伴")], "是否激活同伴？", optional: true) is null)
+            && Pick("activate", [new("activate", "激活同伴")], "要不要激活同伴？", optional: true) is null)
             return;
 
         var inserted = new QueuedCompanionActivation(companion.Id, resume.Value, limitOwnerId);
@@ -316,9 +316,9 @@ internal sealed partial class EffectExecution
         var id = reference is not null ? Reference(reference)
             : byFigure
                 ? Target(legal: item => item.Figure is { } figure && eligibleGroups.ContainsKey(figure.GroupId),
-                    prompt: "选择一枚棋子重置其部署组")?.Figure?.GroupId
+                    prompt: "重置哪枚棋子所在的组？")?.Figure?.GroupId
                 : Target(legal: item => item.Kind == "deploymentGroup" && eligibleGroups.ContainsKey(item.Id),
-                    prompt: "选择一个要重置的部署组")?.Id;
+                    prompt: "重置哪个部署组？")?.Id;
         if (id is null || !eligibleGroups.TryGetValue(id, out var group))
             return;
         var restoreOne = includeHeroTokens && Board.Figures.Any(figure => figure.GroupId == group.Id

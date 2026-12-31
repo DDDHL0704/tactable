@@ -68,8 +68,8 @@ internal sealed partial class BoardActions
         if (attack.Seat == "p2" && ObjectDefenseResponse(attack.Position!) is { } response
             && board.Trackers.Any(tracker => tracker.Id == ModePreset.Threat && tracker.Value >= response.Cost))
         {
-            rules.Ask("p1", AttackObjectDefenseChoice, "是否花费威胁提高本次攻击的格挡？",
-                [new("skip", "跳过"), new("pay", $"花费 {response.Cost} 威胁，增加 {response.Block} 格挡")],
+            rules.Ask("p1", AttackObjectDefenseChoice, "要不要花威胁给这次攻击加格挡？",
+                [new("skip", "跳过"), new("pay", $"花{response.Cost}威胁加{response.Block}格挡")],
                 AttackObjectDefenseChoice, JsonSerializer.SerializeToElement(response, Database.Json), resumeSeat: attack.Seat,
                 source: ChoiceSource.Mission(room));
             return;

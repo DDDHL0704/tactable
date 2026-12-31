@@ -139,7 +139,7 @@ internal static class SkirmishOpening
         {
             var group = rules.Board.Groups.Single(g => g.Id == trigger.Data!.Value.GetString());
             var zones = Scenario(rules.Room).Zones;
-            rules.Ask(group.Owner, "effect", $"为{GroupDisplay.Group(rules.Board, group)}选择部署区",
+            rules.Ask(group.Owner, "effect", $"{GroupDisplay.Group(rules.Board, group)}用哪个部署区？",
                 zones.Select(z => new ChoiceOptionView(z.Seat, z.Name)).ToArray(), DelayedZone, trigger.Data);
         });
         hooks.RegisterChoice(DelayedZone, (rules, option, data) =>
@@ -234,7 +234,7 @@ internal static class SkirmishOpening
     }
 
     private static void AskForZone(RuleBatchContext rules, string chooser) =>
-        rules.Ask(chooser, "effect", chooser == rules.Board.Initiative ? "先手选择部署区" : "选择本方部署区，对方先部署",
+        rules.Ask(chooser, "effect", chooser == rules.Board.Initiative ? "先手选择部署区" : "选哪块部署区？对方先部署",
             Scenario(rules.Room).Zones.Select(zone => new ChoiceOptionView(zone.Seat, zone.Name)).ToArray(),
             Zone, JsonSerializer.SerializeToElement(chooser));
 
@@ -360,7 +360,7 @@ internal static class SkirmishOpening
             ChooseCell(rules, zone, candidates[0]);
             return;
         }
-        rules.Ask(seat, "effect", "选择部署棋子和底座朝向", candidates.Select(candidate =>
+        rules.Ask(seat, "effect", "部署哪枚棋子？底座朝哪边？", candidates.Select(candidate =>
         {
             var figure = candidate.Figure;
             var label = GroupDisplay.InSentence(rules.Room, rules.Board, figure);
@@ -383,7 +383,7 @@ internal static class SkirmishOpening
         var index = total - Remaining(rules.Board, seat, reserved).Length + 1;
         var options = candidate.Cells.Select(cell => new ChoiceOptionView(
             FormattableString.Invariant($"{cell.X},{cell.Y}"), CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
-        rules.Ask(seat, StoryEngine.PlacementChoiceKind, "选择部署格", options, Place,
+        rules.Ask(seat, StoryEngine.PlacementChoiceKind, "部署在哪格？", options, Place,
             JsonSerializer.SerializeToElement(placement, Database.Json),
             new(figure.Id, GroupDisplay.InSentence(rules.Room, rules.Board, figure), index, total, []), deploymentCell: true);
     }

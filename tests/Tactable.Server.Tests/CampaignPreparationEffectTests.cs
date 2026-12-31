@@ -345,7 +345,7 @@ public sealed class CampaignPreparationEffectTests
         {
             Assert.True((bool)officer["preparation"]!["choiceRequired"]!);
             var choice = Choice(officer);
-            Assert.Equal($"议程牌最多留 {limit} 张，还要弃 {left} 张", (string?)choice["prompt"]);
+            Assert.Equal($"最多留{limit}张议程，还要弃哪{left}张？", (string?)choice["prompt"]);
             Assert.True(agendas.SetEquals(OptionIds(choice)));
             Assert.Null((await game.Read(game.HeroHttp))["story"]!["choice"]);
             using var denied = await game.Post(game.OfficerHttp, "finish");

@@ -50,7 +50,7 @@ internal sealed partial class EffectExecution
             .Select(id => rules.Room.Package.Cards.First(card => card.Id == id))
             .Select(card => new ChoiceOptionView(card.Id, ContentName.Display(card.Name, card.NameZh))).ToArray();
         var verb = deploying ? "选择" : "更换";
-        if (Pick("groupAttachment", options, $"为 {GroupDisplay.Group(Board, group)} {verb}附属牌。",
+        if (Pick("groupAttachment", options, $"为{GroupDisplay.Group(Board, group)}{verb}哪张附属牌？",
                 optional: true) is not { } selected)
             return;
 
@@ -168,7 +168,7 @@ internal sealed partial class EffectExecution
 
         var label = GroupDisplay.Group(Board, group);
         var option = influenceCost > 0 ? $"支付 {influenceCost} 点影响力并附到 {label}" : $"附到 {label}";
-        if (Pick("attach", [new(group.Id, option)], $"是否将「{Source.Label}」附到 {label}？", optional: true) is null)
+        if (Pick("attach", [new(group.Id, option)], $"要不要把「{Source.Label}」附到{label}？", optional: true) is null)
             return;
 
         if (result is not null)

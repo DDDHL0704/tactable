@@ -191,7 +191,7 @@ internal sealed partial class StoryEngine
         var candidates = ModePreset.ExtraActivationCandidates(board);
         if (candidates.Length > 1)
         {
-            batch!.Ask("p2", "effect", "选择下一轮获得额外激活标记的英雄",
+            batch!.Ask("p2", "effect", "下一轮哪名英雄多拿1枚激活标记？",
                 candidates.Select(group => new ChoiceOptionView(group.Id, GroupDisplay.Group(board, group))).ToArray(),
                 ExtraActivationChoice, resumeSeat: batch.Seat);
             return false;

@@ -40,10 +40,10 @@ public sealed class EffectRuntimeTests
         await red.Apply(new { type = "action.move" }, token);
         var step = await red.Apply(new { type = "figure.move", figureId = mover.FigureIds[0], x = 2, y = 1 }, token);
         var prompt = await blue.View(v => v.Seq == step.Seq, token);
-        Assert.StartsWith($"{mover.Label}刚走了一格，距{owner.Label} 1 格。", prompt.Action.Choice!.Prompt);
+        Assert.StartsWith($"{mover.Label}刚走了1格，距{owner.Label}有1格。", prompt.Action.Choice!.Prompt);
         if (!explicitHint)
-            Assert.Contains($"是否使用「{owner.Label}」的「巡道侧步」", prompt.Action.Choice.Prompt);
-        Assert.Contains(explicitHint ? "3 个移动点" : "3 点移动点", prompt.Action.Choice.Prompt);
+            Assert.Contains($"要不要使用「{owner.Label}」的「巡道侧步」", prompt.Action.Choice.Prompt);
+        Assert.Contains(explicitHint ? "3 个移动点" : "得3移动点", prompt.Action.Choice.Prompt);
         Assert.Equal(2, prompt.Action.Choice.Prompt.Split("移动点").Length);
     }
 
@@ -3077,7 +3077,7 @@ public sealed class EffectRuntimeTests
         Assert.Equal((1, 1), (room.Board.Figures[0].X, room.Board.Figures[0].Y));
         Assert.DoesNotContain(batch.Choice!.Options, option => option.Id == "cell:2:1");
         Assert.Contains(batch.Choice.Options, option => option.Id.StartsWith("cell:", StringComparison.Ordinal));
-        Assert.Equal("选择把演习英雄 1（第 2 组）放到哪一格", batch.Choice.Prompt);
+        Assert.Equal("把演习英雄 1（第 2 组）放到哪格？", batch.Choice.Prompt);
 
         var areaEffect = Effect("area-practice", "scenario", "supplies", RuleTiming.ActivationStart,
             """{"type":"blast","target":{"kind":"playerChoice","objectKind":"space"},"radius":1,"amount":1}""")
@@ -5061,7 +5061,7 @@ public sealed class EffectRuntimeTests
         new EffectExecution(rules, state).Continue();
 
         Assert.Equal(["candidate"], batch.Choice!.Options!.Select(option => option.Id));
-        Assert.Equal("选择一张要横置的牌", batch.Choice.Prompt);
+        Assert.Equal("横置哪张牌？", batch.Choice.Prompt);
     }
 
     [Fact]
@@ -5183,13 +5183,13 @@ public sealed class EffectRuntimeTests
 
         if (scenario == "both")
         {
-            Assert.Equal("选择先结算的效果", end.Action.Choice?.Prompt);
+            Assert.Equal("先结算哪项效果？", end.Action.Choice?.Prompt);
             Assert.Equal(["0", "1"], end.Action.Choice!.Options!.Select(o => o.Id));
             end = await red.Apply(Choose(end, "1"), token);
         }
         if (scenario is not ("otherGroup" or "noTarget"))
         {
-            Assert.Equal("选择立即激活的部署组", end.Action.Choice?.Prompt);
+            Assert.Equal("立即激活哪个部署组？", end.Action.Choice?.Prompt);
             var options = end.Action.Choice!.Options!;
             if (scenario == "labels")
             {
@@ -6524,7 +6524,7 @@ public sealed class EffectRuntimeTests
         var card = Assert.Single(added.Zones.Single(z => z.Id == "p1-hand").Cards);
         var view = await blue.Apply(new { type = "activation.start", groupId = group.Id }, token);
         var order = Assert.IsType<ChoiceView>(view.Action.Choice);
-        Assert.Equal("选择先结算的效果", order.Prompt);
+        Assert.Equal("先结算哪项效果？", order.Prompt);
         Assert.Equal(2, order.Options!.Length);
         Assert.Contains(order.Options, o => o.Label.Contains("紧急信号"));
         var first = Assert.Single(order.Options, o => o.Label.Contains("调整装置"));
@@ -6654,7 +6654,7 @@ public sealed class EffectRuntimeTests
         if (!empty || emptyTail)
         {
             var order = Assert.IsType<ChoiceView>(view.Action.Choice);
-            Assert.Equal("选择先结算的效果", order.Prompt);
+            Assert.Equal("先结算哪项效果？", order.Prompt);
             var options = order.Options!;
             var first = Assert.Single(options, o => o.Label.Contains("调整装置"));
             Assert.Contains(options, o => o.Label.Contains("紧急信号"));
@@ -6670,7 +6670,7 @@ public sealed class EffectRuntimeTests
                 return;
             }
             Assert.Equal(3, options.Length);
-            Assert.Contains(options, o => o.Id == "@skip" && o.Label == "都不用");
+            Assert.Contains(options, o => o.Id == "@skip" && o.Label == "跳过");
             if (scenario == "both")
                 return;
             if (scenario == "skip")
@@ -7979,7 +7979,7 @@ public sealed class EffectRuntimeTests
             target = new { kind = "figure", id = defender.FigureIds[0] }
         }, token);
         var first = Assert.IsType<ChoiceView>(offered.Action.Choice);
-        var option = Assert.Single(first.Options!, item => item.Label == "花 1 点：演习爆破");
+        var option = Assert.Single(first.Options!, item => item.Label == "花1电，演习爆破");
         Assert.Null(option.Preview);
         var purchased = await blue.Apply(new { type = "choice.resolve", choiceId = first.Id,
             optionId = option.Id, seq = offered.Seq, requestId = "purchase-blast" }, token);
@@ -8077,11 +8077,11 @@ public sealed class EffectRuntimeTests
 
         if (!addCandidate)
         {
-            Assert.DoesNotContain(attack.Action.Choice!.Options!, option => option.Label == "花 1 点：演习效果");
+            Assert.DoesNotContain(attack.Action.Choice!.Options!, option => option.Label == "花1电，演习效果");
             return;
         }
 
-        var surge = Assert.Single(attack.Action.Choice!.Options!, option => option.Label == "花 1 点：演习效果");
+        var surge = Assert.Single(attack.Action.Choice!.Options!, option => option.Label == "花1电，演习效果");
         var purchased = await red.Apply(new { type = "choice.resolve", choiceId = attack.Action.Choice.Id,
             optionId = surge.Id, seq = attack.Seq, requestId = "purchase-training-effect" }, token);
         Assert.Equal("effect", purchased.Action.Choice!.Kind);
@@ -8779,7 +8779,7 @@ public sealed class EffectRuntimeTests
 
         var attack = await commander.Apply(new { type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
             target = new { kind = "figure", id = target.FigureIds[0] } }, token);
-        var surge = Assert.Single(attack.Action.Choice!.Options!, option => option.Label == "花 1 点：演习增援");
+        var surge = Assert.Single(attack.Action.Choice!.Options!, option => option.Label == "花1电，演习增援");
         var choice = await commander.Apply(Choose(attack, surge.Id), token);
         Assert.Equal(eligible.Id, Assert.Single(choice.Action.Choice!.Options!).Id);
         var finished = await commander.Apply(Choose(choice, eligible.Id), token);
@@ -8807,7 +8807,7 @@ public sealed class EffectRuntimeTests
         if (repeatDeployment)
         {
             Assert.DoesNotContain(finished.Action.Choice?.Options ?? [],
-                option => option.Label == "花 1 点：演习增援");
+                option => option.Label == "花1电，演习增援");
             await commander.Apply(new { type = "activation.end" }, token);
             await hero.Apply(new { type = "activation.start", groupId = otherTarget!.Id }, token);
             await hero.Apply(new { type = "activation.end" }, token);
@@ -8818,7 +8818,7 @@ public sealed class EffectRuntimeTests
                 target = new { kind = "figure", id = target.FigureIds[0] }
             }, token);
             Assert.DoesNotContain(repeatedAttack.Action.Choice?.Options ?? [],
-                option => option.Label == "花 1 点：演习增援");
+                option => option.Label == "花1电，演习增援");
         }
 
         async Task<GroupView> AddCrew(string unitDefId, int x)
@@ -10046,7 +10046,7 @@ public sealed class EffectRuntimeTests
         Assert.Equal("choiceSeat", (await red.Do(Choose(order, "友军先攻"), token)).Code);
         order = await blue.Apply(Choose(order, "友军先攻"), token);
         view = await red.View(item => item.Seq == order.Seq
-            && item.Action.Choice?.Prompt == "是否执行追加攻击？", token);
+            && item.Action.Choice?.Prompt == "要不要再攻击一次？", token);
         view = await red.Apply(Choose(view, skipFirst ? "@skip" : "attack"), token);
         view = await red.Apply(Choose(view, "attack"), token);
         Assert.Null(view.Action.Choice);

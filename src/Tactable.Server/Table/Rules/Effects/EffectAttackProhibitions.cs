@@ -21,11 +21,11 @@ internal sealed partial class EffectExecution
             .Select(f => new ChoiceOptionView(f.Id, GroupDisplay.InSentence(rules.Room, Board, f, Seat))).ToArray();
 
         var enemies = Options(EffectRuntime.Opponent(Seat));
-        var enemy = Pick("enemy", enemies, "选择视线内的一枚敌方棋子", always: true);
+        var enemy = Pick("enemy", enemies, "选视线内哪名敌人？", always: true);
         if (enemy is null)
             return;
         var allies = Options(Seat);
-        var ally = Pick("ally", allies, "选择视线内的一枚友方棋子", always: true);
+        var ally = Pick("ally", allies, "选视线内哪名友军？", always: true);
         if (ally is null)
             return;
         Board.Effects.AttackProhibitions.Add(new(enemy, ally));

@@ -767,20 +767,20 @@ public sealed class AttackPipelineTests
             view = await player.Apply(Choose(view, "finish"), token);
         if (mode == "combined")
         {
-            Assert.Contains("3 点伤害", view.Action.Choice!.Prompt);
+            Assert.Contains("3伤害", view.Action.Choice!.Prompt);
             view = await player.Apply(Choose(view, "0"), token);
         }
         if (high > 0)
         {
             Assert.Equal("attack.cleave", view.Action.Choice?.Kind);
-            Assert.Contains("1 点伤害", view.Action.Choice!.Prompt);
+            Assert.Contains("1伤害", view.Action.Choice!.Prompt);
             var targets = view.Action.Choice.Options!;
             Assert.Contains(targets, o => o.Cell is { X: 1, Y: 2 } && o.Label.EndsWith("（第 3 行第 2 列）"));
             Assert.Contains(targets, o => o.Cell is { X: 1, Y: 0 } && o.Label.EndsWith("（第 1 行第 2 列）"));
             view = await player.Apply(Choose(view, mode == "skipFirst" ? "finish" : "0"), token);
             Assert.All(view.Figures, f => Assert.Equal(0, f.Damage));
             Assert.Equal("attack.cleave", view.Action.Choice?.Kind);
-            Assert.Contains("2 点伤害", view.Action.Choice!.Prompt);
+            Assert.Contains("2伤害", view.Action.Choice!.Prompt);
             view = await player.Apply(Choose(view, mode switch
             {
                 "skipLast" => "finish", "same" => "0", _ => "1"
@@ -1632,7 +1632,7 @@ public sealed class AttackPipelineTests
             await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
             var offered = await player.Apply(Attack(attacker.Id, target.Id), token);
             Assert.Equal(accuracyAndPierce ? 0 : 1, Assert.Single(offered.Rolls).Tally!.NetDamage);
-            var option = Assert.Single(offered.Action.Choice!.Options!, item => item.Label == "花 1 点：+1【伤害】");
+            var option = Assert.Single(offered.Action.Choice!.Options!, item => item.Label == "花1电，+1【伤害】");
             resolved = await player.Apply(Choose(offered, option.Id), token);
             Assert.Contains(resolved.Rolls.Single().AttackDetails!, line => line.Contains($"结算 {netDamage} 点伤害"));
             Assert.Contains($"命中，造成 {netDamage} 点伤害", option.Preview);
@@ -2336,7 +2336,7 @@ public sealed class AttackPipelineTests
         if (surgesLeft > 0)
         {
             Assert.Equal("surge", current.Action.Choice!.Kind);
-            Assert.Contains($"剩余 {surgesLeft} 点电", current.Action.Choice.Prompt);
+            Assert.Contains($"还剩{surgesLeft}点电", current.Action.Choice.Prompt);
             for (var i = 0; i < surgesLeft; i++)
                 current = await attacker.Apply(Choose(current, "0"), token);
         }
@@ -2803,7 +2803,7 @@ public sealed class AttackPipelineTests
             var choice = view.Action.Choice!.Options!.Single(o => o.Id == "activate");
             Assert.Null(choice.MaxDamage);
             Assert.Contains(new AttackTarget("figure", nearby.Id), choice.BlastTargets!);
-            Assert.Contains($"各增加 {(extraBlast ? 2 : 1)} 点伤害", view.Action.Choice.Prompt);
+            Assert.Contains($"各增加{(extraBlast ? 2 : 1)}点伤害", view.Action.Choice.Prompt);
             Assert.Equal(nearby.Id, Assert.Single(choice.CleaveTargets!).Id);
             Assert.Null(view.Action.Choice.Options!.Single(o => o.Id == "@skip").BlastTargets);
             view = await player.Apply(Choose(view, "activate"), token);
@@ -2842,7 +2842,7 @@ public sealed class AttackPipelineTests
         view = await player.Apply(Choose(view, "finish"), token);
         var choice = view.Action.Choice!;
         Assert.Empty(choice.Options!.Single(o => o.Id == "activate").BlastTargets!);
-        Assert.Contains("目前没有可见的爆炸波及对象", choice.Prompt);
+        Assert.Contains("当前看不到会受爆炸波及的对象", choice.Prompt);
     }
 
     [Theory]
@@ -4149,7 +4149,7 @@ public sealed class AttackPipelineTests
         var surges = await attacker.Apply(Choose(selecting, "0"), token);
         Assert.Equal("surge", surges.Action.Choice?.Kind);
         var surgeOption = Assert.Single(surges.Action.Choice!.Options!, option => option.Id == "0");
-        Assert.Equal("花 1 点：穿透并眩晕", surgeOption.Label);
+        Assert.Equal("花1电，穿透并眩晕", surgeOption.Label);
         Assert.Contains("使用 1，剩余", surgeOption.Preview);
         Assert.DoesNotContain("。，", surgeOption.Preview);
         Assert.Null(Assert.Single(surges.Action.Choice.Options!, option => option.Id == "finish").Preview);
@@ -4212,8 +4212,8 @@ public sealed class AttackPipelineTests
             var selecting = await player.Apply(Attack(attacker, defender), token);
             var choice = Assert.IsType<ChoiceView>(selecting.Action.Choice);
             Assert.Equal("attack.cell", choice.Kind);
-            Assert.StartsWith("第 2 行第 4 列，相距 ", choice.Options![0].Label);
-            Assert.StartsWith("第 2 行第 5 列，相距 ", choice.Options[1].Label);
+            Assert.StartsWith("第 2 行第 4 列，相距", choice.Options![0].Label);
+            Assert.StartsWith("第 2 行第 5 列，相距", choice.Options[1].Label);
             Assert.Equal(2, choice.OptionCount);
             Assert.Equal(1, selecting.Action.ActionsLeft);
             Assert.Empty(selecting.Rolls);
@@ -4265,7 +4265,7 @@ public sealed class AttackPipelineTests
         Assert.Equal("surge", current.Action.Choice!.Kind);
         Assert.DoesNotContain(RuleTiming.AfterAction, stages);
         var restoredSurge = Assert.Single(current.Action.Choice.Options!, option => option.Id == "0");
-        Assert.Equal("花 1 点：穿透并眩晕", restoredSurge.Label);
+        Assert.Equal("花1电，穿透并眩晕", restoredSurge.Label);
         Assert.Contains("使用 1，剩余 1。", restoredSurge.Preview);
         current = await restored.Apply(Choose(current, "0"), token);
         Assert.DoesNotContain(current.Action.Choice!.Options!, option => option.Id == "0");

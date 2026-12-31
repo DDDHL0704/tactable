@@ -123,7 +123,7 @@ internal sealed partial class StoryEngine
             }).Append(new ChoiceOptionView(SkipChoiceOption, "跳过")).ToArray();
             var data = new FigureTestTargetChoice([.. placementFrames], SaveChoiceSignals(timing),
                 figure.Id, figureIds[(index + 1)..]);
-            batch!.Ask(figure.Owner, FigureTestTargetChoiceKind, $"{GroupDisplay.InSentence(room, board, figure, figure.Owner)}选择检定目标", options,
+            batch!.Ask(figure.Owner, FigureTestTargetChoiceKind, $"{GroupDisplay.InSentence(room, board, figure, figure.Owner)}要对哪处进行检定？也可跳过", options,
                 FigureTestTargetChoiceKind, JsonSerializer.SerializeToElement(data, Database.Json), source: ChoiceSource.Mission(room),
                 figureId: figure.Id);
             return true;

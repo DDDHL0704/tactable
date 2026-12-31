@@ -20,7 +20,7 @@ internal static class StatusConfirmation
         if (!askConfirmation)
             return ActionEngine.EndRound(context);
 
-        context.Ask("p1", HandlerId, "完成本轮的部署和增援吗？",
+        context.Ask("p1", HandlerId, "要不要结束本轮部署和增援？",
             [new(FinishOption, "完成部署和增援"), new("continue", "继续部署和增援")], HandlerId);
         return "请求确认部署和增援";
     }

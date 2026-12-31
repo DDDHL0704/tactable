@@ -166,7 +166,7 @@ internal sealed partial class EffectExecution
             if (!exact && path.Count > 0 && landings.Contains(from))
                 options.Add(new(stop, "停在这里"));
             var selected = Pick($"destination:{path.Count}", [.. options],
-                $"选择 {GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}第 {path.Count + 1} 步的格子（{(exact ? "共" : "最多")} {steps.Count} 步）",
+                $"{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}第{path.Count + 1}步走到哪格？（{(exact ? "共" : "最多")}{steps.Count}步）",
                 always: true, optional: optional && path.Count == 0);
             if (selected is null)
                 return null;
@@ -211,14 +211,14 @@ internal sealed partial class EffectExecution
         {
             var occupant = Target("occupiedTarget", item => item.Figure is not null
                     && OccupiedTargetDestinations(figure, item, mode).Count > 0,
-                $"选择要进入其占格的棋子", optional: optional);
+                $"进入哪枚棋子占的格子？", optional: optional);
             if (occupant?.Figure is not { } occupiedFigure)
                 return;
             var destinations = OccupiedTargetDestinations(figure, occupant, mode);
             var options = destinations.Select(item => new ChoiceOptionView(
                 $"cell:{item.Key.X}:{item.Key.Y}", CellLabel.For(item.Key.X, item.Key.Y)) { Cell = item.Key }).ToArray();
             var selected = Pick("occupiedDestination", options,
-                $"选择进入 {GroupDisplay.InSentence(rules.Room, Board, occupiedFigure, Seat)}占据的哪一格");
+                $"进入{GroupDisplay.InSentence(rules.Room, Board, occupiedFigure, Seat)}占的哪格？");
             if (selected is null)
                 return;
             var destination = destinations.First(item => $"cell:{item.Key.X}:{item.Key.Y}" == selected).Value;
@@ -246,7 +246,7 @@ internal sealed partial class EffectExecution
             {
                 var reachable = MovementDestinations(figure, mode);
                 var destination = Target("destination", item => item.Kind == "space" && reachable.ContainsKey(item.Point.Cell),
-                    $"选择把{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}移到哪一格",
+                    $"把{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}移到哪格？",
                     optional: optional || voluntarySpaces && EffectRuntime.Text(EffectRuntime.Field(raw, "kind")) == "playerChoice");
                 if (destination is null)
                     return;
@@ -362,7 +362,7 @@ internal sealed partial class EffectExecution
             $"移动到{CellLabel.For(item.Value.Cell.X, item.Value.Cell.Y)}") {
                 Cell = item.Value.Cell, MoveCost = new(item.Value.Cost, item.Value.DifficultExtra, item.Value.EnemyExtra)
             }).ToArray();
-        var destination = Pick("movement", options, $"选择把{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}移到哪一格",
+        var destination = Pick("movement", options, $"把{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}移到哪格？",
             optional: true, choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat, figureId: figure.Id);
         if (destination is not null)
         {
@@ -389,7 +389,7 @@ internal sealed partial class EffectExecution
         if (Target(legal: requireCandidate ? CanPlaceFigure : null)?.Figure is not { X: not null, Y: not null } figure)
             return;
         var placements = PlacementOptions(figure);
-        var prompt = $"选择把{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}放到哪一格";
+        var prompt = $"把{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}放到哪格？";
         var destination = Target("destination", item => placements.ContainsKey(item.Id), prompt, optional: Read<bool>("optional"));
         if (destination is null)
             return;
@@ -397,7 +397,7 @@ internal sealed partial class EffectExecution
         var footprints = placements[destination.Id];
         var options = footprints.Select((footprint, index) => new ChoiceOptionView(index.ToString(),
             string.Join("、", footprint.Cells().Select(cell => CellLabel.For(cell.X, cell.Y)))) { Cell = footprint.Cell, W = footprint.W, H = footprint.H }).ToArray();
-        var selected = Pick("placementFootprint", options, "选择棋子落地时占据的格子");
+        var selected = Pick("placementFootprint", options, "落地时占哪些格？");
         if (selected is null)
             return;
         var placed = footprints[int.Parse(selected)];
@@ -458,7 +458,7 @@ internal sealed partial class EffectExecution
         var options = moves.Select(item => new ChoiceOptionView(item.Key, item.Value.Footprints?[^1] is { } fit
             ? string.Join("、", fit.Cells().Select(cell => CellLabel.For(cell.X, cell.Y)))
             : CellLabel.For(item.Value.Cell.X, item.Value.Cell.Y)) { Cell = item.Value.Cell }).ToArray();
-        var id = Pick("pushCell", options, $"为 {GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}选择最近的区域外空位",
+        var id = Pick("pushCell", options, $"{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}移到区域外最近的哪个空格？",
             choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat, figureId: figure.Id);
         if (id is not null)
         {
@@ -501,7 +501,7 @@ internal sealed partial class EffectExecution
         var label = Board.Story is { } story && !StoryVisibility.CanSeeTokenFace(story, token, Seat)
             ? "暗面标记" : target.Label;
         var selected = Pick("destination", cells.Select(TargetOption).ToArray(),
-            $"选择将 {label} 推到哪一格", optional: canStay, movingTokenId: token.Id);
+            $"把{label}推到哪格？", optional: canStay, movingTokenId: token.Id);
         if (selected is null)
             return;
         var cell = cells.Single(item => item.Id == selected).Point.Cell;
@@ -601,7 +601,7 @@ internal sealed partial class EffectExecution
         for (var index = 0; index < count && candidates.Count > 0; index++)
         {
             var id = Pick($"destination:{index}", candidates.Select(TargetOption).ToArray(),
-                $"选择放置 {label} 的格子", always: alwaysChoose, optional: optional);
+                $"把{label}放到哪格？", always: alwaysChoose, optional: optional);
             if (rules.IsPaused)
                 return [];
             if (id is null)
@@ -637,7 +637,7 @@ internal sealed partial class EffectExecution
                     Cell = item.Token.Point.Cell
                 })
                 .ToArray();
-            var id = Pick($"source:{index}", sourceOptions, $"选择放置 {label} 的来源标记",
+            var id = Pick($"source:{index}", sourceOptions, $"以哪枚标记为准放置{label}？",
                 always: source.Kind == "playerChoice", optional: optional);
             if (rules.IsPaused)
                 return [];
@@ -648,7 +648,7 @@ internal sealed partial class EffectExecution
             var cells = origin.Cells.Where(cell => !reserved.Contains(cell.Point.Cell))
                 .Take(destination.Limit ?? int.MaxValue).ToArray();
             var cellId = Pick($"destination:{index}", cells.Select(cell => new ChoiceOptionView(cell.Id, cell.Label)
-                { Cell = cell.Point.Cell }).ToArray(), $"选择放置 {label} 的格子", always: destination.Kind == "playerChoice");
+                { Cell = cell.Point.Cell }).ToArray(), $"把{label}放到哪格？", always: destination.Kind == "playerChoice");
             if (rules.IsPaused)
                 return [];
 
@@ -883,7 +883,7 @@ internal sealed partial class EffectExecution
             throw new OperationError("当前房间没有剧本部署组");
         var reference = Reference(ArgText("groupRef")) ?? ArgText("groupRef")!;
         var result = rules.Story.DeployFromEffect(reference, ArgText("regionId"),
-            (figure, fits) => PickFit($"deploy:{figure.Id}", figure.W, fits, "选择部署格", choosingSeat: figure.Owner));
+            (figure, fits) => PickFit($"deploy:{figure.Id}", figure.W, fits, "部署在哪格？", choosingSeat: figure.Owner));
         if (result is null)
             return;
         if (result.Audience is not null)
@@ -1121,13 +1121,13 @@ internal sealed partial class EffectExecution
             var points = BoardActions.EligibleSurgeDeploymentPoints(rules, groupId, reinforce, PaidSurges);
             if (points.Length == 0)
                 throw new OperationError("这个组没有可用的电部署点");
-            deploymentPoint = PickCell("surgeDeploymentPoint", points, "选择部署点", choosingSeat: "p1");
+            deploymentPoint = PickCell("surgeDeploymentPoint", points, "用哪个部署点？", choosingSeat: "p1");
             if (deploymentPoint is null)
                 return;
         }
 
         var log = BoardActions.DeployUsingSurges(rules, groupId, reinforce, PaidSurges, deploymentPoint,
-            (figure, fits) => PickFit($"surgeFit:{figure.Id}", figure.W, fits, "选择部署格", choosingSeat: "p1"));
+            (figure, fits) => PickFit($"surgeFit:{figure.Id}", figure.W, fits, "部署在哪格？", choosingSeat: "p1"));
         if (log.Length == 0)
             return;
         state.Details.Add(log);
@@ -1172,7 +1172,7 @@ internal sealed partial class EffectExecution
             var candidates = StoryPlacement.Fits(rules.Room, Board, new(owner.Owner), null, [], prototype)
                 .Where(fit => fit.Cells()
                     .Any(point => geometry.IsAdjacent(ownerTarget, MeasureTarget.At(point)))).ToArray();
-            if (PickFit("companionCell", prototype.W, candidates, $"选择 {label} 的部署格", choosingSeat: owner.Owner)
+            if (PickFit("companionCell", prototype.W, candidates, $"把{label}部署在哪格？", choosingSeat: owner.Owner)
                 is not { } selected)
                 return;
             footprint = selected;
@@ -1184,7 +1184,7 @@ internal sealed partial class EffectExecution
                 .Where(item => item.Figure is { } hero && EffectRuntime.InPlay(hero)
                     && StoryVisibility.CanSeeGroup(Board, hero.GroupId, owner.Owner))
                 .SelectMany(item => MovementFootprint.Of(item.Figure!).Cells()).Distinct().ToArray();
-            if (PickCell("companionCell", cells, $"选择 {label} 要部署到的英雄占格", choosingSeat: owner.Owner, deploymentCell: true)
+            if (PickCell("companionCell", cells, $"把{label}部署到英雄占的哪格？", choosingSeat: owner.Owner, deploymentCell: true)
                 is not { } selected)
                 return;
             cell = selected;

@@ -197,7 +197,7 @@ internal sealed partial class StoryEngine
         state.DeploymentWindow = window;
         state.DeploymentWindowOpen = true;
         if (windowCosts is not null)
-            return Offer("指挥官方选择本次支援方案");
+            return Offer("指挥官方用哪种支援？");
         return Offer(allowReinforcement
             ? "指挥官方可以花费威胁部署或增援" : "指挥官方可以花费威胁部署");
     }
@@ -621,7 +621,7 @@ internal sealed partial class StoryEngine
             var data = new DoorPushChoice([.. placementFrames], SaveChoiceSignals(timing), [.. selected]);
             // 对方只为自己的棋子选格，后续中立棋子仍由原操作方决定。
             var owner = figure.Owner is "p1" or "p2" ? figure.Owner : batch.Seat;
-            batch.Ask(owner, DoorPushKind, $"为 {GroupDisplay.InSentence(room, board, figure, owner)}选择最近空位", options,
+            batch.Ask(owner, DoorPushKind, $"{GroupDisplay.InSentence(room, board, figure, owner)}要移到最近的哪个空格？", options,
                 DoorPushKind, JsonSerializer.SerializeToElement(data, Database.Json), resumeSeat: batch.Seat,
                 source: ChoiceSource.Mission(room));
             return null;

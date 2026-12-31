@@ -615,7 +615,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         if (!state.CostPaid && Definition.Source.CommandResponse is not null)
         {
             var options = CommandPlay.ResponseOffer(rules, Source).Choices.ToArray();
-            if (Pick("playCommand", options, $"是否打出指令牌「{Source.Label}」？", optional: true) is not { } selected)
+            if (Pick("playCommand", options, $"要不要打出指令牌「{Source.Label}」？", optional: true) is not { } selected)
                 return;
             if (Source.CommandUsers is not null)
                 state = state with { Source = Source with { FigureId = selected } };
@@ -1312,7 +1312,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         if (option.BlastTargets is not { } targets)
             return prompt;
         if (targets.Length == 0)
-            return $"{prompt} 目前没有可见的爆炸波及对象。";
+            return $"{prompt} 当前看不到会受爆炸波及的对象";
         static int? Amount(EffectOp op) => op.Arguments?.GetValueOrDefault("amount") switch
         {
             { ValueKind: JsonValueKind.Number } value => value.GetInt32(),
@@ -1338,7 +1338,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return $"{prompt} {Definition.TextZh}".TrimEnd();
         var names = targets.Select(t => t.Kind == "figure" && Board.Figures.Find(f => f.Id == t.Id) is { } f
             ? GroupDisplay.InSentence(rules.Room, Board, f, Seat) : t.Kind == "door" ? "门" : "标记");
-        return $"{prompt} 爆炸将波及{string.Join("、", names)}，各增加 {amount} 点伤害。";
+        return $"{prompt} 爆炸将波及{string.Join("、", names)}，各增加{amount}点伤害";
     }
 
     private void Insert(IEnumerable<EffectOp> operations, string? target = null) =>

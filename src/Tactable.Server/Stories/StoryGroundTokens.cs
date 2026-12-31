@@ -40,7 +40,7 @@ internal sealed partial class StoryEngine
         if (!claim)
             choices.Add(new("done", "结束移动"));
         var pending = new GroundTokenChoice([.. placementFrames], SaveChoiceSignals(frame.Timing), moved);
-        batch!.Ask(action.ChooseSeat!, GroundTokenChoiceKind, claim ? "选择拿取的标记物" : "选择下一枚移动的标记物",
+        batch!.Ask(action.ChooseSeat!, GroundTokenChoiceKind, claim ? "拿走哪枚标记？" : "接着移动哪枚标记？",
             [.. choices], GroundTokenChoiceKind, JsonSerializer.SerializeToElement(pending, Database.Json), source: ChoiceSource.Mission(room));
         return null;
     }
@@ -87,7 +87,7 @@ internal sealed partial class StoryEngine
                 if (pending.Selected is null && cells.Length > 0)
                 {
                     var choices = cells.Select(c => new ChoiceOptionView(PlacementOptionId(c), CellLabel.For(c.X, c.Y)) { Cell = c }).ToArray();
-                    batch!.Ask(action.ChooseSeat!, PlacementChoiceKind, $"选择{token.Label}的落点", choices,
+                    batch!.Ask(action.ChooseSeat!, PlacementChoiceKind, $"把{token.Label}移到哪格？", choices,
                         GroundTokenChoiceKind, JsonSerializer.SerializeToElement(pending with { Selected = token.Id }, Database.Json), source: ChoiceSource.Mission(room));
                     return;
                 }

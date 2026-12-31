@@ -41,7 +41,7 @@ internal sealed partial class StoryEngine
             BeginBeforeHeroes(rules);
             return;
         }
-        rules.Ask("p1", OpenGroupsKind, $"选择开放组（{count} 个名额）", [new("confirm", "确认开放组")],
+        rules.Ask("p1", OpenGroupsKind, $"有{count}个名额，选哪些开放组？", [new("confirm", "确认开放组")],
             OpenGroupsKind, hideOptionCount: true, openGroups: new(count, candidates));
     }
 

@@ -32,11 +32,11 @@ internal static class SkirmishStrain
         var usable = deck.Cards.Take((int)Math.Min(deck.Cards.Count, (long)amount * cost))
             .TakeWhile(card => !card.Disabled && card.DefId is { } defId && commandCards.Contains(defId)).Count();
         return Enumerable.Range(1, usable / cost)
-            .Select(points => new ChoiceOptionView((points * cost).ToString(), $"弃置 {points * cost} 张，抵消 {points} 点")).ToArray();
+            .Select(points => new ChoiceOptionView((points * cost).ToString(), $"弃{points * cost}张抵{points}点")).ToArray();
     }
 
     internal static string Prompt(RuleBatchContext rules, FigureView figure, int amount) =>
-        $"{GroupDisplay.InSentence(rules.Room, rules.Board, figure, figure.Owner)}承受 {amount} 点疲劳。可从牌堆顶弃置指令牌抵消。";
+        $"{GroupDisplay.InSentence(rules.Room, rules.Board, figure, figure.Owner)}受{amount}疲劳，要不要弃牌堆顶的指令牌抵消？";
 
     // 按已确认的选项弃牌，返回抵消的点数。
     internal static int Discard(RuleBatchContext rules, FigureView figure, int count)

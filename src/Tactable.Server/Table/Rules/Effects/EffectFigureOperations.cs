@@ -76,7 +76,7 @@ internal sealed partial class EffectExecution
             var options = recipients.Where(recipient => assigned.GetValueOrDefault(recipient.Figure.Id) < recipient.Capacity)
                 .Select(recipient => new ChoiceOptionView(recipient.Figure.Id, GroupDisplay.InSentence(rules.Room, Board, recipient.Figure, Seat)))
                 .ToArray();
-            var selected = Pick($"damage.distribute.{index}", options, $"选择第 {index + 1}/{amount} 点{label}的接收英雄");
+            var selected = Pick($"damage.distribute.{index}", options, $"第{index + 1}/{amount}点{label}由哪名英雄承受？");
             if (selected is null)
                 return;
             assigned[selected] = assigned.GetValueOrDefault(selected) + 1;
@@ -184,7 +184,7 @@ internal sealed partial class EffectExecution
         var label = ContentName.Display(entry.Definition.Name, entry.Definition.NameZh);
         var target = GroupDisplay.InSentence(rules.Room, Board, figure);
         if (Pick("replaceStrain", [new("exhaust", $"横置「{label}」")],
-            $"{target}将承受 {amount} 点疲劳。是否减少 1 点并让对方随机弃 1 张手牌？无法弃牌时改受 1 点伤害。",
+            $"{target}将受{amount}疲劳，要不要少受1点并让对方随机弃一张手牌？无法弃牌时改受1伤害",
             optional: true, choosingSeat: actor.Owner) is null)
             return amount;
 
@@ -291,7 +291,7 @@ internal sealed partial class EffectExecution
             return;
         var (figure, previous, options) = change;
         var label = FigureConditionHooks.ConditionName(rules.Room.Package, previous);
-        if (Pick("replaceCondition", options, $"为{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}选择替换{label}的状态", figureId: figure.Id) is not { } id)
+        if (Pick("replaceCondition", options, $"{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}把{label}换成哪种状态？", figureId: figure.Id) is not { } id)
             return;
 
         FigureDamage.RemoveCondition(rules, figure.Id, previous);
@@ -316,7 +316,7 @@ internal sealed partial class EffectExecution
         for (var i = 0; i < total; i++)
         {
             var id = Pick($"gainCondition:{i}", options.ToArray(),
-                $"为{GroupDisplay.InSentence(rules.Room, Board, figure, chooser)}选择第 {i + 1}/{total} 个状态", choosingSeat: chooser);
+                $"{GroupDisplay.InSentence(rules.Room, Board, figure, chooser)}的第{i + 1}/{total}个状态选哪种？", choosingSeat: chooser);
             if (id is null)
                 return;
             options.RemoveAll(option => option.Id == id);
@@ -382,7 +382,7 @@ internal sealed partial class EffectExecution
                 .Select(condition => new ChoiceOptionView(condition.Id,
                     FigureConditionHooks.ConditionName(rules.Room.Package, condition.Id))).ToArray();
             id = Pick("removeCondition", options,
-                $"选择要弃置的状态（{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}）",
+                $"{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}弃掉哪种状态？",
                 optional: Arg("optional").ValueKind == JsonValueKind.True, choosingSeat: chooser);
         }
         if (id is not null)
@@ -402,11 +402,11 @@ internal sealed partial class EffectExecution
         }
 
         var target = Target(legal: item => item.Figure is { } f && CanReceiveCardEffect(f) && Options(f).Any(),
-            prompt: $"使用{PromptEffectLabel}，选择要弃置状态或强化标记的棋子", optional: Read<bool>("optional"));
+            prompt: $"用{PromptEffectLabel}让哪枚棋子弃掉状态或强化标记？", optional: Read<bool>("optional"));
         if (target?.Figure is not { } figure)
             return;
         var selected = Pick("discardItem", Options(figure).ToArray(),
-            $"选择要弃置的状态或强化标记（{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}）");
+            $"{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}弃掉哪种状态或强化标记？");
         if (selected is null)
             return;
         if (selected.StartsWith("condition:", StringComparison.Ordinal))

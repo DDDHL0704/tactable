@@ -150,7 +150,7 @@ internal sealed partial class StoryEngine
         var continuation = SaveChoiceSignals(timing, parent.Id, extra);
         var prompt = ContentName.Display(parent.Name, parent.NameZh);
         if (extra)
-            prompt = $"{prompt}（再选一项）";
+            prompt = $"{prompt}，再选一项";
         batch!.Ask(choice.Seat, ChoiceKind, prompt, options.ToArray(), ChoiceKind,
             JsonSerializer.SerializeToElement(continuation, Database.Json), source: ChoiceSource.Mission(room));
     }
@@ -226,7 +226,7 @@ internal sealed partial class StoryEngine
     {
         var label = ChoiceLabel(item, ChoiceCost(item, surcharge));
         return item.ResourceCost is { } cost
-            ? $"{label}（花费 {cost} 点{choice.RepeatResourceId}）"
+            ? $"花{cost}点{choice.RepeatResourceId}，{label}"
             : label;
     }
 

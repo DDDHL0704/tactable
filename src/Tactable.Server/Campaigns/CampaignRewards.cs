@@ -299,7 +299,7 @@ internal static class CampaignRewards
         {
             var choices = pick.Options!.Select(id => context.Room.Package.Cards.Single(item => item.Id == id))
                 .Select(item => new ChoiceOptionView(CardOptionPrefix + item.Id, ContentName.Display(item.Name, item.NameZh)));
-            context.Ask(pick.Seat, RewardChoice, "选择一张奖励牌", [.. choices], RewardChoice,
+            context.Ask(pick.Seat, RewardChoice, "领取哪张奖励牌？", [.. choices], RewardChoice,
                 JsonSerializer.SerializeToElement(pick.Id, Database.Json));
             return;
         }
@@ -329,7 +329,7 @@ internal static class CampaignRewards
                     new ChoiceOptionView(HeroOptionPrefix + hero.Id, ContentName.Display(hero.Name, hero.NameZh))).ToList()
                 : [new(AcceptOption, "现在领取")];
             if (mayDefer)
-                options.Add(new(DeferOption, "延后到下次任务结算"));
+                options.Add(new(DeferOption, "下次结算再领"));
             context.Ask(seat, RewardChoice, $"确认奖励「{label}」", [.. options], RewardChoice,
                 JsonSerializer.SerializeToElement(id, Database.Json));
         }

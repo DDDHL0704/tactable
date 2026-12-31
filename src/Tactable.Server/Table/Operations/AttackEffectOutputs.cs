@@ -354,7 +354,7 @@ internal sealed partial class BoardActions
                 "defense" => "防御",
                 _ => "攻击或防御"
             };
-            rules.Ask(choosingSeat, "effect", $"请选择要重掷的{poolName}骰", options, EffectRerollChoice,
+            rules.Ask(choosingSeat, "effect", $"要重掷哪颗{poolName}骰？", options, EffectRerollChoice,
                 JsonSerializer.SerializeToElement(choice, Database.Json),
                 resumeSeat: forced || chooser.ValueKind == JsonValueKind.String ? rules.Seat : null, rollId: roll.Id,
                 source: choice.Output.Source, purpose: "reroll");
@@ -423,7 +423,7 @@ internal sealed partial class BoardActions
                 var options = RerollOptions(index, roll.Dice[index], roller, true).ToArray();
                 if (options.Length <= 1)
                     continue;
-                rules.Ask(roller, "effect", "请选择这颗骰的重掷方式", options, EffectRerollChoice,
+                rules.Ask(roller, "effect", "这颗骰怎么重掷？", options, EffectRerollChoice,
                     JsonSerializer.SerializeToElement(choice with { CheckedDice = i + 1 }, Database.Json),
                     resumeSeat: rules.Seat, rollId: roll.Id, source: choice.Output.Source, purpose: "reroll");
                 return true;

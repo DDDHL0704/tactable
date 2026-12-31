@@ -246,7 +246,7 @@ internal static class PreparationRules
         {
             var sets = config.Decks.Where(deck => deck.Kind == "agenda")
                 .Select(deck => new ChoiceOptionView(deck.Id, ContentName.Display(deck.Name ?? deck.Id, deck.NameZh))).ToArray();
-            return new(sets.Length, SetupChoiceId(campaign), "campaign.agendaSetup", $"请选择 {agenda.SetsToChoose} 组议程", sets);
+            return new(sets.Length, SetupChoiceId(campaign), "campaign.agendaSetup", $"选{agenda.SetsToChoose}组议程组成牌堆", sets);
         }
         if (VisibleRound(campaign) is not { CurrentSeat: "p1", ClassSeat: null })
             return null;
@@ -254,7 +254,7 @@ internal static class PreparationRules
             .Select(offer => new ChoiceOptionView($"agenda:{offer.CardDefId}", CardName(campaign.Story, offer.CardDefId)))
             .Append(new("finish", "完成整备")).ToArray();
         return new(options.Length, $"agenda:{campaign.Id}:{campaign.Tasks.Length}", "campaign.agenda",
-            "选择要购买的议程，或完成整备", options);
+            "买哪张议程？也可以完成整备", options);
     }
 
     public static Campaign ChooseAgenda(Campaign campaign, string seat, ChooseStoryBranch request)

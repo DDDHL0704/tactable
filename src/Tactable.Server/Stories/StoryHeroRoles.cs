@@ -35,7 +35,7 @@ internal sealed partial class StoryEngine
             return new(action.Type, $"没有英雄可担任{action.RoleLabel}", chooser);
 
         var data = new HeroRoleChoice([.. placementFrames], SaveChoiceSignals(timing));
-        batch!.Ask(chooser, HeroRoleChoiceKind, $"选择担任{action.RoleLabel}的英雄", options,
+        batch!.Ask(chooser, HeroRoleChoiceKind, $"哪名英雄担任{action.RoleLabel}？", options,
             HeroRoleChoiceKind, JsonSerializer.SerializeToElement(data, Database.Json), source: ChoiceSource.Mission(room));
         return null;
     }

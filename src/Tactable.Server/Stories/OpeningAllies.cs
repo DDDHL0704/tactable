@@ -103,8 +103,8 @@ internal static class OpeningAllies
             throw new OperationError("本任务必须部署盟友，但没有符合条件且能落位的小组");
         if (options.Length == 0)
             return false;
-        rules.Ask(Seat, ChooseAlly, "选择开场盟友，费用会加到对方威胁上",
-            rule?.RequiredUnitDefIds is null ? [.. options, new(Skip, "不部署盟友")] : options, ChooseAlly);
+        rules.Ask(Seat, ChooseAlly, "带哪名盟友？费用会加到对方威胁上",
+            rule?.RequiredUnitDefIds is null ? [.. options, new(Skip, "跳过")] : options, ChooseAlly);
         return true;
     }
 
@@ -130,7 +130,7 @@ internal static class OpeningAllies
             if (options.Length == 0)
                 continue;
             var label = ContentName.Display(definition.Name, definition.NameZh);
-            rules.Ask(Seat, ChooseAlly, $"消耗「{label}」免费部署额外盟友",
+            rules.Ask(Seat, ChooseAlly, $"消耗「{label}」免费加派盟友",
                 [.. options, new(Skip, "保留奖励")], ChooseAlly, JsonSerializer.SerializeToElement(reward.Id));
             return true;
         }
@@ -156,7 +156,7 @@ internal static class OpeningAllies
         {
             var figure = figures[selected.Length];
             var options = cells.Select(fit => fit.Option(figure.W)).ToArray();
-            rules.Ask(Seat, StoryEngine.PlacementChoiceKind, "选择盟友部署格", options, PlaceAlly,
+            rules.Ask(Seat, StoryEngine.PlacementChoiceKind, "盟友部署在哪格？", options, PlaceAlly,
                 JsonSerializer.SerializeToElement(placement with { Cells = selected, Turned = turned }, Database.Json),
                 new(figure.Id, GroupDisplay.InSentence(rules.Room, board, figure, "p2"), selected.Length + 1, figures.Length, selected));
             return;

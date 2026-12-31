@@ -103,7 +103,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         if (options.Count == 0)
             return;
         options.Add(new(Pass, "跳过"));
-        rules.Ask(ChooseSeat ?? figure.Owner, HandlerId, $"{GroupDisplay.InSentence(rules.Room, rules.Board, figure, ChooseSeat ?? figure.Owner)}可以插入行动", options.ToArray(),
+        rules.Ask(ChooseSeat ?? figure.Owner, HandlerId, $"{GroupDisplay.InSentence(rules.Room, rules.Board, figure, ChooseSeat ?? figure.Owner)}可以插入行动，要怎么做？", options.ToArray(),
             HandlerId, JsonSerializer.SerializeToElement(this, Database.Json), source: Source, figureId: figure.Id);
     }
 
