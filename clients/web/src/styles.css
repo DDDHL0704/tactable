@@ -3751,6 +3751,10 @@ button.initiative:hover {
   text-decoration: line-through;
   opacity: 0.45;
 }
+/* 行数多时往下滚，不压矮：下面给了最小高度的行，不写这句会被压到那么矮，几行字叠在一起。 */
+.log > li {
+  flex: none;
+}
 /* 正要撤掉的几步：划掉，左边一道红。 */
 .log li.log-batch.cutting {
   border-left-color: var(--danger);
