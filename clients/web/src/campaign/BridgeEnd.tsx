@@ -198,12 +198,12 @@ function Pays({ rows, look, waitingFor }: { rows: PayRow[]; look: Look; waitingF
   );
 }
 
-/** 双方所得一屏摆不下时换紧凑的排法（.tight）：牌缩小，字挪到牌右边。先按大的量一遍，摆得下就不换。 */
+/** 双方所得一屏摆不下时换紧凑的排法（.tight）：牌缩小，字挪到牌右边。先按大的量一遍，摆得下就不换；多 1 像素也算摆不下，不然冒出一条滚动条。 */
 function tighten(el: HTMLDivElement | null) {
   if (!el) return;
   const fit = () => {
     el.classList.remove("tight");
-    el.classList.toggle("tight", el.scrollHeight > el.clientHeight + 1);
+    el.classList.toggle("tight", el.scrollHeight > el.clientHeight);
   };
   fit();
   const watch = new ResizeObserver(fit);
