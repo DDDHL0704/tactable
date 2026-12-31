@@ -195,7 +195,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     const staged = ended !== null && ended !== cuedBattle.current;
     cuedBattle.current = ended;
     if (moments.roll) playCue("roll");
-    if (moments.doors.some((d) => d.at === moments.at)) playCue("door", after);
+    if (moments.doors.some((d) => d.at >= moments.at)) playCue("door", after);
     if (moments.defeat && !staged) playCue("defeat", after);
     else if (!staged && moments.marks.some((k) => k.kind === "hurt")) playCue("hit", after);
     if (moments.round) playCue("round");
@@ -1121,7 +1121,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     if (stageOn) cutRecap();
   }, [stageOn]);
   // 面板盖着地图时先攒着，收起来再冒：打完点“继续”，看得到谁头上掉了多少。
-  const hits = useBursts(live, moments, stageOn || storyOn || recapOn, conditions);
+  // 新的演法里换轮那一道不挡着后面的：半秒后下一步就接着演。
+  const hits = useBursts(live, moments, stageOn || storyOn || (recapOn && !follow?.motion), conditions);
   const bursts = useMemo(
     () => hits.list.map((b) => (b.kind === "down" ? { ...b, name: sayFigure(live.figures.find((f) => f.id === b.id), units, live).replace(/^\?$/, "") } : b)),
     [hits.list, units],
@@ -1130,7 +1131,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const watching = stageOn && !battle.review && battle.roll!.applied;
   useLayoutEffect(() => follow?.hold("stage", watching), [follow, watching]);
   useLayoutEffect(() => follow?.hold("story", storyOn), [follow, storyOn]);
-  useLayoutEffect(() => follow?.hold("round", recapOn), [follow, recapOn]);
+  useLayoutEffect(() => follow?.hold("round", recapOn && !follow.motion), [follow, recapOn]);
   // 这个待选就是正在打的这次攻击里的，在过程面板里选。
   const choiceOnStage = stageOn && !battle.review && !battle.roll!.applied && Boolean(pendingChoice);
   const askHints = attackHints(pendingChoice?.options ?? [], (t) => combatant(t, { view: live, pkg, units, tokenDefs, doors }, true)?.name ?? null);
@@ -1632,6 +1633,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
       pkg={pkg}
       units={units}
       selectedId={selectedId}
+      hits={follow?.motion ? hits.list : undefined}
       onSelect={(id) => select(id)}
       pickGroups={choiceGroupIds}
       onPickGroup={resolveChoice}

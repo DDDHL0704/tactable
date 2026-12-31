@@ -6,7 +6,7 @@ import { zhName } from "./labels";
 import { jumped, type Mark, type Moments } from "./moments";
 
 /** start 是从哪一刻算起（performance.now），delay 是再等多少毫秒；row 是摞在第几行，一枚棋子有几件事时一件接一件往上摞。 */
-export type Burst = Omit<Mark, "conditionId"> & { key: string; text: string; color: string | null; start: number; delay: number; row: number };
+export type Burst = Omit<Mark, "conditionId" | "delay"> & { key: string; text: string; color: string | null; start: number; delay: number; row: number };
 
 /** 一件冒多久（毫秒），倒下的红叉留得久一点；同一枚的下一件隔多久跟上。 */
 export const lifeOf = (b: Pick<Burst, "kind">) => (b.kind === "down" ? 2700 : 1500);
@@ -29,18 +29,18 @@ export const linesOver = (bursts: Pick<Burst, "x" | "y" | "w" | "h" | "row">[], 
 /** 排过几批了。同一个 seq 会来两批（先用牌得到状态，打完又去掉），键按批数编才不重；键重了后一批在地图上冒不出来。 */
 let batch = 0;
 
-/** 一步里的变化排成先后。认不出的状态、内容包拿来记账的状态（分了好坏的包里没写好坏的那些）不冒。 */
+/** 一步里的变化排成先后，新的演法已经排好了就照它的。认不出的状态、内容包拿来记账的状态（分了好坏的包里没写好坏的那些）不冒。 */
 export function layBursts(marks: Mark[], conditions: Map<string, ConditionDef>, start: number, after: number): Burst[] {
   batch++;
   const sorted = [...conditions.values()].some((c) => c.category);
   const nth = new Map<string, number>();
-  return marks.flatMap(({ conditionId, ...m }) => {
+  return marks.flatMap(({ conditionId, delay, ...m }) => {
     const def = conditionId ? conditions.get(conditionId) : undefined;
     if (conditionId && (!def || (sorted && !def.category))) return [];
     const n = nth.get(m.id) ?? 0;
     nth.set(m.id, n + 1);
     const text = def ? (m.kind === "gain" ? zhName(def) : `${zhName(def)}解除`) : m.text!;
-    return [{ ...m, text, key: `${m.id}:${batch}:${n}`, color: m.kind === "gain" ? (def?.color ?? null) : null, start, delay: after + n * NEXT, row: 0 }];
+    return [{ ...m, text, key: `${m.id}:${batch}:${n}`, color: m.kind === "gain" ? (def?.color ?? null) : null, start, delay: delay ?? after + n * NEXT, row: 0 }];
   });
 }
 
@@ -55,6 +55,8 @@ const widthOf = (b: Pick<Burst, "kind" | "text">) => {
  * 斜着挨在一起的两枚，下面那枚的第二行正好和上面那枚的第一行一样高。
  */
 function clash(a: Burst, b: Burst, row: number): boolean {
+  // 只闪一下、不写字的不占行。
+  if (!a.text || !b.text) return false;
   if (a.id === b.id) return a.row === row;
   const dx = Math.abs(a.x + a.w / 2 - b.x - b.w / 2) * 44;
   const dy = Math.abs((a.y - b.y) * 40 - (a.row - row) * LINE);

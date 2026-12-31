@@ -23,18 +23,24 @@ export type Moments = {
   defeat: boolean;
   round: boolean;
   after: number;
+  /** 下面两样只有新的演法才有：晚几毫秒才落下的（按编号），和地图上闪一下的。 */
+  late?: Record<string, number>;
+  lights?: Light[];
 };
+
+/** 地图上闪一下：line 是从谁指向谁，box 是框住哪几格。at 是从哪一刻起（和 Moments.at 同一只钟）。 */
+export type Light = { key: string; at: number; ms: number; line?: [[number, number], [number, number]]; box?: { x: number; y: number; w: number; h: number } };
 
 /**
  * 一件变化：在谁身上、什么事。状态只记编号，名字和颜色由画的人查。框是变化前占的格子，新上场的是现在的。
  * come 是上场、摆出来、门开了：平时看得到它落下来，不用写字；被面板盖着错过了的，收起面板再指给人看（bursts.ts）。
  */
-export type Mark = { id: string; kind: "hurt" | "heal" | "tired" | "rest" | "gain" | "lose" | "down" | "come"; text?: string; conditionId?: string; x: number; y: number; w: number; h: number };
+export type Mark = { id: string; kind: "hurt" | "heal" | "tired" | "rest" | "gain" | "lose" | "down" | "come"; text?: string; conditionId?: string; x: number; y: number; w: number; h: number; /** 新的演法排好的：几毫秒后冒。 */ delay?: number };
 
 /** 相对新位置的偏移，按底座中心，单位是格。 */
 type Offset = [number, number];
 /** 从旧位置走到新位置：trail 从起点开始，最后一项是 [0, 0]；ms 是全程用时。 */
-export type Slide = { id: string; trail: Offset[]; ms: number };
+export type Slide = { id: string; trail: Offset[]; ms: number; /** 新的演法：trail 每一点是第几毫秒走到的，路上触发了什么就在那一格停着。 */ times?: number[] };
 
 /** 落下、掉血、开门这些单个动画的时长（毫秒），都不超过半秒。 */
 export const SLIDE_MS = 300;
@@ -116,12 +122,19 @@ export function slideOf(id: string, was: Base, now: Base, movements: Movement[] 
 export function resumed(s: Slide, offset: Offset | null): Slide {
   if (!offset || (Math.abs(offset[0]) < 0.01 && Math.abs(offset[1]) < 0.01)) return s;
   const [x, y] = s.trail[0];
+  if (s.times) return { ...s, trail: [[x + offset[0], y + offset[1]], ...s.trail], times: [0, ...s.times.map((t) => t + 80)], ms: s.ms + 80 };
   return { ...s, trail: [[x + offset[0], y + offset[1]], ...s.trail], ms: Math.min(TRAVEL_MAX, s.ms + STEP_MS) };
 }
 
-/** 走到全程的 k（0 到 1）时的偏移：每格用时一样，起步和停下放缓。 */
-export function along(trail: Offset[], k: number): Offset {
-  const t = k * k * (3 - 2 * k) * (trail.length - 1);
+/** 第 ms 毫秒走到第几点（带小数）。 */
+function reached(times: number[], ms: number): number {
+  const i = times.findIndex((t) => t > ms);
+  return i < 0 ? times.length - 1 : i === 0 ? 0 : i - 1 + (ms - times[i - 1]) / (times[i] - times[i - 1]);
+}
+
+/** 走到全程的 k（0 到 1）时的偏移：每格用时一样，起步和停下放缓；排了时间的照时间走。 */
+export function along({ trail, times, ms }: Pick<Slide, "trail" | "times" | "ms">, k: number): Offset {
+  const t = times ? reached(times, k * ms) : k * k * (3 - 2 * k) * (trail.length - 1);
   const i = Math.min(Math.floor(t), trail.length - 2);
   if (i < 0) return [0, 0];
   const [a, b] = [trail[i], trail[i + 1]];

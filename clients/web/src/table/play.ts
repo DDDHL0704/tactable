@@ -3,6 +3,7 @@
 
 import type { LogChange, LogEntry, Movement, Roll, TableView } from "../api/types";
 import { diffMoments, type Moments } from "./moments";
+import { onMap } from "./playMap";
 
 /** 一份推送最多演这么久（毫秒）；停下来等人决定的时间另算。 */
 export const PLAY_MAX = 1200;
@@ -156,7 +157,7 @@ export function playOf(prev: TableView, next: TableView, lines: LogEntry[] | nul
   const thrown = thrownIn(prev.rolls, next.rolls);
   const cues = cuesOf(lines, thrown, prev);
   const land = thrown.length ? (thrown.at(-1)!.again ? AGAIN_MS : THROW_MS) : 0;
-  const moments = diffMoments(prev, next, 0, { walk: WALK_MAX, step: WALK_STEP, after: land });
+  const moments = onMap(prev, next, cues, diffMoments(prev, next, 0, { walk: WALK_MAX, step: WALK_STEP, after: land }));
   // 旧记录没有明细时，至少把看得出的走动演完。
   const walked = Math.max(0, ...(moments?.moved ?? []).map((m) => m.ms));
   return { at: 0, ms: Math.max(walked, ...cues.map((c) => c.at + c.ms)), cues, thrown, moments };

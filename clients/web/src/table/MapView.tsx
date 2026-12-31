@@ -5,7 +5,7 @@ import { maxHealth } from "./activation";
 import { figureNo, markersText, markerTotal, tokenLook, tokenName, zhName } from "./labels";
 import { MapDefs } from "./mapDefs";
 import { BELOW, LINE, linesAbove, linesOver, rowAt, type Burst } from "./bursts";
-import { BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, type FoeTrail, type Moments } from "./moments";
+import { BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, type FoeTrail, type Light, type Moments } from "./moments";
 import { around, closeUp, READ_CELL, shortTop, spreads, spreadTop, TINY_CELL, within } from "./frameMap";
 import type { Base } from "./landing";
 import type { Pointed } from "./MapTip";
@@ -775,11 +775,11 @@ export function MapView(props: MapViewProps) {
         before?.cancel();
         const [x, y = 0] = now && now !== "none" ? now.split(" ").map((s) => parseFloat(s) / CELL) : [0];
         const s = resumed(v, [x, y]);
-        el.animate(s.trail.map(([dx, dy]) => ({ translate: `${dx * CELL}px ${dy * CELL}px` })), { id: "slide", duration: s.ms, easing: "ease-in-out" });
+        el.animate(s.trail.map(([dx, dy], i) => ({ translate: `${dx * CELL}px ${dy * CELL}px`, ...(s.times && { offset: s.times[i] / s.ms }) })), { id: "slide", duration: s.ms, easing: s.times ? "linear" : "ease-in-out" });
       }
     }
-    for (const id of m.placed)
-      for (const el of parts(id)) el.animate([{ translate: `0px ${-CELL / 2}px`, opacity: 0 }, { translate: "0px 0px", opacity: 1 }], { duration: SLIDE_MS, easing: "ease-out" });
+    for (const id of m.placed.filter((x) => !m.late || x !== dropped.current))
+      for (const el of parts(id)) el.animate([{ translate: `0px ${-CELL / 2}px`, opacity: 0 }, { translate: "0px 0px", opacity: 1 }], { duration: SLIDE_MS, delay: m.late?.[id] ?? 0, fill: "backwards", easing: "ease-out" });
     dropped.current = null;
   }, [props.moments]);
 
@@ -971,7 +971,7 @@ export function MapView(props: MapViewProps) {
           {props.reach && <Reach cells={props.reach} />}
           {props.hints && <CellHints hints={props.hints} tags={!props.reach} />}
           {showMarks && <Edges map={map} subtle={artMode} />}
-          {props.moments?.doors.map((d) => <DoorParting key={d.key} edgeId={d.edgeId} />)}
+          {props.moments?.doors.map((d) => <DoorParting key={d.key} edgeId={d.edgeId} delay={d.at - props.moments!.at} />)}
           {props.hints && <EdgeHints hints={props.hints} />}
           {props.foeTrail && <FoeTrailMarks trail={props.foeTrail} />}
           {props.onDoorClick && <DoorHits map={map} />}
@@ -1007,6 +1007,7 @@ export function MapView(props: MapViewProps) {
           {props.doors && <DoorBadges doors={props.doors} zoom={view.k} fine={props.fine && ((d) => (props.marks?.some((m) => m.target && m.edges?.some((e) => d.edgeIds.includes(e))) ? "hot" : "cool"))} />}
           {/* 放门的位置压在棋子上面画：站在门边的棋子不挡点。 */}
           {props.doorPick && <DoorPick pick={props.doorPick} />}
+          {props.moments?.lights?.map((l) => <LightMark key={l.key} light={l} delay={l.at - props.moments!.at} />)}
           {props.bursts?.map((b) => (
             <BurstMark key={b.key} b={b} row={rowAt(b.row, linesAbove(rest.ty + b.y * CELL * rest.k, topInset, LINE * rest.k))} />
           ))}
@@ -1212,14 +1213,21 @@ function BurstMark({ b, row }: { b: Burst; row: number }) {
   return (
     <g className={`burst ${b.kind}`} pointerEvents="none">
       {(b.kind === "hurt" || b.kind === "heal") && <rect className="burst-flash" x={b.x * CELL + 2} y={b.y * CELL + 2} width={b.w * CELL - 4} height={b.h * CELL - 4} rx={6} style={late} />}
-      <g className="burst-text" style={late}>
+      {b.text && <g className="burst-text" style={late}>
         {pill && <rect x={cx - width / 2} y={y - 14} width={width} height={28} rx={5} style={b.color ? { fill: b.color } : undefined} />}
         <text x={cx} y={y}>
           {b.text}
         </text>
-      </g>
+      </g>}
     </g>
   );
+}
+
+/** 闪一下：从谁指向谁的一道线，或者框住一件东西。 */
+function LightMark({ light: { line, box, ms }, delay }: { light: Light; delay: number }) {
+  const style = { animationDelay: `${Math.max(0, delay)}ms`, animationDuration: `${ms}ms` };
+  if (line) return <line className="map-light" pointerEvents="none" x1={line[0][0] * CELL} y1={line[0][1] * CELL} x2={line[1][0] * CELL} y2={line[1][1] * CELL} style={style} />;
+  return box ? <rect className="map-light" pointerEvents="none" x={box.x * CELL + 2} y={box.y * CELL + 2} width={box.w * CELL - 4} height={box.h * CELL - 4} rx={6} style={style} /> : null;
 }
 
 /** 边 id 换成格点线段：h:x,y 是格子 (x,y) 的上边，v:x,y 是左边。 */
@@ -1360,15 +1368,16 @@ function DoorBadges({ doors, zoom, fine }: { doors: DoorObject[]; zoom: number; 
 }
 
 /** 门打开的那一下：两扇门板从中间往两边缩进立柱，缩完就只剩 Edges 画的虚线。 */
-function DoorParting({ edgeId }: { edgeId: string }) {
+function DoorParting({ edgeId, delay }: { edgeId: string; delay: number }) {
   const s = edgeSegment(edgeId);
   if (!s) return null;
   const [x1, y1, x2, y2] = s.map((v) => v * CELL);
   const mid = { x2: (x1 + x2) / 2, y2: (y1 + y2) / 2 };
+  const late = delay > 0 ? { animationDelay: `${delay}ms` } : undefined;
   return (
     <g className="door-parting" pointerEvents="none">
-      <line pathLength={1} x1={x1} y1={y1} {...mid} />
-      <line pathLength={1} x1={x2} y1={y2} {...mid} />
+      <line pathLength={1} x1={x1} y1={y1} {...mid} style={late} />
+      <line pathLength={1} x1={x2} y1={y2} {...mid} style={late} />
     </g>
   );
 }
