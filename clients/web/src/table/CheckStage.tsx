@@ -84,7 +84,7 @@ export function CheckStage({ look, battle, choice, panel, sending, onResolve, na
         }
         keys={
           <>
-            {asked && rerollKeys(paying ?? ask.others, pick.ways).map((o) => (
+            {asked && rerollKeys(paying ?? ask.others, pick.ways, pkg.dice).map((o) => (
               <Key key={o.id} tone={o.way ? "go" : undefined} disabled={sending} onClick={() => onResolve(o.id)}>
                 {o.text}
               </Key>
@@ -114,7 +114,7 @@ export function CheckStage({ look, battle, choice, panel, sending, onResolve, na
       </div>
 
       <div className="duel-rows battle">
-        {step > 0 && (ask.reroll.size > 0 || paying) && <RerollRow ask={ask} options={paying ?? ask.others} ways={pick.ways} sending={sending} onResolve={onResolve} />}
+        {step > 0 && (ask.reroll.size > 0 || paying) && <RerollRow ask={ask} options={paying ?? ask.others} ways={pick.ways} dice={pkg.dice} sending={sending} onResolve={onResolve} />}
         <StageRow name="成功" shown={step >= 1} value={step >= 1 && <>{t.total}<small className="unit">个</small></>}>
           {step >= 1 && <Sum terms={checkTerms(t)} />}
         </StageRow>

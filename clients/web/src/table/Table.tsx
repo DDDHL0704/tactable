@@ -18,7 +18,6 @@ import type {
   DieDef,
   Figure,
   Group,
-  MapDef,
   Measure,
   MeasureTarget,
   Op,
@@ -70,7 +69,7 @@ import { armyPoints, rosterStage, sealedArmy, type RosterStage } from "./roster"
 import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, HeroCards, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { deedAnswer, sentDeed } from "./checkPlan";
 import { choiceRoll, dieIndexOf, optionDie, optionDieKind, type ChoiceOption } from "./choiceDice";
-import { attackHints, optionFace, optionParts, placed, SURGE_END, surgeEnd } from "./choiceText";
+import { attackHints, optionFace, optionParts, placed, regionLabel, SURGE_END, surgeEnd, tileCellsOf, tileName } from "./choiceText";
 import { sourceBefore, sourceName } from "./choiceSource";
 import { errorText } from "./errorText";
 import { DicePanel, DieChip } from "./DicePanel";
@@ -930,7 +929,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
         if (o.cell) {
           const tokenId = o.tokenId ?? view.tokens.find((x) => x.id === o.id && !x.carrierFigureId)?.id;
           // 说的是一扇门的，框住整扇门；点门、点服务器给的门边那一格都是选它。
-          const door = tokenId ? undefined : (doors.find((d) => d.id === o.id) ?? doorAt(doors, o.cell, o.label))?.id;
+          const door = tokenId ? undefined : (doors.find((d) => d.id === (o.target?.kind === "door" ? o.target.id : o.id)) ?? doorAt(doors, o.cell, o.label))?.id;
           return [{ x: o.cell.x, y: o.cell.y, key: o.id, ...(tokenId ? { tokenId } : {}), ...(door ? { door } : {}) }];
         }
         const target = targetCell(myChoice?.kind, o.id);
@@ -1625,7 +1624,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   );
   const goalBoard = <GoalBoard view={live} me={me} name={seatName} tokenDefs={tokenDefs} isHero={(id) => units.get(id)?.strain != null} guard={guarded(live, units)} onSeek={(ids, hold = false) => setSeek((was) => (ids ? { ids, hold } : was?.hold ? was : null))} />;
   const { threatLevel, plain: numbers } = hudTrackers(view);
-  const lastStep = useMemo(() => (bridge ? logBatches(live.log, live.rolls).filter((b) => !b.undone).at(-1) : undefined), [bridge, live.log, live.rolls]);
+  const lastStep = useMemo(() => (bridge ? logBatches(live.log, live.rolls).filter((b) => !b.undone && b.summary.length > 0).at(-1) : undefined), [bridge, live.log, live.rolls]);
   const cardsOf = (seat: Seat) => {
     const held = view.zones.filter((z) => z.owner === seat && (z.kind === "hand" || z.kind === "play")).reduce((n, z) => n + z.count, 0);
     return held ? { label: `牌 ${held}`, open: () => (shutDetails(), setDrawer((d) => (d === seat ? null : seat))) } : undefined;
@@ -3521,18 +3520,6 @@ const targetCell = (kind: string | undefined, id: string) => {
   return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
 };
 
-/**
- * 待选项对应的地图板块格子，不是板块就是空的。
- * #1018 的选项编号就是地图 tileCells 的键；#1019 写成 "tile:编号"，编号先按剧本区域找（服务器同名时只用剧本的），再找 tileCells。
- */
-function tileCellsOf(optionId: string, map: MapDef, regions: StoryRegion[]): [number, number][] {
-  if (optionId.startsWith("tile:")) {
-    const id = optionId.slice(5);
-    return regions.find((r) => r.id === id)?.cells ?? map.tileCells?.[id] ?? [];
-  }
-  return map.tileCells?.[optionId] ?? [];
-}
-
 /** 几个选项指着同一处时只画一个框，指着其中哪个都算亮；亮着的画在最后，不被旁边的框压住。 */
 function onePerPlace<T extends { x: number; y: number; hot?: boolean; tokenId?: string; edges?: string[] }>(marks: T[]): T[] {
   const kept = new Map<string, T>();
@@ -3627,21 +3614,18 @@ function ChoicePanel({
   if (choice.id && choice.options?.length) {
     const cells = choice.options.filter((o) => optionCell(choice.kind, o)).length;
     // 插入行动：亮格是移动，和“攻击”并排让玩家二选一，写清楚点格子就是移动。
-    const moves = choice.options.some((o) => optionCell(choice.kind, o) && o.label.startsWith("移动到"));
+    const moves = choice.options.some((o) => optionCell(choice.kind, o) && (choice.kind === "action.inserted" || o.moveCost));
     // 选的是掷出的骰子（重掷、设置骰面的第一步）：按钮里画出这颗现在的骰面，服务器写的“第几面”就去掉。
     const roll = choiceRoll(choice, view.rolls);
     const rolled = (o: ChoiceOption) => roll?.dice[dieIndexOf(choice, o) ?? -1];
     const previews = choice.options.some((o) => o.preview);
     const hotPreview = choice.options.find((o) => o.id === focus)?.preview;
-    // 选地图板块（#1018 选项编号是板块名，#1019 是 "tile:板块名"）：指着哪项地图上就描出哪块，
-    // 按钮只写板块名，服务器附的“第几行第几列”去掉，一屏摆得下二十多块。
+    // 选地图板块（#1018）：选项编号就是板块名，指着哪项地图上就描出哪块。按钮只写板块名，一屏摆得下二十多块。
     // 选武器（选项编号是武器牌实例）：武器名后面带上它的改装，两把枪分得清哪把装了什么。
-    const label = (o: { id: string; label: string }) =>
+    const label = (o: ChoiceOption) =>
       choice.kind === "attack.weapon"
         ? weaponLabel(o.label, view.zones, cards, o.id)
-        : view.map.tileCells?.[o.id.replace(/^tile:/, "")]
-          ? o.label.replace(/（第 \d+ 行第 \d+ 列）/, "")
-          : o.label;
+        : (tileName(o.id, view.map, view.story ? stageRegions(view.story) : []) ?? regionLabel(o));
     // 要打的指令牌（#1125）：选项带手牌实例编号，在本方手牌区找牌面；借来的牌在对手公开弃牌区里，一起找。
     // 带牌面的选项画成一排小牌，太多时横着滚，不往下撑，免得盖住地图；指着放大，触屏第一下放大、再点才选。
     const cardOf = (cardId?: string | null) => {
@@ -3673,7 +3657,7 @@ function ChoicePanel({
       const text = names.get(o.id)!;
       const die = rolled(o) ?? optionDie(choice, o, dice);
       const ends = choice.kind === "surge" && o.id === SURGE_END;
-      const [lead, gain] = o.preview ? optionParts(text, armed?.id === o.id) : ["", ends ? surgeEnd(text, roll?.steps?.surge.left) : text];
+      const [lead, gain] = o.preview ? optionParts({ ...o, label: text }, armed?.id === o.id) : ["", ends ? surgeEnd(text, roll?.steps?.surge.left) : text];
       const color = optionDieKind(choice, o, dice)?.color;
       // 逐项来源（#1169）：和整个待选的来源不同、选项文字里也没写时才补，几张牌同时能发动时分得清是哪张。
       const from = o.source && (!choice.source || sourceName(o.source) !== sourceName(choice.source)) ? sourceBefore(o.source, o.label) : null;
@@ -4234,7 +4218,7 @@ function DeskActs({ figure, idle, aim, ...p }: ActingProps & { figure: Figure | 
   const points = live ? (view.action?.movementPoints ?? 0) : 0;
   const notes = (type: (typeof DESK_KEYS)[number][0], on: boolean, sole?: string | null) => {
     const o = option(view, type);
-    if (type === "move") return points > 0 ? `还能走 ${points} 格` : on && figure ? `最多 ${figure.speed ?? face?.speed} 格` : null;
+    if (type === "move") return points > 0 ? `还剩 ${points} 移动点` : on && figure ? `速度 ${figure.speed ?? face?.speed}` : null;
     if (type === "attack") return on && o?.targetIds?.length ? `${o.targetIds.length} 个目标` : null;
     if (type === "interact") return on ? (sole ?? null) : live && o?.reasonKind === "range" ? "附近没有" : null;
     return on && figure?.strain ? `疲劳 −${figure.strain}` : null;
@@ -4562,7 +4546,7 @@ function SeatPanel(p: {
                 <span key={g.id} className={`escaped-item ${g.owner}`}>
                   {groupName(g, unit)}
                   {/* 只撤走了组里几枚时写编号，整组撤走时写枚数。 */}
-                  {whole ? figures.length > 1 && ` ×${figures.length}` : ` ${figures.map((f) => figureNo(f, unit)).join("、")}`}
+                  {whole ? figures.length > 1 && ` ×${figures.length}` : ` ${figures.map((f) => figureNo(f)).join("、")}`}
                   {rounds.length > 0 && <small>第 {rounds.join("、")} 轮</small>}
                 </span>
               );
@@ -4790,7 +4774,7 @@ function UnitCard(p: {
                 className={cls}
                 onClick={() => p.onSelect(id)}
                 title={[
-                  `${figureNo(f, unit)} 号`,
+                  `${figureNo(f)} 号`,
                   act?.figureId === id && "正在行动",
                   act?.doneFigureIds?.includes(id) && "这次已行动",
                   unit && !f.defeated && `生命 ${Math.max(0, max - f.damage)}/${max}`,
@@ -4801,7 +4785,7 @@ function UnitCard(p: {
                   .join(" · ")}
                 {...dragFrom(f)}
               >
-                {figureNo(f, unit)}
+                {figureNo(f)}
                 {!f.defeated && (
                   <i className="chip-hp">
                     <b style={{ width: `${ratio * 100}%` }} />
@@ -5369,7 +5353,7 @@ function Inspector(p: {
             ) : (
               name
             )}{" "}
-            <span className="muted">{!(p.bare && isOnlyOne(figure, p.pkg.units.find((u) => u.id === figure.unitDefId), view)) && `${figureNo(figure, unit)}${groupSuffix(figure)}`}</span>
+            <span className="muted">{!(p.bare && isOnlyOne(figure, p.pkg.units.find((u) => u.id === figure.unitDefId), view)) && `${figureNo(figure)}${groupSuffix(figure)}`}</span>
             {stateTags(figure).map((t) => (
               <span key={t.text} className="face-tag" title={t.title}>
                 {t.text}
@@ -5540,7 +5524,7 @@ function Inspector(p: {
               title={endOption && !endOption.enabled ? (endOption.reason ?? "") : "正在行动的棋子到此为止；这一组等下次轮到本方时再激活"}
               onClick={() => void p.run({ type: "activation.end" })}
             >
-              先结束{busyUnit ? (p.bare ? sayFigure(busy, new Map([[busyUnit.id, busyUnit]]), view) : `${zhName(busyUnit)} ${figureNo(busy, busyUnit)} `) : "正在行动的棋子"}的激活
+              先结束{busyUnit ? (p.bare ? sayFigure(busy, new Map([[busyUnit.id, busyUnit]]), view) : `${zhName(busyUnit)} ${figureNo(busy)} `) : "正在行动的棋子"}的激活
             </button>
           )}
           {canSwitch && (
@@ -5586,7 +5570,7 @@ function Inspector(p: {
           {manual && (
             <button
               title="从地图上拿下来，之后可以再拖上去"
-              onClick={() => p.askReason(`把 ${unit ? zhName(unit) : "棋子"} ${figureNo(figure, unit)}${groupSuffix(figure)} 放回备战区`, { type: "figure.move", figureId: figure.id, x: null, y: null })}
+              onClick={() => p.askReason(`把 ${unit ? zhName(unit) : "棋子"} ${figureNo(figure)}${groupSuffix(figure)} 放回备战区`, { type: "figure.move", figureId: figure.id, x: null, y: null })}
               disabled={figure.x === null}
             >
               放回备战区
@@ -5886,6 +5870,8 @@ function Log({ view, online, onChat, only }: { view: TableView; online: boolean;
   const log = useMemo<FeedItem[]>(
     () =>
       logBatches(view.log, view.rolls)
+        // 整批都是别处说过的，收起时没有字可写。
+        .filter((b) => b.summary.length > 0)
         .map((b) => ({ key: b.key, at: b.at, end: Date.parse(b.lines.at(-1)!.at), mine: b.seat === view.you, node: <LogBatchItem key={b.key} batch={b} rolls={view.rolls} open={open.has(b.key)} onToggle={() => toggle(b.key)} /> }))
         .sort((a, b) => a.at - b.at),
     [view.log, view.rolls, view.you, open],

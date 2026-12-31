@@ -29,7 +29,7 @@ test("自己行动：写是谁，再写点哪里", () => {
   assert.equal(at({ hit: true }).act, "点敌人开火");
   assert.equal(at({ prompt: "点要攻击的目标", walk: true }).act, "点要攻击的目标");
   // 停在撤离口上：接着走也行，但差的那一步先说。
-  assert.equal(at({ step: "再花 1 点移动撤离，按“互动”", walk: true }).act, "再花 1 点移动撤离，按“互动”");
+  assert.equal(at({ step: "按“互动”撤离，花 1 移动点", walk: true }).act, "按“互动”撤离，花 1 移动点");
   // 站在撤离口上还差移动点：不叫他“点要去的格子”，走开就白站了。
   assert.equal(at({ short: 1, peek: true }).act, "补 1 点移动，就能按“互动”");
   assert.equal(at({ short: 1, peek: true, hit: true }).act, "点敌人开火，或补 1 点移动按“互动”");
@@ -47,7 +47,7 @@ test("撤销请求压过别的，待选压过轮到谁", () => {
   assert.deepEqual(headlineOf(picking, name, { ...idle, figure: "步兵 1" }), { seat: "p2", mine: true, who: "轮到你选", act: "步兵 3，第 2/4 个" });
   const asked = { ...picking, undoRequest: { requestId: "u", requester: "p1", targetId: "t", summary: "" } };
   assert.equal(headlineOf(asked, name, idle).who, "红方想撤销一步");
-  assert.equal(headlineOf({ ...asked, you: "p1" }, name, idle).who, "等蓝方同意撤销");
+  assert.equal(headlineOf({ ...asked, you: "p1" }, name, idle).who, "等蓝方答复撤销请求");
 });
 
 test("对方在选：有说明就照说明写", () => {
