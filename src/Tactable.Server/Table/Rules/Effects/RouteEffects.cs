@@ -62,19 +62,7 @@ internal static partial class EffectRuntime
                     _ => false
                 };
                 optional |= args?.GetValueOrDefault("optional").ValueKind == JsonValueKind.True;
-                if (timing == RuleTiming.FigureBeforeDisplacement && op.Type == "forEachTarget"
-                    && selector == "movement.overlappingFigures"
-                    && args!["operations"].Deserialize<EffectOp[]>(Database.Json) is [{ Type: "damage", Arguments: { } damage }]
-                    && !damage.ContainsKey("target") && damage["amount"].ValueKind == JsonValueKind.Number
-                    && damage["amount"].TryGetInt32(out var perFigure))
-                {
-                    foreach (var hit in execution.DisplacedTargets(spec.Deserialize<TargetSpec>(Database.Json)!))
-                    {
-                        var cell = MovementFootprint.Of(hit).Cells().First(changed.Contains);
-                        events.Add(new(cell, "damage", source.FigureId, label, optional ? null : perFigure, optional, hit.Id));
-                    }
-                }
-                else if (mover && op.Type == "damage")
+                if (mover && op.Type == "damage")
                 {
                     var amount = args!.GetValueOrDefault("amount");
                     int? value = !optional && amount.ValueKind == JsonValueKind.Number && amount.TryGetInt32(out var n)
@@ -138,6 +126,7 @@ internal static partial class EffectRuntime
     };
 
     private static bool KnownRef(string? key) => key is "activation.figure" or "source.figure" or "room.mode"
+        or "defeat.figure" or "defeat.fromDamage" or "defeat.source"
         || key?.StartsWith("movement.", StringComparison.Ordinal) == true;
 
     private static bool PublicValue(JsonElement value) => value.ValueKind switch
@@ -154,10 +143,6 @@ internal sealed partial class EffectExecution
     // CanStart 不会展开遍历。与正式 ForEach 一样，空集不执行内层动作。
     internal bool HasRouteTargets() => state.Steps is not [{ Operation.Type: "forEachTarget" }]
         || TargetSpecFor("target") is { } spec && Candidates(spec, limit: true, targetable: true).Length > 0;
-
-    // 和 forEachTarget 共用范围、阵营和目标资格，不能把同格友方也报成受伤。
-    internal IEnumerable<FigureView> DisplacedTargets(TargetSpec spec) =>
-        Candidates(spec, limit: true, targetable: true).Select(t => t.Figure).OfType<FigureView>();
 
     // 用实际条件筛选命中的新进格。宽底座平移和转向时，左上角可能还在原底座里。
     internal Cell? RouteCell(ConditionExpr? condition, Cell[] changed)

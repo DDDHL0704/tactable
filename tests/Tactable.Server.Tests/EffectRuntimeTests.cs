@@ -13006,11 +13006,12 @@ public sealed partial class EffectRuntimeTests
         await red.Apply(new { type = "activation.start", groupId = mover.Id }, token);
         var ready = await red.Apply(new { type = "action.move" }, token);
         var preview = await red.Invoke<RouteView>("QueryRoute", [new { figureId, x = 2, y = 1 }], token);
-        var hit = Assert.Single(Assert.Single(preview.Steps).Events, e => e.Kind == "damage");
-        Assert.Equal(occupant, hit.TargetId);
-        Assert.Equal((2, 1), (hit.At.X, hit.At.Y));
-        Assert.Equal(1, hit.Amount);
-        Assert.Equal(lethal ? "defeated" : null, hit.Outcome);
+        var push = Assert.Single(Assert.Single(preview.Steps).Events);
+        Assert.Equal("push", push.Kind);
+        Assert.Equal(1, push.Count);
+        Assert.True(push.Possible);
+        Assert.Null(push.Amount);
+        Assert.Null(push.Outcome);
         var moved = await red.Apply(new { type = "figure.move", figureId, x = 2, y = 1 }, token);
         if (!lethal)
         {
