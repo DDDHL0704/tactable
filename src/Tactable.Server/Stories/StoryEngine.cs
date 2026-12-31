@@ -270,6 +270,8 @@ internal sealed partial class StoryEngine
         var log = entries.TakeLast(200).Select(entry => new LogEntry(0, room.UpdatedAt, null, entry.Text, false)
         {
             Audience = entry.Audience,
+            Summary = entry.Summary,
+            ResultOrder = entry.ResultOrder,
             Kind = entry.Kind,
             RollId = entry.RollId,
             BatchId = batch.Id,

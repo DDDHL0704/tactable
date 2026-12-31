@@ -27,8 +27,11 @@ internal sealed partial class EffectExecution
 
     private void LogReadiness(ZoneState zone, CardView card, bool exhausted, bool task = false)
     {
-        var audience = card.SecretOwner is { } owner ? StoryVisibility.Only(owner)
-            : zone.Visibility == "all" && card.FaceUp ? null : StoryVisibility.Only(zone.Owner ?? Seat);
+        var first = IsCardIdentityVisible(zone, card, "p1");
+        var second = IsCardIdentityVisible(zone, card, "p2");
+        if (!first && !second)
+            return;
+        var audience = first && second ? null : StoryVisibility.Only(first ? "p1" : "p2");
         var definition = rules.Room.Package.Cards.FirstOrDefault(item => item.Id == card.DefId);
         if (definition is null)
             return;
