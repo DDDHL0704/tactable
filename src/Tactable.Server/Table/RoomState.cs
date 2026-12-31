@@ -260,7 +260,8 @@ internal sealed record RoomState(
             && (Board.Phase == BoardState.StatusPhase || Board.Story?.DeploymentWindowOpen == true)
             && Board.Story?.ResultId is null && CampaignTaskStatus != SettledTask
             ? StatusDeployment.View(this, previewDeployment) : null;
-        var action = ActionProjection.Create(this, seat, deployment);
+        var storyView = StoryVisibility.View(this, seat);
+        var action = ActionProjection.Create(this, seat, deployment, storyView);
         var undo = UndoSteps(seat).ToArray();
         var pending = figures.FirstOrDefault(figure => PendingBatch?.PendingDefeats.Contains(figure.Id) != true
             && FigureDamage.CanConfirmDefeat(this, Board, figure));
@@ -284,7 +285,7 @@ internal sealed record RoomState(
         return new(RoomId, Code, Name, Mode, Package.Id, ScenarioId, Seq, Board.Round, Board.Initiative,
             seat, SeatViews(connected), DoorObjects.MapView(Board, DoorObjects.Groups(this, Board)), groups, projectedFigures, projectedTokens,
             zones, Board.Trackers.Where(tracker => StoryVisibility.CanSeeTracker(this, tracker, seat))
-                .Select(tracker => tracker with { Value = EffectRuntime.TrackerValue(Board, tracker.Id) }).ToArray(), rolls, log, Chat, CampaignId, CampaignTaskStatus, StoryVisibility.View(this, seat),
+                .Select(tracker => tracker with { Value = EffectRuntime.TrackerValue(Board, tracker.Id) }).ToArray(), rolls, log, Chat, CampaignId, CampaignTaskStatus, storyView,
             CampaignVersion ?? (CampaignId is null ? null : 0), Board.Activation, pending is null ? null : new(pending.Id))
         {
             FreeSetup = FreeSetup,

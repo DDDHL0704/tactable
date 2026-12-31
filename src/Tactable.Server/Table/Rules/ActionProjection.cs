@@ -5,7 +5,8 @@ namespace Tactable.Server.Table.Rules;
 
 internal static class ActionProjection
 {
-    public static ActionContext Create(RoomState room, string? seat, StatusDeploymentView? deployment = null)
+    public static ActionContext Create(RoomState room, string? seat, StatusDeploymentView? deployment = null,
+        StoryView? storyView = null)
     {
         var board = room.Board;
         var activation = board.Activation;
@@ -137,7 +138,7 @@ internal static class ActionProjection
         }
         var goals = !ended && seat is not null && board.Story is not null
             ? (activation is null || activation.Seat == seat ? actions : new BoardActions(room, board, seat, default))
-                .ProjectObjectives(available) : default;
+                .ProjectObjectives(available, storyView) : default;
         var baseActions = activation?.FigureId is null ? 0 : board.ActionState.BaseActions;
         return new(phase, activeSeat, activation?.Id, activation?.GroupId, activation?.FigureId,
             activation?.FigureId is null ? 0 : baseActions + board.ActionState.GrantedActions - activation.ActionsLeft, activation?.ActionsLeft ?? 0,

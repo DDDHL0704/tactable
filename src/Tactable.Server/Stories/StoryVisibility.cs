@@ -194,16 +194,21 @@ internal static class StoryVisibility
         var events = VisibleEvents(story, definitions, seat);
         var objectives = story.Objectives.Where(objective => Allows(objective.Audience ?? objective.Seat, seat)).ToArray();
         var engine = new StoryEngine(room, room.Board, room.Seq);
-        var (limit, progress) = engine.VisibleGoals(seat, objectives, events);
+        var counts = objectives.ToDictionary(o => o.Id, _ => new List<ObjectiveCount>());
+        var (limit, progress) = engine.VisibleGoals(seat, objectives, events, counts);
         var woundedEnding = engine.HasWoundedEnding(objectives);
         static Objective WithoutHints(Objective o) => o with
-            { InteractionIds = null, TokenRefs = null, DoorIds = null, Finishes = null };
+        {
+            PublicCounts = null, InteractionIds = null, TokenRefs = null, DoorIds = null, Finishes = null,
+            ProgressKinds = o.ProgressKinds?.Where(k => k is not ("nearby" or "inside")).ToArray() is { Length: > 0 } kinds
+                ? kinds : null
+        };
         static StoryAction[]? WithoutLinks(StoryAction[]? actions) => actions?.Select(a =>
             a.Objective is null ? a : a with { Objective = WithoutHints(a.Objective) }).ToArray();
-        objectives = objectives.Select(o => WithoutHints(o) with { ProgressKinds = null }).ToArray();
+        var goalViews = objectives.Select(o => engine.ObjectiveViewFor(o, counts[o.Id])).ToArray();
         var result = script.Results.FirstOrDefault(result => result.Id == story.ResultId);
         var stage = StoryDeploymentCells.CurrentStage(room, room.Board)!;
-        return new(story.StorybookId, story.MissionId, story.MissionNo, script.Briefing, objectives, events, DoorObjects.Groups(room, room.Board).Where(door => !DoorObjects.Replaced(room.Board, door)).Select(door => DoorObjects.View(room.Board, door)).ToArray())
+        return new(story.StorybookId, story.MissionId, story.MissionNo, script.Briefing, goalViews, events, DoorObjects.Groups(room, room.Board).Where(door => !DoorObjects.Replaced(room.Board, door)).Select(door => DoorObjects.View(room.Board, door)).ToArray())
         {
             MapStageId = script.MapStages is { Length: > 0 } ? story.MapStageId : null,
             Opening = story.Opening,

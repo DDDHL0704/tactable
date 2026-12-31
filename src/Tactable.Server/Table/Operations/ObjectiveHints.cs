@@ -11,7 +11,7 @@ internal sealed partial class BoardActions
     private InteractionCandidate[] selectableInteractions = [];
 
     internal (ObjectiveInteractionView[]? Hints, Dictionary<string, int>? Distances)
-        ProjectObjectives(ActionOptionView[] available)
+        ProjectObjectives(ActionOptionView[] available, StoryView? storyView)
     {
         var story = board.Story!;
         if (room.Package.Scenarios.FirstOrDefault(s => s.Id == room.ScenarioId)?.Script is null)
@@ -97,7 +97,18 @@ internal sealed partial class BoardActions
                     // 和真正提交时用同一个响应窗口。只收起胜利提示，不泄露谁能响应或用哪张牌。
                     && !(observer ?? this).CanRespondBeforeInteraction(actor, selected!)
                     && StoryEngine.FinishesObjective(room, board, goal, actor, target, rule);
-                var missing = enabled ? [] : Shortfalls(engine, geometry, actor, target, rule, distance, acting, open);
+                var count = !enabled && open && rule is not null
+                    ? storyView is null ? engine.InteractionCount(goal, rule)
+                        : storyView.Objectives.FirstOrDefault(o => o.Id == goal.Id)?.Counts?
+                            .FirstOrDefault(c => c.InteractionId == rule.Id)
+                    : null;
+                if (!enabled && open && rule is not null && count is null && (rule.NoNearby != null || rule.NoAdjacent != null))
+                {
+                    var cells = target.Kind == "figure" ? OccupiedCells(board, board.Figures.Single(f => f.Id == target.Id))
+                        : token is not null ? [new Cell(token.X, token.Y)] : Array.Empty<Cell>();
+                    count = engine.NearbyCount(rule, cells, false);
+                }
+                var missing = enabled ? [] : Shortfalls(count, actor, target, rule, distance, acting, open);
                 hints.Add(new(goal.Id, goal.Seat, actor.Id, target, label, distance, enabled, missing, wins));
             }
         }
@@ -120,7 +131,7 @@ internal sealed partial class BoardActions
         ? actors.Any(a => MissionInteractions.Matches(board, room.Package, actor, a))
         : MissionInteractions.Matches(board, room.Package, actor, rule.Actor);
 
-    private ObjectiveShortfall[] Shortfalls(StoryEngine engine, BoardGeometry geometry, FigureView actor, AttackTarget target,
+    private ObjectiveShortfall[] Shortfalls(ObjectiveCount? count, FigureView actor, AttackTarget target,
         StoryInteraction? rule, int? distance, bool acting, bool open)
     {
         var reasons = new List<ObjectiveShortfall>();
@@ -135,27 +146,11 @@ internal sealed partial class BoardActions
         }
         else if (board.Activation?.ActionsLeft == 0)
             reasons.Add(new("action", 1, 0, 1));
-        if (open && engine.CountShortfall(rule?.When) is { } count)
-            reasons.Add(count);
-        if (open && (rule?.NoAdjacent ?? rule?.NoNearby?.Figure) is { Seat: { } side } filter
-            && filter.ReservationIds is null && filter.GroupRef is null && filter.MarkerCount is null)
-        {
-            IReadOnlyList<Cell> cells = target.Kind switch
-            {
-                "figure" => OccupiedCells(board, board.Figures.Single(f => f.Id == target.Id)),
-                "token" when board.Tokens.Find(t => t.Id == target.Id) is { } t => [new Cell(t.X, t.Y)],
-                _ => []
-            };
-            var radius = rule!.NoAdjacent is null ? rule.NoNearby!.Distance : 1;
-            var blocking = board.Figures.Count(f => MissionInteractions.IsOnBoard(f)
-                && StoryVisibility.CanSeeFigure(board, f.Id, null)
-                && MissionInteractions.Matches(board, room.Package, f, filter)
-                && cells.Any(cell => rule.NoAdjacent is null
-                    ? geometry.IsWithin(MeasureTarget.At(cell), MeasureTarget.ForFigure(f.Id), radius)
-                    : geometry.IsAdjacent(MeasureTarget.At(cell), MeasureTarget.ForFigure(f.Id))));
-            if (blocking > 0)
-                reasons.Add(new(rule.NoAdjacent is null ? "nearby" : "adjacentEnemy", blocking, blocking, radius, Seat: side));
-        }
+        if (count is { Missing: > 0 })
+            reasons.Add(count.Kind is "nearby" or "adjacentEnemy"
+                ? new(count.Kind, count.Current, count.Current, rule?.NoNearby?.Distance ?? 1, Seat: count.Seat)
+                : new("count", (int)count.Missing, count.Current, count.Target,
+                    count.RegionId, count.RegionLabel, count.Seat));
         var range = rule?.RequireSameSpace == true ? 0
             : target.Kind is "figure" or "region" || rule?.RequireAdjacent == true || actor.Owner != seat ? 1
             : CampaignSupply.Bonuses(room, board, actor).Select(item => item.ObjectRange).DefaultIfEmpty(1).Max();
