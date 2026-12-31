@@ -12,7 +12,7 @@ using Tactable.Server.Table.Rules.Effects;
 namespace Tactable.Server.Table;
 
 internal sealed record AttackCompletion(int DamageSuffered, string? Audience,
-    AttackCondition[] Conditions, EffectWindow Window, string Summary);
+    AttackCondition[] Conditions, EffectWindow Window, string Summary, string? Report = null);
 
 internal sealed record AttackWeaponChoice(AttackWeapon Weapon, AttackCandidate[] Candidates);
 
@@ -750,7 +750,8 @@ internal sealed partial class BoardActions
         roll = roll with { Steps = steps };
         RecordAttackRoll(roll, rules);
         rules.Log(RuleTiming.AttackRoll, $"{label}，攻击骰 {DiceText(dice.Where(die => die.Pool == "attack").ToArray(), showResult: true)}，"
-            + $"防御骰 {DiceText(dice.Where(die => die.Pool == "defense").ToArray(), showResult: true)}", audience, rollId: roll.Id);
+            + $"防御骰 {DiceText(dice.Where(die => die.Pool == "defense").ToArray(), showResult: true)}", audience, rollId: roll.Id,
+            summary: trace.Changes.Count == 0 ? null : string.Join("，", trace.Changes));
         EnqueueAttackWindow(rules, RuleTiming.AttackRoll);
     }
 

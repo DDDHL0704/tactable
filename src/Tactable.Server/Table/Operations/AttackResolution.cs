@@ -158,14 +158,14 @@ internal sealed partial class BoardActions
             dice[index] = die with { Face = chosen, Rerolled = true };
             rules.Log("effect.chooseDieFace",
                 $"指定 {roll.Label} 的第 {index + 1} 颗重掷骰，{DiceText([die], showResult: true)} → {DiceText([dice[index]], showResult: true)}",
-                roll.TargetAudience);
+                roll.TargetAudience, summary: BattleReport.Die("指定", index, DiceText([die], true), DiceText([dice[index]], true)));
             return;
         }
         var draw = dice.Length + dice.Count(candidate => candidate.Rerolled);
         var rerolled = CastAttackDie(replacement ?? die.DieId, die.Pool, CurrentAttack.Seed, draw) with { Rerolled = true };
         dice[index] = rerolled;
         rules.Log(RerollChoice, $"重掷 {roll.Label} 的第 {index + 1} 颗骰，{DiceText([die], showResult: true)} → {DiceText([rerolled], showResult: true)}",
-            roll.TargetAudience);
+            roll.TargetAudience, summary: BattleReport.Die("重掷", index, DiceText([die], true), DiceText([rerolled], true)));
     }
 
     private const string AfterModifierResponse = "attack.pipeline.afterModifierResponse";

@@ -42,6 +42,7 @@ internal sealed partial class BoardActions
     private sealed class DicePoolTrace
     {
         public List<string?> Sources { get; } = [];
+        public List<string> Changes { get; } = [];
         public List<PreviewDie> RemovedAttack { get; } = [];
         public List<PreviewDie> RemovedDefense { get; } = [];
     }
@@ -101,6 +102,8 @@ internal sealed partial class BoardActions
             if (dice is null)
                 continue;
 
+            var before = dice.Count;
+            string? replaced = null;
             var labels = dice == attack ? trace?.Sources : defenseSources;
             var publicLabel = output.Source?.AttackLabel(CurrentAttack);
             var source = publicLabel ?? "攻击效果";
@@ -141,8 +144,15 @@ internal sealed partial class BoardActions
                     labels?.InsertRange(index, Enumerable.Repeat(source, replacement.Length));
                     dice.RemoveAt(index);
                     dice.InsertRange(index, replacement);
+                    if (trace is not null)
+                    {
+                        string Name(string id) => room.Package.Dice.First(die => die.Id == id).Name;
+                        replaced = Name(args["from"].GetString()!) + "→" + string.Join("、", replacement.Select(Name));
+                    }
                     break;
             }
+            if (before != dice.Count || replaced is not null)
+                trace?.Changes.Add(BattleReport.Pool(dice == attack, before, dice.Count, replaced));
         }
     }
 
@@ -254,7 +264,7 @@ internal sealed partial class BoardActions
         var action = consumesReroll ? "指定" : "翻转";
         rules.Log("effect.chooseDieFace",
             $"{action} {roll.Label} 的第 {index + 1} 颗骰，{DiceText([previous], showResult: true)} → {DiceText([dice[index]], showResult: true)}",
-            roll.TargetAudience);
+            roll.TargetAudience, summary: BattleReport.Die(action, index, DiceText([previous], true), DiceText([dice[index]], true)));
     }
 
     private static bool IsRerollableAttackDie(RollDie die) => die.Pool == "attack" && !die.Rerolled;
@@ -510,7 +520,13 @@ internal sealed partial class BoardActions
         {
             var before = modifiers;
             Apply(output);
-            changes.AddRange(Changes(before, modifiers, output.Source?.AttackLabel(CurrentAttack) ?? "攻击效果"));
+            var applied = Changes(before, modifiers, output.Source?.AttackLabel(CurrentAttack) ?? "攻击效果");
+            changes.AddRange(applied);
+            if (output.Type == "convertRoll" && applied.Length > 0)
+            {
+                var summary = BattleReport.Conversion(applied);
+                rules.Log("attack.convert", $"{roll.Label}，{summary}。", roll.TargetAudience, summary: summary);
+            }
             if (locked)
                 break;
         }

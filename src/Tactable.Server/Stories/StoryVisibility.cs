@@ -99,14 +99,19 @@ internal static class StoryVisibility
 
     public static IReadOnlyList<LogEntry> Log(RoomState room, string? seat, HashSet<string> visibleRolls)
     {
+        var reported = new HashSet<(string?, int)>();
         var visible = room.Log.Where(entry => Allows(entry.Audience, seat)).Select(entry =>
         {
             var roll = entry.RollId is { } id && visibleRolls.Contains(id) ? id : null;
             var movement = entry.Movement is { } move && CanSeeFigure(room.Board, move.FigureId, seat) ? move : null;
+            var changes = LogChange.ForSeat(entry.Changes, seat);
+            var summary = BattleReport.ForSeat(entry, changes, movement, reported);
             return entry with
             {
                 Audience = null,
-                Changes = LogChange.ForSeat(entry.Changes, seat),
+                Changes = changes,
+                Summary = summary,
+                ResultOrder = null,
                 RollId = roll,
                 Movement = movement,
                 Order = roll is null && movement is null ? null : entry.Order

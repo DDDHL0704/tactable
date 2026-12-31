@@ -12,7 +12,7 @@ internal sealed partial class RuleBatchContext
         : RegionMovement is { Steps.Length: > 0 } region && StoryVisibility.CanSeeFigure(Board, region.FigureId, null)
             ? region.Steps.Length : null;
 
-    private int NextOrder() => ++batch.LastOrder;
+    internal int NextOrder() => ++batch.LastOrder;
 
     // 取走的变化可能晚几条明细才写入战报，保留实际发生时的序号。
     private LogChange Stamp(LogChange change, int? step) =>

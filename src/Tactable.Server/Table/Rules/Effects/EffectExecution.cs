@@ -24,6 +24,7 @@ internal sealed record EffectContinuation(ActiveEffect Source, RuleTrigger Trigg
     public bool UseActualThreat { get; set; }
     public bool LoggedPublicAttackModifier { get; set; }
     public bool LoggedAttachment { get; set; }
+    public int? ResultOrder { get; set; }
     public bool LoggedUnitRecovery { get; set; }
     public bool HasAutomaticTarget { get; set; }
     public int StepsRun { get; set; }
@@ -695,6 +696,20 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             rules.PrioritizeAppendedHooks(exchangeStart);
     }
 
+    // 只用于当前这次执行的完成行。跨待选的独立明细随各自行一起保存。
+    private string? completionSummary;
+    private bool OnlyModifiers => Definition.Operations.All(step => step.Type is "modifyRoll" or "pierce");
+
+    private bool GenericLog(string? text) => BattleReport.Generic(text, Definition.NameZh)
+        || BattleReport.Generic(text, Source.AbilityName) || BattleReport.Generic(text, Source.Label);
+
+    private int? ResultOrder(string? summary)
+    {
+        if (summary is null || Definition.Operations.Length != 1 || !GenericLog(Definition.LogZh?.Trim().TrimEnd('。', '.')))
+            return null;
+        return state.ResultOrder ??= rules.NextOrder();
+    }
+
     private void LogCompletion()
     {
         var summary = state.UseActualThreat ? null : Definition.LogZh?.Trim().TrimEnd('。', '.');
@@ -719,6 +734,14 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
                 return;
             }
         }
+        var generic = GenericLog(summary);
+        // 只有每项都实际记下修正，才用合并短句替代占位。忽略减值等例外仍展示原说明。
+        var complete = OnlyModifiers
+            ? state.Details.Count == Definition.Operations.Length && state.Details.All(detail => detail.StartsWith("本次", StringComparison.Ordinal))
+            : Definition.Operations.Length == 1;
+        var brief = (generic || state.UseActualThreat) && complete ? completionSummary : null;
+        if (generic && state.Details.Count == 0 && state.ResultOrder.HasValue)
+            brief = "";
         var description = string.IsNullOrEmpty(summary) ? $"{EffectLabel}生效。" : $"{EffectLabel}生效，{summary}。";
         // 私有结算只公开用过哪张补给，不公开其候选或效果细节。
         if (Source.CardId is { } id && Board.Zones.SelectMany(zone => zone.Cards)
@@ -728,7 +751,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             if (Audience is not (null or "all") || !description.Contains(name, StringComparison.Ordinal))
                 rules.Log("supply.use", $"使用补给牌「{name}」。");
         }
-        rules.Log("effect.execute", description + string.Join("", state.Details), Audience);
+        rules.Log("effect.execute", description + string.Concat(state.Details), Audience,
+            summary: brief, resultOrder: brief == "" ? state.ResultOrder : null);
     }
 
     private void EnqueueCompletion(EffectCompletion completion, string? borrowed = null)
