@@ -120,6 +120,20 @@ public sealed class RuleFoundationTests(TactableApp app) : IClassFixture<Tactabl
         var room = new RoomState("room", "code", "货运站", "campaign", package, "supplies", DateTimeOffset.UtcNow,
             new() { ["p1"] = new("守卫", officer), ["p2"] = new("运输队", hero) }, board);
 
+        // 当前位置已公开，但不能把只有起步方看到的出发点补给另一席。
+        var paused = room with
+        {
+            PendingBatch = new("move")
+            {
+                Choice = new("choose", "p1", "effect", "是否继续", [new("pass", "跳过")], "effect", null),
+                Movement = new(board.Map.Id, null, visible.FigureIds[0], "p1", "p1",
+                    new(new(0, 1), 1, 1), [new(new(1, 1), 1, 1), new(new(2, 1), 1, 1)], NextStep: 1, Spent: 1)
+            }
+        };
+        Assert.NotNull(paused.View(officer, []).Action.PendingMovement);
+        Assert.Null(paused.View(hero, []).Action.PendingMovement);
+        Assert.Null(paused.View(Guid.NewGuid(), []).Action.PendingMovement);
+
         var hiddenFigure = board.Figures[1];
         room = room with
         {

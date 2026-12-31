@@ -141,6 +141,8 @@ internal static class ActionProjection
             activation is null ? 0 : board.ActionState.StrainMoveUses,
             available, seat == activeSeat ? null : activeSeat, choiceView)
         {
+            PendingMovement = !ended && room.PendingBatch is { Choice: not null } batch
+                ? FigureConditionHooks.PendingRoute(room, batch, seat) : null,
             BaseActions = baseActions,
             // 换点入口已经检查席位、行动限制和移动点来源。当前没有移动点也能补点。
             StrainMoveRemaining = available.Any(option => option.Type == "action.strainMove" && option.Enabled)

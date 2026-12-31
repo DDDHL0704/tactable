@@ -3493,6 +3493,7 @@ public sealed class EffectRuntimeTests
     [InlineData("play")]
     [InlineData("skip")]
     [InlineData("friendly")]
+    [InlineData("undo")]
     public async Task MovementCommandOffersAdjacentUsersForEachEnemyStep(string mode)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -3539,12 +3540,35 @@ public sealed class EffectRuntimeTests
         {
             Assert.Null(view.Action.Choice!.Options);
             var prompt = await blue.View(v => v.Seq == view.Seq, token);
+            var route = Assert.IsType<MovementView>(view.Action.PendingMovement);
+            Assert.Equal(figureId, route.FigureId);
+            Assert.Equal("move", route.Mode);
+            Assert.Equal(new MovementStep[] { new(1, 1, 1, 1), new(2, 1, 1, 1) }, route.Path);
+            Assert.Equal(route.Path, prompt.Action.PendingMovement!.Path);
+            if (mode == "undo")
+            {
+                var undone = await red.Apply(new { type = "undo" }, token);
+                Assert.Null(undone.Action.PendingMovement);
+                Assert.Equal(1, undone.Figures.Single(f => f.Id == figureId).X);
+                return;
+            }
             Assert.Equal(new[] { "@skip", near.FigureIds[0] }.Order(), prompt.Action.Choice!.Options!.Select(o => o.Id).Order());
             view = await blue.Apply(Choose(prompt, mode == "play" ? near.FigureIds[0] : "@skip"), token);
             if (mode == "skip")
+            {
+                Assert.Equal(prompt.Seq, view.Seq);
+                var next = view.Action.PendingMovement!;
+                Assert.Equal(route.Path, next.Path[..2]);
+                Assert.Equal(3, next.Path.Length);
+                Assert.Equal(new MovementStep(3, 1, 1, 1), next.Path[^1]);
                 view = await blue.Apply(Choose(view, "@skip"), token);
+            }
         }
         Assert.Null(view.Action.Choice);
+        Assert.Null(view.Action.PendingMovement);
+        var finished = Assert.Single(view.Log, entry => entry.Seq == view.Seq && entry.Movement?.FigureId == figureId);
+        Assert.Equal(4, finished.Movement!.Path.Length);
+        Assert.Equal(new MovementStep(4, 1, 1, 1), finished.Movement.Path[^1]);
         Assert.Equal(mode == "play", view.Figures.Single(f => f.Id == figureId).Markers?.Any(m => m.Id == "seen") == true);
         Assert.Equal(mode == "play", view.Figures.Single(f => f.Id == near.FigureIds[0]).Markers?.Any(m => m.Id == "watch") == true);
     }
@@ -3670,6 +3694,7 @@ public sealed class EffectRuntimeTests
     [InlineData("skip")]
     [InlineData("friendly")]
     [InlineData("distant")]
+    [InlineData("pushLater")]
     public async Task ExitCommandAttacksFromThePreviousStepBeforeSpendingPoints(string mode)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -3680,7 +3705,7 @@ public sealed class EffectRuntimeTests
         var card = friendly ? "p1-card-01" : "p2-card-01";
         var effect = ExitResponse(card);
         var effects = new List<EffectDef> { effect };
-        var free = mode is "inserted" or "push";
+        var free = mode is "inserted" or "push" or "pushLater";
         if (free)
             effects.Add(Effect("advance", "unit", Unit, RuleTiming.ActivationStart, mode == "inserted"
                 ? """{"type":"insertAction","target":{"kind":"self"},"actionKind":"move","points":2}"""
@@ -3692,7 +3717,8 @@ public sealed class EffectRuntimeTests
             {
                 Conditions = [.. demo.Conditions, new("stun", "眩晕", "#8866aa")],
                 Maps = demo.Maps.Select(map => map with { Edges = [],
-                    Terrain = Enumerable.Repeat(new string('.', map.Width), map.Height).ToArray() }).ToArray(),
+                    Terrain = Enumerable.Range(0, map.Height)
+                        .Select(y => new string(mode == "pushLater" && y == 0 ? '_' : '.', map.Width)).ToArray() }).ToArray(),
                 Cards = demo.Cards.Select(c => c.Id == card ? c with
                     { CommandUser = new(null, null, null) { AnyFigure = true } } : c).ToArray(),
                 Units = configured.Units.Select(u => u with { Size = new(1, 1), Figures = 1,
@@ -3706,22 +3732,32 @@ public sealed class EffectRuntimeTests
         var actor = await Place(red, "p1", 1, 1, token);
         var figureId = actor.FigureIds[0];
         var owner = friendly ? "p1" : "p2";
-        var watcher = (await Place(red, owner, mode switch { "later" => 3, "distant" => 6, _ => 0 }, 2, token)).FigureIds[0];
+        var watcher = (await Place(red, owner, mode switch { "later" or "pushLater" => 3, "distant" => 6, _ => 0 }, 2, token)).FigureIds[0];
         await Place(red, "p2", 6, 3, token);
         await (friendly ? red : blue).Apply(new { type = "card.add", defId = card, zoneId = owner + "-hand" }, token);
         await red.Apply(new { type = "skirmish.setupComplete" }, token);
         var activation = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
         var start = free ? activation : await red.Apply(new { type = "action.move" }, token);
         var view = mode == "inserted" ? await red.Apply(Choose(start, "cell:3:1"), token)
-            : mode == "push" ? start : await red.Apply(new { type = "figure.move", figureId, x = 3, y = 1,
+            : free ? start : await red.Apply(new { type = "figure.move", figureId, x = 3, y = 1,
             path = new[] { new { x = 2, y = 1 }, new { x = 3, y = 1 } } }, token);
         if (mode is not ("friendly" or "distant"))
         {
             Assert.Null(view.Action.Choice!.Options);
             Assert.Null(view.Action.Choice.Prompt);
-            var walked = mode == "later" ? 1 : 0;
+            var walked = mode is "later" or "pushLater" ? 1 : 0;
+            if (walked == 0)
+                Assert.Null(view.Action.PendingMovement);
+            else
+            {
+                var route = Assert.IsType<MovementView>(view.Action.PendingMovement);
+                Assert.Equal(free ? "push" : "move", route.Mode);
+                Assert.Equal(free ? 0 : 1, route.Cost);
+                Assert.Equal(2, route.Path.Length);
+                Assert.Equal(2, route.Path[^1].X);
+            }
             Assert.Equal(1 + walked, view.Figures.Single(f => f.Id == figureId).X);
-            Assert.Equal(start.Action.MovementPoints - walked, view.Action.MovementPoints);
+            Assert.Equal(start.Action.MovementPoints - (free ? 0 : walked), view.Action.MovementPoints);
             var prompt = await blue.View(v => v.Seq == view.Seq && v.Action.Choice?.Options is not null, token);
             Assert.Equal(new[] { "@skip", watcher }.Order(), prompt.Action.Choice!.Options!.Select(o => o.Id).Order());
             view = await blue.Apply(Choose(prompt, mode == "skip" ? "@skip" : watcher), token);
@@ -3988,6 +4024,8 @@ public sealed class EffectRuntimeTests
         await using var restarted = new TactableApp(storage.DataPath);
         await using var restored = new TableSession(restarted, playerId);
         var choice = await restored.Connect(room, "蓝方", token);
+        Assert.Equal(pending.Action.PendingMovement!.Path, choice.Action.PendingMovement!.Path);
+        Assert.Equal(2, choice.Action.PendingMovement.Cost);
         Assert.Equal(pending.Action.Choice!.Id, choice.Action.Choice!.Id);
         var complete = await restored.Apply(Choose(choice, destination), token);
         Assert.Null(complete.Action.Choice);

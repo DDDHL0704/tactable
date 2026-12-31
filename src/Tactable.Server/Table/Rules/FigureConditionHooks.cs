@@ -138,6 +138,36 @@ internal static class FigureConditionHooks
     private sealed record RemainingPath(string FigureId, MovementFootprint From, Cell[] Steps, bool Push,
         InsertedAction? Order, bool MobileTransit = false, Cell[]? Walked = null, MovementView? Report = null, string? Audience = null);
 
+    internal static MovementView? PendingRoute(RoomState room, RuleBatch batch, string? seat)
+    {
+        var board = room.Board;
+        // 离格响应可嵌在普通移动中。先找内层的续走，不能把待选里的目的地当成已走的格子。
+        if (room.Mode == "skirmish")
+        {
+            var hooks = batch.Queue.Concat(batch.AfterInsertedActions ?? [])
+                .Concat((batch.SuspendedAttacks ?? []).SelectMany(attack => attack.Queue));
+            if (BoardActions.PendingOverlap(batch.Choice!, hooks) is { Report: { } overlap, Remaining: var count })
+                return Visible(overlap.Walked(room, count), null);
+            var resume = hooks.FirstOrDefault(hook => hook.Continuation && hook.EffectId == ResumePath);
+            if (resume?.Trigger.Data?.Deserialize<RemainingPath>(Database.Json) is { Report: { } report } path)
+                return Visible(report.Walked(room, path.Steps.Length), path.Audience);
+        }
+
+        return batch.Movement is { NextStep: > 0 } move && move.MapId == board.Map.Id
+            ? Visible(move.Report(), move.Audience) : null;
+
+        MovementView? Visible(MovementView? route, string? audience)
+        {
+            // 起步时的受众和此刻的可见范围都要满足。中途被移走的棋子不再沿旧路线演。
+            if (route is null || !StoryVisibility.Allows(audience, seat)
+                || !StoryVisibility.CanSeeFigure(board, route.FigureId, seat)
+                || board.Figures.Find(f => f.Id == route.FigureId) is not { } mover
+                || !EffectRuntime.InPlay(mover) || MovementView.Step(MovementFootprint.Of(mover)) != route.Path[^1])
+                return null;
+            return route;
+        }
+    }
+
     internal static void MoveAlongPath(RuleBatchContext rules, FigureView figure, Cell[] path,
         bool push, bool mobileTransit, Action<Cell, MovementView> arrived, MovementReach? regionExit = null,
         bool spendPoints = false, string? audience = null)
