@@ -95,7 +95,9 @@ internal sealed partial class EffectExecution
     {
         // 攻击候选本身会发现被动规则、视线和供骰能力，避免候选检查再次发起攻击预检。
         if (state.Trigger.Timing is RuleTiming.AttackTargetCheck or RuleTiming.AttackTargeting or RuleTiming.VisibilityCheck
+            // 已在正式待选里选中反击时，副本须复核这一个选项。内层新建的候选仍禁止递归预检。
             || rules.IsPreview && state.Trigger.Timing is (RuleTiming.AttackBeforeDeclare or RuleTiming.AttackDeclare or RuleTiming.AttackDicePool)
+                && !(state.Trigger.Timing == RuleTiming.AttackDeclare && state.Selections.ContainsKey("choose"))
             || Board.Figures.Find(figure => figure.Id == attackerId) is not { IsIncapacitated: false } attacker
             || FigureConditionHooks.AttackBlocked(rules.Room.Package, rules.Board, attacker) is not null)
             return false;
