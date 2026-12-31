@@ -119,7 +119,7 @@ internal sealed partial class RuleBatchContext
 
     private IEnumerable<MovementReach> Continuations(FigureView figure) =>
         ActionEngine.Movement(Room, Board, figure, allowMassivePush: FigureConditionHooks.StepwisePush(this, figure))
-            .Reach(Board.ActionState.MovementPoints).Where(move => move.CanEnd && move.Path.Count > 0);
+            .Reroutes(MovementFootprint.Of(figure), Board.ActionState.MovementPoints);
 
     private bool InterruptMovement(PendingMovement movement, FigureView figure, MovementFootprint here, bool blocked)
     {
@@ -130,7 +130,11 @@ internal sealed partial class RuleBatchContext
         {
             var report = movement.NextStep > 0 ? movement.Report() : null;
             Log("figure.move", $"{reason}，停在{at}，保留剩余移动点{report?.CostText()}", movement.Audience, report, order: movement.Order);
-            return false;
+            if (movement.NextStep == 0)
+                return false;
+            var from = movement.NextStep == 1 ? movement.Origin : movement.Footprints[movement.NextStep - 2];
+            FigureConditionHooks.NotifyEarlyEnd(this, figure, from, here);
+            return true;
         }
 
         // 规则参考手册第 15、19 页。改道仍是同一次移动，只有无路可走时才改为放置。
@@ -139,13 +143,13 @@ internal sealed partial class RuleBatchContext
         {
             var options = Continuations(figure).Select(move =>
             {
-                var option = (here with { Cell = move.Cell }).Option(figure.W);
+                var option = (move.Footprints?[^1] ?? here with { Cell = move.Cell }).Option(figure.W);
                 return option with { Label = $"移动到{option.Label}", MoveCost = new(move.Cost, move.DifficultExtra, move.EnemyExtra) };
             }).ToArray();
             if (options.Length > 0)
             {
                 Log("figure.move", $"{reason}，{at}不能停留，需从这里改道", movement.Audience);
-                Ask(movement.Seat, "effect", $"从{at}接着走到哪格？还剩 {Board.ActionState.MovementPoints} 点移动",
+                Ask(movement.Seat, "effect", $"已花 {movement.Spent} 点移动，从{at}接着走到哪格？还剩 {Board.ActionState.MovementPoints} 点移动",
                     options, "movement.resume", figureId: figure.Id, hideOptionCount: movement.Audience is not null);
                 return true;
             }
@@ -169,11 +173,11 @@ internal sealed partial class RuleBatchContext
         var movement = batch.Movement!;
         var figure = ActionEngine.CurrentFigure(Board)!;
         var here = MovementFootprint.Of(figure);
-        var move = Continuations(figure).Single(item => (here with { Cell = item.Cell }).Option(figure.W).Id == optionId);
+        var move = Continuations(figure).Single(item => (item.Footprints?[^1] ?? here with { Cell = item.Cell }).Option(figure.W).Id == optionId);
         // 只替换未走的一段。沿用逐步扣费、离格和进格响应，以及整条路线的战报。
         batch.Movement = movement with
         {
-            Footprints = [.. movement.Footprints[..movement.NextStep], .. move.Path.Select(cell => here with { Cell = cell })],
+            Footprints = [.. movement.Footprints[..movement.NextStep], .. move.Footprints ?? move.Path.Select(cell => here with { Cell = cell })],
             ExitChecked = false
         };
     }
@@ -188,6 +192,7 @@ internal sealed partial class RuleBatchContext
         var placed = figure with { X = stop.Cell.X, Y = stop.Cell.Y, W = stop.W, H = stop.H };
         Board.Figures[Board.Figures.IndexOf(figure)] = placed;
         BoardActions.FollowObjectiveTokens(Board);
+        FigureConditionHooks.NotifyMovementPath(this, figure, [stop.Cell], "place", [stop]);
         Log("figure.move", $"放到最近空格{CellLabel.For(stop.Cell.X, stop.Cell.Y)}", movement.Audience, MovementView.Place(figure, placed));
     }
 
@@ -199,6 +204,9 @@ internal sealed partial class RuleBatchContext
         // 响应可能改变门、占格或费用。扣费前用当前棋盘重新校验。
         var push = last && FigureConditionHooks.StepwisePush(this, figure);
         var engine = ActionEngine.Movement(Room, Board, figure, allowMassivePush: push);
+        // 规则参考手册第 19 页。费用变高后不能用最后一点走进只能穿过的格。
+        if (!last && engine.Entry(previous, next).Cost == points && !engine.CanEnd(next.Cells()))
+            return null;
         if (next.W != previous.W || next.H != previous.H)
         {
             var rotation = engine.ValidateRotation(next.Cells(), points, allowPush: push, requireEnd: last);

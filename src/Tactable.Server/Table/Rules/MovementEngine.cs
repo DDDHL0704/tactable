@@ -210,6 +210,50 @@ internal sealed class MovementEngine
             .ToArray();
     }
 
+    // 改道可以连走带转。同一左上格的两种朝向是两个落点，续走时还要逐步复核底座。
+    internal IEnumerable<MovementReach> Reroutes(MovementFootprint origin, int points)
+    {
+        if (!origin.Turns().Any())
+            return Reach(points).Where(move => move.CanEnd && move.Path.Count > 0);
+
+        var reached = new Dictionary<MovementFootprint, MovementReach>
+        {
+            [origin] = new(origin.Cell, 0, false, []) { Footprints = [] }
+        };
+        var queue = new PriorityQueue<MovementFootprint, int>();
+        queue.Enqueue(origin, 0);
+        while (queue.TryDequeue(out var current, out var cost))
+        {
+            var route = reached[current];
+            if (cost != route.Cost)
+                continue;
+            var before = current.Cells();
+            var translations = MovementNeighbors(current.Cell, before).Select(cell => current with { Cell = cell });
+            foreach (var to in translations.Concat(current.Turns()))
+            {
+                var after = to.Cells();
+                MovementCost? step = current.W == to.W ? StepCost(current.Cell, to.Cell, before, after)
+                    : ValidateRotation(before, after, points - cost, allowPush: true, requireEnd: false).IsLegal
+                        ? Entry(current, to) : null;
+                if (step is not { } entry)
+                    continue;
+                var total = cost + entry.Cost;
+                var canEnd = CanEnd(after);
+                if (total > points || total == points && !canEnd
+                    || reached.TryGetValue(to, out var best) && total >= best.Cost)
+                    continue;
+                reached[to] = new(to.Cell, (int)total, canEnd, [.. route.Path, to.Cell])
+                {
+                    Footprints = [.. route.Footprints!, to],
+                    DifficultExtra = route.DifficultExtra + entry.DifficultExtra,
+                    EnemyExtra = route.EnemyExtra + entry.EnemyExtra
+                };
+                queue.Enqueue(to, (int)total);
+            }
+        }
+        return reached.Values.Where(move => move.CanEnd).OrderBy(move => move.Cell.Y).ThenBy(move => move.Cell.X);
+    }
+
     // allowShort 表示不必走满，可在途中任一合法落点停下。
     public IReadOnlyList<Dictionary<Cell, Cell[]>> SpaceSteps(int steps, HashSet<Cell> landings, bool allowShort = false)
     {
@@ -313,8 +357,12 @@ internal sealed class MovementEngine
         if (_offsets.Length is not (2 or 6))
             return new(null, "只有两格或六格棋子可以转向");
 
-        var before = Footprint(start);
-        var after = targetCells.ToArray();
+        return ValidateRotation(Footprint(start), targetCells.ToArray(), movementPoints, allowPush, requireEnd);
+    }
+
+    private MovementRotationValidation ValidateRotation(Cell[] before, Cell[] after, int movementPoints,
+        bool allowPush, bool requireEnd)
+    {
         if (after.Length != before.Length || after.Distinct().Count() != after.Length)
             return new(null, "转向后的底座形状不合法");
         if (!IsQuarterTurn(after))
@@ -336,7 +384,7 @@ internal sealed class MovementEngine
         {
             foreach (var clockwise in new[] { true, false })
             {
-                var rotated = _offsets.Select(offset => clockwise
+                var rotated = before.Select(offset => clockwise
                     ? new Cell(-offset.Y, offset.X)
                     : new Cell(offset.Y, -offset.X)).ToArray();
                 foreach (var rotatedCell in rotated)
@@ -480,11 +528,15 @@ internal sealed class MovementEngine
 
     private MovementCost? StepCost(Cell from, Cell to, bool countSpaces = false, bool voluntary = true)
     {
+        return StepCost(from, to, Footprint(from), Footprint(to), countSpaces, voluntary);
+    }
+
+    private MovementCost? StepCost(Cell from, Cell to, Cell[] before, Cell[] after,
+        bool countSpaces = false, bool voluntary = true)
+    {
         // 参考规则第 16、27 页。大型底座只能正交平移，每个占格沿同一方向过边。
         if (_offsets.Length > 1 && from.X != to.X && from.Y != to.Y)
             return null;
-        var before = Footprint(from);
-        var after = Footprint(to);
         // 按每一步出发时的底座判定。跨进区域后，限制从下一步开始生效。
         var delta = new Cell(to.X - from.X, to.Y - from.Y);
         if (voluntary && _blocksExit is not null && before.Any(_blocksExit))

@@ -246,7 +246,15 @@ public sealed partial class EffectRuntimeTests
             Conditions = new("compare") { Ref = "movement.toSpace", Operator = "eq",
                 Value = JsonSerializer.SerializeToElement("cell:2:1") }
         };
-        var room = await Create(http, token, [stall], package => package with
+        var leave = Effect("on-place-leave", "scenario", "supplies", RuleTiming.FigureLeaveSpace,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""") with
+        {
+            Conditions = new("compare") { Ref = "movement.mode", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement("place") }
+        };
+        var enter = Effect("on-place-enter", "scenario", "supplies", RuleTiming.FigureEnterSpace,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":10}""") with { Conditions = leave.Conditions };
+        var room = await Create(http, token, [stall, leave, enter], package => package with
         {
             Conditions = [.. package.Conditions, new("stun", "眩晕", "#8866aa")],
             Maps = package.Maps.Select(map => map with { Edges = [],
@@ -276,12 +284,19 @@ public sealed partial class EffectRuntimeTests
                 Assert.True(option.MoveCost?.Cost <= moved.Action.MovementPoints);
         });
 
+        await using (var blue = new TableSession(app))
+        {
+            var waiting = await blue.Join(room, "蓝方", "p2", token);
+            Assert.Null(waiting.Action.Choice!.Options);
+            Assert.Equal(2, waiting.Figures.Single(f => f.Id == figureId).X);
+        }
         await using var restarted = new TactableApp(app.DataPath);
         await using var restored = new TableSession(restarted, red.PlayerId);
         var read = await restored.Connect(room, "红方", token);
         var pick = Assert.Single(read.Action.Choice!.Options!, o => o.Id == "2,0");
         var finished = await restored.Apply(Choose(read, pick.Id), token);
         Assert.Null(finished.Action.Choice);
+        Assert.Equal(stun ? 11 : 0, finished.Trackers.Single(t => t.Id == "vp-p1").Value);
         Assert.Equal(0, finished.Figures.Single(f => f.Id == figureId).Y);
         Assert.Equal(stun ? 0 : ready.Action.MovementPoints - 3, finished.Action.MovementPoints);
         Assert.Contains(finished.Log, item => item.Movement is { Mode: "move" } move
