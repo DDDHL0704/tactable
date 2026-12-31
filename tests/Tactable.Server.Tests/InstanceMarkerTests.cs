@@ -1073,7 +1073,7 @@ public sealed class InstanceMarkerTests
             Assert.Equal(0, MarkerCount(view, figure));
             var options = view.Action.Choice!.Options!;
             Assert.Equal(2, options.Length);
-            var stop = Assert.Single(options, option => option.Label == "跳过");
+            var stop = Assert.Single(options, option => option.Label == "停止分配");
             view = await Resolve(player, view, i == count ? stop.Id : figure, token);
             if (i == count)
                 break;

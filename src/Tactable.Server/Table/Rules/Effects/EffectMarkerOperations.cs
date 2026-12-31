@@ -139,7 +139,7 @@ internal sealed partial class EffectExecution
             return Candidates(spec, limit: false, contextTarget: source, targetable: true).Length == 1 ? defeated : null;
         }
         var target = Target(targetKey, item => Holder(item) is { } holder && (legal?.Invoke(holder) ?? true),
-            canStop ? "转交给谁？跳过就停止转交" : null, optional: canStop);
+            canStop ? "转交给谁？" : null, optional: canStop, skipLabel: "停止转交");
         return target is null ? null : Holder(target);
 
         MarkerHolder? Holder(EffectTarget item) => item.Kind == "deploymentGroup"
@@ -509,8 +509,7 @@ internal sealed partial class EffectExecution
         for (var index = 0; index < amount; index++)
         {
             var recipient = Pick($"power.distribute.figure.{index}", recipientOptions,
-                $"第{index + 1}/{amount}枚强化给谁？" + (allowStop ? "，跳过就停止分配" : ""),
-                optional: allowStop);
+                $"第{index + 1}/{amount}枚强化给谁？", optional: allowStop, skipLabel: "停止分配");
             if (recipient is null)
             {
                 // 等待回复时不能提前写入。明确停止则结清已经选好的部分。

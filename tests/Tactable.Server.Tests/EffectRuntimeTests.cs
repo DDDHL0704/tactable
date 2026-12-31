@@ -5877,7 +5877,7 @@ public sealed class EffectRuntimeTests
         var second = await blue.Apply(Choose(first, id), token);
         var options = second.Action.Choice!.Options!;
         Assert.DoesNotContain(options, option => option.Id == id);
-        var result = await blue.Apply(Choose(second, options.Single(o => o.Label == "跳过").Id), token);
+        var result = await blue.Apply(Choose(second, options.Single(o => o.Label == "不再选目标").Id), token);
         Assert.Equal(7, result.Action.MovementPoints);
         Assert.Equal(id, Assert.Single(result.Figures, f => f.Damage == 1).Id);
         var undo = await red.Apply(new { type = "undo" }, token);
@@ -8242,6 +8242,7 @@ public sealed class EffectRuntimeTests
         Assert.Equal(1, view.Round);
         Assert.Equal(prompt, view.Action.Choice!.Prompt);
         Assert.Equal(["spare", "all", EffectRuntime.Skip], view.Action.Choice.Options!.Select(option => option.Id));
+        Assert.Equal("跳过并结束选择", view.Action.Choice.Options!.Single(o => o.Id == EffectRuntime.Skip).Label);
         var otherSeat = await blue.View(snapshot => snapshot.Seq == batchSeq, token);
         Assert.Equal("p1", otherSeat.Action.WaitingFor);
         Assert.Null(otherSeat.Action.Choice!.Options);
