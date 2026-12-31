@@ -442,6 +442,7 @@ public sealed class StoryEngineTests
     }
 
     [Theory]
+    [InlineData("repair")]
     [InlineData("special")]
     [InlineData("interact")]
     [InlineData("attack")]
@@ -485,6 +486,14 @@ public sealed class StoryEngineTests
               "operations":[{"type":"extraAttack","attacker":{"kind":"self"}}]}]
             """);
         package["effects"]![0]!["operations"]![0]!["actionKind"] = kind;
+        if (action == "repair")
+            package["effects"]![1] = JsonNode.Parse("""
+                {"id":"mend","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                 "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":1},
+                 "operations":[{"type":"choose","choiceId":"patient","required":true,"prompt":"修理谁？",
+                   "source":{"kind":"range","range":1,"relation":"ally","includeSelf":true,"objectKind":"figure"}},
+                   {"type":"recover","resource":"damage","amount":1,"target":{"kind":"context","selector":"choice.patient"}}]}
+                """);
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
 
@@ -500,6 +509,8 @@ public sealed class StoryEngineTests
         var created = await guard.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
         var figureId = created.Groups[^1].FigureIds[0];
         await guard.Apply(new { type = "figure.move", figureId, x = 6, y = 4, reason = "布置棋子" }, token);
+        if (action == "repair")
+            await guard.Apply(new { type = "figure.adjust", figureId, damage = 1, reason = "受损" }, token);
         await hero.Apply(new { type = "round.end" }, token);
         var table = await guard.Apply(new { type = "round.statusDone" }, token);
         Assert.Equal(1, table.Round);
@@ -507,6 +518,21 @@ public sealed class StoryEngineTests
         Assert.Null(table.Activation);
         var options = table.Action.Choice.Options!;
         var special = Assert.Single(options, option => option.Id.StartsWith("effect:", StringComparison.Ordinal));
+        if (action == "repair")
+        {
+            Assert.Equal([figureId], special.TargetIds);
+            Assert.Contains(options, o => o.Id == "attack");
+            object Select(string targetId) => new { type = "choice.resolve", choiceId = table.Action.Choice!.Id,
+                optionId = special.Id, targetId, table.Seq, requestId = Guid.NewGuid().ToString("N") };
+            Assert.False((await guard.Do(Select(enemies[0].Id), token)).Ok);
+            var done = await guard.Apply(Select(figureId), token);
+            Assert.Null(done.Action.Choice);
+            Assert.Equal(table.Seq, done.Seq);
+            Assert.Equal(2, done.Round);
+            Assert.Equal(0, done.Figures.Single(f => f.Id == figureId).Damage);
+            Assert.Equal(1, (await guard.Apply(new { type = "undo" }, token)).Figures.Single(f => f.Id == figureId).Damage);
+            return;
+        }
         Assert.Contains("double-strike", special.Id);
         Assert.Equal(kind == "general", options.Any(option => option.Id == "interact"));
         Assert.Equal(kind != "attackSpecial", options.Any(option => option.Id.StartsWith("cell:", StringComparison.Ordinal)));

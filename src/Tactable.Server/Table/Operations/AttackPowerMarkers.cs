@@ -129,6 +129,7 @@ internal sealed partial class BoardActions
             rules.EffectOutputs.Add(new(CurrentAttack.Id, "modifyRoll",
                 EffectRuntime.Fields(("roll", "current"), ("field", result.Field), ("delta", 1)), CurrentAttack.Id, defending ? figure.Owner : seat)
             {
+                PublicRollValue = StoryVisibility.CanSeeFigure(board, source.Id, null),
                 Source = new(new("marker", marker.Id, marker.Label), FigureDamage.Audience(board, source.Id))
             });
             var payer = GroupDisplay.InSentence(room, board, figure);

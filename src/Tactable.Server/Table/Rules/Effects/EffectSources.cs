@@ -13,6 +13,19 @@ internal sealed record ActiveEffect(string Id, RuleHookScope Scope, int Order, E
     public string? CommandTile { get; init; }
     public string[]? CommandUsers { get; init; }
 
+    // 牌正面和触发条件已公开时，即使来源文字只给持有者，修正也属于公开骰面。
+    internal bool PublicRollValue(BoardState board)
+    {
+        if (FigureId is not null && !StoryVisibility.CanSeeFigure(board, FigureId, null))
+            return false;
+        if (Definition.Source.Kind == "card")
+            return CardId is not null && !Definition.Source.SecretAgenda
+                && board.Zones.Any(z => z.Kind == "play" && z.Cards.Any(c => c.Id == CardId
+                    && c.FaceUp && c.SecretOwner is null
+                    && (c.AttachedToGroupId is null || StoryVisibility.CanSeeGroup(board, c.AttachedToGroupId, null))));
+        return !Hidden && (Definition.Source.Kind is "unit" or "condition" || Definition.Visibility is null or "all");
+    }
+
     internal AttackFlag Flag(string key) => new(Definition.Source.Kind, Definition.Source.Ref, CardId,
         CardId is null || Definition.Source.GroupAttachment == "attached" ? FigureId : null, key);
 
