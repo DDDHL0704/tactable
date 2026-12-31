@@ -38,7 +38,8 @@ internal sealed record PendingChoice(string Id, string Seat, string Kind, string
                 ? grant.GetString() : null
         }
         // 数量也可能暴露手牌或私有目标。
-        : new(HideOptionCount || Options.Any(option => option.CardId is not null) ? 0 : Options.Length)
+        : new(HideOptionCount || Options.Any(option => option.CardId is not null || option.Deployment is not null)
+                ? 0 : Options.Length)
             { WaitText = OpenGroups is null ? null : "选开放组" })
         with { Source = Source?.For(seat) };
 }
@@ -92,6 +93,7 @@ internal sealed record RuleBatch(string Id)
     [JsonPropertyName("afterAttackAction")]
     public RuleTrigger? DeferredAfterAction { get; set; }
     public List<EffectOutput> EffectOutputs { get; init; } = [];
+    public List<PendingSupply> PendingSupplies { get; init; } = [];
     public List<InsertedAction> InsertedActions { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<QueuedRuleHook>? AfterInsertedActions { get; set; }
@@ -128,6 +130,7 @@ internal sealed record RuleBatch(string Id)
     public RuleBatch Copy() => this with
     {
         OfferedAllyRewards = [.. OfferedAllyRewards],
+        PendingSupplies = [.. PendingSupplies],
         ScoredGroups = [.. ScoredGroups], DefeatSteps = new(DefeatSteps),
         Queue = [.. Queue], Scheduled = [.. Scheduled], EffectOutputs = [.. EffectOutputs],
         DefeatPointReductions = new(DefeatPointReductions),

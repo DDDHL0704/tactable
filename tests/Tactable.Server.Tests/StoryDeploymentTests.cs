@@ -685,6 +685,9 @@ public sealed class StoryDeploymentTests
         var opened = await officer.Apply(new { type = "effect.activate", effectId = effect.Id }, token);
         Assert.Equal(active.Activation!.ActionsLeft - 1, opened.Activation!.ActionsLeft);
 
+        var offers = opened.StatusDeployment!.Candidates;
+        Assert.Contains(offers, item => item.GroupId == groupIds[3] && item is { Cost: 3, ActualCost: 2 });
+        Assert.Contains(offers, item => item.GroupId == groupIds[2] && item is { Cost: 3, ActualCost: 3 });
         Assert.Equal(7, Threat(await Deploy(0, 0)));
         Assert.Equal(5, Threat(await Deploy(1, 1)));
         var afterPorter = await Deploy(2, 2);
@@ -1097,6 +1100,7 @@ public sealed class StoryDeploymentTests
         Assert.DoesNotContain(visible.Groups, group => group.Id == backup.Id);
         var actor = visible.Figures.First(figure => figure.Owner == "p2");
         await hero.Apply(new { type = "figure.move", figureId = actor.Id, x = 7, y = 1, reason = "检查货物" }, token);
+        await hero.Apply(new { type = "activation.start", groupId = actor.GroupId, figureId = actor.Id }, token);
         var interact = new { type = "token.interact", tokenId = Assert.Single(visible.Tokens).Id, figureId = actor.Id };
         Assert.False((await hero.Do(interact, token)).Ok);
 
@@ -1110,6 +1114,7 @@ public sealed class StoryDeploymentTests
         Assert.False((await officer.Do(new { type = "status.deploy", groupId = scoutGroup.Id }, token)).Ok);
         await officer.Apply(new { type = "figure.defeat", figureId = techGroup.FigureIds[0] }, token);
         await officer.Apply(new { type = "round.statusDone" }, token);
+        await hero.Apply(new { type = "activation.start", groupId = actor.GroupId, figureId = actor.Id }, token);
         Assert.True((await hero.Do(interact, token)).Ok);
 
         static object Resolve(TableView view, string option) => new
@@ -2000,6 +2005,88 @@ public sealed class StoryDeploymentTests
         Assert.Equal(2, next.Round);
         Assert.Equal(closed.Seq, next.Seq);
         Assert.DoesNotContain(next.Action.Available, option => option.Type == "status.deployDone");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EndRemainingWaitsForDeploymentWindowAndUndoRestoresTheFirstFigure(bool deploy)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["statusPlacementAnywhere"] = true;
+        script["setup"]!["actions"] = JsonNode.Parse("""[{"type":"tracker.set","id":"threat","value":10}]""");
+        var units = package["units"]!.AsArray();
+        units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!["figures"] = 2;
+        var reserve = units.Single(unit => (string?)unit!["id"] == "p1-unit-2")!;
+        reserve["figures"] = 1;
+        reserve["cost"] = 2;
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"dispatch-window","schemaVersion":1,"source":{"kind":"card","ref":"p1-card-01"},
+              "mode":"triggered","timing":["activation.end"],"limits":{"perRound":1},
+              "operations":[{"type":"openDeploymentWindow","optionalDeployment":true}]},
+             {"id":"patrol","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+              "mode":"triggered","timing":["activation.start","activation.end"],
+              "conditions":{"type":"compare","ref":"activation.figure","operator":"eq","value":{"ref":"source.figure"}},
+              "operations":[{"type":"changeMarker","markerId":"patrol","delta":1,"target":{"kind":"self"}}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        await officer.Apply(new { type = "card.add", zoneId = "p1-play", defId = "p1-card-01" }, token);
+        var staging = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-2", owner = "p1" }, token);
+        var dispatch = staging.Groups.Single(group => group.UnitDefId == "p1-unit-2");
+        var created = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
+        var group = created.Groups[^1];
+        var first = group.FigureIds[0];
+        var second = group.FigureIds[1];
+        await hero.Apply(new { type = "figure.move", figureId = first, x = 1, y = 0, reason = "布置棋子" }, token);
+        await hero.Apply(new { type = "figure.move", figureId = second, x = 2, y = 0, reason = "布置棋子" }, token);
+        var before = await hero.Apply(new { type = "activation.start", groupId = group.Id, figureId = first }, token);
+        var opened = await hero.Apply(new { type = "activation.end", endRemaining = true }, token);
+        AssertWaiting(opened);
+        if (deploy)
+        {
+            var placed = await officer.Apply(new { type = "status.deploy", groupId = dispatch.Id,
+                cells = new[] { new { x = 0, y = 0 } } }, token);
+            Assert.Equal(Threat(before) - 2, Threat(placed));
+            AssertWaiting(placed);
+        }
+
+        var closed = await officer.Apply(new { type = "status.deployDone" }, token);
+        Assert.Null(closed.Action.DeploymentWindowSeat);
+        Assert.Null(closed.Activation);
+        Assert.Equal(2, Patrol(closed, second));
+        Assert.Equal(1, closed.Groups.Single(g => g.Id == group.Id).ActivationsUsed);
+        var point = Assert.Single(closed.UndoPoints, p => p.Seq == opened.Seq);
+        var back = await officer.Apply(new { type = "undo", undoTargetId = point.Id }, token);
+        Assert.Null(back.Action.DeploymentWindowSeat);
+        Assert.Equal(first, back.Activation!.FigureId);
+        Assert.Empty(back.Activation.DoneFigureIds);
+        Assert.Equal(0, back.Groups.Single(g => g.Id == group.Id).ActivationsUsed);
+        Assert.Equal((1, 0), (Patrol(back, first), Patrol(back, second)));
+        Assert.Equal(Threat(before), Threat(back));
+        Assert.Null(back.Figures.Single(f => f.GroupId == dispatch.Id).X);
+
+        void AssertWaiting(TableView view)
+        {
+            Assert.Equal("p1", view.Action.DeploymentWindowSeat);
+            Assert.Null(view.Activation!.FigureId);
+            Assert.Equal([first], view.Activation.DoneFigureIds);
+            Assert.Equal(0, view.Groups.Single(g => g.Id == group.Id).ActivationsUsed);
+            Assert.Equal(0, Patrol(view, second));
+        }
+
+        static int Patrol(TableView view, string id) =>
+            view.Figures.Single(f => f.Id == id).Markers?.SingleOrDefault(m => m.Id == "patrol")?.Count ?? 0;
     }
 
     [Fact]

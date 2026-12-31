@@ -5,7 +5,7 @@ namespace Tactable.Server.Table.Rules;
 
 internal static class ActionProjection
 {
-    public static ActionContext Create(RoomState room, string? seat, Func<StatusDeploymentOrder, bool>? canCompleteDeployment = null)
+    public static ActionContext Create(RoomState room, string? seat, StatusDeploymentView? deployment = null)
     {
         var board = room.Board;
         var activation = board.Activation;
@@ -36,11 +36,7 @@ internal static class ActionProjection
                 if (seat == deploymentWindowSeat)
                 {
                     var window = board.Story?.DeploymentWindow;
-                    var checkDistance = window?.OptionalDeployment == true && room.Package.Scenarios
-                        .Single(item => item.Id == room.ScenarioId).Script?.OptionalDeploymentMinHeroDistance is not null;
-                    // 普通窗口也可能有费用响应。有距离限制时完整试放，其他限区只检查能否摆下。
-                    var deployment = StatusDeployment.View(room, canCompleteDeployment is null ? null
-                        : order => canCompleteDeployment(order with { PreviewWithoutPlacement = !checkDistance || order.Reinforce }));
+                    deployment ??= StatusDeployment.View(room);
                     var groups = deployment.DeployableGroupIds;
                     var deployReason = groups.Length == 0 ? "没有可部署的组" : null;
                     var costs = window?.WindowCosts;

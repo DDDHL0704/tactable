@@ -11,7 +11,7 @@ using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Tests;
 
-public sealed class EffectRuntimeTests
+public sealed partial class EffectRuntimeTests
 {
     [Fact]
     public void PowerSummaryUsesOnlyTheFinalSelection()
@@ -307,6 +307,96 @@ public sealed class EffectRuntimeTests
         var undone = await red.Apply(new { type = "undo" }, token);
         Assert.Equal(2, undone.Figures.Single(f => f.Id == newcomer).Y);
         Assert.Equal(ready.Action.MovementPoints, undone.Action.MovementPoints);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EndRemainingUsesOneStepAndOneUndoWithOrWithoutACurrentFigure(bool betweenFigures)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [], package => package with
+        {
+            Conditions = [new("stun", "眩晕", "red"), new("focus", "专注", "green"), new("bleed", "流血", "red")],
+            Units = package.Units.Select(u => u.Id == Unit ? u with { Figures = 3 } : u).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var ids = group.FigureIds;
+        for (var i = 1; i < ids.Length; i++)
+            await red.Apply(new { type = "figure.move", figureId = ids[i], x = 1 + i, y = 1 }, token);
+        await red.Apply(new { type = "figure.adjust", figureId = ids[2],
+            conditionsAdd = new[] { "focus", "bleed", "stun" } }, token);
+        await red.Apply(new { type = "group.setActivationTokens", groupId = group.Id, tokens = 2 }, token);
+        var before = await red.Apply(new { type = "activation.start", groupId = group.Id, figureId = ids[0] }, token);
+        if (betweenFigures)
+        {
+            before = await red.Apply(new { type = "activation.end" }, token);
+            Assert.Null(before.Activation!.FigureId);
+            Assert.Equal([ids[0]], before.Activation.DoneFigureIds);
+        }
+
+        var after = await red.Apply(new { type = "activation.end", endRemaining = true }, token);
+        Assert.Equal(before.Seq + 1, after.Seq);
+        Assert.Equal(before.UndoPoints.Select(p => p.Id), after.UndoPoints.Skip(1).Select(p => p.Id));
+        Assert.Equal(after.Seq, after.UndoPoints[0].Seq);
+        Assert.Null(after.Activation);
+        Assert.Equal(1, after.Groups.Single(g => g.Id == group.Id).ActivationsUsed);
+        Assert.Contains("留守", Assert.Single(after.Log, row => row.Seq == after.Seq).Text);
+        var held = after.Figures.Single(f => f.Id == ids[2]);
+        Assert.Equal(before.Figures.Single(f => f.Id == ids[2]).Conditions, held.Conditions);
+        Assert.Equal((0, 0), (held.Damage, held.Strain));
+
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(before.Activation!.FigureId, undone.Activation!.FigureId);
+        Assert.Equal(before.Activation.DoneFigureIds, undone.Activation.DoneFigureIds);
+        Assert.Equal(0, undone.Groups.Single(g => g.Id == group.Id).ActivationsUsed);
+    }
+
+    [Fact]
+    public async Task EndRemainingWaitsAtEveryFigureEndAndResumesInOrder()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var start = Effect("ready", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"changeMarker","markerId":"patrol","delta":1,"target":{"kind":"self"}}""") with
+        {
+            Conditions = new("compare") { Ref = "activation.figure", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" }) }
+        };
+        var end = Effect("report", "unit", Unit, RuleTiming.ActivationEnd,
+            """{"type":"choose","choiceId":"report","source":[{"id":"done","label":"确认"}],"required":true,"prompt":"报告"}""",
+            """{"type":"changeMarker","markerId":"patrol","delta":1,"target":{"kind":"self"}}""")
+            with { Conditions = start.Conditions };
+        var room = await Create(http, token, [start, end]);
+        await using var red = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var first = group.FigureIds[0];
+        var second = group.FigureIds[1];
+        await red.Apply(new { type = "figure.move", figureId = second, x = 2, y = 1 }, token);
+        var before = await red.Apply(new { type = "activation.start", groupId = group.Id, figureId = first }, token);
+        var paused = await red.Apply(new { type = "activation.end", endRemaining = true }, token);
+        static int Count(TableView view, string id) =>
+            view.Figures.Single(f => f.Id == id).Markers?.SingleOrDefault(m => m.Id == "patrol")?.Count ?? 0;
+        Assert.Equal((1, 0), (Count(paused, first), Count(paused, second)));
+        var next = await red.Apply(Choose(paused, "done"), token);
+        Assert.Equal((2, 1), (Count(next, first), Count(next, second)));
+        var finished = await red.Apply(Choose(next, "done"), token);
+        Assert.Equal((2, 2), (Count(finished, first), Count(finished, second)));
+        Assert.Equal(before.Seq + 1, finished.Seq);
+        Assert.Equal(before.UndoPoints.Select(p => p.Id), finished.UndoPoints.Skip(1).Select(p => p.Id));
+        Assert.Null(finished.Action.Choice);
+        Assert.Equal(1, finished.Groups.Single(g => g.Id == group.Id).ActivationsUsed);
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(first, undone.Activation!.FigureId);
+        Assert.Equal((1, 0), (Count(undone, first), Count(undone, second)));
     }
 
     [Theory]
@@ -8885,7 +8975,17 @@ public sealed class EffectRuntimeTests
             target = new { kind = "figure", id = target.FigureIds[0] } }, token);
         var surge = Assert.Single(attack.Action.Choice!.Options!, option => option.Label == "花 1 点：演习增援");
         var choice = await commander.Apply(Choose(attack, surge.Id), token);
-        Assert.Equal(eligible.Id, Assert.Single(choice.Action.Choice!.Options!).Id);
+        var selectedGroup = Assert.Single(choice.Action.Choice!.Options!);
+        Assert.Equal(eligible.Id, selectedGroup.Id);
+        var price = selectedGroup.Deployment;
+        Assert.NotNull(price);
+        Assert.Equal(costKind, price.Kind);
+        Assert.True(price is { Resource: "surge", Cost: 3, BaseCost: 3, ActualCost: 3, Shortfall: 0, Prepaid: 1 });
+        // 连续待选共用一步，重新连接直接检查此时英雄方看到的待选。
+        await using var viewer = new TableSession(app, hero.PlayerId);
+        var waiting = await viewer.Connect(room, "巡查员", token);
+        Assert.True(waiting.Action.Choice is { Options: null, OptionCount: 0 });
+        Assert.Null(waiting.StatusDeployment);
         var finished = await commander.Apply(Choose(choice, eligible.Id), token);
         if (choosePoint)
         {

@@ -142,6 +142,8 @@ internal sealed partial class RuleBatchContext
     internal CheckPreviewRun? PreviewCheck { get; set; }
     internal PreviewRun? PreviewAttack { get; set; }
     internal bool IsPreview { get; }
+    // 只在部署试算中记录费用窗口的最终报价，不进存档。
+    internal long? PreviewDeploymentCost { get; set; }
     public bool IsPaused => batch.Choice is not null;
     internal bool IsDraining => draining;
     internal bool RoundEndPending

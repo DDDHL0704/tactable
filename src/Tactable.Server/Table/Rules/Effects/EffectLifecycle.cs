@@ -11,7 +11,8 @@ internal static partial class EffectRuntime
         if (operation != "card.move" && rules.Room.Package.Effects is not { Length: > 0 } && (operation != "figure.rest" || rules.Story is null))
             return;
         var actor = action?.FigureId;
-        if (actor is null && operation is "figure.rest" or "token.interact" or "door.toggle")
+        if (actor is null && (operation is "figure.rest" or "door.toggle"
+            || operation == "token.interact" && rules.Room.FreeSetup))
             actor = input.OptionalText("figureId");
         switch (operation)
         {
@@ -26,7 +27,7 @@ internal static partial class EffectRuntime
                 Enqueue(rules, RuleTiming.RestAfter, $"rest:{rules.Sequence}",
                     new(rules.Seat, actor, Values: Fields(("rest.figure", actor))));
                 break;
-            case "token.interact":
+            case "token.interact" when actor is not null:
             case "door.toggle" when actor is not null:
                 Enqueue(rules, RuleTiming.InteractAfter, $"interact:{rules.Sequence}", new(rules.Seat, actor,
                     Values: Fields(("interact.target", input.OptionalText("tokenId") ?? input.OptionalText("doorId")))));
@@ -141,8 +142,13 @@ internal static partial class EffectRuntime
         if ((action.ActiveSeat != seat || !CanActivateNormally(rules) && !InOptionalDeployment(rules))
             && (!InFigureActivation(rules) || !room.Package.Effects.Any(effect => effect.Source.DuringAnyActivation)))
             return [];
+        return ActivationButtons(rules, action.ActiveSeat == seat).Select(button => button.Option);
+    }
+
+    private static IEnumerable<(ActiveEffect Effect, ActionOptionView Option)> ActivationButtons(RuleBatchContext rules, bool acting)
+    {
         var buttons = AvailableActivations(rules)
-            .Where(effect => action.ActiveSeat == seat || effect.Definition.Source.DuringAnyActivation)
+            .Where(effect => acting || effect.Definition.Source.DuringAnyActivation)
             .Select(effect => (Effect: effect, Label: ButtonLabel(effect))).ToArray();
         // 只比较本席此刻能用的按钮，不能让隐藏或不可用的能力影响显示。
         var counts = buttons.CountBy(button => button.Label).ToDictionary();
@@ -159,12 +165,12 @@ internal static partial class EffectRuntime
                 if (counts[label] > 1 && description is { Length: > 0 })
                     label = description;
             }
-            return new ActionOptionView(effect.Id, "effect.activate", label, true)
+            return (effect, new ActionOptionView(effect.Id, "effect.activate", label, true)
             {
                 Description = description is { Length: > 0 } && description != label ? description : null,
                 Cost = CostLabel(effect, label),
                 CardId = def.Source.Kind == "card" ? effect.CardId : null
-            };
+            });
         });
     }
 

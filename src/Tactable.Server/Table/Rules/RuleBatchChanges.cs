@@ -24,16 +24,47 @@ internal sealed partial class RuleBatchContext
         Changes = entry.Changes?.Select(change => Stamp(change, step)).ToArray()
     };
 
+    internal List<PendingSupply> CompletedSupplies { get; } = [];
+
+    internal void RecordSupply(string tokenId, string figureId, CardView card)
+    {
+        // 现在占好演出顺序。具体去向等响应结束才知道，实例编号只在服务端配对。
+        var change = Stamp(new("supply", FigureId: figureId) { CardId = card.DefId }, null);
+        batch.PendingSupplies.Add(new(tokenId, card.HeroId!, card.Id, change));
+    }
+
+    internal void RevealSupplyHand(string cardId, string[] units)
+    {
+        var index = batch.PendingSupplies.FindLastIndex(item => item.InstanceId == cardId);
+        if (index < 0)
+            return;
+        var claim = batch.PendingSupplies[index];
+        batch.PendingSupplies[index] = claim with { Change = claim.Change with { Revealed = units } };
+    }
+
+    internal void FinishSupply(string instanceId)
+    {
+        // 只看这次抽到的实例。后续互动、换轮或再弃牌都不能改写开箱时的去向。
+        var claim = batch.PendingSupplies.Single(item => item.InstanceId == instanceId);
+        batch.PendingSupplies.Remove(claim);
+        var used = !Board.Zones.Any(zone => zone.Id.StartsWith("p2-hero-", StringComparison.Ordinal)
+            && zone.Cards.Any(card => card.Id == instanceId));
+        Board.OpenedSupplies.Add(new(claim.HeroId, claim.Change.CardId!, used));
+        CompletedSupplies.Add(claim with { Change = claim.Change with { Used = used } });
+    }
+
     internal void Note(LogChange change) => pendingChanges.Add(Stamp(change, null));
 
-    internal void NoteFigure(FigureView before, FigureView after, string? audience = null, string? source = null)
+    internal void NoteFigure(FigureView before, FigureView after, string? audience = null,
+        string? source = null, string? conditionId = null)
     {
         var damage = after.Damage - before.Damage;
         if (damage != 0)
             Note(new(damage > 0 ? "damage" : "heal", before.Id, Amount: Math.Abs(damage),
-                SourceFigureId: source, Audience: audience));
+                ConditionId: damage > 0 ? conditionId : null, SourceFigureId: source, Audience: audience));
         if (after.Strain != before.Strain)
-            Note(new("strain", before.Id, Amount: after.Strain - before.Strain, SourceFigureId: source, Audience: audience));
+            Note(new("strain", before.Id, Amount: after.Strain - before.Strain,
+                ConditionId: after.Strain > before.Strain ? conditionId : null, SourceFigureId: source, Audience: audience));
         foreach (var id in after.Conditions.Except(before.Conditions))
             Note(new("condition.add", before.Id, ConditionId: id, SourceFigureId: source, Audience: audience));
         foreach (var id in before.Conditions.Except(after.Conditions))

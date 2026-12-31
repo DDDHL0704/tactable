@@ -162,6 +162,8 @@ internal sealed partial class StoryEngine
         RestoreChoiceSignals(continuation);
         if (option != SkipChoiceOption)
             RunStoryChoiceOption(option, continuation);
+        else if (script.Events.SingleOrDefault(item => item.Id == continuation.ParentId)?.Choice?.Seat == "p2")
+            logs.Add(new("event", "已跳过本次选择", StoryVisibility.Only("p2")));
         if (batch!.IsPaused)
             return;
         if (state.OpeningRulesPending && script.Setup?.BeforeHeroPlacementEventId is { } opening
@@ -186,6 +188,9 @@ internal sealed partial class StoryEngine
             || !Matches(item.When, continuation.Timing, manual: true)
             || !CanPayChoiceCost(item, choice!, surcharge))
             throw new OperationError("该剧情选项已不可用");
+        // 作答不代表可以读后续剧情。只回执给答题席，不抄主持人提示、事件名或选项内容。
+        if (choice?.Seat == "p2" && !StoryVisibility.Allows(item.Audience, "p2"))
+            logs.Add(new("event", "你的选择已记录", StoryVisibility.Only("p2")));
         var threatCost = ChoiceCost(item, surcharge);
         if (threatCost > 0)
             logs.Add(SetTracker(ModePreset.Threat, -threatCost, true) with { Audience = null });

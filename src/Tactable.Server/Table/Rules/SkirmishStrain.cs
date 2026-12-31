@@ -9,7 +9,7 @@ namespace Tactable.Server.Table.Rules;
 internal static class SkirmishStrain
 {
     private const string Handler = "skirmish.preventStrain";
-    private sealed record Pending(string FigureId, int Amount);
+    private sealed record Pending(string FigureId, int Amount, string? ConditionId = null);
 
     internal static void Register(RuleHooks hooks) => hooks.RegisterChoice(Handler, Resolve);
 
@@ -56,16 +56,18 @@ internal static class SkirmishStrain
     }
 
     // 流血在行动后的钩子里结算，没有效果进度可存，由待选自己带上棋子和点数。
-    internal static void Suffer(RuleBatchContext rules, FigureView figure, int amount, ChoiceSource source)
+    internal static void Suffer(RuleBatchContext rules, FigureView figure, int amount, ChoiceSource? source)
     {
+        // 待选可能跨重启。只保存触发时就能公开的来源，旧待选不补猜。
+        var conditionId = source?.For(null) is { Kind: "condition" } condition ? condition.Id : null;
         var options = rules.Room.Mode == "skirmish" ? Options(rules, figure, amount) : [];
         if (options.Length == 0)
         {
-            FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Suffer, amount);
+            FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Suffer, amount, out _, conditionId: conditionId);
             return;
         }
         rules.Ask(figure.Owner, "effect", Prompt(rules, figure, amount), [.. options, new(EffectRuntime.Skip, "跳过")],
-            Handler, JsonSerializer.SerializeToElement(new Pending(figure.Id, amount), Database.Json),
+            Handler, JsonSerializer.SerializeToElement(new Pending(figure.Id, amount, conditionId), Database.Json),
             source: source, figureId: figure.Id);
     }
 
@@ -81,6 +83,7 @@ internal static class SkirmishStrain
             rules.Log("figure.strain", $"{GroupDisplay.InSentence(rules.Room, rules.Board, figure)}从牌堆顶弃置 {count} 张指令牌，抵消 {prevented} 点疲劳",
                 FigureDamage.Audience(rules.Board, figure.Id));
         }
-        FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Suffer, pending.Amount - prevented);
+        FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Suffer, pending.Amount - prevented,
+            out _, conditionId: pending.ConditionId);
     }
 }

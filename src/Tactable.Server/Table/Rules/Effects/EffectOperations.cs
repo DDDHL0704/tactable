@@ -495,7 +495,23 @@ internal sealed partial class EffectExecution
             });
         }
         return candidates.Take(source.Limit ?? int.MaxValue)
-            .Select(item => TargetOption(item, choosingSeat)).ToArray();
+            .Select(item =>
+            {
+                var option = TargetOption(item, choosingSeat);
+                if (choosingSeat != "p1" || source.SurgeDeployment is null)
+                    return option;
+                // 电候选已通过预算和落位检查。启动能力已付的电算在总价内。
+                var reinforce = source.SurgeDeployment is "reinforce" or "reinforceAtPoint";
+                var order = StatusDeploymentOrder.Automatic(item.Id, reinforce);
+                var unit = rules.Room.Package.Units.Single(unit => unit.Id == item.UnitDefId);
+                var cost = order.PrintedCost(unit);
+                var members = Board.Figures.Where(figure => figure.GroupId == item.Id).ToArray();
+                return option with
+                {
+                    Deployment = new(item.Id, unit.Id, order.CostKind, "surge", members.Count(StatusDeployment.IsOnMap),
+                        members.Length, cost, cost) { ActualCost = cost, Shortfall = 0, Prepaid = PaidSurges }
+                };
+            }).ToArray();
     }
 
     private int DeploymentCost(string id)
