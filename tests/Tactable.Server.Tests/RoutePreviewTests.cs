@@ -125,6 +125,39 @@ public sealed class RoutePreviewTests
         return room with { Package = room.Package with { Effects = [hit] } };
     }
 
+    [Fact]
+    public void OrderedHeroPreviewsAndTakesBothHitsAcrossFirstWound()
+    {
+        var room = RoughGround(1);
+        var batch = new RuleBatch("walk");
+        room = room with { Board = room.Board with { Story = new("yard", "training", 1) }, PendingBatch = batch };
+        var b = room.Board;
+        b.Map = b.Map with { Width = 16, Height = 9,
+            Terrain = Enumerable.Range(0, 9).Select(y => y is 6 or 7 ? "~~~~~~~~~~~~~~~~" : "................").ToArray() };
+        var hero = b.Figures[0] = b.Figures[0] with { X = 13, Y = 5, Damage = 9 };
+        b.Story!.HeroGroups.Add(hero.GroupId);
+        BoardActions.AddGroup(b, room.Package.Units[0], "p2", "指挥");
+        var lead = b.Figures[1] = b.Figures[1] with { X = 14, Y = 5 };
+        b.Activation = new(lead.GroupId, lead.Owner, lead.Id, 1, []);
+        var rules = new RuleBatchContext(room, b, "p2", null, new RuleHooks(), batch);
+        rules.InsertAction(new(hero.Id, "move", 4, null));
+        rules.Drain();
+        var route = RoutePreview.Plan(room, "p2", 14, new(hero.Id, 11, 7, ChoiceId: batch.Choice!.Id));
+        Assert.True(route.Ok);
+        Assert.Equal([2L, 2L], route.Steps.Select(s => s.Cost));
+        Assert.All(route.Steps, s => Assert.Equal("damage", Assert.Single(s.Events).Kind));
+        Assert.Equal("wounded", route.Steps[0].Events[0].Outcome);
+        Assert.Null(route.Steps[1].Events[0].Outcome);
+
+        rules.Resolve("cell:11:7");
+        rules.Drain();
+        Assert.Null(batch.Choice);
+        var moved = b.Figures[0];
+        Assert.Equal((11, 7, 1), (moved.X, moved.Y, moved.Damage));
+        Assert.True(moved.Flags["wounded"]);
+        Assert.Equal(lead.Id, b.Activation!.FigureId);
+    }
+
     [Theory]
     [InlineData(true, 9, "wounded", 0)]
     [InlineData(false, 9, "defeated", 0)]
