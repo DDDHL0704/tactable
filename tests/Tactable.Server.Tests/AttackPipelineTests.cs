@@ -4986,7 +4986,8 @@ public sealed class AttackPipelineTests
         await heroes.Join(room, "蓝方", "p2", token);
         var attacker = await Deploy(commander, "p1-unit-1", "p1", 1, 1, token);
         var defender = await Deploy(heroes, "p2-unit-1", "p2", 2, 1, token);
-        await heroes.Apply(new { type = "figure.adjust", figureId = defender.Id, strain }, token);
+        if (strain != 0)
+            await heroes.Apply(new { type = "figure.adjust", figureId = defender.Id, strain }, token);
         await heroes.Apply(new { type = "activation.start", groupId = defender.GroupId }, token);
         await heroes.Apply(new { type = "activation.end" }, token);
         await commander.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);

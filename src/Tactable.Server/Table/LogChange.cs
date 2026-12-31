@@ -3,7 +3,7 @@ using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table;
 
-public sealed record LogChange(
+public sealed partial record LogChange(
     string Kind,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FigureId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TokenId = null,
@@ -35,10 +35,17 @@ public sealed record LogChange(
         };
     }
 
+    private LogChange ForViewer(string? seat) => this with
+    {
+        Audience = null,
+        SourceLabel = StoryVisibility.Allows(SourceAudience, seat) ? SourceLabel : null,
+        SourceAudience = null
+    };
+
     internal static LogChange[]? ForSeat(LogChange[]? changes, string? seat)
     {
         var visible = changes?.Where(item => StoryVisibility.Allows(item.Audience, seat))
-            .Select(item => item with { Audience = null }).ToArray();
+            .Select(item => item.ForViewer(seat)).ToArray();
         return visible is { Length: > 0 } ? visible : null;
     }
 }

@@ -9,7 +9,7 @@ namespace Tactable.Server.Campaigns;
 
 internal static class CampaignSettlementRules
 {
-    public static (RoomState Room, IReadOnlyList<StoryLog> Logs, IReadOnlySet<string>? RewardRemovals) Run(
+    public static (RoomState Room, IReadOnlyList<StoryLog> Logs, IReadOnlySet<string>? RewardRemovals, int LastOrder) Run(
         RoomState room, Campaign campaign, RuleHooks hooks)
     {
         var original = room;
@@ -25,12 +25,14 @@ internal static class CampaignSettlementRules
             new(Seat: entry.Seat, Values: EffectRuntime.Fields(("mission.id", room.MissionId),
                 ("mission.resultId", board.Story?.ResultId), ("mission.winner", board.Story?.Resolution?.Winner))));
         if (batch.Queue.Count == 0)
-            return (original, [], null);
+            return (original, [], null, 0);
         rules.Drain();
         if (batch.Choice is not null)
             throw new OperationError("战役结算钩子须在同一次提交中完成");
 
-        return (room, story?.Logs ?? rules.Logs, rules.SettlementRewardRemovals);
+        if (rules.TakeBalances() is { } balances)
+            room.Log[^1] = entry with { Changes = [.. entry.Changes ?? [], .. balances] };
+        return (room, story?.Logs ?? rules.Logs, rules.SettlementRewardRemovals, batch.LastOrder);
     }
 
     public static RoomState AppendLogs(RoomState room, IReadOnlyList<StoryLog> logs)
