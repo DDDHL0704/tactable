@@ -1,5 +1,5 @@
 // 待选里的落点：棋子放下去占哪几格、横放还是竖放。能放哪都由服务器列好，这里只挑出来给地图画。
-import type { ChoiceView, MovementCost } from "../api/types";
+import type { ChoiceView, Figure, MovementCost } from "../api/types";
 
 /** note 写在底座正中：走到这儿花几点。 */
 export type Base = { x: number; y: number; w: number; h: number; note?: string };
@@ -25,10 +25,19 @@ export function optionCell(kind: string | undefined, o: { id: string; cell?: { x
   return m ? { x: Number(m[1]), y: Number(m[2]), w: 1, h: 1 } : null;
 }
 
-export const landings = (choice: ChoiceView | null | undefined): Landing[] =>
+/** 这一项是走过去：插入行动的亮格，或者带着移动花费的。和放下来不一样，底座还是走的那枚自己的。 */
+export const isWalk = (kind: string | undefined, o: { moveCost?: MovementCost | null }) => kind === "action.inserted" || Boolean(o.moveCost);
+
+/** walker 是这次要走的那枚：走过去的落点服务器只给左上格，占几格照它现在的底座补上。 */
+export const landings = (choice: ChoiceView | null | undefined, walker?: Pick<Figure, "w" | "h">): Landing[] =>
   (choice?.options ?? []).flatMap((o) => {
     const c = optionCell(choice?.kind, o);
-    return c ? [{ ...c, key: o.id, moveCost: o.moveCost }] : [];
+    if (!c) return [];
+    const own = walker && !o.w && isWalk(choice?.kind, o) ? { w: walker.w, h: walker.h } : {};
+    const cost = o.moveCost?.cost ?? 0;
+    const at = { ...c, ...own };
+    // 只占一格的，花几点直接写在格子上。
+    return [{ ...at, ...(at.w * at.h > 1 && cost > 0 ? { note: String(cost) } : {}), key: o.id, moveCost: o.moveCost }];
   });
 
 const poseOf = (b: Base): Pose | null => (b.w > b.h ? "wide" : b.h > b.w ? "tall" : null);
@@ -40,6 +49,9 @@ export const cellsOf = (b: Base) => Array.from({ length: b.w * b.h }, (_, i) => 
 /** 指着这一格时放在哪：先当它是左上格，不行就找一种盖得到这一格的。 */
 export const landingAt = (list: Landing[], x: number, y: number): Landing | undefined =>
   list.find((l) => l.x === x && l.y === y) ?? list.find((l) => x >= l.x && x < l.x + l.w && y >= l.y && y < l.y + l.h);
+/** 走过去时点这一格算走到哪。站着棋子的格子（crowd，写成“x,y”）只认左上格：点一下自己、点一下旁边的人，不能就走了。 */
+export const landingFor = (list: Landing[], x: number, y: number, crowd: ReadonlySet<string> | null): Landing | undefined =>
+  crowd?.has(`${x},${y}`) ? list.find((l) => l.x === x && l.y === y) : landingAt(list, x, y);
 /** 所有落法盖得到的格子，不重复。 */
 export function coveredBy(list: Landing[]): { x: number; y: number }[] {
   const out = new Map<string, { x: number; y: number }>();

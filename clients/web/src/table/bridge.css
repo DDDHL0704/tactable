@@ -795,7 +795,7 @@
     border: 0;
     font-size: 13px;
   }
-  .desk-ask button:not(.choice-card) {
+  .desk-ask button:not(.choice-card, .term) {
     min-height: 36px;
     padding: 5px 14px;
     border: 0;
@@ -805,10 +805,10 @@
     color: var(--ink);
     font: 600 15px/1.35 var(--font-ui);
   }
-  .desk-ask button:not(.choice-card):hover:not(:disabled) {
+  .desk-ask button:not(.choice-card, .term):hover:not(:disabled) {
     filter: brightness(1.05);
   }
-  .desk-ask button:not(.choice-card):active:not(:disabled) {
+  .desk-ask button:not(.choice-card, .term):active:not(:disabled) {
     transform: translateY(1px);
   }
   .desk-ask button.primary,
@@ -821,7 +821,7 @@
     outline: 2px solid var(--sky);
     outline-offset: 2px;
   }
-  .desk-ask button:not(.choice-card) small,
+  .desk-ask button:not(.choice-card, .term) small,
   .desk-ask .choice-src {
     color: var(--ink-2);
   }
@@ -2068,7 +2068,7 @@
     .desk-ask {
       padding: 10px 12px;
     }
-    .desk-ask button:not(.choice-card) {
+    .desk-ask button:not(.choice-card, .term) {
       min-height: 44px;
     }
     .desk-strip {
@@ -2110,7 +2110,7 @@
     }
     :is(.desk-cards, .desk-icon, .desk-more, .desk-shut, .desk-pop button),
     .desk-corner .undo-wrap > button,
-    .desk-ask button:not(.choice-card),
+    .desk-ask button:not(.choice-card, .term),
     .desk-strip button,
     .table.desk > .undo-ask button {
       min-width: 44px;
