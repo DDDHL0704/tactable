@@ -679,6 +679,48 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void TargetReasonChecksThePriceOfAnAdjacentOnlyInteractionBeforeItsDistance()
+    {
+        var room = WithMissionRules(NewRoom(1), new("clear", new("token", "controls"), null, null, null)
+            { RequireAdjacent = true, MovementPointCost = 2, Label = "清理通道" });
+        var b = room.Board;
+        b.Map = b.Map with { Edges = [] };
+        b.Tokens[0] = b.Tokens[0] with { X = 2 };
+        var actor = b.Figures[0];
+        b.Activation = new(actor.GroupId, "p2", actor.Id, 2, []);
+        TargetReason Ask() => RoomService.ExplainTarget(room, "p2", 1,
+            new(actor.Id, "interact", new("token", b.Tokens[0].Id))).Reason!;
+        var cost = Ask();
+        Assert.Equal(("movement", 0, 2, 2), (cost.Code, cost.Current, cost.Limit, cost.Missing));
+        Assert.Equal("清理通道", cost.SourceLabel);
+        Assert.Null(cost.Nearest);
+        b.ActionState = b.ActionState with { MovementPoints = 2 };
+        Assert.Equal("distance", Ask().Code);
+    }
+
+    [Theory]
+    [InlineData("attack")]
+    [InlineData("interact")]
+    [InlineData("effect.activate")]
+    public void TargetReasonPrivateRegionAndUnknownIdAreByteIdentical(string action)
+    {
+        var room = WithMissionRules(NewRoom(1), new("search", new("region", "store"), null, null, null));
+        var scene = room.Package.Scenarios[0];
+        var area = new StoryRegion("store", "仓库", null, [[0, 0]], null) { PrivateName = true, Hidden = true };
+        var script = scene.Script! with { Regions = [area] };
+        room = room with { Package = room.Package with { Scenarios = [scene with { Script = script }] } };
+        var b = room.Board;
+        b.Story!.RevealedRegions.Add(area.Id);
+        var actor = b.Figures[0];
+        b.Activation = new(actor.GroupId, "p2", actor.Id, 2, []);
+        TargetReasonView Ask(string id) => RoomService.ExplainTarget(room, "p2", 1, new(actor.Id, action, new("region", id)));
+        var answer = Ask(area.Id);
+        Assert.Equal("unavailable", answer.Reason!.Code);
+        Assert.Equal(JsonSerializer.SerializeToUtf8Bytes(Ask("missing"), Database.Json),
+            JsonSerializer.SerializeToUtf8Bytes(answer, Database.Json));
+    }
+
+    [Fact]
     public void TargetReasonReservesTheInteractionCostAfterWalking()
     {
         var room = WithMissionRules(NewRoom(1), new("inspect", new("token", "controls"), null, null, null)

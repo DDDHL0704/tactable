@@ -80,6 +80,69 @@ public sealed class TargetReasonTests
     }
 
     [Fact]
+    public void ClosedDoorDisconnectingTheCorridorPrecedesMeleeDistance()
+    {
+        var room = Create(edges: [new("v:2,0", "door", false)]);
+        var b = room.Board;
+        b.Figures[1] = b.Figures[1] with { X = 2 };
+        var reason = Ask(room).Reason!;
+        Assert.Equal("doorClosed", reason.Code);
+        Assert.Equal("v:2,0", reason.Blocker!.EdgeId);
+        Assert.Null(reason.Nearest);
+        Assert.False(b.Map.Edges[0].Open);
+        b.Map = b.Map with { Height = 2, Terrain = ["........", "........"] };
+        Assert.Equal("distance", Ask(room).Reason!.Code);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    public void LeavingTheStartingSpaceBlocksAttackingWithEitherBudget(int points)
+    {
+        var room = Create();
+        var b = room.Board;
+        var rule = new EffectDef("anchor", 1, new("unit", "guard"), "triggered", [RuleTiming.FigureLeaveSpace],
+            [JsonSerializer.Deserialize<EffectOp>(
+                """{"type":"setActivationActionAvailability","target":{"kind":"self"},"actions":["attack"],"available":false}""",
+                Database.Json)!])
+        {
+            Visibility = "all", Conditions = new("activationMovement") { State = "leftStartingSpace" }
+        };
+        b.ActionState = b.ActionState with { MovementPoints = points, StartingSpaces = ["cell:0:0"] };
+        Assert.NotNull(Ask(room).Reason!.Nearest);
+        room = room with { Package = room.Package with { Effects = [rule] } };
+        var before = JsonSerializer.Serialize(b, Database.Json);
+        var reason = Ask(room).Reason!;
+        Assert.Equal("distance", reason.Code);
+        Assert.Null(reason.Nearest);
+        Assert.Equal(before, JsonSerializer.Serialize(b, Database.Json));
+    }
+
+    [Theory]
+    [InlineData("damage", 9, false)]
+    [InlineData("damage", 8, true)]
+    [InlineData("stop", 0, false)]
+    public void TargetReasonReplaysThePathBeforeSuggestingAShot(string kind, int damage, bool suggest)
+    {
+        var room = Create();
+        var op = kind == "damage"
+            ? """{"type":"damage","amount":1,"target":{"kind":"context","selector":"movement.figure"}}"""
+            : """{"type":"applyCondition","conditionId":"stun","target":{"kind":"context","selector":"movement.figure"}}""";
+        var rule = new EffectDef("ground", 1, new("scenario", "training"), "triggered", [RuleTiming.FigureEnterSpace],
+            [JsonSerializer.Deserialize<EffectOp>(op, Database.Json)!])
+        {
+            Visibility = "all", Conditions = new("compare") { Ref = "movement.toSpace", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement("cell:1:0") }
+        };
+        room = room with { Package = room.Package with { Effects = [rule], Conditions = [new("stun", "眩晕", "#008844")] } };
+        var b = room.Board;
+        b.Figures[0] = b.Figures[0] with { Damage = damage };
+        var before = JsonSerializer.Serialize(b, Database.Json);
+        Assert.Equal(suggest, Ask(room).Reason!.Nearest is not null);
+        Assert.Equal(before, JsonSerializer.Serialize(b, Database.Json));
+    }
+
+    [Fact]
     public void ActionLimitPrecedesCostAndPosition()
     {
         var room = Create();

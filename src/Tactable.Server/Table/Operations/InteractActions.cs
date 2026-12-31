@@ -568,6 +568,7 @@ internal sealed partial class BoardActions
 
         var choices = new List<(InteractionRule Rule, string Label)>();
         var needsAdjacent = false;
+        HashSet<string>? outOfRange = null;
         var publicRange = false;
         var nothingToRecover = false;
         foreach (var definition in definitions)
@@ -608,7 +609,10 @@ internal sealed partial class BoardActions
             if (definition.RequireAdjacent && !geometry.IsAdjacent(MeasureTarget.ForFigure(actor.Id), position.TokenEndpoint!.Value))
             {
                 needsAdjacent = true;
-                continue;
+                if (!explainTarget)
+                    continue;
+                // 点查还要检查检定和费用，但不能把不相邻的做法当作可选。
+                (outOfRange ??= []).Add(definition.Id);
             }
             if (definition.RequiresHeldCards && !StoryEngine.HasHeldCards(board, actor.GroupId))
             {
@@ -699,7 +703,7 @@ internal sealed partial class BoardActions
                     $"{actionLabel}（{AttributeNames.Display(attribute)}检定）"));
             }
         }
-        var options = LegalOptions(geometry, actor, target, position, choices.ToArray(), needsAdjacent);
+        var options = LegalOptions(geometry, actor, target, position, choices.ToArray(), needsAdjacent, outOfRange);
         if (strict && options.Length == 0 && target.Kind == "token"
             && (needsAdjacent || choices.Count > 0 && !SeesFace(target.Id))
             && (publicRange || SeesFace(target.Id) || RequireInteractionToken(target.Id).PublicKind is not null))
@@ -812,20 +816,24 @@ internal sealed partial class BoardActions
 
     private InteractionCandidate[] LegalOptions(BoardGeometry geometry, FigureView actor, AttackTarget target,
         InteractionTarget candidate,
-        (InteractionRule Rule, string Label)[] choices, bool needsAdjacent = false)
+        (InteractionRule Rule, string Label)[] choices, bool needsAdjacent = false, HashSet<string>? outOfRange = null)
     {
         var figure = new Figure(actor.Id, actor.Owner, []);
         var range = CampaignSupply.Bonuses(room, board, actor).Select(item => item.ObjectRange).DefaultIfEmpty(1).Max();
-        var legal = InteractionEngine.LegalInteractions(geometry, figure, [candidate], choices.Select(choice => choice.Rule).ToArray(), range);
-        if (explainTarget && legal.Count == 0 && (needsAdjacent || choices.Length != 0))
+        var rules = choices.Select(choice => choice.Rule);
+        if (outOfRange is not null)
+            rules = rules.Where(r => !outOfRange.Contains(r.MissionInteractionId!));
+        var legal = InteractionEngine.LegalInteractions(geometry, figure, [candidate], rules.ToArray(), range);
+        if (explainTarget && legal.Count == 0 && choices.Length != 0)
         {
             // 别让玩家为了一个付不起的互动白走。多种做法先找现在能付的那一种。
             var payable = choices.Select(c => new InteractionCandidate(target, c.Rule, c.Label))
                 .FirstOrDefault(option => CanSelectInteraction(actor, option));
-            if (payable is null && choices.Length != 0 && !needsAdjacent)
+            if (payable is null)
                 interactionFailure = InteractionShortfall(actor, new(target, choices[0].Rule, choices[0].Label));
             else
-                ExplainRange(geometry, actor, candidate, needsAdjacent ? 1 : range, payable?.Rule);
+                ExplainRange(geometry, actor, candidate,
+                    outOfRange?.Contains(payable.Rule.MissionInteractionId!) == true ? 1 : range, payable.Rule);
         }
         // 明确要求相邻的互动已在组装选项时跳过，仍要和其他目标一起比较距离。
         if (ExplainActions && legal.Count == 0)

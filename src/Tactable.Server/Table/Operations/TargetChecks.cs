@@ -123,9 +123,14 @@ internal sealed partial class BoardActions
             var token = target.Kind == "token" ? board.Tokens.Find(t => t.Id == target.Id) : null;
             var to = token is null ? MeasureTarget.ForFigure(target.Id) : TableGeometry.ObjectSightEndpoint(room, board, token);
             var geometry = token is null ? map : TokenGeometry(map, actor, token);
-            if (candidate.Reason != Targeting.OutOfSight && token is null
-                && BeyondReach(actor, board.Figures.Single(f => f.Id == target.Id), reach))
-                return DistanceIssue(geometry.Distance(from, to), reach, null);
+            if (candidate.Reason != Targeting.OutOfSight && token is null)
+            {
+                var distance = geometry.Distance(from, to);
+                if (distance is null && BlockingDoor(actor, from, to) is { } doorBlock)
+                    return new("doorClosed", Blocker: doorBlock);
+                if (BeyondReach(actor, board.Figures.Single(f => f.Id == target.Id), reach))
+                    return DistanceIssue(distance, reach, null);
+            }
             var obstacle = geometry.SightBlocker(from, to, sight.Origin, sight.IgnoreFigures, token is not null,
                 sight.IgnoredFigureIds?.ToHashSet());
             var blocker = DescribeBlock(obstacle);
@@ -133,6 +138,24 @@ internal sealed partial class BoardActions
                 return new(blocker?.Kind == "door" ? "doorClosed" : "sight", Blocker: blocker);
             return DistanceIssue(geometry.Distance(from, to), reach, blocker);
         }
+    }
+
+    private TargetBlocker? BlockingDoor(FigureView actor, MeasureTarget from, MeasureTarget to)
+    {
+        // 没有可数的通路时，单独打开一扇门再量。隔着墙或另有绕路不能归因于这扇门。
+        var groups = DoorObjects.Groups(room, board);
+        var checkedIds = new HashSet<string>();
+        foreach (var edge in board.Map.Edges.Where(e => e.Kind == "door" && !e.Open))
+        {
+            var door = groups.FirstOrDefault(g => g.EdgeIds.Contains(edge.Id)) ?? new StoryDoor(edge.Id, [edge.Id]);
+            if (!checkedIds.Add(door.Id))
+                continue;
+            var copy = board with { };
+            DoorObjects.Open(copy, door);
+            if (TableGeometry.For(copy, room.Package, actor).Distance(from, to) is not null)
+                return new("door", door.Id, null, null, edge.Id);
+        }
+        return null;
     }
 
     internal TargetBlocker? DescribeBlock(SightBlock? obstacle)

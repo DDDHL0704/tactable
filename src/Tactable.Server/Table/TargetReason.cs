@@ -59,7 +59,11 @@ internal sealed partial class RoomService
             "figure" => board.Figures.Any(f => f.Id == target.Id && StatusDeployment.IsOnMap(f)),
             "token" => board.Tokens.Any(t => t.Id == target.Id),
             "door" => DoorObjects.Find(board, DoorObjects.Groups(room, board), target.Id) is not null,
-            "region" => MissionInteractions.Region(room, board, target.Id) is not null,
+            "region" => MissionInteractions.Region(room, board, target.Id) is { } area
+                && (seat == "p1" || !area.PrivateLocation && (board.Story!.RevealedRegions.Contains(area.Id)
+                    || MissionInteractions.RegionIds(room, board).Contains(area.Id)
+                    || choice?.Options.Any(o => o.Region?.Id == area.Id) == true
+                    || area.Deployment is not null && board.Story.ActiveRegions.Contains(area.Id))),
             _ => false
         };
         if (!visible)
@@ -111,6 +115,7 @@ internal sealed partial class RoomService
             return null;
         var active = b.Activation!;
         MovementEngine? movement = null;
+        BoardState? visible = null;
         var points = b.ActionState.MovementPoints;
         var index = b.Figures.IndexOf(actor);
         var inRange = request.Action == "attack"
@@ -146,17 +151,9 @@ internal sealed partial class RoomService
             var mp = budget.ActionState.MovementPoints;
             if (ordinarySteps && !inRange!(actor, mp))
                 return null;
-            movement ??= ActionEngine.Movement(room, b, actor, seat);
-            var steps = movement.Reach(mp).Where(c => c.CanEnd && c.Previous is not null)
-                .Select(c => (c.Cell, c.Cost, c.Path, Rotate: false));
-            var rotations = movement.RotationOptions(MovementFootprint.Of(actor), mp)
-                .Select(r =>
-                {
-                    var cell = new Cell(r.Cell[0], r.Cell[1]);
-                    return (Cell: cell, Cost: (int)r.Cost, Path: (IReadOnlyList<Cell>)[cell], Rotate: true);
-                });
-            foreach (var step in steps.Concat(rotations).OrderBy(s => s.Cost).ThenBy(s => s.Path.Count)
-                .ThenBy(s => s.Cell.Y).ThenBy(s => s.Cell.X))
+            visible ??= MovementPreview.VisibleBoard(b, seat);
+            movement ??= ActionEngine.Movement(room, visible, actor, seat);
+            foreach (var step in Candidates(movement, actor, mp))
             {
                 // 普攻没有移动点费用，加点不改变这些格子的判定。互动可能要另付点数。
                 if (paid && request.Action == "attack" && step.Cost <= points)
@@ -168,15 +165,57 @@ internal sealed partial class RoomService
                     W = step.Rotate ? actor.H : actor.W, H = step.Rotate ? actor.W : actor.H };
                 if (inRange is not null && !inRange(moved, 0))
                     continue;
-                var copy = budget with { Figures = [.. b.Figures],
-                    ActionState = budget.ActionState with { MovementPoints = mp - step.Cost } };
-                copy.Figures[index] = moved;
+                var path = step.Path.Select(c => new MovementFootprint(c, moved.W, moved.H)).ToArray();
+                var costs = new int[path.Length];
+                if (step.Rotate)
+                    costs[0] = step.Cost;
+                else if (!movement.ValidatePath(step.Path, mp, stepCosts: costs).IsLegal)
+                    continue;
+                var walked = visible with { Figures = [.. visible.Figures], Activation = budget.Activation,
+                    ActionState = budget.ActionState };
+                var rules = MovementPreview.Context(room with { Board = walked }, seat);
+                if (!MovementPreview.Walk(rules, actor, path, movement, costs))
+                    continue;
+                // 重新带上本席可见的装备和互动目标，只接收试走后的棋子与余额。
+                var copy = budget with { Figures = walked.Figures, ActionState = walked.ActionState };
                 var actions = new BoardActions(room with { Board = copy }, copy, seat, default);
-                if (actions.CheckTarget(moved, target, request, explain: false) is null)
+                if (actions.CheckTarget(copy.Figures[index], target, request, explain: false) is null)
                     return new(step.Cell.X, step.Cell.Y, step.Cost, paid,
                         [.. step.Path.Select(c => new SuggestedStep(c.X, c.Y, step.Rotate))]);
             }
             return null;
+        }
+    }
+
+    // 同价层内按步数、行、列比较，转向与平移一起排。调用方找到可用格或耗尽名额就停止寻路。
+    private static IEnumerable<(Cell Cell, int Cost, IReadOnlyList<Cell> Path, bool Rotate)> Candidates(
+        MovementEngine movement, FigureView actor, int points)
+    {
+        var turns = movement.RotationOptions(MovementFootprint.Of(actor), points).OrderBy(r => r.Cost).ToArray();
+        var turn = 0;
+        using var walk = movement.ReachByCost(points).GetEnumerator();
+        var more = walk.MoveNext();
+        var layer = new List<(Cell Cell, int Cost, IReadOnlyList<Cell> Path, bool Rotate)>();
+        while (more || turn < turns.Length)
+        {
+            var cost = Math.Min(more ? walk.Current.Cost : int.MaxValue,
+                turn < turns.Length ? (int)turns[turn].Cost : int.MaxValue);
+            layer.Clear();
+            while (more && walk.Current.Cost == cost)
+            {
+                var step = walk.Current;
+                if (step.CanEnd && step.Previous is not null)
+                    layer.Add((step.Cell, step.Cost, step.Path, false));
+                more = walk.MoveNext();
+            }
+            while (turn < turns.Length && turns[turn].Cost == cost)
+            {
+                var xy = turns[turn++].Cell;
+                var cell = new Cell(xy[0], xy[1]);
+                layer.Add((cell, cost, [cell], true));
+            }
+            foreach (var position in layer.OrderBy(p => p.Path.Count).ThenBy(p => p.Cell.Y).ThenBy(p => p.Cell.X))
+                yield return position;
         }
     }
 }
