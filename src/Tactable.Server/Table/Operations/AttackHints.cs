@@ -64,6 +64,8 @@ internal sealed partial class BoardActions
         var copy = EstimateContext(rules.Room, rules.Board, rules.PendingRules, roll, chooser);
         var actions = ResumeAttack(copy);
         roll = actions.EstimateAttack(copy, rules.PendingRules, chooser);
+        actions.ApplyGrantedSurges(copy);
+        attack = actions.CurrentAttack;
         var need = RequiredDistance(attack, actions.CurrentAttackDefinition(attacker).Type);
         var face = roll.Dice.Aggregate(new DieFace(0, 0, 0, 0, 0, 0, null),
             (sum, die) => AttackForecast.Add(sum, actions.Face(die), die.Pool == "attack"));

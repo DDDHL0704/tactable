@@ -228,6 +228,12 @@ internal sealed partial class BoardActions
 
     private void BeginSurgeChoices(RuleBatchContext rules)
     {
+        ApplyGrantedSurges(rules);
+        OfferSurge(rules);
+    }
+
+    private void ApplyGrantedSurges(RuleBatchContext rules)
+    {
         // 重掷后的效果可以加能力。只在首次列出待选前写入，购买后按原编号继续结算。
         var added = TakeAddedSurges(rules);
         // 不同时点授予的次数上限只取最高值，额外次数才相加。
@@ -241,7 +247,6 @@ internal sealed partial class BoardActions
                 SurgeUseBonus = checked(CurrentAttack.SurgeUseBonus
                     + uses.Sum(o => o.Arguments.TryGetValue("amount", out var amount) ? amount.GetInt32() : 0))
             };
-        OfferSurge(rules);
     }
 
     private bool SurgesPrevented() => CurrentAttack.SuppressAttackerAbilities && CurrentAttack.AddedSurges is not { Length: > 0 }

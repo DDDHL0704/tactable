@@ -715,6 +715,13 @@ public sealed class AttackPipelineTests
         {
             Assert.Equal("p1", rolled.Action.ActiveSeat);
             Assert.Equal("effect", rolled.Action.Choice?.Kind);
+            // 尚未决定是否打出的牌不能提前抵消大防御，也不能出现在对席的骰卡里。
+            var waiting = await blue.View(v => v.Seq == rolled.Seq, token);
+            var guard = Assert.Single(waiting.Rolls);
+            Assert.Equal(1, guard.Estimate!.Dodge);
+            Assert.False(guard.Estimate.Hit);
+            Assert.Equal(guard.Estimate, Assert.Single(rolled.Rolls).Estimate);
+            Assert.DoesNotContain(guard.Steps!.Modifiers, m => m.Field == "dodge");
             rolled = await red.Apply(Choose(rolled, "play"), token);
         }
         Assert.Null(rolled.Action.Choice);
@@ -1762,7 +1769,7 @@ public sealed class AttackPipelineTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
-        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        var room = await CreateRoom(app, token, rerolls: 1, customize: package =>
         {
             var defender = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
             defender["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
@@ -1808,6 +1815,12 @@ public sealed class AttackPipelineTests
         await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
 
         var offered = await player.Apply(Attack(attacker.Id, target.Id), token);
+        Assert.Equal("attack.reroll", offered.Action.Choice?.Kind);
+        if (fromEffect || timing == "attack.beforeSurges" || overlappingLimits)
+            Assert.All(offered.Action.Choice!.Options!, o => Assert.Null(o.MaxDamage));
+        else
+            Assert.Equal(3, offered.Action.Choice!.Options![0].MaxDamage);
+        offered = await player.Apply(Choose(offered, "finish"), token);
         Assert.Single(offered.Action.Choice!.Options!, option => option.Id == "0");
         var repeated = await player.Apply(Choose(offered, "0"), token);
         Assert.Single(repeated.Action.Choice!.Options!, option => option.Id == "0");
@@ -2886,6 +2899,7 @@ public sealed class AttackPipelineTests
         var offered = await player.Apply(Choose(reroll, "0"), token);
         Assert.Equal("effect", offered.Action.Choice?.Kind);
         Assert.Equal(1, Assert.Single(offered.Rolls).Dice[0].RerollCount);
+        Assert.Equal(3, Assert.Single(offered.Rolls).Estimate!.Damage);
         Assert.Equal(3, offered.Action.Choice!.Options!.Single(o => o.Id == "activate").MaxDamage);
         Assert.Null(offered.Action.Choice.Options!.Single(o => o.Id == "@skip").MaxDamage);
         var surge = await player.Apply(Choose(offered, activate ? "activate" : "@skip"), token);
@@ -4581,6 +4595,7 @@ public sealed class AttackPipelineTests
         hidden["attackable"] = JsonNode.Parse("""{"health":4}""");
         var unit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
         unit["attack"]!["dice"] = new JsonArray("strike");
+        unit["attack"]!["rerolls"] = 1;
         var strike = package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "strike")!;
         SetFaces(strike, damage: 2, accuracy: 3);
         using var imported = await StoryDataTests.Import(http, package);
@@ -4605,6 +4620,12 @@ public sealed class AttackPipelineTests
         view = await commander.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
         Assert.Contains(target.id, view.Action.Available.Single(item => item.Type == "attack").TargetIds!);
         view = await commander.Apply(new { type = "attack.declare", attackerFigureId = attacker.Id, target }, token);
+        Assert.Equal("attack.reroll", view.Action.Choice?.Kind);
+        Assert.Equal(2, Assert.Single(view.Rolls).Estimate!.NetDamage);
+        var waiting = await hero.View(update => update.Seq == view.Seq, token);
+        Assert.Empty(waiting.Rolls);
+        Assert.DoesNotContain(waiting.Tokens, item => item.Id == target.id);
+        view = await commander.Apply(Choose(view, "finish"), token);
         Assert.Equal(2, view.Tokens.Single(item => item.Id == target.id).Damage);
         var roll = Assert.Single(view.Rolls);
         Assert.Equal(target.id, roll.Target!.Id);
@@ -5864,12 +5885,13 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData(3, false, 0, true, false)]
     [InlineData(3, false, 0, true)]
     [InlineData(4, false, 0, false)]
     [InlineData(1, true, 0, true)]
     [InlineData(3, false, 1, false)]
     public async Task KeepingAttackAndDefenseDiceIncludesPlayedAndAutomaticModifiers(
-        int distance, bool melee, int dodge, bool hit)
+        int distance, bool melee, int dodge, bool hit, bool defendAgain = true)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -5887,7 +5909,7 @@ public sealed class AttackPipelineTests
             var dice = package["dice"]!.AsArray();
             SetFaces(dice.Single(d => (string?)d!["id"] == "green")!, accuracy: 2, surge: 1);
             SetFaces(dice.Single(d => (string?)d!["id"] == "strike")!, damage: 3);
-            SetFaces(dice.Single(d => (string?)d!["id"] == "guard")!, evade: 1, dodge: dodge);
+            SetFaces(dice.Single(d => (string?)d!["id"] == "guard")!, block: defendAgain ? 0 : 1, evade: 1, dodge: dodge);
             package["effects"] = JsonNode.Parse("""
                 [{"id":"interference","schemaVersion":1,"source":{"kind":"card","ref":"p2-card-01","commandResponse":"defender"},
                   "mode":"triggered","timing":["attack.declare"],
@@ -5903,8 +5925,19 @@ public sealed class AttackPipelineTests
                   "operations":[{"type":"modifyRoll","roll":"attack","field":"accuracy","delta":3}]},
                  {"id":"cover","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
                   "mode":"triggered","timing":["attack.beforeSurges"],"nameZh":"掩护",
-                  "operations":[{"type":"modifyRoll","roll":"attack","field":"block","delta":1}]}]
+                  "operations":[{"type":"markOnce","key":"cover","scope":"attack","per":"shared","limit":1},
+                    {"type":"modifyRoll","roll":"attack","field":"block","delta":1}]},
+                 {"id":"more-cover","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["attack.beforeSurges"],
+                  "operations":[{"type":"markOnce","key":"cover","scope":"attack","per":"shared","limit":1},
+                    {"type":"modifyRoll","roll":"attack","field":"block","delta":1}]}]
                 """);
+            if (!defendAgain)
+            {
+                var effects = package["effects"]!.AsArray();
+                foreach (var effect in effects.Where(e => (string?)e!["source"]!["ref"] == "p2-unit-1").ToArray())
+                    effects.Remove(effect);
+            }
         });
         await using var player = new TableSession(app);
         await using var opponent = new TableSession(app);
@@ -5912,21 +5945,27 @@ public sealed class AttackPipelineTests
         await opponent.Join(room, "蓝方", "p2", token);
         var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
         var target = await Deploy(opponent, "p2-unit-1", "p2", 1 + distance, 1, token);
+        await opponent.Apply(new { type = "figure.adjust", figureId = target.Id, damage = 2 }, token);
         await opponent.Apply(new { type = "card.add", zoneId = "p2-hand", defId = "p2-card-01" }, token);
         await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
         var declared = await player.Apply(Attack(attacker.Id, target.Id), token);
         var response = await opponent.View(v => v.Seq == declared.Seq && v.Action.Choice?.Options is not null, token);
-        await opponent.Apply(Choose(response, "play"), token);
+        var watching = await opponent.Apply(Choose(response, "play"), token);
         var aiming = await player.View(v => v.Action.Choice?.Purpose == "reroll", token);
         var expected = Check(aiming);
-        var waiting = await player.Apply(Choose(aiming, "finish"), token);
-        var guarding = await opponent.View(v => v.Seq == waiting.Seq && v.Action.Choice?.Options is not null, token);
-        Assert.Equal(expected, Check(guarding));
-        var final = await opponent.Apply(Choose(guarding, "finish"), token);
+        Assert.Equal(aiming.Seq, watching.Seq);
+        Assert.Equal(expected, Assert.Single(watching.Rolls).Estimate);
+        var final = await player.Apply(Choose(aiming, "finish"), token);
+        if (defendAgain)
+        {
+            var guarding = await opponent.View(v => v.Seq == final.Seq && v.Action.Choice?.Options is not null, token);
+            Assert.Equal(expected, Check(guarding));
+            final = await opponent.Apply(Choose(guarding, "finish"), token);
+        }
         var settled = Assert.Single(final.Rolls);
         Assert.Null(settled.Estimate);
         Assert.Equal(expected, settled.Tally);
-        Assert.Equal(expected.NetDamage, final.Figures.Single(f => f.Id == target.Id).Damage);
+        Assert.Equal(hit ? 3 : 8, 10 - final.Figures.Single(f => f.Id == target.Id).Damage);
 
         AttackTally Check(TableView view)
         {
@@ -5938,7 +5977,7 @@ public sealed class AttackPipelineTests
                 estimate.Block, estimate.Surge, estimate.NetSurge, estimate.Dodge, estimate.NetDamage));
             Assert.Equal(melee ? null : (int?)distance, roll.Steps!.Accuracy.Need);
             Assert.Equal(2, roll.Steps.Accuracy.Dice);
-            Assert.Equal(0, roll.Steps.BlockDice);
+            Assert.Equal(defendAgain ? 0 : 1, roll.Steps.BlockDice);
             Assert.Contains(roll.Steps.Modifiers, m => m.Field == "accuracy" && m.Amount == -2);
             Assert.Contains(roll.Steps.Modifiers, m => m.Source == "校准" && m.Amount == 3);
             Assert.Equal(estimate.NetDamage, view.Action.Choice!.Options![0].MaxDamage);
@@ -5947,9 +5986,10 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task RepairSelectsAnInjuredAllyBeforePayingAndCanCancel(bool conditional)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task RepairSelectsAnInjuredAllyBeforePayingAndCanCancel(bool conditional, bool grantsFocus)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -5974,17 +6014,33 @@ public sealed class AttackPipelineTests
                     ["else"] = new JsonArray(ops[1]!.DeepClone())
                 };
             }
+            if (grantsFocus)
+                effects![0]!["operations"]!.AsArray().Add(JsonNode.Parse("""
+                    {"type":"applyCondition","conditionId":"focus","target":{"kind":"context","selector":"choice.recipient"}}
+                    """));
             package["effects"] = effects;
         });
         await using var player = new TableSession(app);
         await player.Join(room, "红方", "p1", token);
         var actor = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
-        var ally = await Deploy(player, "p1-unit-2", "p1", 2, 1, token);
+        var ally = await Deploy(player, "p1-unit-2", "p1", grantsFocus ? 5 : 2, 1, token);
         var active = await player.Apply(new { type = "activation.start", groupId = actor.GroupId }, token);
         var button = Assert.Single(active.Action.Available, o => o.Type == "effect.activate");
+        var use = new { type = "effect.activate", effectId = button.Id };
+        if (grantsFocus)
+        {
+            // 满血仍可获得其他收益。只剩自己可选时也要先问，不能自动扣费。
+            Assert.True(button.Enabled);
+            var select = await player.Apply(use, token);
+            Assert.Equal(2, select.Activation!.ActionsLeft);
+            Assert.Equal([actor.Id, "@skip"], select.Action.Choice!.Options!.Select(o => o.Id));
+            var applied = await player.Apply(Choose(select, actor.Id), token);
+            Assert.Equal(1, applied.Activation!.ActionsLeft);
+            Assert.Contains("focus", applied.Figures.Single(f => f.Id == actor.Id).Conditions);
+            return;
+        }
         Assert.False(button.Enabled);
         Assert.Equal("没有能恢复伤害的目标", button.Reason);
-        var use = new { type = "effect.activate", effectId = button.Id };
         Assert.Equal(button.Reason, (await player.Do(use, token)).Error);
         await player.Apply(new { type = "figure.adjust", figureId = ally.Id, damage = 1 }, token);
         var pending = await player.Apply(use, token);
