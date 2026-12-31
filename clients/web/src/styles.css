@@ -3111,6 +3111,8 @@ button.initiative:hover {
 }
 .crate-unit.unit-art {
   display: grid;
+  place-items: center;
+  background: var(--panel-2);
   aspect-ratio: 5 / 7;
   font-size: 30px;
 }

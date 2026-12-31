@@ -56,7 +56,7 @@ export function headlineOf(view: TableView, name: (s: Seat) => string, doing: Do
   if (asked) {
     const other = otherSeat(asked.requester);
     if (you === asked.requester) return { seat: other, mine: false, who: `等${name(other)}答复撤销请求` };
-    return { seat: asked.requester, mine: you !== null, who: `${name(asked.requester)}想撤销一步` };
+    return { seat: asked.requester, mine: you !== null, who: `${name(asked.requester)}想撤销${(asked.steps ?? 1) > 1 ? ` ${asked.steps} 步` : "一步"}` };
   }
   if (view.campaignTaskStatus === "settled") return { seat: null, mine: false, who: "任务已结算" };
   const lead = leadOf(view, name);
