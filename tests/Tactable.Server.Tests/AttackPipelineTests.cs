@@ -4582,8 +4582,10 @@ public sealed class AttackPipelineTests
         Assert.Equal(defender.Id, restored.Board.Interaction.Carriers[marker.Id]);
     }
 
-    [Fact]
-    public async Task HiddenTokenAttackOnlyProjectsToTheCommander()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task HiddenTokenAttackOnlyProjectsToTheCommander(int rerolls)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -4595,7 +4597,7 @@ public sealed class AttackPipelineTests
         hidden["attackable"] = JsonNode.Parse("""{"health":4}""");
         var unit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
         unit["attack"]!["dice"] = new JsonArray("strike");
-        unit["attack"]!["rerolls"] = 1;
+        unit["attack"]!["rerolls"] = rerolls;
         var strike = package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "strike")!;
         SetFaces(strike, damage: 2, accuracy: 3);
         using var imported = await StoryDataTests.Import(http, package);
@@ -4620,12 +4622,15 @@ public sealed class AttackPipelineTests
         view = await commander.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
         Assert.Contains(target.id, view.Action.Available.Single(item => item.Type == "attack").TargetIds!);
         view = await commander.Apply(new { type = "attack.declare", attackerFigureId = attacker.Id, target }, token);
-        Assert.Equal("attack.reroll", view.Action.Choice?.Kind);
-        Assert.Equal(2, Assert.Single(view.Rolls).Estimate!.NetDamage);
-        var waiting = await hero.View(update => update.Seq == view.Seq, token);
-        Assert.Empty(waiting.Rolls);
-        Assert.DoesNotContain(waiting.Tokens, item => item.Id == target.id);
-        view = await commander.Apply(Choose(view, "finish"), token);
+        if (rerolls > 0)
+        {
+            Assert.Equal("attack.reroll", view.Action.Choice?.Kind);
+            Assert.Equal(2, Assert.Single(view.Rolls).Estimate!.NetDamage);
+            var waiting = await hero.View(update => update.Seq == view.Seq, token);
+            Assert.Empty(waiting.Rolls);
+            Assert.DoesNotContain(waiting.Tokens, item => item.Id == target.id);
+            view = await commander.Apply(Choose(view, "finish"), token);
+        }
         Assert.Equal(2, view.Tokens.Single(item => item.Id == target.id).Damage);
         var roll = Assert.Single(view.Rolls);
         Assert.Equal(target.id, roll.Target!.Id);
@@ -4633,7 +4638,16 @@ public sealed class AttackPipelineTests
         var projected = await hero.View(update => update.Seq == view.Seq, token);
         Assert.Empty(projected.Rolls);
         Assert.DoesNotContain(projected.Tokens, item => item.Id == target.id);
-        Assert.DoesNotContain(projected.Log, item => item.Seq == view.Seq);
+        if (rerolls == 0)
+            Assert.DoesNotContain(projected.Log, item => item.Seq == view.Seq);
+        else
+        {
+            // 回答待选会留下通用记录，不能附带私有骰卡或目标。
+            var entry = Assert.Single(projected.Log, item => item.Seq == view.Seq);
+            Assert.Equal("守卫 完成规则选择", entry.Text);
+            Assert.Null(entry.RollId);
+            Assert.True(string.IsNullOrEmpty(entry.Summary));
+        }
     }
 
     [Theory]
