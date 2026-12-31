@@ -1,7 +1,7 @@
 // 本地样例：没有后端时（#/fixture）用来看桌面界面。内容全部是原创占位，不对应任何现成游戏。
 // 本地只模拟少数几个操作，真实规则和日志以后端为准。
 
-import type { AttackTarget, ChoiceView, ContentPackage, Figure, LogEntry, Op, Result, Seat, TableView } from "../api/types";
+import type { AttackTarget, ChoiceView, ContentPackage, DeploymentOption, Figure, LogEntry, Op, Result, Seat, TableView } from "../api/types";
 import { otherSeat } from "../api/types";
 import { canActivate, faceOf, maxHealth } from "./activation";
 
@@ -204,6 +204,26 @@ export const fixtureCampaignView: TableView = {
   ],
 };
 
+/** 状态阶段的部署栏（#/fixture/campaign/deploy）：减到 0、减了一半、怎么付还要选、原价各一组，另有一组能增援。减费只管头一次，部署过一组后都回到原价。 */
+const reserve: [string, string, string, DeploymentOption][] = [
+  ["g6", "u-heavy", "重装兵", { groupId: "g6", kind: "deploy", cost: 8, actualCost: 0 }],
+  ["g7", "u-assault", "突击兵 2 组", { groupId: "g7", kind: "deploy", cost: 6, actualCost: 3 }],
+  ["g8", "u-heavy", "重装兵 2 组", { groupId: "g8", kind: "deploy", cost: 8, costPending: true }],
+  ["g9", "u-assault", "突击兵 3 组", { groupId: "g9", kind: "deploy", cost: 6, actualCost: 6 }],
+];
+export const fixtureDeployView: TableView = {
+  ...fixtureCampaignView,
+  phase: "status",
+  activationTurn: null,
+  trackers: fixtureCampaignView.trackers.map((t) => (t.id === "threat" ? { ...t, value: 12 } : t)),
+  groups: [
+    ...fixtureCampaignView.groups.filter((g) => g.id !== "g6"),
+    ...reserve.map(([id, unitDefId, label]) => ({ id, owner: "p1" as const, unitDefId, label, activated: false, activationTokens: 1, activationsUsed: 0, figureIds: [`${id}-1`] })),
+  ],
+  figures: [...fixtureCampaignView.figures.filter((f) => f.groupId !== "g6"), ...reserve.map(([id, unitDefId]) => fig(`${id}-1`, id, "p1", unitDefId, "1", null, null))],
+  statusDeployment: { candidates: [...reserve.map((r) => r[3]), { groupId: "g1", kind: "reinforce", cost: 2, actualCost: 2 }] },
+};
+
 /**
  * 插入行动样例（#/fixture/inserted，#323 的 moveThenAttack）：红方重装兵 1 可以先移动再近战攻击。
  * 选项照服务器的样子给：原地攻击（旁边有敌人才有）、每个可停的格子（cell:x:y）、跳过。
@@ -296,16 +316,19 @@ function pendingOf(v: TableView): TableView["pendingDefeat"] {
   return f ? { figureId: f.id } : null;
 }
 
-/** 本地样例：状态阶段 p1 能部署的组（整组在备战区）和能增援的组（有增援费、还有棋子在场、有被击败的）。 */
+/** 本地样例：状态阶段 p1 能部署的组（整组在备战区）和能增援的组（有增援费、还有棋子在场、有被击败的），都按原价，付不起的不列。 */
 function statusDeploymentOf(v: TableView): TableView["statusDeployment"] {
   if (v.mode !== "campaign" || v.phase !== "status" || v.you !== "p1") return undefined;
   const figs = (g: TableView["groups"][number]) => g.figureIds.map((id) => v.figures.find((f) => f.id === id)!).filter(Boolean);
   const unit = (g: TableView["groups"][number]) => fixturePackage.units.find((u) => u.id === g.unitDefId);
   const mine = v.groups.filter((g) => g.owner === "p1" && !g.heroId);
-  return {
-    deployableGroupIds: mine.filter((g) => figs(g).every((f) => f.x === null && !f.defeated)).map((g) => g.id),
-    reinforceableGroupIds: mine.filter((g) => unit(g)?.reinforceCost != null && figs(g).some((f) => f.x !== null && !f.defeated) && figs(g).some((f) => f.defeated)).map((g) => g.id),
-  };
+  const threat = v.trackers.find((t) => t.id === "threat")?.value ?? 0;
+  const candidates = mine.flatMap((g): DeploymentOption[] => {
+    const [on, off] = [figs(g).some((f) => f.x !== null && !f.defeated), figs(g).some((f) => f.defeated)];
+    const cost = on ? (off ? unit(g)?.reinforceCost : null) : off ? null : unit(g)?.cost;
+    return cost != null && cost <= threat ? [{ groupId: g.id, kind: on ? "reinforce" : "deploy", cost, actualCost: cost }] : [];
+  });
+  return { candidates };
 }
 
 /** 本地样例的自动摆放：从左上角起找空地面格（不按部署区，只为看界面）。 */
@@ -622,9 +645,9 @@ function applyOp(view: TableView, op: Op): { view: TableView; result: Result } {
       const threat = v.trackers.find((t) => t.id === "threat");
       if (!g || !unit || !threat || v.phase !== "status" || v.you !== "p1") return { view, result: { ok: false, error: "现在不能部署或增援" } };
       const deploy = op.type === "status.deploy";
-      const cost = deploy ? unit.cost : unit.reinforceCost;
-      if (cost == null) return { view, result: { ok: false, error: "这个单位不能增援" } };
-      if (cost > threat.value) return { view, result: { ok: false, error: `威胁不够：要 ${cost}，剩 ${threat.value}` } };
+      const offer = v.statusDeployment?.candidates.find((c) => c.groupId === g.id && c.kind === (deploy ? "deploy" : "reinforce"));
+      if (!offer) return { view, result: { ok: false, error: "这组现在不能上场" } };
+      const cost = offer.actualCost ?? offer.cost!;
       const targets = deploy ? g.figureIds.map((id) => figure(id)!) : [g.figureIds.map((id) => figure(id)!).find((f) => f.defeated)!];
       const given = deploy ? (op.cells as { x: number; y: number }[] | undefined) : op.cell ? [op.cell as { x: number; y: number }] : undefined;
       const cells = given ?? freeCells(v, targets.length);

@@ -108,6 +108,7 @@ public sealed partial class EffectRuntimeTests
             red.Invoke<SurgePreview>("QuerySurgePreview", [new { choiceId = choice.Id, surgeIds }], token);
         var prefix = await Preview(id);
         Assert.True(prefix.Possible);
+        Assert.Equal("pendingChoice", prefix.PossibleReason);
         Assert.Equal(reinforce ? 0 : 1, prefix.Estimate!.NetSurge);
         var add = Assert.Single(prefix.Options!, o => o.Id == "0");
         Assert.Equal(!reinforce, add.CanSelect);

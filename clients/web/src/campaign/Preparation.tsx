@@ -488,11 +488,11 @@ export function PrepRound(props: {
               </button>
               {upgrading ? (
                 <button className="primary" disabled={busy} onClick={() => press("finish-class", onFinishClass)}>
-                  {armed === "finish-class" ? "这次整备不能再升级，再点一次" : "完成职业升级"}
+                  {armed === "finish-class" ? "这次不能再升级，再点一次" : "完成职业升级"}
                 </button>
               ) : (
                 <button className="primary" disabled={busy} onClick={() => press("finish", onFinish)}>
-                  {armed === "finish" ? "再点一次确认" : "完成整备"}
+                  {armed === "finish" ? "这次不能再买卖，再点一次" : "完成整备"}
                 </button>
               )}
             </Fragment>

@@ -7,6 +7,48 @@ namespace Tactable.Server.Table.Rules.Effects;
 
 internal static partial class EffectRuntime
 {
+    // 付过费的待选不能再按剩余行动校验，也不能建议玩家中途离开去走路。
+    internal static TargetReasonView PendingTarget(RoomState room, string seat, long order, FigureView actor,
+        PendingChoice choice, TargetReasonRequest request, AttackTarget target)
+    {
+        if (choice.Data?.Deserialize<EffectContinuation>(Database.Json) is not { } state
+            || state.Trigger.Timing != RuleTiming.EffectActivate || state.Source.Id != request.EffectId
+            || state.Source.Seat != seat || state.Steps.FirstOrDefault()?.Operation is not { Arguments: { } args } op
+            || state.Awaiting is not ("choose" or "target") && !(op.Type == "chooseTargets"
+                && state.Awaiting?.StartsWith("chooseTargets:", StringComparison.Ordinal) == true)
+            || args.GetValueOrDefault(state.Awaiting == "choose" ? "source" : "target") is not { ValueKind: JsonValueKind.Object } data
+            || data.Deserialize<TargetSpec>(Database.Json) is not { } spec)
+            return new(order, false, TargetReason.Unavailable);
+        // 逐个选人时，上一轮已选的编号已从本轮选项移除。
+        if (target.Id != state.SkipOption && choice.Options.Any(o => o.Id == target.Id
+            && (request.OptionId is null || request.OptionId == o.Id)))
+            return new(order, true, null);
+        return new(order, false, PositionFailure(room, seat, actor, target, spec) ?? TargetReason.Ineligible);
+    }
+
+    private static TargetReason? PositionFailure(RoomState room, string seat, FigureView actor, AttackTarget target,
+        TargetSpec spec)
+    {
+        var board = room.Board;
+        if (target.Kind != "figure" || spec.Anchor is not (null or "source.figure") || spec.UseAttachmentRange
+            || board.Figures.Find(f => f.Id == target.Id) is not { } figure || figure.Id == actor.Id
+            || spec.Relation == "ally" && actor.Owner != figure.Owner
+            || spec.Relation == "enemy" && actor.Owner == figure.Owner)
+            return null;
+        var map = TableGeometry.For(board, room.Package, actor);
+        var from = MeasureTarget.ForFigure(actor.Id);
+        var to = MeasureTarget.ForFigure(target.Id);
+        var limit = spec.Kind == "adjacent" ? 1 : spec.Range;
+        if (limit is { } range && map.Distance(from, to) is { } distance && distance > range)
+            return new("distance", distance, range, distance - range);
+        if (spec.LineOfSight == true && spec.IgnoreFigures != true && !map.HasSight(from, to))
+        {
+            var obstacle = new BoardActions(room, board, seat, default).DescribeBlock(map.SightBlocker(from, to));
+            return new(obstacle?.Kind == "door" ? "doorClosed" : "sight", Blocker: obstacle);
+        }
+        return null;
+    }
+
     internal static TargetReason? TargetFailure(RoomState room, string seat, FigureView actor, AttackTarget target,
         string? id, bool explain)
     {
@@ -31,8 +73,8 @@ internal static partial class EffectRuntime
         if (points > board.ActionState.MovementPoints)
             return TargetReason.Short("movement", board.ActionState.MovementPoints, points) with { SourceLabel = label };
 
-        var (ids, _) = EffectExecution.OpeningTargets(rules, effect, trigger);
-        var enabled = CanActivate(rules, effect, trigger, inserted: false);
+        var (ids, disabled) = EffectExecution.OpeningTargets(rules, effect, trigger);
+        var enabled = disabled is null && CanActivate(rules, effect, trigger, inserted: false);
         if (enabled && ids is not null && target.Kind == "figure" && ids.Contains(target.Id))
             return null;
         if (enabled && ids is null && def.Choices is not { Length: > 0 } && effect.FigureId == actor.Id)
@@ -47,20 +89,18 @@ internal static partial class EffectRuntime
         // 只解释发动前就看得到的目标。不能靠指定编号提前探查后续分支。
         if (!explain || target.Kind != "figure")
             return TargetReason.Ineligible;
-        if (ids is not null && def.Operations.FirstOrDefault()?.Arguments?.TryGetValue("source", out var source) == true
-            && source.Deserialize<TargetSpec>(Database.Json) is { Relation: "ally" } spec
-            && board.Figures.Any(f => f.Id == target.Id && f.Owner == actor.Owner))
+        if (ids is not null && def.Operations is [{ Type: "choose", Arguments: { } args }, ..]
+            && args.GetValueOrDefault("source") is { ValueKind: JsonValueKind.Object } source
+            && source.Deserialize<TargetSpec>(Database.Json) is { ObjectKind: "figure" } spec
+            && PositionFailure(room, seat, actor, target, spec) is { } position)
         {
-            var map = TableGeometry.For(board, room.Package, actor);
-            var from = MeasureTarget.ForFigure(actor.Id);
-            var to = MeasureTarget.ForFigure(target.Id);
-            if (spec.Range is { } range && map.Distance(from, to) is { } distance && distance > range)
-                return new("distance", distance, range, distance - range, SourceLabel: label);
-            if (spec.LineOfSight == true && !map.HasSight(from, to))
+            // 去掉位置要求后仍不可选（如满血、没有共同目标），不能把原因说成距离不足。
+            var state = new EffectContinuation(effect, trigger, ReadWindow(rules, trigger))
             {
-                var obstacle = new BoardActions(room, board, seat, default).DescribeBlock(map.SightBlocker(from, to));
-                return new(obstacle?.Kind == "door" ? "doorClosed" : "sight", SourceLabel: label, Blocker: obstacle);
-            }
+                Steps = [.. def.Operations.Select(op => new EffectStep(op, null))]
+            };
+            if (new EffectExecution(rules, state).EligibleWithoutPosition(spec, target.Id))
+                return position with { SourceLabel = label };
         }
         if (def.Operations is [{ Type: "extraAttack" } first, ..]
             && first.Arguments?.ContainsKey("attack") != true && first.Arguments?.ContainsKey("target") != true)
@@ -71,4 +111,11 @@ internal static partial class EffectRuntime
         }
         return TargetReason.Ineligible with { SourceLabel = label };
     }
+}
+
+internal sealed partial class EffectExecution
+{
+    internal bool EligibleWithoutPosition(TargetSpec spec, string id) =>
+        ChooseTargetOptions(spec with { Kind = "all", Range = null, LineOfSight = null }, _ => true, Seat)
+            .Any(option => option.Id == id);
 }

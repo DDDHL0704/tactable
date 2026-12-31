@@ -3804,13 +3804,13 @@ public sealed partial class AttackPipelineTests
         var cell = await attacker.Apply(Attack(patrol.Id, transport.Id), token);
         var view = await attacker.Apply(Choose(cell, "0"), token);
         Assert.Equal("surge", view.Action.Choice?.Kind);
-        Assert.Equal(tagged && nearby ? new[] { "0", "1", "2", "3", "4", "finish" } : new[] { "0", "1", "finish" },
+        Assert.Equal(tagged && nearby ? new[] { "0", "2", "3", "4", "finish", "1" } : new[] { "0", "finish", "1" },
             view.Action.Choice!.Options!.Select(option => option.Id));
         if (!tagged || !nearby)
             return;
 
         view = await attacker.Apply(Choose(view, "2"), token);
-        Assert.Equal(new[] { "0", "1", "3", "4", "finish" }, view.Action.Choice!.Options!.Select(option => option.Id));
+        Assert.Equal(new[] { "0", "3", "4", "finish", "1" }, view.Action.Choice!.Options!.Select(option => option.Id));
         view = await attacker.Apply(Choose(view, "3"), token);
         Assert.DoesNotContain(view.Action.Choice!.Options!, option => option.Id is "2" or "3" or "4");
         view = await attacker.Apply(Choose(view, "finish"), token);
@@ -6111,12 +6111,25 @@ public sealed partial class AttackPipelineTests
         var targetId = grantsFocus ? actor.Id : ally.Id;
         Assert.True(button.Enabled);
         Assert.Equal([targetId], button.TargetIds);
+        Task<TargetReasonView> Reason(string id, string? choiceId = null) =>
+            player.Invoke<TargetReasonView>("QueryTargetReason", [new
+            {
+                figureId = actor.Id, action = "effect.activate", effectId = button.Id, choiceId,
+                target = new { kind = "figure", id }
+            }], token);
+        Assert.True((await Reason(targetId)).Ok);
+        var blocked = await Reason(grantsFocus ? ally.Id : actor.Id);
+        Assert.Equal(grantsFocus ? "distance" : "ineligible", blocked.Reason!.Code);
+        if (grantsFocus)
+            Assert.True(blocked.Reason.Nearest is { UsesMoveAction: true });
         TableView finished;
         if (legacy)
         {
             var pending = await player.Apply(new { type = "effect.activate", effectId = button.Id }, token);
             Assert.Equal(1, pending.Activation!.ActionsLeft);
             Assert.Equal([targetId], pending.Action.Choice!.Options!.Select(o => o.Id));
+            Assert.True((await Reason(targetId, pending.Action.Choice.Id)).Ok);
+            Assert.Equal("ineligible", (await Reason(actor.Id, pending.Action.Choice.Id)).Reason?.Code);
             finished = await player.Apply(Choose(pending, targetId), token);
             Assert.Equal(pending.Seq, finished.Seq);
         }

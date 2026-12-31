@@ -7,7 +7,7 @@ import { attackMeasure, attackPackage, attackPreview, attackView, type AttackSce
 import { answerBattle, beginBattle, surgePreview } from "./battleFixture";
 import { answerCheck, beginCheck, checkPreview, checkView, forcedChecks } from "./checkFixture";
 import { foePackage, foeTurn, foeView } from "./foeFixture";
-import { applyFixtureOp, fixtureCampaignView, fixtureInsertedView, fixturePackage, fixtureView } from "./fixture";
+import { applyFixtureOp, fixtureCampaignView, fixtureDeployView, fixtureInsertedView, fixturePackage, fixtureView } from "./fixture";
 import { bigView, goalOp, type GoalStage, goalView, costsView, crowdView, landingOf, landView, missionPackage, missionPurse, missionView, openCrate, openGroupsView, payStrain, pickHero, stepsView, swapView, undoOp, undoView, walkReach, walkView, withRoute } from "./missionFixture";
 import { caughtUp, useFollow } from "./useFollow";
 
@@ -65,6 +65,7 @@ export function FixtureTable() {
     if (foe) return foeView(hash.endsWith("/p2") ? "p2" : "p1", foe[1]);
     if (hash.endsWith("/walk")) return walkView();
     if (hash.endsWith("/groups")) return openGroupsView();
+    if (hash.endsWith("/deploy")) return fixtureDeployView;
     if (hash.includes("/strain")) return walkView(5);
     const costs = /\/mission\/costs\/(\d)$/.exec(hash);
     if (costs) return costsView(Number(costs[1]));

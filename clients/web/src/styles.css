@@ -3647,8 +3647,18 @@ button.initiative:hover {
   top: 8px;
   min-height: 32px;
 }
-@media (max-width: 700px) {
+/* 加满了也要看得清带了几份：压在牌图上，半透明就读不出来。 */
+.og-more:disabled {
+  opacity: 1;
+  color: var(--muted);
+}
+@media (max-width: 700px), (any-pointer: coarse) {
   .og-more {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .og-seat > button {
     min-height: 44px;
   }
 }
@@ -7311,6 +7321,29 @@ a.button.primary {
   font-style: normal;
   font-family: var(--font-num);
   color: var(--accent);
+}
+/* 减费前的原价：划掉放在前面，比真要付的小一号、淡一些。斜着划、伸到数字外：平划正好压着 8 和 6 中间那一横，看不出划了，“8 0”会读成 80。 */
+.deploy-cost s,
+.deploy-cost small {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.deploy-cost s {
+  position: relative;
+  margin: 0 8px 0 3px;
+  text-decoration: none;
+}
+.deploy-cost s::after {
+  content: "";
+  position: absolute;
+  inset: calc(50% - 1px) -4px auto;
+  height: 2px;
+  background: currentColor;
+  transform: rotate(-24deg);
+}
+.deploy-cost small {
+  margin-left: 4px;
 }
 button:disabled .deploy-cost {
   color: var(--muted);
