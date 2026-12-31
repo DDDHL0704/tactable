@@ -7241,6 +7241,17 @@ a.button.primary {
   font-family: var(--font-num);
   color: var(--accent);
 }
+/* 减费前的原价：划掉放在前面，比真要付的小一号、淡一些。 */
+.deploy-cost s,
+.deploy-cost small {
+  margin-right: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.deploy-cost small {
+  margin: 0 0 0 4px;
+}
 button:disabled .deploy-cost {
   color: var(--muted);
 }
