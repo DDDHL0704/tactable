@@ -12426,7 +12426,8 @@ public sealed partial class EffectRuntimeTests
             Units = package.Units.Select(unit => unit.Id switch
             {
                 Unit => unit with { Attack = new("melee", ["strike"]) },
-                Enemy => unit with { Attack = new("ranged", hasPool ? ["aim", "aim"] : []) },
+                // 这里验证借用骰池和电能力，不让随机防御抵消全部收益而免问。
+                Enemy => unit with { Attack = new("ranged", hasPool ? ["aim", "aim"] : []), Defense = [] },
                 _ => unit
             }).ToArray(),
             Dice = package.Dice.Select(die => die.Id == "aim"

@@ -268,6 +268,8 @@ public sealed record ChoiceView(int OptionCount,
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public OpenGroupSelection? OpenGroups { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? NextSurgeIds { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Purpose { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? GrantId { get; init; }
@@ -325,6 +327,8 @@ public sealed record ChoiceOptionView(string Id, string Label)
     public int? Face { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? SurgeCost { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? SurgeUsesLeft { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DeploymentOptionView? Deployment { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

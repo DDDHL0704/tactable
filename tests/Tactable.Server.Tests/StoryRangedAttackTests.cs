@@ -85,8 +85,12 @@ public sealed class StoryRangedAttackTests
         // 绕过墙端要数 9 格，命中门槛单独取本次攻击配置。
         Assert.Equal(9, roll.Measure!.Distance);
         Assert.Equal(required, roll.RequiredAccuracy);
-        Assert.Equal(1, roll.Modifiers.SurgeSpent);
-        Assert.Equal(5, roll.Tally!.Accuracy);
+        // 距离 3 加 2 刚好达到 5，要求 6 时这项加成没有用，保留原骰面和余电。
+        Assert.True(roll.Applied);
+        Assert.Equal(hit ? 1 : 0, roll.Modifiers.SurgeSpent);
+        Assert.Equal(hit ? 5 : 3, roll.Tally!.Accuracy);
+        if (!hit)
+            Assert.Contains("剩 1 电，花了也不改变结果", roll.AttackDetails!);
         Assert.Equal(hit, roll.Tally!.Hit);
     }
 
@@ -242,7 +246,8 @@ public sealed class StoryRangedAttackTests
                 requestId = Guid.NewGuid().ToString()
             }, token);
             var surge = shot.Action.Choice;
-            Assert.NotNull(surge);
+            if (surge is null)
+                return (room, guard.PlayerId, shot);
             Assert.Equal("surge", surge.Kind);
             var only = Assert.Single(surge.Options!, option => option.Id != "finish");
             var result = await guard.Apply(new

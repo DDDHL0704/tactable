@@ -605,6 +605,25 @@
   .up-learn {
     flex: 1 0 0;
   }
+  .up-mounts {
+    display: flex;
+    gap: 10px;
+  }
+  .up-mounts > .pg-key {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  /* 能装却没装的改装。 */
+  .own-loose {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    font: 700 13px/1.3 var(--font-ui);
+    color: #211e18;
+    background: var(--amber);
+  }
 
   /* 买卖：中间上面分档，一档一页；一页两行，高宽各按放得下的来。 */
   .up-room:has(.rack.goods) {
@@ -859,6 +878,11 @@
   }
   .gear-cell.over > button {
     box-shadow: 0 0 0 3px var(--red), 0 0 0 4px #0b0d0d, 0 0 18px rgba(229, 68, 47, 0.45);
+  }
+  /* 能装却没装的改装：外面一圈橙的虚线，点它就能选装在哪。 */
+  .gear-cell.unfit > button {
+    outline: 2px dashed var(--amber);
+    outline-offset: 3px;
   }
   .gear-cell.on > button {
     box-shadow: 0 0 0 1px #0b0d0d, 0 0 0 4px var(--amber), 0 0 24px rgba(243, 166, 59, 0.55);

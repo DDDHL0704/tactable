@@ -738,16 +738,20 @@ internal sealed partial class EffectExecution
         if (Target(legal: item => item.Figure is not null)?.Figure is not { } figure
             || Board.Activation?.FigureId != figure.Id)
             return;
-        var actions = Read<string[]>("actions")!;
-        var blocked = Board.ActionState.BlockedActions;
-        var available = Read<bool>("available");
+        if (SetAvailability(Board, Read<string[]>("actions")!, Read<bool>("available")))
+            state.Changed = true;
+    }
+
+    internal static bool SetAvailability(BoardState board, string[] actions, bool available)
+    {
+        var blocked = board.ActionState.BlockedActions;
         var updated = available
             ? blocked.Where(action => !actions.Contains(action)).ToArray()
             : blocked.Concat(actions).Distinct(StringComparer.Ordinal).ToArray();
         if (blocked.SequenceEqual(updated))
-            return;
-        Board.ActionState = Board.ActionState with { BlockedActions = updated };
-        state.Changed = true;
+            return false;
+        board.ActionState = board.ActionState with { BlockedActions = updated };
+        return true;
     }
 
     internal bool HasAbilityToSuppress() =>

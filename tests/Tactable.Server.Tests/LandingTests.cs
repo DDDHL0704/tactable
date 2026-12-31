@@ -14,6 +14,38 @@ public sealed partial class EffectRuntimeTests
             """) with { Mode = "activated", NameZh = "跃击", Cost = new("action", 1) { CountsAsAttack = true } };
 
     [Fact]
+    public async Task TargetReasonPathLeavesAnAttackAfterTakingAMoveAction()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [], package => package with
+        {
+            Maps = [package.Maps[0] with { Terrain = Enumerable.Repeat("............", 10).ToArray(), Edges = [] }],
+            Units = package.Units.Select(u => u.Id == Unit
+                ? u with { Figures = 1, Size = new(1, 1), Speed = 4, Attack = new("melee", ["strike"]) }
+                : u with { Figures = 1 }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var figureId = group.FigureIds[0];
+        var enemy = (await Place(red, "p2", 5, 1, token)).FigureIds[0];
+        var start = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var query = new { figureId, action = "attack", target = new { kind = "figure", id = enemy } };
+        var answer = await red.Invoke<TargetReasonView>("QueryTargetReason", [query], token);
+        var plan = Assert.IsType<SuggestedPosition>(answer.Reason?.Nearest);
+        Assert.True(plan.UsesMoveAction);
+        Assert.Equal(3, plan.Cost);
+        var paid = await red.Apply(new { type = "action.move" }, token);
+        Assert.Equal(start.Seq + 1, paid.Seq);
+        var moved = await red.Apply(new { type = "figure.move", figureId, x = plan.X, y = plan.Y, path = plan.Path }, token);
+        Assert.Contains(enemy, Assert.Single(moved.Action.Available, a => a.Type == "attack" && a.Enabled).TargetIds!);
+        Assert.True((await red.Invoke<TargetReasonView>("QueryTargetReason", [query], token)).Ok);
+    }
+
+    [Fact]
     public async Task LandingMatchesRealMovementAndTheNextAttackChoice()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -42,6 +74,14 @@ public sealed partial class EffectRuntimeTests
         var far = (await Place(blue, "p2", 9, 2, token)).FigureIds[0];
         await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
         var before = await red.Apply(new { type = "action.move" }, token);
+        var reason = await red.Invoke<TargetReasonView>("QueryTargetReason",
+            [new { figureId, action = "attack", target = new { kind = "figure", id = near } }], token);
+        Assert.Equal(before.ViewOrder, reason.ViewOrder);
+        Assert.True(reason.Ok);
+        var abilityId = Assert.Single(before.Action.Available, a => a.Type == "effect.activate" && a.Label == "近击").Id;
+        var ability = await red.Invoke<TargetReasonView>("QueryTargetReason",
+            [new { figureId, action = "effect.activate", effectId = abilityId, target = new { kind = "figure", id = near } }], token);
+        Assert.True(ability.Ok);
         Task<LandingView> Ask(TableSession who, int x, int y) =>
             who.Invoke<LandingView>("QueryLanding", [new { figureId, x, y }], token);
 

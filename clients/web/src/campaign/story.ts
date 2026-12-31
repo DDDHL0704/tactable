@@ -283,6 +283,12 @@ export type MissionScript = {
   mapStages?: StoryMapStage[] | null;
 };
 
+/** 数字，或按某个计数的几倍算。 */
+export type ScriptAmount = number | { trackerId: string; multiplier?: number | null };
+
+/** 事件动作里界面用到的字段。 */
+export type ScriptAction = NonNullable<ScriptEvent["actions"]>[number];
+
 /** 剧本里写好的一条事件。audience 是 only:p2 的连指挥官方也要瞒住。 */
 export type ScriptEvent = {
   id: string;
@@ -304,6 +310,8 @@ export type ScriptEvent = {
    */
   actions?: {
     type: string;
+    /** 这个动作给谁看，规则同事件的 audience。 */
+    audience?: string | null;
     stageId?: string | null;
     reset?: boolean | null;
     offset?: [number, number] | null;
@@ -317,6 +325,19 @@ export type ScriptEvent = {
     nearestLanding?: boolean | null;
     groupRef?: string | null;
     ref?: string | null;
+    /** object.set：改标记或门的生命、防御、上锁。 */
+    target?: { kind: string; ref?: string | null; doorId?: string | null } | null;
+    attackable?: { health?: number | null; defense?: { block?: number | null; dice?: string[] | null } | null } | null;
+    healthDelta?: ScriptAmount | null;
+    /** door.set、region.setActive。 */
+    doorId?: string | null;
+    regionId?: string | null;
+    active?: boolean | null;
+    /** tracker.adjust：id 是哪个计数。 */
+    id?: string | null;
+    delta?: ScriptAmount | null;
+    /** 部署类动作从哪儿上场。 */
+    placement?: { origin?: { kind: string; regionIds?: string[] | null; cell?: [number, number] | null; ref?: string | null } | null } | null;
     defId?: string | null;
     name?: string | null;
     nameZh?: string | null;
