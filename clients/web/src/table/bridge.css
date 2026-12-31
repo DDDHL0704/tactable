@@ -1135,10 +1135,10 @@
   .desk-mate.pickable {
     box-shadow: inset 0 0 0 2px var(--amber), 0 0 14px rgba(243, 166, 59, 0.5);
   }
-  .desk-mate.spent > * {
+  .desk-mate.spent > :not(.desk-lit) {
     opacity: 0.5;
   }
-  .desk-mate.gone > * {
+  .desk-mate.gone > :not(.desk-lit) {
     opacity: 0.35;
   }
   .desk-mate-name {

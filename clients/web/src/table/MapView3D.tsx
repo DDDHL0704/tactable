@@ -2612,7 +2612,8 @@ class Board3D {
       const before = this.slides.get(s.id);
       const now = performance.now();
       const next = resumed(s, before ? along(before, Math.min(1, Math.max(0, now - before.start) / before.ms)) : null);
-      this.slides.set(s.id, { ...next, start: now + late, drop });
+      // 新的演法里走路、开火、冒字都从同一刻数起。
+      this.slides.set(s.id, { ...next, start: (m.lights ? m.at : now) + late, drop });
       const [x, z] = next.trail[0];
       g.position.copy(g.userData.at as THREE.Vector3).add(new THREE.Vector3(x, drop, z));
     };

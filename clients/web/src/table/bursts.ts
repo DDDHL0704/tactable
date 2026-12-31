@@ -92,7 +92,9 @@ export function useBursts(view: TableView, moments: Moments | null, covered: boo
   }
   if (moments && moments !== r.from) {
     r.from = moments;
-    const fresh = layBursts(moments.marks, conditions, moments.at, moments.after);
+    // 新的演法里起步的那一刻可能还没到，差的这点算进晚多久里：平面图和头像的动画是从画出来那一刻数的。
+    const wait = moments.lights ? Math.max(0, moments.at - now) : 0;
+    const fresh = layBursts(moments.marks, conditions, moments.at, moments.after).map((b) => ({ ...b, start: b.start - wait, delay: b.delay + wait }));
     if (fresh.length && covered) r.held = [...r.held, ...fresh];
     else if (fresh.some((b) => b.kind !== "come")) Object.assign(r, { list: stack(alive(r.list), fresh.filter((b) => b.kind !== "come")), at: moments.at });
   }

@@ -763,6 +763,8 @@ export function MapView(props: MapViewProps) {
     const m = props.moments;
     if (!m) for (const a of boxRef.current?.getAnimations({ subtree: true }) ?? []) if (a.id === "slide") a.cancel();
     if (!m || performance.now() - m.at > BURST_MS || reducedMotion()) return;
+    // 新的演法里走路、开火、冒字都从同一刻数起，那一刻可能还没到。
+    const wait = m.lights ? m.at - performance.now() : 0;
     const parts = (id: string) => {
       const at = CSS.escape(id);
       return boxRef.current?.querySelectorAll(`[data-figure="${at}"], [data-token="${at}"], [data-hp="${at}"]`) ?? [];
@@ -775,11 +777,11 @@ export function MapView(props: MapViewProps) {
         before?.cancel();
         const [x, y = 0] = now && now !== "none" ? now.split(" ").map((s) => parseFloat(s) / CELL) : [0];
         const s = resumed(v, [x, y]);
-        el.animate(s.trail.map(([dx, dy], i) => ({ translate: `${dx * CELL}px ${dy * CELL}px`, ...(s.times && { offset: s.times[i] / s.ms }) })), { id: "slide", duration: s.ms, easing: s.times ? "linear" : "ease-in-out" });
+        el.animate(s.trail.map(([dx, dy], i) => ({ translate: `${dx * CELL}px ${dy * CELL}px`, ...(s.times && { offset: s.times[i] / s.ms }) })), { id: "slide", duration: s.ms, delay: wait, fill: "backwards", easing: s.times ? "linear" : "ease-in-out" });
       }
     }
     for (const id of m.placed.filter((x) => !m.late || x !== dropped.current))
-      for (const el of parts(id)) el.animate([{ translate: `0px ${-CELL / 2}px`, opacity: 0 }, { translate: "0px 0px", opacity: 1 }], { duration: SLIDE_MS, delay: m.late?.[id] ?? 0, fill: "backwards", easing: "ease-out" });
+      for (const el of parts(id)) el.animate([{ translate: `0px ${-CELL / 2}px`, opacity: 0 }, { translate: "0px 0px", opacity: 1 }], { duration: SLIDE_MS, delay: wait + (m.late?.[id] ?? 0), fill: "backwards", easing: "ease-out" });
     dropped.current = null;
   }, [props.moments]);
 

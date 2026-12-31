@@ -254,6 +254,23 @@ test("排队的开门从放出来那一刻开始演", (t) => {
   assert.ok(moments.at > 1600);
 });
 
+test("上一份画得慢，下一份就晚一点起步，最多晚 0.2 秒", (t) => {
+  const { f, wait } = quick(t, base);
+  const mine = (v) => step(v, v.you, "移动", { figures: v.figures.map((x, i) => (i ? x : { ...x, damage: x.damage + 1 })) });
+  const a = mine(base);
+  f.push(a);
+  const first = f.play;
+  assert.equal(first.at, 1000);
+  wait(150);
+  f.drew(first);
+  f.push(mine(a));
+  assert.equal(f.play.at, 1150 + 150);
+  wait(900);
+  f.drew(f.play);
+  f.push(mine(f.view));
+  assert.equal(f.play.at, 2050 + 200);
+});
+
 test("我自己动手马上演，不排队", (t) => {
   const { f } = quick(t, foeView("p2"));
   const mine = step(f.view, "p2", "游击手 1 开门");
