@@ -23,9 +23,39 @@ internal static partial class EffectRuntime
     // 按定义检查嵌套分支，不能通过手牌中恰好有没有这项来决定问不问。
     private static readonly ConditionalWeakTable<EffectDef, ResultDependency> ResultRefs = new();
 
-    private sealed record ResultDependency(bool ReadsTotal);
+    private sealed record ResultDependency(bool ReadsTotal, bool Spending, bool Blast, bool DamagedFigures,
+        bool ChangesBoard);
 
-    internal static bool MayChangeSurgeResult(RuleBatchContext rules, bool dodged, bool hasPierce, bool previewOrder = false)
+    private static ResultDependency Dependencies(EffectDef effect) => ResultRefs.GetValue(effect, static e =>
+    {
+        var fields = new HashSet<string>();
+        var operations = new HashSet<string>();
+        Collect(JsonSerializer.SerializeToElement(new { e.Conditions, e.Operations, e.Choices, e.Target }));
+        var spending = fields.Contains("attack.netSurge") || fields.Contains("attack.surgeCost");
+        return new(spending || fields.Contains("attack.damage") || fields.Contains("attack.accuracy"), spending,
+            fields.Contains("attack.blast") || operations.Contains("reduceBlast"), fields.Contains("attack.damagedFigures"),
+            operations.Overlaps(["move", "insertAction", "extraAttack", "damage", "strain", "deploy"])
+                || e.Cost is { Damage: not null } or { Strain: not null });
+
+        void Collect(JsonElement value)
+        {
+            if (value.ValueKind == JsonValueKind.Object)
+                foreach (var property in value.EnumerateObject())
+                {
+                    // 区分实际操作和同名字段值，例如把伤害转成疲劳的替代并不提前扣疲劳。
+                    if (property.Name is "Type" or "type" && Text(property.Value) is { } type)
+                        operations.Add(type);
+                    Collect(property.Value);
+                }
+            else if (value.ValueKind == JsonValueKind.Array)
+                foreach (var item in value.EnumerateArray())
+                    Collect(item);
+            else if (value.ValueKind == JsonValueKind.String)
+                fields.Add(value.GetString()!);
+        }
+    });
+
+    internal static bool MayChangeSurgeResult(RuleBatchContext rules, bool dodged, bool hasPierce)
     {
         var board = rules.Board;
         var room = rules.Room;
@@ -34,28 +64,9 @@ internal static partial class EffectRuntime
         foreach (var timing in Later.Append(RuleTiming.AttackAfter))
         foreach (var (effect, _) in EffectsAt(room.Package, timing))
         {
-            // 排单时已逐项检查所购能力。未购买的电能力不会响应本次付款。
-            if (previewOrder && (effect.Cost?.Type == "surge"
-                || effect.Source.SecretAgenda && board.Story is null
-                || effect.Source.CommandResponse is not null && room.Mode != "skirmish"))
-                continue;
-            if (previewOrder && timing is RuleTiming.AttackResolve or RuleTiming.DefenseResolve
-                && effect is { Mode: not "activated", Cost: null, Choices: null or [],
-                    Source: { CommandResponse: null, SecretAgenda: false } }
-                && effect.Operations.All(op => op.Type is "modifyRoll" or "pierce" or "reducePierce"
-                    or "requireAttackAccuracy" or "forceAttackMiss"))
-                continue; // 这些确定修正已由骰卡预计处理。
-            if (previewOrder && timing == RuleTiming.AttackDamage)
+            if (timing is RuleTiming.AttackDamage or RuleTiming.AttackAfter)
             {
-                // 伤害替代和付费响应可能改变实伤，即使效果没有读取余电。
-                if (effect.Cost is null && effect.Choices is not { Length: > 0 }
-                    && effect.Operations.All(op => op.Type is "recover" or "applyCondition"))
-                    continue;
-            }
-            else if (timing is RuleTiming.AttackDamage or RuleTiming.AttackAfter)
-            {
-                if (!ResultRefs.GetValue(effect, static e => new(ReadsTotal(JsonSerializer.SerializeToElement(
-                    new { e.Conditions, e.Operations, e.Choices, e.Target })))).ReadsTotal)
+                if (!Dependencies(effect).ReadsTotal)
                     continue;
             }
             else if (timing is RuleTiming.AttackResolve or RuleTiming.DefenseResolve)
@@ -85,14 +96,147 @@ internal static partial class EffectRuntime
                 return true;
         }
         return false;
+    }
 
-        static bool ReadsTotal(JsonElement value) => value.ValueKind switch
+    // 只按公开定义和本席可见的来源排除不可能的响应。不能查对方实际持有哪些暗牌。
+    private static bool MayRespond(RuleBatchContext rules, string timing, Func<EffectDef, bool>? relevant = null) =>
+        EffectsAt(rules.Room.Package, timing).Any(item =>
         {
-            JsonValueKind.Object => value.EnumerateObject().Any(p => ReadsTotal(p.Value)),
-            JsonValueKind.Array => value.EnumerateArray().Any(ReadsTotal),
-            JsonValueKind.String => value.GetString() is "attack.damage" or "attack.accuracy"
-                or "attack.netSurge" or "attack.surgeCost",
-            _ => false
+            var def = item.Effect;
+            if (relevant is not null && !relevant(def))
+                return false;
+            var source = def.Source;
+            return source.Kind switch
+            {
+                "unit" => rules.Board.Figures.Any(f => InPlay(f) && f.UnitDefId == source.Ref),
+                "condition" => rules.Board.Figures.Any(f => InPlay(f) && f.Conditions.Contains(source.Ref)),
+                "scenario" => source.Ref == rules.Room.ScenarioId,
+                "mission" => source.Ref == (rules.Board.Story?.MissionId ?? rules.Room.MissionId),
+                "card" => PrivateResponse(def) || source.CommandThisRound || source.ActivationGrant || source.RoundGrant
+                    || rules.Board.Zones.Any(z => z.Kind == "play" && z.Cards.Any(c => c.DefId == source.Ref)),
+                _ => true
+            };
+        });
+
+    internal static bool MayRewardSpending(RuleBatchContext rules, bool blast) =>
+        Later.Append(RuleTiming.AttackAfter).Any(t => MayRespond(rules, t, e => e.Cost?.Type != "surge"
+            && (t is RuleTiming.AttackSurgeSpend or RuleTiming.AttackSurgeResolve or RuleTiming.AttackSurgeAfter
+                || Dependencies(e).Spending
+                // 先改站位或伤势可能使当前的空目标、满血判断失效。转伤单独按本次攻击检查。
+                || t != RuleTiming.AttackAfter && Dependencies(e).ChangesBoard && !(blast && Dependencies(e).Blast))));
+
+    // 后置效果既能读爆炸值，也能按受伤者触发。击败、翻面、掉落等连锁不做推演。
+    internal static bool MayRewardBlast(RuleBatchContext rules, bool hitsAllies) =>
+        MayRespond(rules, RuleTiming.AttackAfter, e => Dependencies(e).Blast || hitsAllies && Dependencies(e).DamagedFigures)
+        || MayRespond(rules, RuleTiming.AttackSurgeAfter, e => Dependencies(e).Blast || hitsAllies && Dependencies(e).DamagedFigures)
+        || MayRespond(rules, RuleTiming.AttackDamage, e => PrivateResponse(e) && Dependencies(e).Blast)
+        || hitsAllies && (rules.Board.Story is not null || rules.Room.Package.Tokens.Any(t => t.DropOnDamage is not null)
+            || MayRespond(rules, RuleTiming.FigureDamageSuffered)
+            || MayRespond(rules, RuleTiming.FigureBeforeDefeat) || MayRespond(rules, RuleTiming.FigureBeforeWound)
+            || MayRespond(rules, RuleTiming.FigureDefeated));
+
+    internal static bool HasBlastConversion(RuleBatchContext rules) =>
+        MayRespond(rules, RuleTiming.AttackDamage, e => Dependencies(e).Blast);
+
+    internal static bool CanConvertBlast(RuleBatchContext rules, EffectWindow window)
+    {
+        var trigger = new RuleTrigger(RuleTiming.AttackDamage, rules.Board.Attack!.Id,
+            JsonSerializer.SerializeToElement(window, Storage.Database.Json), rules.Seat);
+        foreach (var source in Discover(rules, trigger, offerActivated: true))
+        {
+            if (!Dependencies(source.Definition).Blast
+                || Prepare(rules, new(source.Id, trigger), source: source) is not { } state)
+                continue;
+            var execution = new EffectExecution(rules, state);
+            if (execution.CanPayPreviewCosts() && execution.CanStart() && execution.HasRequiredCandidate(state))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool PrivateResponse(EffectDef e) => e.Source.SecretAgenda || e.Source.CommandResponse is not null
+        || e.Source.GroupAttachment == "available";
+
+    // 排单只看能改变本次预计的窗口。攻击结束后的奖励、追击等不再改变本次骰卡。
+    internal static string? SurgeResponse(RuleBatchContext rules, EffectWindow window, AttackOutcome outcome,
+        bool pierce, bool spending)
+    {
+        var board = rules.Board;
+        var attack = board.Attack!;
+        if (attack.SuppressAbilities)
+            return null;
+        // 查公开响应前就去掉手牌和暗牌。暗响应只按包定义和本次攻击的公开条件判断。
+        var visible = board with
+        {
+            Zones = board.Zones.Select(z => z with
+            {
+                Cards = z.Cards.Where(c => z.Kind == "play" && c.FaceUp && c.SecretOwner is null
+                    && (c.AttachedToGroupId is null || board.Groups.Any(g => g.Id == c.AttachedToGroupId))).ToList()
+            }).ToList()
+        };
+        var preview = new RuleBatchContext(rules.Room with { Board = visible }, visible, attack.Seat, null,
+            ProjectedHooks, rules.PendingRules.Copy(), preview: true);
+        window.Values!["attack.netDamage"] = JsonSerializer.SerializeToElement(outcome.Damage);
+        var data = JsonSerializer.SerializeToElement(window, Storage.Database.Json);
+        var hidden = false;
+        foreach (var timing in Later)
+        {
+            if (!spending && timing is RuleTiming.AttackSurgeSpend or RuleTiming.AttackSurgeResolve or RuleTiming.AttackSurgeAfter)
+                continue;
+            var trigger = new RuleTrigger(timing, attack.Id, data, attack.Seat);
+            var candidates = EffectsAt(rules.Room.Package, timing).Select(item => item.Effect)
+                .Where(e => e.Cost?.Type != "surge" && e.Operations.Any(Relevant)).ToArray();
+            if (candidates.Length == 0)
+                continue;
+            foreach (var def in candidates.Where(PrivateResponse))
+            {
+                if (def.Source.SecretAgenda && board.Story is null
+                    || def.Source.CommandResponse is not null && rules.Room.Mode != "skirmish")
+                    continue;
+                var values = ReadWindow(preview, trigger).Values!;
+                if (CouldMatch(def.Conditions, values))
+                    hidden = true;
+            }
+            foreach (var source in Discover(preview, trigger, offerActivated: true))
+            {
+                var def = source.Definition;
+                if (PrivateResponse(def) || !candidates.Contains(def) || source.Hidden
+                    || source.Seat == attack.Seat && source.Scope != RuleHookScope.Mission)
+                    continue;
+                if (timing is RuleTiming.AttackResolve or RuleTiming.DefenseResolve
+                    && def is { Mode: not "activated", Cost: null, Choices: null or [] }
+                    && def.Operations.All(op => op.Type is "modifyRoll" or "pierce" or "reducePierce"
+                        or "requireAttackAccuracy" or "forceAttackMiss"))
+                    continue; // 已经计入预计。
+                if (Prepare(preview, new(source.Id, trigger), source: source) is not { } state)
+                    continue;
+                var execution = new EffectExecution(preview, state);
+                if (execution.CanPayPreviewCosts() && execution.CanStart())
+                    return "response";
+            }
+        }
+        return hidden ? "hidden" : null;
+
+        bool Relevant(EffectOp op) => op.Type switch
+        {
+            "reducePierce" => pierce && outcome.MissReason != AttackMissReason.Dodge,
+            "replaceDamage" => outcome.Damage > 0,
+            "reduceBlast" => outcome.Blast is not null,
+            "addBlast" or "addCleave" or "recover" or "finishAgenda" or "exhaust" or "recordAttackFlag"
+                or "markOnce" or "spendMarker" or "changeMarker" or "resource" or "readyCard" => false,
+            _ => true
+        };
+
+        // 只排除能用公开常量确定为假的条件。涉及牌、费用或未决选择的条件一律保留可能。
+        static bool CouldMatch(ConditionExpr? c, Dictionary<string, JsonElement> values) => c switch
+        {
+            { Type: "all", All: { } all } => all.All(item => CouldMatch(item, values)),
+            { Type: "any", Any: { } any } => any.Any(item => CouldMatch(item, values)),
+            { Type: "compare", Operator: { } comparison, Ref: "attack.attacker.owner" or "attack.targetKind"
+                or "attack.weaponType" or "attack.hit" or "attack.seat" or "attack.netDamage", Value: { } expected }
+                when expected.ValueKind is JsonValueKind.String or JsonValueKind.True or JsonValueKind.False or JsonValueKind.Number
+                    && values.TryGetValue(c.Ref, out var actual) => EffectExecution.Compare(actual, comparison, expected),
+            _ => true
         };
     }
 

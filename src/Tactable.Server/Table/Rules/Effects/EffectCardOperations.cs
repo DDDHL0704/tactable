@@ -131,7 +131,7 @@ internal sealed partial class EffectExecution
         _ => true
     };
 
-    private static bool IsCardReadinessChoice(EffectOp operation) =>
+    internal static bool IsCardReadinessChoice(EffectOp operation) =>
         operation.Type is "exhaust" or "readyCard" && operation.Arguments is { } args
         && (args.ContainsKey("zone") || args.ContainsKey("weaponOf"));
 
@@ -259,7 +259,7 @@ internal sealed partial class EffectExecution
         zone.Visibility != "all" || zone.Cards.Any(card => card.SecretOwner is not null);
 
     // 待选与桌面投影使用同样的牌面可见条件。
-    private static bool IsCardIdentityVisible(ZoneState zone, CardView card, string seat) =>
+    internal static bool IsCardIdentityVisible(ZoneState zone, CardView card, string seat) =>
         (card.SecretOwner is null || card.SecretOwner == seat)
         && (zone.Visibility == "all" || zone.Visibility == "owner" && zone.Owner == seat
             || card.FaceUp && card.SecretOwner is null);

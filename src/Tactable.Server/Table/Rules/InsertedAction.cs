@@ -48,6 +48,18 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
 
     internal string? PublicSource => Source?.For(null) is { } source ? source.Ability ?? source.Label : null;
 
+    // 仅提示紧随其后的公开攻击，不合并队列，移动和攻击仍可分别跳过。
+    internal InsertedAction? AttackAfterMove(RoomState? room, string seat)
+    {
+        if (ActionKind == "moveThenAttack")
+            return this;
+        if (ActionKind != "move" || SourceEffectId is null || Source?.For(null) is null
+            || room?.PendingBatch?.InsertedActions.FirstOrDefault() is not { ActionKind: "attack" } next)
+            return null;
+        return next.SourceEffectId == SourceEffectId && next.Source == Source && next.FigureId == FigureId
+            && (next.ChooseSeat ?? room.Board.Figures.Find(f => f.Id == FigureId)?.Owner) == seat ? next : null;
+    }
+
     private bool Unrestricted => ActionKind is "general" or "additional";
     internal bool UsesActionWindow => Unrestricted || ActionKind is "moveAttackSpecial" or "attackSpecial";
 

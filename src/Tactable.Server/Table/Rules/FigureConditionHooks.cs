@@ -178,13 +178,14 @@ internal static class FigureConditionHooks
 
     internal static void MoveAlongPath(RuleBatchContext rules, FigureView figure, Cell[] path,
         bool push, bool mobileTransit, Action<Cell, MovementView> arrived, MovementReach? regionExit = null,
-        bool spendPoints = false, string? audience = null)
+        bool spendPoints = false, string? audience = null, int? immediatePoints = null)
     {
         var board = rules.Board;
         var end = path[^1];
         var report = MovementView.Travel(figure, path, regionExit?.Footprints, push,
-            spendPoints ? ActionEngine.Movement(rules.Room, board, figure) : null);
-        if (InterruptPath(rules, figure, path, push, mobileTransit: mobileTransit, report: report, audience: audience))
+            spendPoints || immediatePoints.HasValue ? ActionEngine.Movement(rules.Room, board, figure) : null);
+        if (InterruptPath(rules, figure, path, push, mobileTransit: mobileTransit, report: report,
+                audience: audience, budget: immediatePoints))
         {
             // 被离格响应打断时还没走到，走完剩下的路再写。
             if (board.Figures.Find(item => item.Id == figure.Id) is { } moved && moved.X == end.X && moved.Y == end.Y)
@@ -213,7 +214,9 @@ internal static class FigureConditionHooks
         MovementView? report = null, string? audience = null, bool exitChecked = true,
         int? budget = null, MovementCost spent = default)
     {
-        var checkSteps = order is not null && path.Count > 1;
+        // 即时移动只有这笔独立点数，没有插入行动。两者都须在当前格结完响应才走下一格。
+        var stepwise = order is not null || budget.HasValue;
+        var checkSteps = stepwise && path.Count > 1;
         if (!resuming && !checkSteps && !HasExitResponses(rules) && !(order is not null && StepwisePush(rules, figure)))
             return false;
         var board = rules.Board;
@@ -221,12 +224,12 @@ internal static class FigureConditionHooks
         var mode = push ? "push" : "voluntary";
         var current = figure;
         budget ??= order?.MoveBudget(rules, figure);
-        var pricing = order is { CountSpaces: false } ? ActionEngine.Movement(rules.Room, board, figure) : null;
+        var pricing = stepwise && order?.CountSpaces != true ? ActionEngine.Movement(rules.Room, board, figure) : null;
         // 中断时只保存已经走过的路线，续走失败也不能把未走的格子算进去。
         var route = rules.Story is null ? null : new List<Cell>(walked ?? [new(figure.X!.Value, figure.Y!.Value)]);
         RemainingPath Pause(MovementFootprint from, int taken, bool checkedExit) =>
             new(figure.Id, from, [.. path.Skip(taken)], push, order, mobileTransit, route?.ToArray(), report, audience,
-                checkedExit, order is null ? null : rules.SuspendFollowingWork(), budget, order is null ? null : spent);
+                checkedExit, stepwise ? rules.SuspendFollowingWork() : null, budget, stepwise ? spent : null);
 
         for (var i = 0; i < path.Count; i++)
         {
@@ -258,7 +261,7 @@ internal static class FigureConditionHooks
                 route.Add(path[i]);
                 rules.RegionMovement = new(board.Map.Id, figure.Id, route[0], [.. route.Skip(1)]);
                 // 逐格移动有独立的触发编号，只揭开已走到的部分。
-                if (order is not null)
+                if (stepwise)
                     rules.Story!.RevealAdjacentRegions(new(board.Map.Id, figure.Id, origin.Cell, [path[i]])
                         { StartFootprint = origin });
             }
@@ -266,10 +269,14 @@ internal static class FigureConditionHooks
                 hasMoreSteps: i + 1 < path.Count);
             current = board.Figures[index];
             // 插入移动也可能在进格时引出反击。恢复时仍要检查下一格的离格前响应。
-            if (order is not null && i + 1 < path.Count && rules.AppendedHookIndex > start)
+            if (stepwise && i + 1 < path.Count && rules.AppendedHookIndex > start)
             {
                 var remaining = Pause(MovementFootprint.Of(current), i + 1, false);
-                rules.ContinueAfterAppendedHooks(start, ResumePath, JsonSerializer.SerializeToElement(remaining, Database.Json));
+                var data = JsonSerializer.SerializeToElement(remaining, Database.Json);
+                if (order is null && !resuming)
+                    rules.EnqueueContinuation(ResumePath, data);
+                else
+                    rules.ContinueAfterAppendedHooks(start, ResumePath, data);
                 return true;
             }
         }
@@ -304,12 +311,15 @@ internal static class FigureConditionHooks
         var walked = path.WalkedReport(rules.Room);
         var report = path.Report;
         var spent = path.Spent ?? new MovementCost(walked?.Cost ?? 0, walked?.DifficultExtra ?? 0, walked?.EnemyExtra ?? 0);
-        var remaining = path.Order is { } order
-            ? (path.Budget ?? order.MoveBudget(rules, mover)) - (order.CountSpaces ? (walked?.Path.Length ?? 1) - 1 : (int)spent.Cost)
+        var budget = path.Budget ?? path.Order?.MoveBudget(rules, mover);
+        var remaining = budget.HasValue
+            ? budget.Value - (path.Order?.CountSpaces == true ? (walked?.Path.Length ?? 1) - 1 : (int)spent.Cost)
             : int.MaxValue;
         if (MoveBlocked(rules.Room.Package, rules.Board, mover, voluntary: !path.Push) is not null
             || movement.ValidatePath(path.Steps, remaining, countSpaces: path.Order?.CountSpaces == true).Reason is not null)
         {
+            if (path.Order is null && budget.HasValue && walked is not null)
+                LogArrival(mover, path.From.Cell, walked);
             // 不能留在同格时只安置移动者，不扣外层行动的余额。
             var landing = ActionEngine.Movement(rules.Room, rules.Board, mover, allowMassivePush: false);
             if (!landing.CanEnd(path.From.Cells()))
@@ -325,7 +335,7 @@ internal static class FigureConditionHooks
                     figureId: mover.Id, hideOptionCount: audience is not null);
                 return;
             }
-            if (path.Order is not null && walked is not null)
+            if (budget.HasValue && walked is not null)
             {
                 var from = walked.Path[^2];
                 NotifyEarlyEnd(rules, mover, new(new(from.X!.Value, from.Y!.Value), from.W, from.H), path.From);
@@ -333,7 +343,7 @@ internal static class FigureConditionHooks
             path.Order?.CompleteMove(rules, mover, walked);
             return;
         }
-        if (path.Order is { CountSpaces: false } && report is not null)
+        if (budget.HasValue && path.Order?.CountSpaces != true && report is not null)
         {
             var rest = MovementView.Travel(mover, path.Steps, null, false, movement);
             report = report with { Cost = spent.Cost + rest.Cost, DifficultExtra = spent.DifficultExtra + rest.DifficultExtra,
@@ -344,8 +354,15 @@ internal static class FigureConditionHooks
         // 插入移动自己写落点。效果移动被打断过的，走完在这里补写。
         var end = path.Steps[^1];
         if (path.Order is null && rules.Board.Figures.Find(f => f.Id == path.FigureId) is { } moved && moved.X == end.X && moved.Y == end.Y)
-            rules.Log("effect.result", $"{GroupDisplay.InSentence(rules.Room, rules.Board, moved)}{ArrivalText(rules, path.Push, end, path.Report)}",
-                StoryVisibility.Intersect(path.Audience, FigureDamage.Audience(rules.Board, moved.Id)), path.Report);
+            LogArrival(moved, end, report);
+
+        void LogArrival(FigureView figure, Cell cell, MovementView? route)
+        {
+            var name = GroupDisplay.InSentence(rules.Room, rules.Board, figure);
+            rules.Log("effect.result", name + ArrivalText(rules, path.Push, cell, route),
+                StoryVisibility.Intersect(path.Audience, FigureDamage.Audience(rules.Board, figure.Id)), route,
+                summary: budget.HasValue && route is not null ? BattleReport.Walk(name, route) : null);
+        }
     }
 
     internal static string ArrivalText(RuleBatchContext rules, bool push, Cell end, MovementView? report = null) =>

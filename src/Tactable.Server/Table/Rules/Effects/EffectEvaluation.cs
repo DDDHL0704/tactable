@@ -162,7 +162,7 @@ internal sealed partial class EffectExecution
         return Value(key);
     }
 
-    private static bool Compare(JsonElement actual, string comparison, JsonElement expected)
+    internal static bool Compare(JsonElement actual, string comparison, JsonElement expected)
     {
         if (actual.ValueKind == JsonValueKind.Undefined || expected.ValueKind == JsonValueKind.Undefined)
             return false;
