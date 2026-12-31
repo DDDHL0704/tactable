@@ -284,6 +284,8 @@ public sealed class CampaignSupplyTests
         Assert.Equal(1, Hero(suffered, "scout").Damage);
         Assert.DoesNotContain(HeroZone(suffered).Cards, c => c.Id == kit.Id);
         Assert.Equal(4, Stored(suffered.Zones.Single(z => z.Id == "p2-discard")));
+        Assert.Contains(suffered.Log.SelectMany(line => line.Changes ?? []),
+            c => c.Kind == "cardMove" && c.ToZoneId == "p2-discard" && c.CardId == kit.DefId);
         var undo = await game.Hero.Apply(new { type = "undo" }, token);
         Assert.Equal(1, Stored(HeroZone(undo)));
         Assert.Equal(0, Hero(undo, "scout").Damage);
@@ -1695,6 +1697,7 @@ public sealed class CampaignSupplyTests
     {
         var line = Assert.Single(view.Log, entry => entry.Seq == seq && entry.Changes?.Any(c => c.Kind == "supply") == true);
         var claim = Assert.Single(line.Changes!, c => c.Kind == "supply");
+        Assert.Equal("supply-deck", claim.FromZoneId);
         var removal = Assert.Single(line.Changes!, c => c.Kind == "token.remove");
         Assert.True(claim.Order > removal.Order);
         return claim;

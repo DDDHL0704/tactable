@@ -108,6 +108,7 @@ internal static class CampaignSupply
                 var discard = board.Zones.Single(item => item.Id == "p2-discard");
                 zone.Cards.Remove(card);
                 discard.Cards.Add(updated with { FaceUp = discard.Visibility == "all" });
+                rules?.MoveCard(zone, discard, card, discard.Cards[^1]);
                 if (rules is not null)
                     EffectRuntime.EnqueueDiscard(rules, "p2", updated, zone.Id, logSupply: false);
             }

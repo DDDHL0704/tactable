@@ -20,7 +20,7 @@ internal sealed partial class StoryEngine
         if (board.Activation is { } active && active.GroupId == group.Id && active.Seat != owner)
             throw new OperationError("请先结束该部署组的激活");
 
-        GroupAttachments.SetOwner(board, group, owner);
+        GroupAttachments.SetOwner(board, group, owner, batch);
 
         var label = owner == "neutral" ? "中立" : room.Seats[owner].Label;
         return new(action.Type, $"{group.Label} 的控制方改为{label}",
@@ -147,7 +147,7 @@ internal sealed partial class StoryEngine
         {
             state.UnrevealedReserveGroups.Remove(sourceGroup!.Id);
             board.Figures.Remove(source!);
-            GroupAttachments.Return(board, sourceGroup.Id);
+            GroupAttachments.Return(board, sourceGroup.Id, batch);
             board.Groups.Remove(sourceGroup);
         }
 
@@ -189,7 +189,7 @@ internal sealed partial class StoryEngine
         BoardActions.DropCarriedTokens(board, currentSource!);
         board.Figures.Remove(currentSource!);
         state.UnrevealedReserveGroups.Remove(sourceGroup.Id);
-        GroupAttachments.Return(board, sourceGroup.Id);
+        GroupAttachments.Return(board, sourceGroup.Id, batch);
         board.Groups.Remove(sourceGroup);
         return new(action.Type, "用标记物替换剧情棋子", audience);
     }

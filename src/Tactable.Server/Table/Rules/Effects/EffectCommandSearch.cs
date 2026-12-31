@@ -111,7 +111,7 @@ internal sealed partial class EffectExecution
                 hand.Cards.Add(card with { FaceUp = false, SecretOwner = null, Exhausted = false });
                 var label = options.Single(o => o.Id == selected).Label;
                 rules.Log("card.reveal", $"{rules.Room.Seats[Seat].Label} 展示指令牌「{label}」并加入手牌",
-                    changes: [LogChange.Reveal(card.DefId, "hand")]);
+                    changes: [LogChange.Reveal(card.DefId, "hand") with { FromZoneId = deck.Id }]);
                 state.Selections["revealed"] = revealed = card.DefId!;
             }
             ShuffleDeck(deck);

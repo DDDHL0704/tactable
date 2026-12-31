@@ -19,12 +19,15 @@ internal sealed record ZoneState(string Id, string? Owner, string Kind, string N
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Disabled { get; init; }
 
+    internal bool ShowsFace(CardView card, string? seat) =>
+        Visibility == "all" || (Visibility == "owner" && seat is not null && seat == Owner)
+        || card.FaceUp && card.SecretOwner is null;
+
     public ZoneView View(string? seat, IReadOnlySet<string> exhaustedCardIds, IReadOnlySet<string> manualCardDefIds, IReadOnlySet<string> visibleGroups)
     {
-        var visible = Visibility == "all" || (Visibility == "owner" && seat is not null && seat == Owner);
         var cards = Cards.Where(card => card.SecretOwner is null || card.SecretOwner == seat)
             .Where(card => !card.SupplyAttachment || card.AttachedToGroupId is { } group && visibleGroups.Contains(group))
-            .Select((card, index) => visible || card.FaceUp && card.SecretOwner is null ? card with
+            .Select((card, index) => ShowsFace(card, seat) ? card with
             {
                 SecretOwner = null,
                 AttachedToGroupId = card.AttachedToGroupId is { } groupId && visibleGroups.Contains(groupId) ? groupId : null,

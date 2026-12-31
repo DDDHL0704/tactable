@@ -151,13 +151,9 @@ internal sealed partial class RoomService
                 board = CopyBoard(previous);
                 if (type == "campaign.useAgenda")
                 {
-                    (agenda, text) = UseAgenda(room, board, seat, client.PlayerId, input);
+                    (agenda, text, changes) = UseAgenda(room, board, seat, client.PlayerId, input);
                     if (agenda.Action == "reveal")
-                    {
                         kind = "agenda.reveal";
-                        // 手动公开独占一个批次，不经过效果队列。
-                        changes = [LogChange.Reveal(agenda.Card.CardDefId, "stay") with { Order = 1 }];
-                    }
                 }
                 else
                 {
@@ -944,7 +940,7 @@ internal sealed partial class RoomService
         return true;
     });
 
-    private (AgendaChange Change, string Text) UseAgenda(RoomState room, BoardState board, string seat, Guid player,
+    private (AgendaChange Change, string Text, LogChange[]? Changes) UseAgenda(RoomState room, BoardState board, string seat, Guid player,
         OperationInput input)
     {
         if (campaigns.CampaignForRoom(room) is not { Preparation: not null, Story: { } story } campaign)
@@ -963,10 +959,13 @@ internal sealed partial class RoomService
         {
             case "reveal" when card.Visibility == "owner":
                 CampaignCards.Reveal(board, card, placeIfMissing: true);
-                return (change, $"公开议程「{label}」");
+                // 手动公开独占一个批次，不经过效果队列。
+                return (change, $"公开议程「{label}」",
+                    [LogChange.Reveal(card.CardDefId, "stay") with { Order = 1, FromZoneId = "owned" }]);
             case "discard" when card.Visibility == "all":
-                CampaignCards.Remove(board, card.Id);
-                return (change, $"移除议程「{label}」");
+                var removed = CampaignCards.Remove(board, card.Id, out var source);
+                var move = removed is null ? null : RuleBatchContext.CardChange(board, source, null, removed, null, null, null);
+                return (change, $"移除议程「{label}」", move is null ? null : [move with { Order = 1 }]);
             default:
                 throw new OperationError("议程当前无法公开或移除");
         }

@@ -212,8 +212,11 @@ internal static class CampaignCards
         }
     }
 
-    public static CardView? Remove(BoardState board, string ownedCardId)
+    public static CardView? Remove(BoardState board, string ownedCardId) => Remove(board, ownedCardId, out _);
+
+    public static CardView? Remove(BoardState board, string ownedCardId, out ZoneState? source)
     {
+        source = null;
         foreach (var zone in board.Zones)
         {
             var index = zone.Cards.FindIndex(card => card.OwnedCardId == ownedCardId);
@@ -221,6 +224,7 @@ internal static class CampaignCards
                 continue;
             var card = zone.Cards[index];
             zone.Cards.RemoveAt(index);
+            source = zone;
             board.ReturnedAgendaIds.Remove(ownedCardId);
             return card;
         }
@@ -236,11 +240,14 @@ internal static class CampaignCards
             (current ?? Instance(card, secret: false)) with { FaceUp = true, SecretOwner = null });
     }
 
-    public static void PlaceDrawnAgenda(BoardState board, OwnedCard card)
+    public static void PlaceDrawnAgenda(BoardState board, OwnedCard card, RuleBatchContext rules)
     {
         var secret = card.Visibility == "owner";
         var zoneId = secret ? "p1-hand" : "p1-play";
-        board.Zones.Single(zone => zone.Id == zoneId).Cards.Add(Instance(card, secret));
+        var target = board.Zones.Single(zone => zone.Id == zoneId);
+        var drawn = Instance(card, secret);
+        target.Cards.Add(drawn);
+        rules.MoveCard(null, target, drawn, drawn);
     }
 
     public static OwnedCard? FindAgenda(RuleBatchContext rules, Campaign campaign, string id) =>

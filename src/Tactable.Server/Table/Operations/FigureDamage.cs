@@ -644,7 +644,7 @@ internal static class FigureDamage
             if (SkirmishAttachments.Transferable(context, data) is not null)
                 context.EnqueueContinuation(GroupAttachments.ReturnContinuation, JsonSerializer.SerializeToElement(data, Database.Json));
             else
-                GroupAttachments.AfterDefeat(context.Board, before.GroupId, result.Kind);
+                GroupAttachments.AfterDefeat(context.Board, before.GroupId, result.Kind, context);
         }
         context.Log(RuleTiming.FigureDefeated, DescribeDefeat(context.Room, context.Board, result),
             StoryVisibility.Intersect(audience, Audience(context.Board, before.Id)),

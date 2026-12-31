@@ -3542,6 +3542,8 @@ public sealed class CampaignAgendaTests
             type = "campaign.useAgenda", campaignVersion = undone.CampaignVersion, ownedCardId = secretId, action = "discard"
         }, game.Token);
         Assert.Equal(undone.CampaignVersion + 1, discarded.CampaignVersion);
+        Assert.Contains(discarded.Log.SelectMany(line => line.Changes ?? []),
+            item => item.Kind == "cardMove" && item.ToZoneId == "removed" && item.CardId == "secret-agenda");
         Assert.DoesNotContain(Cards(discarded, "p1-play"), card => card.OwnedCardId == secretId);
         Assert.DoesNotContain(secretId, (await game.Read(game.HeroHttp))["ownedCards"]!.ToJsonString());
         await officer.Apply(new { type = "card.shuffle", zoneId = "p1-hand" }, game.Token);

@@ -19,6 +19,12 @@ public sealed record TurnView(string? ActivationId, string Seat, string GroupId,
 public sealed partial record LogChange
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FromZoneId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ToZoneId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? GroupId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RevealId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Destination { get; init; }
@@ -40,16 +46,20 @@ public sealed partial record LogChange
     public TurnView? To { get; init; }
 
     [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? CardAudience { get; init; }
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     internal string? DestinationAudience { get; init; }
 
     private LogChange ForViewer(string? seat)
     {
         // 公开项可复用。按席重排只替换本席数组中的记录，不修改原记录。
-        if (Audience is null && DestinationAudience is null && SourceAudience is null)
+        if (Audience is null && CardAudience is null && DestinationAudience is null && SourceAudience is null)
             return this;
         return this with
         {
             Audience = null,
+            CardId = (CardAudience == "players" ? seat is "p1" or "p2" : StoryVisibility.Allows(CardAudience, seat)) ? CardId : null,
+            CardAudience = null,
             SourceLabel = StoryVisibility.Allows(SourceAudience, seat) ? SourceLabel : null,
             SourceAudience = null,
             Destination = StoryVisibility.Allows(DestinationAudience, seat) ? Destination : null,

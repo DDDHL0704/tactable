@@ -1616,6 +1616,10 @@ type Roll = {
 
 战报的 `changes` 列出本条的变化。有对应明细的挂在明细上，其余挂在操作摘要上。摘要仍排在明细前。对象用棋子、标记或门的实例编号。伤害、治疗的 `amount` 是实际点数（正数），疲劳增减带正负号。状态得失给 `conditionId`。先受伤后治疗分两项。仅在有公开来源棋子时给 `sourceFigureId`。途中触发的变化用 `pathIndex` 指明走到第几步，离开起点的第一步为 1。路径仍读 `movement`，骰卡仍读 `rollId`。
 
+对局内实际换区时，`changes[]` 可带 `{ kind: "cardMove", fromZoneId, toZoneId, amount?, cardId?, event?, groupId?, order }`。两端沿用牌区编号，区外持有用 `owned`，移出用 `removed`。`amount` 为张数。能看牌面时逐张给定义号 `cardId`，只看得到牌背时不发牌号，同条连续同向的暗牌合计张数。动作或任一端保密时对无权席和旁观整项省略，按写入时的可见范围过滤后连号。不给实例号、堆内下标和洗后顺序。
+
+同区翻面用 `event: flipUp / flipDown`，附上、拆下用 `attach / detach`，仅公开小组带 `groupId`。洗混只给 `event: shuffle` 和牌区。借牌按实际弃牌区到场上、再回原弃牌区分两项，只有许可或复制效果时不动原牌。顺序按同一 `batchId` 的 `order`。已有 `reveal`、`supply` 展示的同一次移动只补可选的 `fromZoneId`，不要再演一遍。撤销跟随快照，重连不补演，旧记录无这些字段照旧显示。
+
 开箱的 `{ kind: "supply", figureId, cardId, used, revealed?, order }` 中，`figureId` 是英雄棋子实例编号，`cardId` 是抽到的补给牌定义编号。留在英雄牌区时 `used: false`，当场用掉时 `used: true`。若展示部署手牌，`revealed` 按亮牌顺序给出 `unitDefId`，同一种两张就列两次，空手给 `[]`，未展示时省略。预备区仍按原规则写进文字战报。续答时同一步可能补上开箱结果，按 `order` 播放，先显示开箱再演出换轮。
 
 `reveal` 表示一次公开展示，`cardId` 是牌定义，部署牌用 `revealed` 按展示顺序列单位定义，可重复。按同一 `batchId` 和 `revealId` 更新原项，续答只补去向，不再翻一次。去向可为牌顶、牌底、弃置、洗回、手牌、留在原处。看不到去向或仍在待选时省略，不能猜。开场检索和按标签检索后展示入手只发选中牌的定义与 `hand`，不发实例号。附组或手动公开后留场的议程记 `stay`。私看不发公开项。开箱仍只播一次 `supply`。

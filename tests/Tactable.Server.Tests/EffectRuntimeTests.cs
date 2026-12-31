@@ -18294,6 +18294,10 @@ public sealed partial class EffectRuntimeTests
         }
         Assert.Equal(mode == "cancel" ? 0 : 1, view.Trackers.Single(t => t.Id == "vp-p1").Value);
         Assert.Null(Zone(view, discard).Cards.Single(c => c.Id == id).CommandReturnSeat);
+        var moves = view.Log.SelectMany(entry => entry.Changes ?? [])
+            .Where(c => c.Kind == "cardMove" && c.CardId == target && c.FromZoneId != "owned").ToArray();
+        Assert.Equal(new[] { discard, "p1-play" }, moves.Select(c => c.FromZoneId));
+        Assert.Equal(new[] { "p1-play", discard }, moves.Select(c => c.ToZoneId));
         Assert.False((await red.Do(Play(id), token)).Ok);
         var undo = await red.Apply(new { type = "undo" }, token);
         Assert.Equal(id, Assert.Single(Zone(undo, "p1-hand").BorrowedCommandIds!));
