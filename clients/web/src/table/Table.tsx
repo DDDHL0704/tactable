@@ -19,7 +19,6 @@ import type {
   DieDef,
   Figure,
   Group,
-  MapDef,
   Measure,
   MeasureTarget,
   Op,
@@ -73,7 +72,7 @@ import { armyPoints, rosterStage, sealedArmy, type RosterStage } from "./roster"
 import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, HeroCards, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { deedAnswer, sentDeed } from "./checkPlan";
 import { choiceRoll, dieIndexOf, optionDie, optionDieKind, type ChoiceOption } from "./choiceDice";
-import { attackHints, optionFace, optionParts, placed, SURGE_END, surgeEnd } from "./choiceText";
+import { attackHints, optionFace, optionParts, placed, regionLabel, SURGE_END, surgeEnd, tileCellsOf, tileName } from "./choiceText";
 import { sourceBefore, sourceName } from "./choiceSource";
 import { errorText } from "./errorText";
 import { DicePanel, DieChip } from "./DicePanel";
@@ -1091,7 +1090,7 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
     if (weapon && !liveWeapon && attackOption) setWeapon(null);
   }, [weapon, liveWeapon, attackOption]);
   // 攻击确认面板：自己点了目标的，或者效果引出的攻击停在掷骰前等确认的（待选 attack.confirm，谁打谁由服务器说）。
-  const confirming = ((): { key: string; props: Omit<AttackConfirmProps, "look" | "queryPreview" | "queryMeasure" | "error" | "onGuard"> } | null => {
+  const confirming = ((): { key: string; props: Omit<AttackConfirmProps, "look" | "queryPreview" | "queryMeasure" | "error" | "onRay" | "onGuard"> } | null => {
     const asked = myChoice?.kind === "attack.confirm" ? myChoice.attack : null;
     if (asked?.target) {
       const back = myChoice!.options?.find((o) => o.id === "back");
@@ -1130,23 +1129,8 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
   const pendingChoice = live.action?.choice;
   const mapChoice = Boolean(myChoice && (choiceCells.length || choiceMarks.length || choiceDoorIds.size)) || Boolean(pendingChoice?.attack);
   const stageOn = battle.roll !== null && (battle.review || battle.roll.applied || !mapChoice);
-  // 选中了打谁：把看过去的那条线画出来，和按住 Shift 测距画的一样。门在边上，没有一格可量，不画。
+  // 选中了打谁：把看过去的那条线画出来，和按住 Shift 测距画的一样。瞄准哪一格由确认面板说。
   const [ray, setRay] = useState<Measure["losLines"]>(null);
-  const rayKey = confirming && !stageOn ? `${confirming.key} ${view.seq}` : null;
-  useEffect(() => {
-    if (!rayKey) return;
-    const { attackerId, target } = confirming!.props;
-    const spot = view.tokens.find((t) => t.id === target.id);
-    const to = target.kind === "figure" ? { figureId: target.id } : spot && { x: spot.x, y: spot.y };
-    if (!to) return;
-    let on = true;
-    // 量不出来就不画，能不能打确认面板自己会说。
-    actions.queryMeasure({ figureId: attackerId }, to).then((m) => on && m.los && setRay(m.losLines), () => {});
-    return () => {
-      on = false;
-      setRay(null);
-    };
-  }, [rayKey]);
   // “指挥舱”的战斗画面开着时，三维镜头推近到交战双方之间。翻旧记录不推：棋子早不在那儿了。
   const duel = !skin || battle.review ? undefined : stageOn ? (battle.roll!.id === fightId ? fightAt : undefined) : confirming ? pairCells(confirming.props.attackerId, confirming.props.target, confirming.props.settled) : undefined;
   // 念剧情也盖着地图。攻击、检定引出来的剧情，等看完结果收起面板再念。
@@ -1179,7 +1163,7 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
     [hits.list, units],
   );
   // 翻旧记录不算在看；对方走完的那一步一直写在左下角，只有还在放、后面还排着的才算。
-  const seeing = watchingNow(live, { story: storyOn || briefOpen, roll: stageOn && !battle.review ? battle.roll : null, recap: recapOn, step: foeBeat && (playing || (follow?.left ?? 0) > 0) ? foeStep : null });
+  const seeing = watchingNow(live, { story: storyOn ? news : null, brief: briefOpen, roll: stageOn && !battle.review ? battle.roll : null, recap: recapOn, step: foeBeat && (playing || (follow?.left ?? 0) > 0) ? foeStep : null });
   useEffect(() => actions.watching?.(seeing), [JSON.stringify(seeing)]);
   // 正在看打完的结果：对方后面的动作先等着，点了“继续”再往下放。
   const watching = stageOn && !battle.review && battle.roll!.applied;
@@ -1257,16 +1241,24 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
   };
   // “其余留守”：服务器没有整组一起结束的操作，一枚一枚替他点过去。中途有人要选、撤回了、没成功，就停在那儿。
   const [resting, setResting] = useState<string | null>(null);
+  /** 上一步过后组里还剩多少事没完，只会越来越少；没少就是撤回来了，或者桌面被别的事动过，不再接着点。 */
+  const restLeft = useRef(Infinity);
   useEffect(() => {
     if (resting === null) return;
-    if (view.activation?.groupId !== resting || view.action?.choice || view.undoRequest) return setResting(null);
-    const next = nextFigures(view)[0];
+    const nexts = nextFigures(view);
+    const left = nexts.length * 2 + (view.activation?.figureId ? 1 : 0);
+    if (view.activation?.groupId !== resting || view.action?.choice || view.undoRequest || left >= restLeft.current) return setResting(null);
+    restLeft.current = left;
+    const next = nexts[0];
     endSure.current = true;
     void run(next ? { type: "activation.figure", figureId: next.id } : { type: "activation.end" }).then((ok) => ok || setResting(null));
     // 是他自己说都不动的，不再提醒“还有行动没用”。
     setSpare(null);
   }, [resting, view.seq]);
-  const restAll = () => setResting(view.activation?.groupId ?? null);
+  const restAll = () => {
+    restLeft.current = Infinity;
+    setResting(view.activation?.groupId ?? null);
+  };
   // 部署栏里鼠标指着或键盘停在哪个部署区按钮上，地图上就描亮这个区的格子（审计 TAU-045）。
   const [hotRegion, setHotRegion] = useState<string | null>(null);
   const regionMarks = (p1Regions.find((r) => r.id === hotRegion)?.cells ?? []).map(([x, y]) => ({ x, y, key: `${hotRegion}:${x},${y}`, hot: true }));
@@ -1407,7 +1399,8 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
   const foesInRange = view.figures.filter((f) => f.owner !== view.you && hittable.includes(f.id)).map((f) => f.id);
   // 多格物件服务器只说主标记，附加的几格一起描。
   const objectsInRange = view.tokens.filter((t) => hittable.includes(objectHost(view.tokens, t).id)).map((t) => t.id);
-  const inRange = [...foesInRange, ...objectsInRange];
+  const doorsInRange = doors.filter((d) => hittable.includes(d.id));
+  const inRange = [...foesInRange, ...objectsInRange, ...doorsInRange.map((d) => d.id)];
   // 指挥舱：轮到这枚棋子、手里没有移动点时，不用指着“移动”也先淡淡标出花了行动能走到哪。桌面一变上面那处会清掉，这里再问一次。
   const peekId = bridge && actingId && !moveCells && !view.action?.choice && !targeting && !interacting && !doorMode && !tokenOn && !benchOn && !pickFigures.length && option(view, "move")?.enabled ? actingId : null;
   useEffect(() => {
@@ -2023,7 +2016,7 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
             aim: {
               any: Boolean(tokenOn || benchOn),
               cells: [...choiceCells, ...choiceMarks, ...(marks ?? []).filter((m) => !m.edges), ...(targeting || interacting || doorMode || !walkCells ? [] : wide(routeSize) ? spread(stops, occupied) : walkCells)],
-              edges: doors.filter((d) => choiceDoorIds.has(d.id) || pickTargets.includes(d.id) || choiceMarks.some((m) => m.door === d.id)).flatMap((d) => d.edgeIds),
+              edges: doors.filter((d) => choiceDoorIds.has(d.id) || pickTargets.includes(d.id) || inRange.includes(d.id) || choiceMarks.some((m) => m.door === d.id)).flatMap((d) => d.edgeIds),
             },
             onDoorSlot: doorMode === "place" ? (edgeId) => submitDoor({ edgeId }) : undefined,
             // 给标记挑新位置时门边不单独认，点到的都是格子。
@@ -2054,6 +2047,7 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
                     return;
                   }
                   if (interacting) return interactWith(interacting, { kind: "door", id: door.id });
+                  if (inRange.includes(door.id)) return lookAttack({ kind: "door", id: door.id });
                   // 自己的棋子正在行动、服务器说它开得了这扇门：点一下就是一次互动。
                   if (myActor && !door.open && door.health === null && interactIds.includes(door.id)) return interactWith(myActor, { kind: "door", id: door.id });
                   // 自由桌面和没有剧本的战役里，关着的普通门点一下就开（最常用）。开着的、能攻击的、限定了开门阵营的门，
@@ -2374,6 +2368,7 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
           queryPreview={actions.queryAttackPreview}
           queryMeasure={actions.queryMeasure}
           error={failed?.text ?? null}
+          onRay={setRay}
           onGuard={pointGuard}
           skin={skin}
           {...confirming.props}
@@ -3179,7 +3174,7 @@ function StatusHud({
                       {nexts.map((f) => (
                         <DeskPick key={f.id} face={figureFace(units.get(f.unitDefId), f, view, pkg)} name={nameOf(f)} onClick={() => void run({ type: "activation.figure", figureId: f.id })} />
                       ))}
-                      {view.action && nexts.length > 0 && <RestKey key={view.seq} view={view} n={nexts.length} onRest={onRest} />}
+                      {view.action && nexts.length > 1 && <RestKey key={view.seq} view={view} n={nexts.length} onRest={onRest} />}
                       {(!view.action || nexts.length === 0) && <DeskKey kind="end" look="ready" label="结束" title="用掉这一组的一个激活标记，轮到下一组" on onClick={() => void run({ type: "activation.end" })} />}
                     </>,
                   ]
@@ -3663,18 +3658,6 @@ const targetCell = (kind: string | undefined, id: string) => {
   return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
 };
 
-/**
- * 待选项对应的地图板块格子，不是板块就是空的。
- * #1018 的选项编号就是地图 tileCells 的键；#1019 写成 "tile:编号"，编号先按剧本区域找（服务器同名时只用剧本的），再找 tileCells。
- */
-function tileCellsOf(optionId: string, map: MapDef, regions: StoryRegion[]): [number, number][] {
-  if (optionId.startsWith("tile:")) {
-    const id = optionId.slice(5);
-    return regions.find((r) => r.id === id)?.cells ?? map.tileCells?.[id] ?? [];
-  }
-  return map.tileCells?.[optionId] ?? [];
-}
-
 /** 几个选项指着同一处时只画一个框，指着其中哪个都算亮；亮着的画在最后，不被旁边的框压住。 */
 function onePerPlace<T extends { x: number; y: number; hot?: boolean; tokenId?: string; edges?: string[] }>(marks: T[]): T[] {
   const kept = new Map<string, T>();
@@ -3777,10 +3760,10 @@ function ChoicePanel({
     const hotPreview = choice.options.find((o) => o.id === focus)?.preview;
     // 选地图板块（#1018）：选项编号就是板块名，指着哪项地图上就描出哪块。按钮只写板块名，一屏摆得下二十多块。
     // 选武器（选项编号是武器牌实例）：武器名后面带上它的改装，两把枪分得清哪把装了什么。
-    const label = (o: { id: string; label: string }) =>
+    const label = (o: ChoiceOption) =>
       choice.kind === "attack.weapon"
         ? weaponLabel(o.label, view.zones, cards, o.id)
-        : view.map.tileCells?.[o.id] ? o.id : o.label;
+        : (tileName(o.id, view.map, view.story ? stageRegions(view.story) : []) ?? regionLabel(o));
     // 要打的指令牌（#1125）：选项带手牌实例编号，在本方手牌区找牌面；借来的牌在对手公开弃牌区里，一起找。
     // 带牌面的选项画成一排小牌，太多时横着滚，不往下撑，免得盖住地图；指着放大，触屏第一下放大、再点才选。
     const cardOf = (cardId?: string | null) => {
@@ -4265,7 +4248,7 @@ function ActivationStatus(p: ActingProps) {
               {sayFigure(f, units, view)}
             </button>
           ))}
-        {mine && view.action && nexts.length > 0 && <RestKey key={view.seq} view={view} n={nexts.length} plain onRest={onRest} />}
+        {mine && view.action && nexts.length > 1 && <RestKey key={view.seq} view={view} n={nexts.length} plain onRest={onRest} />}
         {mine && (!view.action || nexts.length === 0) && (
           <button className={nexts.length ? "hud-end" : "primary hud-end"} title="用掉这一组的一个激活标记，轮到下一组" onClick={() => void run({ type: "activation.end" })}>
             结束激活

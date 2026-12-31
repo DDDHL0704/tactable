@@ -34,6 +34,8 @@ export type AttackConfirmProps = {
   /** 不打了，回到选目标；没有退路（效果规定必须打）时不给。 */
   onBack?: () => void;
   backLabel?: string;
+  /** 瞄准的那一格看过去的线，换了格跟着换；看不见、量不出来是 null。 */
+  onRay: (lines: Measure["losLines"]) => void;
   /** 指着给格挡的守卫：地图上哪几枚亮起来。 */
   onGuard: (figureIds: string[] | null) => void;
   skin?: Skin | null;
@@ -63,6 +65,18 @@ export function AttackConfirm(p: AttackConfirmProps) {
   const measured = useCells(spots, p.attackerId, p.queryMeasure, order);
   const [chosen, setChosen] = useState<Cell | null>(null);
   const cell = cells.length ? (chosen ?? nearestCell(cells, measured, p.clicked)) : (p.settled ?? undefined);
+
+  // 地图上的线画到预览真正瞄准的那一格。默认格要等量完才定，这之前先不画；大型目标没说定是哪一格的、打门的，都不画。
+  const aimed = cells.length ? (measured.size || chosen ? cell : undefined) : (cell ?? (aimCells(target, view).length ? undefined : standingOn(target, view)[0]));
+  useEffect(() => {
+    if (!aimed) return;
+    let on = true;
+    p.queryMeasure({ figureId: p.attackerId }, target.kind === "figure" && !cell ? { figureId: target.id } : aimed).then((m) => on && p.onRay(m.los ? m.losLines : null), () => {});
+    return () => {
+      on = false;
+      p.onRay(null);
+    };
+  }, [p.attackerId, target.id, aimed && cellKey(aimed), order]);
 
   const printed = attacker ? printedDice(attacker, target, p.weaponId, look) : null;
   const base: AttackPreviewRequest = {

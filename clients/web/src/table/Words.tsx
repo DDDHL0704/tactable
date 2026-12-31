@@ -49,12 +49,23 @@ export function Word({ tip, label, className, style, children }: { tip: string; 
 /** “距离”“电”在牌面和战报里太常见，又常是别的意思，不自动标，只挂在骰子的标记上。 */
 const IN_TEXT = Object.entries(TERMS).filter(([w]) => w !== "电" && w !== "距离");
 
+type Book = { tips: Map<string, string>; split: RegExp };
+const books = new WeakMap<readonly ConditionDef[], Book>();
+/** 认哪些词、每个词怎么说。战报一行一段，同一份内容包只备一次。 */
+function bookOf(statuses: readonly ConditionDef[]): Book {
+  let book = books.get(statuses);
+  if (!book) {
+    const tips = new Map<string, string>([...IN_TEXT, ...statuses.filter((c) => c.category).map((c) => [zhName(c), conditionTip(c, true)] as const)]);
+    books.set(statuses, (book = { tips, split: new RegExp(`(${[...tips.keys()].join("|")})`) }));
+  }
+  return book;
+}
+
 /** 一段话里认得的词可以点，每个词只标第一次出现的。不能放在按钮里。 */
 export function Words({ children: text }: { children: string }) {
-  const statuses = useContext(Statuses);
-  const tips = new Map<string, string>([...IN_TEXT, ...statuses.filter((c) => c.category).map((c) => [zhName(c), conditionTip(c, true)] as const)]);
+  const { tips, split } = bookOf(useContext(Statuses));
   const seen = new Set<string>();
-  return text.split(new RegExp(`(${[...tips.keys()].join("|")})`)).map((s, i) =>
+  return text.split(split).map((s, i) =>
     i % 2 && !seen.has(s) && seen.add(s) ? (
       <Word key={i} tip={tips.get(s)!}>
         {s}

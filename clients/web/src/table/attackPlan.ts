@@ -3,7 +3,7 @@
 import type { AttackPreview, AttackTarget, ConditionDef, ContentPackage, Figure, Owner, Roll, SourcedDie, SourcedModifier, TableView, TokenDef, UnitDef } from "../api/types";
 import { faceOf, figureFace, maxHealth } from "./activation";
 import { sayFigure, tokenLook, tokenName, zhName } from "./labels";
-import { objectHost, objectParts, type DoorObject } from "./objects";
+import { nextTo, objectHost, objectParts, type DoorObject } from "./objects";
 import { heldWeapons } from "./weapons";
 
 type Cell = { x: number; y: number };
@@ -231,11 +231,12 @@ function objectBlock(amount: number, target: AttackTarget, { view, pkg, units }:
   const rule = host && pkg.scenarios.find((s) => s.id === view.scenarioId)?.tokens?.find((t) => t.defId === host.defId && t.x === host.x && t.y === host.y)?.attackable?.defense;
   if (!rule) return null;
   const [own, bonus] = [rule.block ?? 0, rule.adjacentBlock];
+  const both = pkg.settings?.geometry?.diagonal === "bothRoutes";
   const beside = (f: Figure) => {
-    const [x, y] = [f.x!, f.y!];
+    const cells = Array.from({ length: f.w * f.h }, (_, i) => ({ x: f.x! + (i % f.w), y: f.y! + Math.floor(i / f.w) }));
     return objectParts(view.tokens, host).some((c) => {
-      const gap = Math.max(x - c.x, c.x - (x + f.w - 1), y - c.y, c.y - (y + f.h - 1));
-      return gap === 1 || (gap <= 0 && bonus?.includeSameSpace);
+      if (cells.some((p) => p.x === c.x && p.y === c.y)) return bonus?.includeSameSpace;
+      return cells.some((p) => nextTo(view.map, c, p, both));
     });
   };
   const guards = bonus ? view.figures.filter((f) => f.owner === bonus.seat && f.x !== null && !f.defeated && !f.flags.withdrawn && beside(f)) : [];
@@ -247,9 +248,11 @@ function objectBlock(amount: number, target: AttackTarget, { view, pkg, units }:
   ];
 }
 
+/** 服务器给目标自己那条固定格挡写的来源。别的加成有自己的名字，数目碰巧一样也不拆。 */
+const OWN_BLOCK = "目标防御";
 /** 固定加的格挡一条一条说从哪来。 */
 export const blockParts = (mods: { field: string; amount: number; source?: string | null }[], target: AttackTarget | null | undefined, look: Pick<Lookup, "view" | "pkg" | "units">): BlockPart[] =>
-  mods.flatMap((m) => (m.field !== "block" || !m.amount ? [] : ((target && objectBlock(m.amount, target, look)) ?? [{ amount: m.amount, text: m.source ?? "加成", figures: [] }])));
+  mods.flatMap((m) => (m.field !== "block" || !m.amount ? [] : ((target && m.source === OWN_BLOCK && objectBlock(m.amount, target, look)) || [{ amount: m.amount, text: m.source ?? "加成", figures: [] }])));
 
 /** 同一种骰子、同一个来源的并成一项。 */
 function bySource(dice: SourcedDie[], gone = false): Extra[] {
