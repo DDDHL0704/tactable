@@ -1187,13 +1187,14 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
   const error = errorText(failed, connection === "online", waiting);
   // 鼠标指着或键盘停在哪个目标按钮上，地图上就描亮它的准星。
   const [hotTarget, setHotTarget] = useState<string | null>(null);
-  const targetMarks = pickTargets.flatMap((id) => {
+  const marksOf = (id: string) => {
     const f = view.figures.find((x) => x.id === id);
     if (f) return figureCells(f).map((c, i) => ({ ...c, key: `${id}:${i}`, hot: id === hotTarget }));
     // 多格物件（#1078）：主标记和附加格各画一个准星，点哪格都是打这个物件，瞄哪格等服务器问。
     const t = view.tokens.find((x) => x.id === id);
     return t ? objectParts(view.tokens, t).map((p) => ({ x: p.x, y: p.y, key: p.id, hot: id === hotTarget })) : [];
-  }).concat(
+  };
+  const targetMarks = pickTargets.flatMap(marksOf).concat(
     // 区域用可落格的框色逐格框出来，看着是一整块地方，和棋子、标记物的红准星分开。
     interactRegions.flatMap((r) => r.cells.map((c) => ({ x: c.x, y: c.y, key: `${r.id}:${c.x},${c.y}`, hot: r.id === hotTarget, cell: true }))),
   );
@@ -1332,7 +1333,10 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
   const aiming = myChoice ? Boolean(myChoice.kind?.startsWith("attack.")) : targeting !== null;
   const look = aiming ? { target: true } : { pick: true };
   const doorFrameOf = (d: DoorObject, hot: boolean) => ({ x: Math.floor(d.cx), y: Math.floor(d.cy), key: d.id, edges: d.edgeIds, ...look, hot });
-  const targetDoors = doors.filter((d) => pickTargets.includes(d.id)).map((d) => doorFrameOf(d, d.id === hotTarget));
+  // 开着攻击确认时只框正在打的那一个，别的候选先收起来。
+  const struck = targeting ? confirming?.props.target.id : undefined;
+  const aimMarks = struck ? marksOf(struck) : targetMarks;
+  const targetDoors = doors.filter((d) => (struck ? d.id === struck : pickTargets.includes(d.id))).map((d) => doorFrameOf(d, d.id === hotTarget));
   const choiceFrames = onePerPlace([
     ...choiceMarks.map((m) => ({ ...m, ...(m.cell ? {} : look), edges: doors.find((d) => d.id === m.door)?.edgeIds, hot: m.key === hoverOption })),
     ...doors.filter((d) => choiceDoorIds.has(d.id)).map((d) => doorFrameOf(d, d.id === hoverOption)),
@@ -1344,8 +1348,8 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
         ...hotFootprint.map((c) => ({ ...c, key: `${hoverOption}:${c.x},${c.y}`, cell: true, hot: true })),
         ...hotTile,
       ]
-    : targetMarks.length || targetDoors.length
-      ? [...targetMarks.map((m) => ({ ...m, ...("cell" in m ? {} : look) })), ...targetDoors]
+    : aimMarks.length || targetDoors.length
+      ? [...aimMarks.map((m) => ({ ...m, ...("cell" in m ? {} : look) })), ...targetDoors]
       : pickMarks.length
         ? pickMarks
         : regionMarks.length

@@ -486,6 +486,17 @@ export function cornerBars({ x, y, w, h }: Bar, line: number): Bar[] {
   );
 }
 
+/** 打得到的门：两头各一个括号，长边中间断开，和棋子脚下断开的圈是一个意思。2D、3D 共用。 */
+export function doorBrackets({ x, y, w, h }: Bar, t: number): Bar[] {
+  const tall = h > w;
+  const leg = Math.max(w, h) * 0.34;
+  return [0, 1].flatMap((end) =>
+    tall
+      ? [{ x, y: end ? y + h - t : y, w, h: t }, ...[x, x + w - t].map((side) => ({ x: side, y: end ? y + h - leg : y, w: t, h: leg }))]
+      : [{ x: end ? x + w - t : x, y, w: t, h }, ...[y, y + h - t].map((side) => ({ x: end ? x + w - leg : x, y: side, w: leg, h: t }))],
+  );
+}
+
 /** 没量到状态条时按一行估的高度（Table 的 .status-hud）。 */
 const HUD_SPACE = 56;
 
@@ -1059,7 +1070,7 @@ export function MapView(props: MapViewProps) {
           {props.doors && <DoorBadges doors={props.doors} zoom={view.k} fine={props.fine && ((d) => (props.inRange?.includes(d.id) || props.marks?.some((m) => m.target && m.edges?.some((e) => d.edgeIds.includes(e))) ? "hot" : "cool"))} />}
           {props.doors?.filter((d) => props.inRange?.includes(d.id)).map((d) => {
             const box = doorFrame(d.edgeIds);
-            return box && <path key={d.id} className="range-door" d={cornerBars(box, 0.09).map((b) => `M${b.x * CELL} ${b.y * CELL}h${b.w * CELL}v${b.h * CELL}h${-b.w * CELL}z`).join("")} />;
+            return box && <path key={d.id} className="range-door" d={doorBrackets(box, 0.08).map((b) => `M${b.x * CELL} ${b.y * CELL}h${b.w * CELL}v${b.h * CELL}h${-b.w * CELL}z`).join("")} />;
           })}
           {/* 放门的位置压在棋子上面画：站在门边的棋子不挡点。 */}
           {props.doorPick && <DoorPick pick={props.doorPick} />}
