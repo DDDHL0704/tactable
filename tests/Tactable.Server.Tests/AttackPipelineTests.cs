@@ -2522,7 +2522,14 @@ public sealed partial class AttackPipelineTests
         await attacker.Apply(new { type = "activation.start", groupId = source.GroupId }, token);
 
         var resolved = await attacker.Apply(Attack(source.Id, target.Id), token);
-        Assert.Equal("surge", resolved.Action.Choice?.Kind);
+        if (useEffect)
+            Assert.Equal("surge", resolved.Action.Choice?.Kind);
+        else
+        {
+            // 普通近战不需要距离，唯一的距离加成无需询问。
+            Assert.Null(resolved.Action.Choice);
+            Assert.Contains("剩 1 电，花了也不改变结果", Assert.Single(resolved.Rolls).AttackDetails!);
+        }
         if (buySurge)
             resolved = await attacker.Apply(Choose(resolved, "0"), token);
         if (resolved.Action.Choice?.Kind == "surge")
