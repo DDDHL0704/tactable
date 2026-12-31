@@ -1151,7 +1151,7 @@ function Desk({ view: live, follow = null, pkg, actions, connection, pings, purs
     [hits.list, units],
   );
   // 翻旧记录不算在看；对方走完的那一步一直写在左下角，只有还在放、后面还排着的才算。
-  const seeing = watchingNow(live, { story: storyOn || briefOpen, roll: stageOn && !battle.review ? battle.roll : null, recap: recapOn, step: foeBeat && (playing || (follow?.left ?? 0) > 0) ? foeStep : null });
+  const seeing = watchingNow(live, { story: storyOn ? news : null, brief: briefOpen, roll: stageOn && !battle.review ? battle.roll : null, recap: recapOn, step: foeBeat && (playing || (follow?.left ?? 0) > 0) ? foeStep : null });
   useEffect(() => actions.watching?.(seeing), [JSON.stringify(seeing)]);
   // 正在看打完的结果：对方后面的动作先等着，点了“继续”再往下放。
   const watching = stageOn && !battle.review && battle.roll!.applied;

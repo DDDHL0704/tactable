@@ -25,7 +25,8 @@ const view = {
     { seq: 5, rollId: "r1", text: "" }, { seq: 6, rollId: "r2", text: "" }, { seq: 8, rollId: "r3", batchId: "batch-3", text: "" },
   ],
 };
-const none = { story: false, roll: null, recap: false, step: null };
+const none = { story: null, brief: false, roll: null, recap: false, step: null };
+const told = (more, objectives = []) => ({ fresh: [{ id: "e", seq: 8, title: { text: "门开了" }, text: { text: "里面有人。" }, actions: [], ...more }], objectives });
 
 test("攻击报这一组本轮第几次，上一轮的、别的组的不算", () => {
   assert.deepEqual(watchingNow(view, { ...none, roll: rolls[3] }), { kind: "attack", batchId: "batch-3", index: 2 });
@@ -53,11 +54,28 @@ test("前面打过几次说不准时只说在看攻击", () => {
 
 test("盖着几层时报最上面那层；都没有就是看完了", () => {
   const step = { lines: [{ batchId: "m", movement: { mode: "move" } }] };
-  assert.equal(watchingNow(view, { story: true, roll: rolls[3], recap: true, step }).kind, "attack");
-  assert.equal(watchingNow(view, { ...none, story: true, step }).kind, "story");
+  assert.equal(watchingNow(view, { story: told(), brief: true, roll: rolls[3], recap: true, step }).kind, "attack");
+  assert.deepEqual(watchingNow(view, { ...none, story: told(), step }), { kind: "story", batchId: "batch-3" });
+  assert.deepEqual(watchingNow(view, { ...none, brief: true, step }), { kind: "story" });
   assert.deepEqual(watchingNow(view, { ...none, step }), { kind: "move", batchId: "m" });
   assert.equal(watchingNow(view, { ...none, step: { lines: [{ batchId: "m" }] } }), null);
   assert.equal(watchingNow(view, none), null);
+});
+
+test("念的剧情里有一条只给本席看，就什么都不报", () => {
+  const step = { lines: [{ batchId: "m", movement: { mode: "move" } }] };
+  const now = (story) => watchingNow(view, { ...none, story, step });
+  assert.equal(now(told({ onlySeat: "p2" })), null);
+  // 没有正文、只有英雄方看得到的也是情报。
+  assert.equal(now(told({ onlySeat: "p2", text: null })), null);
+  const [open] = told().fresh;
+  assert.equal(now({ fresh: [open, { ...open, id: "s", onlySeat: "p1" }], objectives: [] }), null);
+  // 指挥官方的记账步骤不是在念的内容，照报。
+  assert.equal(now({ fresh: [{ ...open, id: "s", onlySeat: "p1", text: null }, open], objectives: [] }).kind, "story");
+  // 新目标只给指挥官方看的不报；写明公开的、英雄方的，两席都看得到。
+  const goal = { id: "o", text: "守住终端" };
+  assert.equal(now(told({}, [{ ...goal, seat: "p1" }])), null);
+  assert.equal(now(told({}, [{ ...goal, seat: "p1", audience: "all" }, { ...goal, seat: "p2" }])).kind, "story");
 });
 
 test("写给对方看的那句", () => {
