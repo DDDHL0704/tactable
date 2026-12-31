@@ -212,14 +212,15 @@ test("看结果时对方走了很多步：前面的直接到位，停在下一�
   let v = f.view;
   for (let i = 0; i < 4; i++) f.push((v = walk(v, i)));
   const before = v;
-  const hit = step(v, "p1", "突击兵 1 攻击 游击手 1", { rolls: [...v.rolls, { id: "new", seq: v.seq + 1, seat: "p1", kind: "attack", automatic: true, applied: true, dice: [] }] });
+  const hit = step(v, "p1", "突击兵 1 攻击 游击手 1", { rolls: [...v.rolls, { id: "new", seq: v.seq + 1, seat: "p1", kind: "attack", automatic: true, applied: true, dice: [{ dieId: "red", pool: "attack", face: 1, rerolled: false }] }] });
   f.push((v = hit));
   f.push((v = walk(v, 9)));
   assert.equal(f.view.seq, before.seq);
   assert.equal(f.play, null);
   assert.equal(f.left, 2);
   f.hold("stage", false);
-  wait(600);
+  // 真桌面上这时面板打开，又把队列停住。
+  wait(510);
   assert.equal(f.view.seq, hit.seq);
   assert.ok(f.play);
   // 点“跳过”照样到最新。
