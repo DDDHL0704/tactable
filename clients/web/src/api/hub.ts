@@ -2,7 +2,7 @@ import * as signalR from "@microsoft/signalr";
 import { once } from "./once";
 import { api, ApiError } from "./rest";
 import { NOT_SENT, resend, withRequestId, type Unsure } from "./resend";
-import type { AttackPreview, AttackPreviewRequest, CommandPlay, CommandPlays, InteractionPreview, InteractionPreviewRequest, LandingTargets, Measure, MeasureTarget, Op, ReachCell, Result, Seat, SurgePreview, SurgePreviewRequest, TableView, TargetAsk, TargetReply, Watching } from "./types";
+import type { AttackPreview, AttackPreviewRequest, CommandPlay, CommandPlays, InteractionPreview, InteractionPreviewRequest, LandingTargets, Measure, MeasureTarget, Op, ReachCell, Result, RouteAsk, RouteReply, Seat, SurgePreview, SurgePreviewRequest, TableView, TargetAsk, TargetReply, Watching } from "./types";
 
 /** offline 只在进房被服务器拒绝（房间没了、身份无效）时出现，原因在 failure 里；网络问题一直重试。 */
 export type ConnectionState = "connecting" | "online" | "reconnecting" | "offline";
@@ -265,6 +265,9 @@ export class TableClient {
   }
   queryLanding(figureId: string, x: number, y: number) {
     return this.conn.invoke<LandingTargets>("QueryLanding", { figureId, x, y });
+  }
+  queryRoute(ask: RouteAsk) {
+    return this.conn.invoke<RouteReply>("QueryRoute", ask);
   }
   queryTargetReason(ask: TargetAsk) {
     return this.conn.invoke<TargetReply>("QueryTargetReason", ask);

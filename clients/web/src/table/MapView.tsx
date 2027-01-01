@@ -11,6 +11,7 @@ import { BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrai
 import { around, closeUp, READ_CELL, shortTop, spreads, spreadTop, TINY_CELL, within } from "./frameMap";
 import { cardsBottom, duelView, type View } from "./duelFrame";
 import type { Base } from "./landing";
+import type { RouteLook } from "./routeLook";
 import type { Strike } from "./strikes";
 import type { Pointed } from "./MapTip";
 import { extraTags } from "./moveCost";
@@ -106,6 +107,8 @@ export type MapViewProps = {
   strikes?: Strike[] | null;
   /** 鼠标指着能走到的格子时画出会走的路线（含起点，按棋子中心给，占几格的可以带小数）；没有路线的格子返回 undefined。 */
   routeTo?: (x: number, y: number) => [number, number][] | undefined;
+  /** 指着、点着的落点怎么走过去，连同每步的花费和沿途会碰上的。有它就不画 routeTo 那条。 */
+  walk?: RouteLook | null;
   /** 棋子头上冒的字，倒下的另在原来的格子上画一会儿红叉和名字（见 bursts.ts，只画，不接点击）。 */
   bursts?: (Burst & { name?: string })[];
   /** 这一步的变化：棋子滑过来、门打开、掉血的数字，各播一次短动画（见 moments.ts）。 */
@@ -539,6 +542,7 @@ export function MapView(props: MapViewProps) {
   const [trail, setTrail] = useState<[number, number][] | null>(null);
   // 拖着棋子时画拖过的路，没拖就画指着那格会走的路。
   const route = trail ?? (over && !drag.current ? props.routeTo?.(...over) : undefined);
+  const walk = trail ? null : props.walk;
   const artMode = Boolean(map.images?.length || map.background);
 
   // 玩家手动拖动或缩放过之后，就不再自动适配，免得窗口一变视角就跳。
@@ -1094,7 +1098,7 @@ export function MapView(props: MapViewProps) {
           {!artMode && <Lighting map={map} />}
           {(props.zonesPinned || ghost || props.figures.every((f) => f.x === null)) && <DeployZones zones={props.deployZones} />}
           {props.regions && <Regions regions={props.regions} />}
-          {props.reach && <Reach cells={props.reach} />}
+          {props.reach && <Reach cells={walk ? offRoute(props.reach, walk) : props.reach} />}
           {props.hints && <CellHints hints={props.hints} tags={!props.reach} />}
           {showMarks && <Edges map={map} subtle={artMode} />}
           {props.moments?.doors.map((d) => <DoorParting key={d.key} edgeId={d.edgeId} at={d.at} quick={Boolean(props.moments!.lights)} />)}
@@ -1209,12 +1213,13 @@ export function MapView(props: MapViewProps) {
           {props.losLines?.map(([x1, y1, x2, y2], i) => (
             <line key={i} className="los" x1={x1 * CELL} y1={y1 * CELL} x2={x2 * CELL} y2={y2 * CELL} />
           ))}
-          {route && route.length > 1 && (
+          {!walk && route && route.length > 1 && (
             <polyline className="move-trail" points={route.map(([x, y]) => `${(x + 0.5) * CELL},${(y + 0.5) * CELL}`).join(" ")} pointerEvents="none" />
           )}
           {ghost && <rect className="drop-ghost" x={ghost[0] * CELL + 2} y={ghost[1] * CELL + 2} width={CELL - 4} height={CELL - 4} rx={8} />}
           {base && <rect className="drop-ghost base" x={base.x * CELL + 2} y={base.y * CELL + 2} width={base.w * CELL - 4} height={base.h * CELL - 4} rx={8} />}
           {props.strikes?.map((s) => <StrikeLine key={s.id} strike={s} />)}
+          {walk && <Walk walk={walk} zoom={view.k} />}
           {base?.note && (
             <text className="base-note" x={(base.x + base.w / 2) * CELL} y={(base.y + base.h / 2) * CELL} pointerEvents="none">
               {base.note}
@@ -1616,6 +1621,52 @@ function StrikeLine({ strike }: { strike: Strike }) {
     </g>
   );
 }
+
+/** 路上的格子改写每一步花几点，原来写着的总数收起来，只留终点那格。 */
+function offRoute(cells: MapCell[], walk: RouteLook): MapCell[] {
+  const on = new Set([...walk.line, ...walk.rest].slice(0, -1).map(([x, y]) => `${Math.floor(x)},${Math.floor(y)}`));
+  return cells.map((c) => (on.has(`${c.x},${c.y}`) ? { ...c, cost: -1, difficultExtra: 0, enemyExtra: 0, strain: undefined } : c));
+}
+
+/** 要走的路：到得了的画实线，停下以后到不了的画虚线。字在屏幕上一样大，图缩小了也认得出。 */
+function Walk({ walk, zoom }: { walk: RouteLook; zoom: number }) {
+  const u = Math.max(1, 1 / zoom);
+  const path = (line: [number, number][]) => line.map(([x, y]) => `${x * CELL},${y * CELL}`).join(" ");
+  return (
+    <g className="walk" pointerEvents="none">
+      <polyline className="move-trail sure" points={path(walk.line)} />
+      {walk.rest.length > 1 && <polyline className="move-trail" points={path(walk.rest)} />}
+      {walk.costs.map((c, i) => {
+        // 原因写在线的旁边：横着走写下面，竖着走写左边。
+        const [[ax, ay], [bx, by]] = [walk.line[i], walk.line[i + 1]];
+        const flat = Math.abs(bx - ax) >= Math.abs(by - ay);
+        return (
+          <g key={i} className={c.why ? "walk-cost more" : "walk-cost"} transform={`translate(${c.x * CELL} ${c.y * CELL}) scale(${u})`}>
+            <circle r={c.why ? 10 : 7.5} />
+            <text>{c.cost}</text>
+            {c.why && (
+              <text className="walk-why" x={flat ? 0 : -13} y={flat ? 18 : 0} textAnchor={flat ? "middle" : "end"}>
+                {c.why}
+              </text>
+            )}
+          </g>
+        );
+      })}
+      {walk.flags.map((f) => {
+        const w = textWidth(f.text) + 14;
+        const [dx, dy] = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }[f.side];
+        return (
+          <g key={`${f.x},${f.y}`} className={f.sure ? "walk-flag sure" : "walk-flag"} transform={`translate(${(f.x + dx * 0.5) * CELL} ${(f.y + dy * 0.5) * CELL}) scale(${u}) translate(${dx * (w / 2 + 3)} ${dy * 13})`}>
+            <rect x={-w / 2} y={-11} width={w} height={22} rx={5} />
+            <text>{f.text}</text>
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+/** 13 号字大约多宽：汉字和全角标点一格，数字和空格半格。 */
+const textWidth = (s: string) => [...s].reduce((n, c) => n + (c.charCodeAt(0) > 255 ? 13 : 7), 0);
 
 /**
  * 放门、开门（#768）：能打开的门沿边亮一道；能放门的起始边画一段虚线，指着时整扇门的位置亮出来（纯 CSS 悬停），

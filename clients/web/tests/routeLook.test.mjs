@@ -1,0 +1,76 @@
+// 走之前看清的那条路：线、每步花费、沿途短牌，可能的只说可能。
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { createServer } from "vite";
+
+const vite = await createServer({
+  configFile: false,
+  root: fileURLToPath(new URL("..", import.meta.url)),
+  logLevel: "error",
+  appType: "custom",
+  server: { middlewareMode: true, ws: false },
+  optimizeDeps: { noDiscovery: true, include: [] },
+});
+after(() => vite.close());
+const { flagText, routeLook, worthLook } = await vite.ssrLoadModule("/src/table/routeLook.ts");
+
+const step = (x, y, more = {}) => ({ x, y, rotate: false, cost: 1, difficultExtra: 0, enemyExtra: 0, events: [], skipped: false, ...more });
+const me = { id: "me", x: 0, y: 0, w: 1, h: 1 };
+const name = (id) => (id === "foe" ? "突击兵" : undefined);
+
+test("平常的路点一下就走，有多花的、会触发什么的才先看", () => {
+  assert.equal(worthLook([step(1, 0), step(2, 0)]), false);
+  assert.equal(worthLook([step(1, 0, { cost: 2, difficultExtra: 1 })]), true);
+  assert.equal(worthLook([step(1, 0, { cost: 2, enemyExtra: 1 })]), true);
+  assert.equal(worthLook([step(1, 0, { events: [{ at: { x: 1, y: 0 }, kind: "reaction", possible: true }] })]), true);
+});
+
+test("花费写在两格交界上，多花的说明为什么", () => {
+  const look = routeLook(me, [step(1, 0), step(2, 0, { cost: 3, difficultExtra: 1, enemyExtra: 1 })], name);
+  assert.deepEqual(look.line, [[0.5, 0.5], [1.5, 0.5], [2.5, 0.5]]);
+  assert.deepEqual(look.costs, [{ x: 1, y: 0.5, cost: 1 }, { x: 2, y: 0.5, cost: 3, why: "困难 敌方" }]);
+  assert.deepEqual(look.rest, []);
+});
+
+test("顺着通道跳过去的，花费写在到的那一格", () => {
+  assert.deepEqual(routeLook(me, [step(9, 9)], name).costs, [{ x: 9.5, y: 9.5, cost: 1 }]);
+});
+
+test("一定会停下的，后面那截另画，不写花费", () => {
+  const stop = { at: { x: 1, y: 0 }, kind: "stop", possible: false };
+  const look = routeLook(me, [step(1, 0, { events: [stop] }), step(2, 0, { cost: 0, skipped: true })], name);
+  assert.deepEqual(look.line, [[0.5, 0.5], [1.5, 0.5]]);
+  assert.deepEqual(look.rest, [[1.5, 0.5], [2.5, 0.5]]);
+  assert.equal(look.costs.length, 1);
+  assert.deepEqual(look.flags, [{ x: 1.5, y: 0.5, text: "停在这里", sure: true, side: "up" }]);
+});
+
+test("占两格的转了向，线从转过来的底座中间走", () => {
+  assert.deepEqual(routeLook({ ...me, w: 2 }, [step(0, 0, { rotate: true }), step(0, 1)], name).line, [[1, 0.5], [0.5, 1], [0.5, 2]]);
+});
+
+test("只说可能的都带可能，一定会的直接说", () => {
+  const e = (more) => ({ at: { x: 1, y: 0 }, possible: true, ...more });
+  assert.equal(flagText(e({ kind: "reaction", sourceLabel: "守望" })), "可能触发「守望」");
+  assert.equal(flagText(e({ kind: "reaction" })), "可能触发");
+  assert.equal(flagText(e({ kind: "damage", amount: 2 })), "可能受 2 伤害");
+  assert.equal(flagText(e({ kind: "damage" })), "可能受伤");
+  assert.equal(flagText(e({ kind: "damage", outcome: "wounded" })), "可能负伤");
+  assert.equal(flagText(e({ kind: "damage", possible: false, amount: 2, outcome: "defeated" })), "受 2 伤害，倒下");
+  assert.equal(flagText(e({ kind: "stop" })), "可能停在这里");
+  assert.equal(flagText(e({ kind: "push", possible: false, count: 2 })), "推开 2 个，不能再走");
+  assert.equal(flagText(e({ kind: "damage", possible: false, amount: 1 }), "突击兵"), "突击兵 受 1 伤害");
+});
+
+test("同一格几件事并成一块牌，挂在不挡路的那边；倒下了不再说停", () => {
+  const at = { x: 1, y: 0 };
+  const events = [
+    { at, kind: "damage", possible: false, amount: 3, targetId: "me", outcome: "defeated" },
+    { at, kind: "stop", possible: false },
+    { at, kind: "damage", possible: true, amount: 1, targetId: "foe" },
+  ];
+  const [flag] = routeLook(me, [step(1, 0, { events }), step(1, -1, { skipped: true })], name).flags;
+  assert.equal(flag.text, "受 3 伤害，倒下，突击兵 可能受 1 伤害");
+  assert.equal(flag.side, "right");
+});

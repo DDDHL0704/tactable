@@ -816,6 +816,24 @@ export type Measure = {
 /** 站到某一格能打到谁（QueryLanding）：attackTargetIds 站在那里直接能打，effects 是还得用哪个特殊行动。都按落点算，不看还剩几个行动。 */
 export type LandingTargets = { viewOrder: number; attackTargetIds: string[]; effects: { id: string; label: string; targetIds: string[] }[] };
 
+/** 这样走会怎样（QueryRoute）。path 是已经画出来的那条路，不带就按最省点的；strain 是补几点疲劳；插进来走一步的只带 choiceId 和落点。 */
+export type RouteAsk = { figureId: string; x: number; y: number; path?: { x: number; y: number }[]; strain?: number; choiceId?: string };
+/** 沿途会发生的一件事。possible：要掷骰、要人选，或者能救回来，服务器不替人定，页面也只说可能。targetId 是受伤的那枚。 */
+export type RouteEvent = {
+  at: { x: number; y: number };
+  kind: "reaction" | "damage" | "stop" | "push";
+  sourceId?: string | null;
+  sourceLabel?: string | null;
+  amount?: number | null;
+  possible: boolean;
+  targetId?: string | null;
+  outcome?: "wounded" | "withdrawn" | "defeated" | null;
+  count?: number | null;
+};
+/** 走的一步：x、y 是底座左上格，cost 已经含多花的。skipped：前面一定会停下，这一步走不到。 */
+export type RouteStep = { x: number; y: number; rotate: boolean; cost: number; difficultExtra: number; enemyExtra: number; events: RouteEvent[]; skipped: boolean };
+export type RouteReply = { viewOrder: number; ok: boolean; steps: RouteStep[] };
+
 /** 花电试排的提问（QuerySurgePreview）：surgeIds 是排好的几项，按先后，不带已经花掉的和“结束”。 */
 export type SurgePreviewRequest = { choiceId: string; surgeIds: string[] };
 /**
