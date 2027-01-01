@@ -52,7 +52,7 @@ const SCRIPTS: Record<string, Script> = {
   },
   // 防守方先用效果挡一下，进攻方再花电，打完带状态。
   "f9 f4 w1": {
-    faces: [2, 3, 2, 0], surges: [PLUS, { cost: 1, label: "流血", condition: "bleed" }],
+    faces: [2, 3, 2, 0], surges: [PLUS, { cost: 1, label: "流血", condition: "bleed" }, { cost: 0, label: "恢复 1 点疲劳" }],
     asks: [{ kind: "effect", seat: "p1", source: { id: "u-heavy", label: "重装兵", ability: "厚甲" }, prompt: "是否加 1 格挡", yes: "加 1 格挡", gives: { field: "block", amount: 1, source: "厚甲" } }, { kind: "surge" }],
   },
   // 近战，电够花两次。

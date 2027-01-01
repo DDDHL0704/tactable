@@ -77,14 +77,14 @@ export function useSurgeOrder(choice: ChoiceView | null, left: number, query: (r
   };
 }
 
-/** 排好的单子：先后写着号，点一项就拿掉，两项中间的键把它们对调。 */
+/** 排好的单子：先后写着号，点一项就拿掉，两项中间的键把它们对调。按位置认，不按是哪一项认：对调只换里面的字，键还是原来那个，连着按不会丢。 */
 export function SurgeList({ order, sending }: { order: SurgeOrder; sending: boolean }) {
   return (
     <ol className="duel-order" aria-label="按这个先后花">
       {order.picked.map((o, i) => {
         const [cost, name] = [costOf(o), unquoted(optionParts(o, false)[1])];
         return (
-          <li key={`${o.id} ${order.picked.slice(0, i).filter((x) => x === o).length}`}>
+          <li key={i}>
             {i > 0 && (
               <button type="button" className="swap" disabled={sending} aria-label={`${name}换到前一项前面`} title="换个先后" onClick={() => order.swap(i)}>
                 <svg viewBox="0 0 20 20" aria-hidden>

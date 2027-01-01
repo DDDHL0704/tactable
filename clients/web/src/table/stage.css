@@ -624,19 +624,32 @@ button.duel-die.empty {
 .duel-options i {
   display: inline-flex;
 }
-/* 花电排好的单子：从左到右就是先后，点一项拿掉。 */
+/* 花电排好的单子：从左到右就是先后，点一项拿掉。一格多宽只看排了几项，不看字数：换先后时箭头不挪，连着点不会点成拿掉。 */
 .duel-order {
+  --swap: 36px;
+  --least: 0px;
   list-style: none;
   margin: 6px 0 0;
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 6px 0;
+}
+/* 三项以内排一行，四项起两项一行。 */
+.duel-order:has(> :nth-child(4)) {
+  --least: 34%;
 }
 .duel-order li {
+  flex: 1 1 var(--least);
+  min-width: 0;
+  max-width: 220px;
   display: flex;
   align-items: stretch;
-  gap: 6px;
+}
+/* 后面的每项前头带着箭头，多给这么宽，里面那块就和头一项一样宽。 */
+.duel-order li + li {
+  flex-basis: calc(var(--least) + var(--swap));
+  max-width: calc(220px + var(--swap));
 }
 .duel-order button {
   min-height: 36px;
@@ -647,12 +660,34 @@ button.duel-die.empty {
   white-space: normal;
   text-align: left;
 }
+.duel-order .slot {
+  flex: 1;
+  min-width: 0;
+}
+.duel-order .slot span {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+/* “拿掉”的叉在外侧，离箭头远。 */
+.duel-order li:first-child:not(:only-child) .slot > svg {
+  order: -1;
+}
 .duel-order .swap {
+  position: relative;
+  z-index: 1;
+  flex: none;
   justify-content: center;
-  width: 36px;
+  width: var(--swap);
   padding: 0;
   border-color: transparent;
   background: none;
+}
+/* 看着窄，能点到的有 44 宽。 */
+.duel-order .swap::after {
+  content: "";
+  position: absolute;
+  inset: 0 calc((var(--swap) - 44px) / 2);
 }
 .duel-order i {
   display: inline-flex;

@@ -921,22 +921,22 @@
   }
   /* 花电排好的单子：和顶上的电一样金色，写着第几个，点一项拿掉。占的就是问话那两行，键不挪位。 */
   .bt-say:has(+ .bt-keys .surge) {
+    justify-self: stretch;
     min-height: 50px;
     align-content: center;
   }
   .bt .duel-order {
+    justify-self: stretch;
     justify-content: center;
     margin: 0;
-    gap: 6px 4px;
     text-shadow: none;
   }
   .bt .duel-order li {
-    gap: 4px;
     animation: bt-mark-in 0.2s cubic-bezier(0.2, 1.3, 0.4, 1);
   }
   .bt .duel-order .slot {
     min-height: 40px;
-    padding: 4px 10px 4px 5px;
+    padding: 4px 8px;
     border: 0;
     border-radius: 20px;
     font-size: 16px;
@@ -971,7 +971,6 @@
   }
   .bt .duel-order .swap {
     min-height: 40px;
-    width: 34px;
     border: 0;
     color: var(--sky);
     background: none;
@@ -1225,12 +1224,8 @@
 
   /* 矮屏和手机：花电的单子三项排在一行里。花几点看顶上暗掉的电，这里只写第几个、是什么。 */
   @media (max-width: 640px), (max-height: 720px) {
-    .bt .duel-order,
-    .bt .duel-order li {
-      column-gap: 0;
-    }
-    .bt .duel-order .swap {
-      width: 28px;
+    .bt .duel-order {
+      --swap: 26px;
     }
     .bt .duel-order .slot i {
       display: none;
@@ -1383,8 +1378,8 @@
       min-height: 44px;
     }
     .bt .duel-order .slot {
-      gap: 4px;
-      padding: 4px 7px 4px 4px;
+      gap: 3px;
+      padding: 4px 6px;
       font-size: 14px;
     }
     .bt .duel-order .slot b {
