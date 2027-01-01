@@ -301,7 +301,7 @@ internal sealed partial class BoardActions
 
     internal void ApplyEffectBlast(AttackTarget center, Cell? cell, int radius, int damage, string? audience,
         string? excludedId, bool includeCenter, string? sourceFigureId, string kind = "blast", bool mobileOrigin = false,
-        FigureView? footprint = null, Cell[]? doorCells = null, string? attackId = null)
+        FigureView? footprint = null, Cell[]? doorCells = null, string? attackId = null, DamageCause cause = default)
     {
         if (cell is null && doorCells is null || damage <= 0)
             return;
@@ -311,21 +311,21 @@ internal sealed partial class BoardActions
             : OccupiedCells(board, footprint).SelectMany(origin =>
                 BlastTargets(center, origin, radius, excludedId, includeCenter, mobileOrigin)).Distinct();
         foreach (var target in targets.ToArray())
-            ApplyAreaTargetDamage(target, damage, audience, sourceFigureId, kind, attackId);
+            ApplyAreaTargetDamage(target, damage, audience, sourceFigureId, kind, attackId, cause);
     }
 
     internal void ApplyAreaTargetDamage(AttackTarget target, int damage, string? audience, string? sourceFigureId,
-        string kind, string? attackId)
+        string kind, string? attackId, DamageCause cause)
     {
         if (target.Kind == "figure")
-            ApplyEffectFigureDamage(target.Id, damage, audience, sourceFigureId, kind, attackId);
+            ApplyEffectFigureDamage(target.Id, damage, audience, sourceFigureId, kind, attackId, cause);
         else
             ApplyObjectAttackDamage(rules!, target, damage, kind,
-                StoryVisibility.Intersect(audience, ObjectAudience(board, target)), sourceFigureId, attackId: attackId);
+                StoryVisibility.Intersect(audience, ObjectAudience(board, target)), sourceFigureId, attackId: attackId, cause: cause);
     }
 
     internal void ApplyEffectFigureDamage(string figureId, int damage, string? audience, string? sourceFigureId,
-        string kind, string? attackId)
+        string kind, string? attackId, DamageCause cause)
     {
         if (damage <= 0 || board.Figures.Find(figure => figure.Id == figureId) is not { } figure || !CanBeAttacked(figure))
             return;
@@ -337,7 +337,7 @@ internal sealed partial class BoardActions
         rules!.Log("attack.damage", $"{name}受到 {suffered} 点{DamageLabel(kind)}伤害", targetAudience,
             summary: name + BattleReport.Damage(BattleReport.Remaining(figure, FigureDamage.Unit(room.Package, figure)), suffered,
                 kind == "attack" ? null : DamageLabel(kind)),
-            changes: [new("damage", figure.Id, Amount: suffered, SourceFigureId: sourceFigureId)]);
+            changes: [cause.Change(suffered, figure.Id, sourceFigureId)]);
         FigureDamage.ApplyDamage(rules, figure.Id, suffered, targetAudience, sourceFigureId: sourceFigureId,
             attackReason: SecondaryReason(kind), attackId: attackId, reported: true);
     }
@@ -359,7 +359,8 @@ internal sealed partial class BoardActions
             {
                 var target = new AttackTarget("figure", id);
                 if (cleaveTargets.Contains(target))
-                    ApplyAttackDamage(rules, target, damage, "cleave", audience, damagedFigures);
+                    ApplyAttackDamage(rules, target, damage, "cleave", audience, damagedFigures,
+                        sourceAudience: output.DamageSourceAudience);
                 continue;
             }
 
@@ -368,7 +369,8 @@ internal sealed partial class BoardActions
                 : (new AttackTarget("token", id), args.TryGetValue("targetCell", out var rawCell) ? rawCell.Deserialize<Cell>(Database.Json) : (Cell?)null);
             foreach (var target in BlastTargets(center, cell, args["radius"].GetInt32(),
                          mobileOrigin: center == position.Target && mobileOrigin, doorCells: doorCells).ToArray())
-                ApplyAttackDamage(rules, target, damage, "blast", audience, damagedFigures);
+                ApplyAttackDamage(rules, target, damage, "blast", audience, damagedFigures,
+                    sourceAudience: output.DamageSourceAudience);
         }
     }
 
@@ -439,11 +441,14 @@ internal sealed partial class BoardActions
     }
 
     private int ApplyAttackDamage(RuleBatchContext rules, AttackTarget target, int damage,
-        string source, string? audience, HashSet<string> damagedFigures, string? primaryAttackId = null)
+        string source, string? audience, HashSet<string> damagedFigures, string? primaryAttackId = null,
+        string? sourceAudience = null)
     {
+        var cause = new DamageCause(source, Audience: sourceAudience);
         audience = StoryVisibility.Intersect(audience, AttackAudience(CurrentAttack.AttackerId, target));
         if (target.Kind != "figure")
-            return ApplyObjectAttackDamage(rules, target, damage, source, audience, CurrentAttack.AttackerId, primaryAttackId);
+            return ApplyObjectAttackDamage(rules, target, damage, source, audience, CurrentAttack.AttackerId, primaryAttackId,
+                cause: cause);
 
         if (board.Figures.Find(figure => figure.Id == target.Id) is not { } figure || !CanBeAttacked(figure))
             return 0;
@@ -461,7 +466,7 @@ internal sealed partial class BoardActions
             summary: name + BattleReport.Damage(BattleReport.Remaining(figure, FigureDamage.Unit(room.Package, figure)), suffered,
                 source == "attack" ? null : DamageLabel(source)),
             kind: primaryAttackId is null ? null : "attack.primary", rollId: primaryAttackId,
-            changes: [new("damage", figure.Id, Amount: suffered, SourceFigureId: CurrentAttack.AttackerId)]);
+            changes: [cause.Change(suffered, figure.Id, CurrentAttack.AttackerId)]);
         damagedFigures.Add(figure.Id);
         FigureDamage.ApplyDamage(rules, figure.Id, suffered, audience, sourceFigureId: CurrentAttack.AttackerId,
             primaryAttackSeat: primarySeat, attackReason: source, attackId: primaryAttackId, reported: true);

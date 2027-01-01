@@ -27,13 +27,17 @@ export function canStack(options: ChoiceOption[], left: number): boolean {
 export const restored = (options: ChoiceOption[], left: number, ids: string[]): string[] =>
   ids.reduce<string[]>((kept, id) => (buys(options).some((o) => o.id === id) && fits(options, left, [...kept, id]) ? [...kept, id] : kept), []);
 
+/** open：买了还要再选、再掷，数还不算准。 */
+type Guess = (NonNullable<Roll["estimate"]> & { open?: boolean }) | null;
 /** 再加这一项会怎样：off 是不能加，why 是服务器说的原因，estimate 是加上以后整组的总结果。 */
-type Next = { off: boolean; why: string | null; estimate: Roll["estimate"] };
+type Next = { off: boolean; why: string | null; estimate: Guess };
+
+const guessOf = (said: Pick<SurgePreview, "estimate" | "possibleReason"> | null | undefined): Guess => (said?.estimate ? (said.possibleReason === "pendingChoice" ? { ...said.estimate, open: true } : said.estimate) : null);
 
 /** 照服务器回的说。没回时 answer 是 null，只看费用和次数买不买得起：同一项连点两下，不排进两份。 */
 export function nextOf(answer: SurgePreview | null, id: string, affordable: boolean): Next {
   const said = answer?.options?.find((x) => x.id === id);
-  return { off: !affordable || said?.canSelect === false, why: said?.reason ?? null, estimate: said?.estimate ?? null };
+  return { off: !affordable || said?.canSelect === false, why: said?.reason ?? null, estimate: guessOf(said) };
 }
 
 /** 排完还剩几点：有的项标着 1 点，实际还要按挑的那一组补交，所以服务器算过就照它的；没回来时先按标价。 */
@@ -50,7 +54,7 @@ export type SurgeOrder = {
   /** 和前一项对调。 */
   swap: (at: number) => void;
   /** 这一组花完打出去会怎样，服务器没回就是 null。 */
-  total: Roll["estimate"];
+  total: Guess;
   next: (o: ChoiceOption) => Next;
   /** 上面三样还是改单子以前的，新的没回来。 */
   stale: boolean;
@@ -74,7 +78,7 @@ export function useSurgeOrder(choice: ChoiceView | null, left: number, query: (r
     add: stack ? (id) => set([...ids, id]) : null,
     drop: (at) => set(ids.filter((_, i) => i !== at)),
     swap: (at) => set(ids.map((id, i) => (i === at ? ids[at - 1] : i === at - 1 ? ids[at] : id))),
-    total: answer?.estimate ?? null,
+    total: guessOf(answer),
     next: (o) => nextOf(answer, o.id, !stack || fits(options, left, [...ids, o.id])),
     stale,
   };

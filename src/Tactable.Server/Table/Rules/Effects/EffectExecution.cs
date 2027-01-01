@@ -523,6 +523,26 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     private string? BalanceAudience => EffectRuntime.EventAudience(state.Window);
     private string? BalanceSourceAudience => Definition.Visibility == "owner" ? StoryVisibility.Only(Seat)
         : StoryVisibility.Intersect(Audience, Source.FigureId is { } id ? FigureDamage.Audience(Board, id) : null);
+    // 按发动时的来源判断，不能等牌离场后再从当前牌区推断。
+    private DamageCause DamageOrigin
+    {
+        get
+        {
+            var audience = BalanceSourceAudience;
+            if (Definition.Source.Kind == "card" && !Source.PublicRollValue(Board))
+                audience = StoryVisibility.Intersect(audience, StoryVisibility.Only(Seat));
+            return Definition.Source.Kind switch
+            {
+                "condition" => new("condition", Definition.Source.Ref, audience),
+                "unit" or "card" => new("ability", Audience: audience),
+                "scenario" or "mission" or "storybook" => new(
+                    state.Trigger.Timing is RuleTiming.FigureEnterSpace or RuleTiming.FigureLeaveSpace
+                        ? "terrain" : "rule", Audience: audience),
+                _ => default
+            };
+        }
+    }
+
     private string PromptEffectLabel => DescribeEffect(forPrompt: true);
 
     private string DescribeEffect(bool forPrompt)
