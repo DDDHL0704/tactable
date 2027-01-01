@@ -170,6 +170,8 @@ function settle(v: TableView, roll: Roll, st: State, log: string): TableView {
   // 英雄第一次打满是负伤：换一面，伤害清零，人还在原地。
   const hero = v.groups.some((g) => g.heroId && g.figureIds.includes(r.targetFigureId ?? "")) && !v.figures.find((f) => f.id === r.targetFigureId)?.flags.wounded;
   if (gone) r.steps!.targetOutcome = hero ? "wounded" : "defeated";
+  // 和服务器一样，负伤的写新一面的生命，不写 0。
+  if (gone && hero) r.steps!.target = { ...r.steps!.target!, after: st.health.max, defeated: false };
   const next: TableView = {
     ...v, seq, rolls,
     log: [...v.log, { seq, batchId: `b${seq}`, at: new Date().toISOString(), seat: r.seat, text: log, undone: false, rollId: r.id }],
