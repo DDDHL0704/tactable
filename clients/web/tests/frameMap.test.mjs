@@ -183,4 +183,14 @@ test("战斗时两个人摆在骰子窗上面、大字盖不到的地方：挨�
   }
   const phone = duelView(pair(0, 2), 390, 844, 48, 84);
   for (const c of pair(0, 2)) assert.ok(at(phone, c)[1] > 844 * 0.25 && at(phone, c)[1] < 844 * 0.4);
+  // 手机上挨着的、前后站的整对让到大字左边；屏幕矮的从牌的下沿算起，不钻到牌底下。
+  for (const [w, h] of [[390, 844], [390, 664], [360, 640]]) for (const p of [pair(1, 0), pair(0, 1), pair(1, 1)]) {
+    const v = duelView(p, w, h, 48, 84);
+    for (const c of p) {
+      const [x, y] = at(v, c);
+      const half = (v.k * 48) / 2;
+      assert.ok(x - half > 0 && x + half < w * 0.33, `${w} ${JSON.stringify(p)} 横着在 ${x}，半格 ${half}`);
+      assert.ok(y - half > 212 && y + half < h * 0.6, `${h} ${JSON.stringify(p)} 竖着在 ${y}`);
+    }
+  }
 });

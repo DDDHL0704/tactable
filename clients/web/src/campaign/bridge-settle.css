@@ -81,20 +81,25 @@
     transform: scaleX(-1) skewX(24deg);
     --out: 30px;
   }
-  .lost .fin-head h1:is(::before, ::after) {
+  .lost .fin-head h1::before,
+  .lost .fin-head h1::after {
     height: 2px;
     background: linear-gradient(90deg, transparent, #cfe0e6 70%);
   }
-  .fin-head.landing h1:is(::before, ::after) {
+  .fin-head.landing h1::before,
+  .fin-head.landing h1::after {
     animation: fin-clasp 0.18s cubic-bezier(0.3, 0, 0.3, 1);
   }
   @media (prefers-reduced-motion: reduce) {
     .fin-head.landing h1,
-    .fin-head.landing h1:is(::before, ::after) {
+    .fin-head.landing h1::before,
+    .fin-head.landing h1::after {
       animation: none;
     }
   }
+  /* 两翼伸在标题两边，这句话另起一行。 */
   .fin-head p {
+    flex-basis: 100%;
     font-size: 22px;
     font-weight: 500;
   }
@@ -857,7 +862,8 @@
       padding-inline: 10px;
     }
     /* 两边没有地方，缩成一对角。 */
-    .won .fin-head h1:is(::before, ::after) {
+    .won .fin-head h1::before,
+    .won .fin-head h1::after {
       top: 4px;
       right: 100%;
       width: 16px;
@@ -875,7 +881,8 @@
       transform: rotate(180deg);
       --out: 14px;
     }
-    .lost .fin-head h1:is(::before, ::after) {
+    .lost .fin-head h1::before,
+    .lost .fin-head h1::after {
       right: calc(100% + 4px);
       width: 34px;
     }

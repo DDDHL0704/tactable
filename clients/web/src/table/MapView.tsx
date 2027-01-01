@@ -9,7 +9,7 @@ import { bodiesOf } from "./conditionHints";
 import { boltLong, fxOf, FxShape, LAND, phoneWide, roomFor, SWING, type Body, type Landed, type Opened, type Swing } from "./fx";
 import { BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Light, type Moments } from "./moments";
 import { around, closeUp, READ_CELL, shortTop, spreads, spreadTop, TINY_CELL, within } from "./frameMap";
-import { duelView, type View } from "./duelFrame";
+import { cardsBottom, duelView, type View } from "./duelFrame";
 import type { Base } from "./landing";
 import type { Strike } from "./strikes";
 import type { Pointed } from "./MapTip";
@@ -606,7 +606,7 @@ export function MapView(props: MapViewProps) {
   };
 
   /** 战斗时推近以前的视角，打完退回这里。有它的时候别的取景都先不动。 */
-  const before = useRef<{ view: View; size: string } | null>(null);
+  const before = useRef<{ view: View; size: string; cards: number } | null>(null);
 
   // WASD 平移：屏幕上每秒挪 600 像素，和缩放无关。
   useWasdPan((x, y, dt) => {
@@ -685,12 +685,13 @@ export function MapView(props: MapViewProps) {
   // 战斗时推近到交战双方，和立体图的 closeUp 一样：收了画面退回去，再把这期间没顾上的取景补一遍。
   const duelKey = props.duel?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
   useEffect(() => {
-    const { width, height } = boxRef.current!.getBoundingClientRect();
+    const box = boxRef.current!.getBoundingClientRect();
+    const { width, height } = box;
     const size = `${width}x${height}`;
     const go = reducedMotion() ? putView : glideTo;
     if (duelKey) {
-      before.current ??= { view: goal.current ?? viewRef.current, size };
-      return go(duelView(props.duel!, width, height, CELL, DUEL_CELL));
+      before.current ??= { view: goal.current ?? viewRef.current, size, cards: cardsBottom(box) };
+      return go(duelView(props.duel!, width, height, CELL, DUEL_CELL, before.current.cards));
     }
     if (!before.current) return;
     // 从确认换到掷骰中间会空一下，等一等再退，镜头不来回晃。

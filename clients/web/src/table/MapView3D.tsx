@@ -11,7 +11,7 @@ import { loadModel, placeModel, placeTokenModel } from "./model3d";
 import { clearShift, cornerBars, cornerMark, doorBrackets, doorFrame, doorSpan, edgeSegment, extendRoute, fitTop, FOLLOW_CELL, followShift, hpBarColor, inHexagon, isVoid, landOf, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, strayed, tokenLayout, ZONE_INSET, zoneShape, type Cover, type Frame, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import { BELOW, lifeOf, LINE, linesAbove, linesOver, rowAt } from "./bursts";
 import { around, clears, closeUp, frameMap, type Head, type Placed, READ_CELL, roomAt, shortTop, spreads, spreadTop, TILT, TINY_CELL, within } from "./frameMap";
-import { duelSpot, spanOf } from "./duelFrame";
+import { cardsBottom, duelSpot, spanOf } from "./duelFrame";
 import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
 import { bodiesOf } from "./conditionHints";
 import { BodyMarks, facing, MapFx } from "./mapFx3d";
@@ -1156,13 +1156,13 @@ class Board3D {
     // 朝向不变，放低一点看，棋子才立得起来。
     const away = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.controls.target));
     away.phi = Math.max(away.phi, CLOSE_TILT);
-    // 两边横着占六成宽，竖着占四成高；头顶的血条伸出去了就退一点，本来就更近的不往外退。
-    const fit = Math.max((x1 - x0 + 1) / (1.2 * this.tan * this.camera.aspect), ((y1 - y0 + 1) * Math.cos(away.phi)) / (0.8 * this.tan));
+    const r = this.box.getBoundingClientRect();
+    const { lid, floor, x } = duelSpot(pair, r.width, r.height, cardsBottom(r));
+    // 两边横着最多占六成宽，往左让了的以不出屏幕为限；竖着占四成高。头顶的血条伸出去了就退一点，本来就更近的不往外退。
+    const fit = Math.max((x1 - x0 + 1) / (2 * Math.min(0.6, 2 * x) * this.tan * this.camera.aspect), ((y1 - y0 + 1) * Math.cos(away.phi)) / (0.8 * this.tan));
     const mid = new THREE.Vector3((x0 + x1) / 2, 0, (y0 + y1) / 2);
     const far = away.radius;
-    const r = this.box.getBoundingClientRect();
     // 两边的中点先放在 eye 那一高，头顶的血条伸到 lid 以上就往下挪，最多挪到 low，还不够才退远。
-    const { lid, floor, x } = duelSpot(pair, r.width);
     const [eye, low] = [lid + (floor - lid) * 0.6, lid + (floor - lid) * 0.85];
     for (let near = Math.max(CLOSE_MIN, fit); ; near *= 1.08) {
       away.radius = Math.min(far, near);
