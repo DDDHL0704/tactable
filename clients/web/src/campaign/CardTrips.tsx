@@ -22,6 +22,12 @@ const boxOf = (e: Element): Box => {
 /** 中心在屏幕里的才算摆着。 */
 const inSight = (b: Box) => b.w > 0 && b.x > 0 && b.y > 0 && b.x < innerWidth && b.y < innerHeight;
 const marked = (at: string) => [...document.querySelectorAll(`[data-at~=${JSON.stringify(at)}]`)];
+/** 收牌的位置。新到手的那张自己有一段入场，量的时候还在半空；飞过去就是它的入场，先收掉。 */
+const landing = (at: string) =>
+  marked(at).map((e) => {
+    if (at.startsWith("own:")) for (const a of e.getAnimations()) a.finish();
+    return { e, box: boxOf(e) };
+  });
 
 /**
  * 牌换了手就走一趟：从原来的位置飞到收牌的人那里；离开的原地抬起来淡掉。不挡点击，也不让谁等。
@@ -44,7 +50,7 @@ export class CardTrips extends Component<Props, { flights: Flight[] }> {
       if (!start) return [];
       const wait = i * NEXT;
       // 前面的记号先认；同一个记号有几处时落在最大的一处（结算页名字旁边也有小头像），一样大就落最近的。
-      const end = trip.to.map((at) => marked(at).map((e) => ({ e, box: boxOf(e) })).filter((x) => inSight(x.box)).sort((a, b) => Math.round(b.box.h - a.box.h) || Math.hypot(a.box.x - start.x, a.box.y - start.y) - Math.hypot(b.box.x - start.x, b.box.y - start.y))[0]).find(Boolean);
+      const end = trip.to.map((at) => landing(at).filter((x) => inSight(x.box)).sort((a, b) => Math.round(b.box.h - a.box.h) || Math.hypot(a.box.x - start.x, a.box.y - start.y) - Math.hypot(b.box.x - start.x, b.box.y - start.y))[0]).find(Boolean);
       // 落到持有的那一排时，先别露出来，等飞到了再摆上。
       if (end && !end.e.matches("[data-at^='who:']")) end.e.animate([{ opacity: 0 }, { opacity: 0 }], wait + FLY - 60);
       return [{ key: `${++this.n}`, cardId: trip.cardId, from: start, to: end?.box ?? null, away: trip.to.length === 0, wait }];
