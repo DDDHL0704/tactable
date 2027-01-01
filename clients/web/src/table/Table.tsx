@@ -539,9 +539,12 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   // 答了“走过去”、还没走完：别的键都按不动，免得以为没走成又点了“结束”，付的疲劳、花的行动就白费了。
   const [going, setGoing] = useState(false);
   const inFlight = useRef(0);
+  // 手指点了一格，正在问路上有没有要先看清的。n 每点一下、每交一个操作就加一，没问完的那一下就作废：只有最后点的算数。
+  const tapped = useRef({ n: 0, key: "", asking: "" });
   const run: Run = async (raw) => {
     // 结果还没看清就按的不算，也不攒着。撤销随时可以。
     if (going || tooEarly(raw.type, early)) return false;
+    tapped.current.n++;
     // 免费换人只在选中的还什么都没做时成立。前一步没回来就换，后端会按“结束前一枚”处理，剩下的行动和移动点全丢：等它回来，再带上看到的步号。
     const free = reselects(view, raw);
     if (free && inFlight.current > 0) return false;
@@ -1595,10 +1598,10 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   };
   /** 问不出来（旧服务器、断线）就当没有，照原来的走。 */
   const askRoute = async (ask: RouteAsk | null): Promise<RouteReply | null> => (ask && actions.queryRoute ? await actions.queryRoute(ask).catch(() => null) : null);
-  /** 手指点的这一下要不要先看清再走。问的工夫里又点了别处、桌面变了，这一下就不算，是 null。不让人等：没答复又点了同一格，或者过了 0.4 秒，就直接走。 */
-  const tapped = useRef({ n: 0, key: "", asking: "" });
-  const tapKey = [connection, view.seq, myChoice?.id].join(" ");
+  // 桌面变了、改成选攻击或互动的目标了，刚才点的那一格就不走了。
+  const tapKey = [connection, view.seq, myChoice?.id, targeting, interacting, doorMode, tokenOn?.id, benchOn?.id].join(" ");
   tapped.current.key = tapKey;
+  /** 手指点的这一下要不要先看清再走。问的工夫里又点了别处、桌面变了，这一下就不算，是 null。不让人等：没答复又点了同一格，或者过了 0.4 秒，就直接走。 */
   const lookFirst = async (x: number, y: number): Promise<boolean | null> => {
     const n = ++tapped.current.n;
     const at = `${x},${y} ${tapKey}`;
@@ -1608,7 +1611,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
     }
     tapped.current.asking = at;
     const r = await Promise.race([askRoute(routeAsk(x, y)), new Promise<null>((go) => setTimeout(go, 400, null))]);
-    if (n === tapped.current.n) tapped.current.asking = "";
+    if (tapped.current.asking === at) tapped.current.asking = "";
     if (n !== tapped.current.n || tapped.current.key !== tapKey) return null;
     return Boolean(r?.ok && worthLook(r.steps));
   };
@@ -2198,6 +2201,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
             zonesPinned: storyZones !== null,
             overlay,
             onSelectFigure: (id, e, at) => {
+              tapped.current.n++;
               const f = id ? view.figures.find((x) => x.id === id) : undefined;
               setWhy(null);
               // 先认按键：Alt 标点、Shift 测距都只是看，不能落进攻击、互动、待选这些会花行动的分支（审计 TAU-017）。
@@ -2244,6 +2248,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
               }
             },
             onCellClick: (x, y, e) => {
+              tapped.current.n++;
               setWhy(null);
               if (benchOn && !e.altKey && !e.shiftKey) {
                 const op: Op = { type: "figure.move", figureId: benchOn.id, x, y };
@@ -2274,6 +2279,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
               else select(null);
             },
             onFigureDrop: (figureId, dropX, dropY, route) => {
+              tapped.current.n++;
               if (!view.you) return;
               const f = view.figures.find((g) => g.id === figureId);
               // 占好几格的拖到哪儿松手，和点那一格一样算。
@@ -2301,6 +2307,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
             onTokenDrop: freeObjects(view) ? (tokenId, x, y) => view.you && void run({ type: "token.move", tokenId, x, y }) : undefined,
             onSelectToken: (id, e) => {
               const t = view.tokens.find((x) => x.id === id);
+              tapped.current.n++;
               setWhy(null);
               // 和点棋子一样先认按键，攻击、互动之前（审计 TAU-017）。
               if (e.altKey && t) return void actions.ping(t.x, t.y);

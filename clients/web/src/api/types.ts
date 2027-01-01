@@ -617,6 +617,8 @@ export type LogChange = {
   fromZoneId?: string;
   toZoneId?: string;
   event?: "attach" | "detach" | "flipUp" | "flipDown" | "shuffle";
+  /** 哪一次亮牌：先亮、答完才知道去哪的，按它认出是同一次。 */
+  revealId?: string;
   /** 亮牌以后去哪，还在等人选时没有。 */
   destination?: "top" | "bottom" | "shuffle" | "discard" | "hand" | "stay";
 };

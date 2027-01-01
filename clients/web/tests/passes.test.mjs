@@ -14,7 +14,8 @@ const vite = await createServer({
 });
 after(() => vite.close());
 const { holdAt, passesOf } = await vite.ssrLoadModule("/src/table/passes.ts");
-const { cuesOf } = await vite.ssrLoadModule("/src/table/play.ts");
+const { cuesOf, newLines, playOf } = await vite.ssrLoadModule("/src/table/play.ts");
+const { missionView } = await vite.ssrLoadModule("/src/table/missionFixture.ts");
 
 const zone = (id, kind, owner) => ({ id, kind, owner, name: "", visibility: "all", count: 0, cards: [] });
 const zones = [
@@ -58,6 +59,27 @@ test("交给对方的在收牌那一边露面；看不到去向的原样留着�
     "p1play>removed b @p1",
   ]);
   assert.deepEqual(passes("p2", move("supply-deck", "p2-play", { cardId: "s" })).map((p) => [p.from.seat, p.seat]), [[null, "p2"]]);
+});
+
+test("借对方弃牌堆里的牌打出去又还回去：停在借的人那边，从对方那儿来，也回对方那儿", () => {
+  const out = move("p2-discard", "p1-play", { cardId: "a" }), back = move("p1-play", "p2-discard", { cardId: "a" });
+  assert.deepEqual(passes("p2", out, back).map(brief), ["p2discard>p2discard a 看 @p1"]);
+  // 还的时候隔了一步：那一下只说还给谁。
+  assert.deepEqual(passes("p1", back).map(brief), ["p1play>p2discard a @p2"]);
+});
+
+test("亮牌以后要选完才知道去哪：先亮一次，答完只从原处收走，不再亮；盖着攒到一起的只露一次面", () => {
+  const shown = { kind: "reveal", revealId: "r1", cardId: "a", fromZoneId: "p2-deck", order: 1 };
+  const row = (change, seat = "p2") => ({ seq: 2, batchId: "b", at: "", seat, text: "亮牌", undone: false, changes: [change] });
+  const desk = (...log) => ({ ...missionView("p1"), seq: 2, rolls: [], log });
+  const play = (prev, next) => playOf(desk(...prev), desk(...next), newLines(prev, next)).cues;
+  const [ask, done] = [row(shown), row({ ...shown, destination: "shuffle" })];
+  const [first, then] = [play([], [ask]), play([ask], [done])];
+  assert.deepEqual(passesOf(first, zones, "p1").map(brief), ["p2deck>p2owned a 看 @p2"]);
+  assert.deepEqual(passesOf(then, zones, "p1").map(brief), ["p2owned>p2deck a @p2"]);
+  assert.deepEqual(passesOf([...first, ...then], zones, "p1").map(brief), ["p2deck>p2deck a 看 @p2"]);
+  // 去向早就有的，再推一次也不重演。
+  assert.deepEqual(play([done], [done]), []);
 });
 
 test("洗牌只演牌堆；翻面和原地没动的不演；亮牌按写明的去向收", () => {
