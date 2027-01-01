@@ -7,7 +7,7 @@ import { LiveTable } from "./table/LiveTable";
 import { mayLeave } from "./ui/leaveGuard";
 import { Lobby } from "./ui/Lobby";
 
-// 路由用 hash 就够：#/ 大厅，#/room/<id> 对局，#/content/<id> 编辑内容包，#/campaign/<id> 战役存档，#/fixture 本地样例（#/fixture/p2 从英雄方看，#/fixture/campaign 战役版，#/fixture/inserted 插入行动，#/fixture/attack 攻击确认，#/fixture/check/p2 检定，#/fixture/foe 看对方连走几步（/hits 看头上冒的字，/story 看触发剧情），#/fixture/mission 有剧本的任务，再加 /walk 看移动、/land 看大型棋子落位），#/fixture/story 战役剧本样例。
+// 路由用 hash 就够：#/ 大厅，#/room/<id> 对局，#/content/<id> 编辑内容包，#/campaign/<id> 战役存档，#/fixture 本地样例（#/fixture/p2 从英雄方看，#/fixture/campaign 战役版，#/fixture/inserted 插入行动，#/fixture/attack 攻击确认，#/fixture/check/p2 检定，#/fixture/foe 看对方连走几步（/hits 看头上冒的字，/hurt 看掉血的来路、改地形和换目标，/story 看触发剧情），#/fixture/mission 有剧本的任务，再加 /walk 看移动、/land 看大型棋子落位），#/fixture/story 战役剧本样例。
 // #/room/<id>/review/<存档id> 是从战役任务记录回看已结算的房间（#664），进不了房就回那个存档的任务记录。
 // #/campaign/<id>/join 是入席邀请：打开的人点“加入战役”就绑定存档里空着的座位（第一关前就要对方入席时用）。
 // 邀请链接后面带 ?pkg=&book=&seat=，没入席读不到存档时靠它画出是哪本书、以哪一方加入。
@@ -26,7 +26,7 @@ function parse(hash: string): Route {
   if (content) return { page: "content", packageId: decodeURIComponent(content[1]) };
   const campaign = /^#\/campaign\/([^/?]+)(\/join)?(?:\?.*)?$/.exec(hash);
   if (campaign) return { page: "campaign", campaignId: decodeURIComponent(campaign[1]), invite: Boolean(campaign[2]) };
-  if (/^#\/fixture(\/campaign|\/inserted|\/foe(\/hits|\/story|\/round|\/score)?|\/mission|\/attack(\/dice|\/confirm|\/old|\/watch|\/wound|\/push)?|\/check(\/old|\/watch)?)?(\/walk|\/land|\/groups|\/deploy|\/strain(\/stuck)?|\/undo|\/steps(\/ask)?|\/crate(\/keep)?|\/swap|\/cards|\/arms(\/used)?|\/big(\/turn)?|\/gift|\/dash|\/strike|\/why(\/slow)?|\/goal\/(far|near|win)|\/costs\/[1-6]|\/crowd\/[4-7])?(\/p[12])?$/.test(hash)) return { page: "fixture" };
+  if (/^#\/fixture(\/campaign|\/inserted|\/foe(\/hits|\/hurt|\/story|\/round|\/score)?|\/mission|\/attack(\/dice|\/confirm|\/old|\/watch|\/wound|\/push)?|\/check(\/old|\/watch)?)?(\/walk|\/land|\/groups|\/deploy|\/strain(\/stuck)?|\/undo|\/steps(\/ask)?|\/crate(\/keep)?|\/swap|\/cards|\/arms(\/used)?|\/big(\/turn)?|\/gift|\/dash|\/strike|\/why(\/slow)?|\/goal\/(far|near|win)|\/costs\/[1-6]|\/crowd\/[4-7])?(\/p[12])?$/.test(hash)) return { page: "fixture" };
   if (hash.startsWith("#/fixture/story")) return { page: "story-fixture" };
   return { page: "lobby" };
 }
