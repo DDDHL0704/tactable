@@ -19,13 +19,13 @@ async function create(page, storybookId='supply-route', missionId='recover') {
   return { id, roomId };
 }
 
-function observe(p) {
+function observe(p, inspect) {
   p.on('websocket', ws => ws.on('framereceived', ({payload}) => {
     for (const part of payload.toString().split('\x1e').filter(Boolean)) {
       let data;
       try { data = JSON.parse(part); } catch { continue; }
       const v = data.arguments?.[0] ?? data.result;
-      if (v?.action) p.view = v;
+      if (v?.action) { p.view = v; inspect?.(v); }
     }
   }));
 }

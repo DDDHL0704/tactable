@@ -47,6 +47,13 @@ public sealed class StorySampleTests
         var opening = await officer.Connect(room, "守卫", token);
         if (missionId == "watch")
         {
+            var attach = opening.Action.Choice!;
+            Assert.Contains(attach.Options!, option => option.Id == "vest");
+            opening = await officer.Apply(new
+            {
+                type = "choice.resolve", choiceId = attach.Id, optionId = "vest",
+                seq = opening.Seq, requestId = Guid.NewGuid()
+            }, token);
             var menu = opening.Action.Choice!;
             Assert.Contains(menu.OpenGroups!.Candidates, c => c.UnitDefId == "infantry" && c.Remaining >= 2);
             opening = await officer.Apply(new

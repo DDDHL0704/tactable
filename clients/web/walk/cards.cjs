@@ -6,6 +6,13 @@ module.exports = async ({ browser, open, log, shot }) => {
     const a = await open(browser, true);
     const b = await open(browser, false);
     const seats = [a, b];
+    const alerts = new Set();
+    const privateInfo = q => q===b ? /后门警铃|"openGroups":\{/
+      : task==='转交' ? /修理包|急救包|kit[12]/ : null;
+    function inspect(q, value, where) {
+      const hit = value.match(privateInfo(q) ?? /(?!)/);
+      if (hit) alerts.add([task, q===b?'英雄':'守卫', where, hit[0]].join(' '));
+    }
     const { press, story, cell, answer, switchMap } = controls(record);
     async function record(p, action, expected, wait = 850) {
       await p.waitForTimeout(wait);
@@ -13,6 +20,7 @@ module.exports = async ({ browser, open, log, shot }) => {
       log([tag, task, action, expected].join(' | '));
       for (const [i, q] of seats.entries()) {
         if (!q.view) continue;
+        inspect(q, await q.locator('body').innerText(), tag);
         await shot(q, tag+'-'+(i+1));
         const c = q.view.action.choice;
         const keys = await q.locator('button:visible').evaluateAll(bs =>
@@ -28,7 +36,7 @@ module.exports = async ({ browser, open, log, shot }) => {
       for (let j=0;j<n;j++) {
         for (const q of seats) await story(q);
         const q = seats.find(t=>t.view?.action.choice?.options?.length);
-        if (!q) return;
+        if (!q || q.view.action.choice.openGroups) return;
         const c = q.view.action.choice;
         const pick = c.options.find(o=>o.id==='kit0') ?? c.options[0];
         await answer(q,pick);
@@ -78,12 +86,13 @@ module.exports = async ({ browser, open, log, shot }) => {
     try {
       const { roomId } = await create(a,'watch-route','watch');
       for (const q of seats) {
-        observe(q);
+        observe(q, v => inspect(q, JSON.stringify(v), '推送 '+v.seq));
         await q.goto(base+'/#/room/'+roomId);
         await q.locator('.briefing button.story-go').waitFor();
         await story(q);
       }
       await click(b,'.desk-key.p2, .seat-btn.p2','入席','等待暗选',1400);
+      await resolve();
       await click(a,'.og-more[aria-label="带上步兵"]','带步兵','已选一组');
       if (task==='部署') {
         await click(a,'.og-more[aria-label="再带一份步兵"]','再加一份','两组步兵');
@@ -118,6 +127,7 @@ module.exports = async ({ browser, open, log, shot }) => {
       log(task+' 未走完 '+e.message.slice(0,400));
       await record(b,'停在此处','检查画面');
     } finally {
+      log(task+' 推送和画面命中 '+JSON.stringify([...alerts]));
       for (const q of seats) await q.context().close();
     }
   }
