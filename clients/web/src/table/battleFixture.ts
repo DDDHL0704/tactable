@@ -20,7 +20,7 @@ type Script = {
   /** 每颗骰子落在第几面，先攻击骰后防御骰。 */
   faces: number[];
   asks?: Ask[];
-  surges?: { cost: number; label: string; damage?: number; pierce?: number; accuracy?: number; condition?: string }[];
+  surges?: { cost: number; label: string; damage?: number; pierce?: number; accuracy?: number; condition?: string; /** 打人的疲劳加减几点。 */ strain?: number }[];
   others?: AttackSteps["others"];
   /** 结论以后打人的自己又掉几点：不算在这一枪里，收了面板才轮到它。 */
   bleed?: number;
@@ -54,7 +54,7 @@ const SCRIPTS: Record<string, Script> = {
   },
   // 防守方先用效果挡一下，进攻方再花电，打完带状态。
   "f9 f4 w1": {
-    faces: [2, 3, 2, 0], surges: [PLUS, { cost: 1, label: "流血", condition: "bleed" }, { cost: 0, label: "恢复 1 点疲劳" }],
+    faces: [2, 3, 2, 0], surges: [PLUS, { cost: 1, label: "流血", condition: "bleed" }, { cost: 0, label: "恢复 1 点疲劳", strain: -1 }],
     asks: [{ kind: "effect", seat: "p1", source: { id: "u-heavy", label: "重装兵", ability: "厚甲" }, prompt: "是否加 1 格挡", yes: "加 1 格挡", gives: { field: "block", amount: 1, source: "厚甲" } }, { kind: "surge" }],
   },
   // 近战，电够花两次。
@@ -156,7 +156,7 @@ export function surgePreview(v: TableView, { choiceId, surgeIds }: SurgePreviewR
 }
 
 /** 摆上这一步的骰卡：有要问的就停下，没有就结算、扣血。 */
-function settle(v: TableView, roll: Roll, st: State, log: string): TableView {
+function settle(v: TableView, roll: Roll, st: State, log: string, paid: LogChange[] = []): TableView {
   let r = counted(roll, st);
   const ask = asking(r, st);
   const seq = v.seq + 1;
@@ -176,7 +176,7 @@ function settle(v: TableView, roll: Roll, st: State, log: string): TableView {
   if (gone && hero) r.steps!.target = { ...r.steps!.target!, after: st.health.max, defeated: false };
   const next: TableView = {
     ...v, seq, rolls,
-    log: [...v.log, { seq, batchId: `b${seq}`, at: new Date().toISOString(), seat: r.seat, text: log, undone: false, rollId: r.id }],
+    log: [...v.log, { seq, batchId: `b${seq}`, at: new Date().toISOString(), seat: r.seat, text: log, undone: false, rollId: r.id, ...(paid.length > 0 && { changes: paid }) }],
     action: v.action && { ...v.action, waitingFor: ask?.seat ?? null, choice: ask?.choice },
   };
   if (ask) {
@@ -263,10 +263,13 @@ export function answerBattle(v: TableView, optionId: string, rest?: string[]): T
   const st = { ...kept };
   const ask = st.script.asks![st.ask];
   let next = roll;
+  let tired = 0;
   const over = optionId === "pass" || optionId === "finish";
   if (over) st.ask++;
   else if (ask.kind === "surge") {
-    st.spent = [...st.spent, ...[optionId, ...(rest ?? [])].map((id) => st.script.surges!.find((s) => s.label === id)!)];
+    const buys = [optionId, ...(rest ?? [])].map((id) => st.script.surges!.find((s) => s.label === id)!);
+    st.spent = [...st.spent, ...buys];
+    tired = buys.reduce((n, s) => n + (s.strain ?? 0), 0);
     if (rest) st.ask++;
   }
   else if (ask.kind === "effect") {
@@ -281,5 +284,7 @@ export function answerBattle(v: TableView, optionId: string, rest?: string[]): T
     next = { ...roll, dice: roll.dice.map((d, k) => (k === i ? { ...d, dieId: swap ?? d.dieId, face: to, rerolled: true } : d)) };
     st.ask++;
   }
-  return settle(v, next, st, over ? "不使用" : "完成规则选择");
+  const me = roll.attackerFigureId!;
+  const after = tired ? { ...v, figures: v.figures.map((f) => (f.id === me ? { ...f, strain: f.strain + tired } : f)) } : v;
+  return settle(after, next, st, over ? "不使用" : "完成规则选择", tired ? [{ kind: "strain", figureId: me, amount: tired, sourceFigureId: me }] : []);
 }

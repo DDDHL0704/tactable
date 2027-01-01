@@ -37,6 +37,10 @@
   --fx-cleave: #ffe0af;
   --fx-tick: #ffc9a8;
   --fx-chip: #ffc484;
+  --fx-focus: #86e8bd;
+  --fx-hidden: #a9c0dc;
+  --fx-wound: #b4472a;
+  --fx-lid: #ffc34d;
 
   --well: #0a1114;
   --bg: #0b0e10;
@@ -2502,6 +2506,29 @@
     font-size: 58px;
     vertical-align: -8px;
   }
+  /* 新轮号落定：两段刻线从两边合到轮号底下，和那一声低音同一下。 */
+  .round-banner.struck .rb-no b {
+    position: relative;
+  }
+  .round-banner.struck .rb-no b::before,
+  .round-banner.struck .rb-no b::after {
+    content: "";
+    position: absolute;
+    bottom: -6px;
+    width: 34px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--amber);
+    animation: rb-strike 0.18s cubic-bezier(0.3, 0, 0.3, 1) backwards;
+  }
+  .round-banner.struck .rb-no b::before {
+    --out: -64px;
+    right: calc(50% - 1px);
+  }
+  .round-banner.struck .rb-no b::after {
+    --out: 64px;
+    left: calc(50% - 1px);
+  }
   .round-banner .rb-first {
     letter-spacing: 0;
     font-weight: 600;
@@ -2703,6 +2730,12 @@
 @keyframes desk-turn {
   from {
     box-shadow: inset 0 0 0 30px var(--amber);
+  }
+}
+@keyframes rb-strike {
+  from {
+    translate: var(--out) 0;
+    opacity: 0;
   }
 }
 @keyframes desk-banner {

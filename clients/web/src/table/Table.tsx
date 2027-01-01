@@ -41,7 +41,7 @@ import type {
 } from "../api/types";
 import { otherSeat } from "../api/types";
 import { newId } from "../ids";
-import { hintsFor, type HintMoment } from "./conditionHints";
+import { bodiesGained, hintsFor, type HintMoment } from "./conditionHints";
 import { useDetailsOpen } from "./detailsOpen";
 import { useAttention } from "../ui/attention";
 import { IconLayers, IconLock, IconRecenter, IconTurn } from "../ui/icons";
@@ -231,10 +231,17 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
     const staged = ended !== null && ended !== cuedBattle.current;
     cuedBattle.current = ended;
     if (moments.roll) playCue("roll");
-    if (moments.doors.some((d) => d.at >= moments.at)) playCue("door", after);
+    // 几扇门同开只响一声。新的演法里门和箱子各跟着自己那一下响。
+    const cued = (x: { at: number }) => (reducedMotion() ? 0 : x.at - moments.at);
+    const door = moments.doors.find((d) => d.at >= moments.at);
+    if (door && moments.lights) playCue("slide", cued(door));
+    else if (door) playCue("door", after);
+    for (const l of moments.lights ?? []) if (l.fx === "lid") playCue("latch", cued(l));
     if (moments.defeat && !staged) playCue("defeat", after);
     else if (!staged && moments.marks.some((k) => k.kind === "hurt")) playCue("hit", after);
-    if (moments.round) playCue("round");
+    if (!staged) for (const { body, delay } of bodiesGained(moments.marks, conditions)) playCue(body === "wounded" ? "wound" : body, reducedMotion() ? 0 : (delay ?? after));
+    // 新的演法里轮号落定那一下自己响（RoundRecap）。
+    if (moments.round && !follow?.motion) playCue("round");
   }, [moments]);
   // 轮到自己（激活、待选、部署、换轮）时提醒：标签页标题、图标加点、响一声。排在上面的音效后面，不和它们叠在一起。
   // 对方连着走了几步、还在一步步放时，等放到那里再提醒；人不在这一页就按最新的来。
@@ -2324,7 +2331,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
               <MapView3D {...gated} duel={duel} />
             </Suspense>
           ) : (
-            <MapView {...gated} {...(duel?.length ? besideStage(duel) : undefined)} />
+            <MapView {...gated} duel={duel} />
           );
         })()}
         <MapTip point={mapPoint} tell={(p) => describe(p, { figures: view.figures, tokens: mapTokens, doors, units, tokenDefs, map: view.map, hints, zones: p1Regions, names: { units, trackers: view.trackers, seatName }, groups: bridge ? view.groups : undefined })} />
@@ -2952,29 +2959,6 @@ function useDeskSpace(on: boolean) {
     return () => window.removeEventListener("resize", read);
   }, [on]);
   return space;
-}
-
-/**
- * 战斗画面开着时，平面地图只有骰子窗上面那一条看得见，手机上还要再去掉顶上两张牌。交战双方摆进这一条，关了照平常的留边放回去。
- * 立体地图是把镜头推近，见 MapView3D 的 closeIn，两边留的地方一样。
- */
-function besideStage(cells: { x: number; y: number }[]): Partial<MapViewProps> {
-  const h = window.innerHeight;
-  const [top, floor] = window.innerWidth <= 640 ? [h * 0.25, h * 0.46] : [0, h * 0.44];
-  return {
-    home: cells,
-    homeRing: 0,
-    focus: cells,
-    focusSpan: undefined,
-    focusWide: undefined,
-    bring: false,
-    glide: false,
-    topInset: top,
-    hudSpace: top,
-    bottomInset: h - floor,
-    sideInset: 0,
-    dock: { key: "duel", measure: () => [{ left: 0, right: Infinity, top: floor }] },
-  };
 }
 
 /**

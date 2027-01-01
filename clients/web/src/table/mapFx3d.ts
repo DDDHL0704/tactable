@@ -2,12 +2,16 @@
 
 import * as THREE from "three";
 import type { Burst } from "./bursts";
-import { boltLong, FX, fxOf, LAND, phoneWide, roomFor, SWING, type FxKind } from "./fx";
+import { boltLong, FX, fxOf, LAND, phoneWide, roomFor, SWING, type Body, type FxKind, type Landed, type Opened } from "./fx";
 import type { Light } from "./moments";
 
 /** 画在多高：棋子的底座占满一格，要压在它上面。 */
 const HIGH = 0.18;
+/** 一直画在脚下的：贴着底座顶面。 */
+const LOW = 0.075;
 const PEAK = 0.95;
+const BODIES: Body[] = ["focused", "hidden", "wounded"];
+const FLAT = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 
 /** key 是落点的，和冒字的是同一件；出手的没有。 */
 type Task = { key?: string; start: number; ms: number; kind: FxKind; mesh?: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; step: (m: THREE.Mesh, k: number) => number };
@@ -40,12 +44,49 @@ function draw(kind: FxKind, box: Element, phone: boolean): THREE.CanvasTexture {
   return tex;
 }
 
+/** 棋子脚下一直画着的专注、隐匿、负伤（fx.tsx）。减少动态效果时也有，所以不放在 MapFx 里。 */
+export class BodyMarks {
+  private paint: Record<Body, THREE.MeshBasicMaterial>;
+
+  constructor(box: Element) {
+    const phone = phoneWide();
+    this.paint = Object.fromEntries(BODIES.map((k) => [k, new THREE.MeshBasicMaterial({ map: draw(k, box, phone), transparent: true, depthWrite: false, toneMapped: false })])) as typeof this.paint;
+  }
+
+  /** 换成这几种；没变就不动。w、h 是占几格。 */
+  wear(piece: THREE.Group, bodies: Body[], w: number, h: number) {
+    const was = piece.userData.bodies as THREE.Group | undefined;
+    if ((was?.name ?? "") === bodies.join()) return;
+    was?.removeFromParent();
+    const now = new THREE.Group();
+    now.name = bodies.join();
+    for (const k of bodies) {
+      const m = new THREE.Mesh(FLAT, this.paint[k]);
+      m.userData.shared = true;
+      m.renderOrder = 5;
+      now.add(m);
+    }
+    now.scale.set(w, 1, h);
+    now.position.y = LOW;
+    piece.userData.bodies = now;
+    piece.add(now);
+  }
+
+  dispose() {
+    for (const m of Object.values(this.paint)) m.map!.dispose(), m.dispose();
+  }
+}
+
+/** 缺口总在朝着镜头的左下角。长条的底座转了会伸出去，不转。 */
+export const facing = (w: number, h: number, turn: number) => (w === h ? turn : 0);
+
 export class MapFx {
   readonly root = new THREE.Group();
   private phone = phoneWide();
   private faces: Record<FxKind, THREE.CanvasTexture>;
   private shape = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   private tasks: Task[] = [];
+  private turn = 0;
 
   constructor(box: Element) {
     this.faces = Object.fromEntries((Object.keys(FX) as FxKind[]).map((k) => [k, draw(k, box, this.phone)])) as Record<FxKind, THREE.CanvasTexture>;
@@ -59,7 +100,8 @@ export class MapFx {
   }
 
   /** 出手：短尾从打人的那边飞到目标跟前就停，刀弧在两个人中间横着划过去。line 的两头已经让开了底座。 */
-  shoot({ line, fx, at, ms }: Light) {
+  shoot({ line, box, fx, at, ms }: Light) {
+    if (fx === "lid") return void this.tasks.push(this.stamp(box!, fx, at, ms));
     const [[x1, y1], [x2, y2]] = line!;
     const [dx, dy] = [x2 - x1, y2 - y1];
     const far = Math.hypot(dx, dy);
@@ -93,19 +135,26 @@ export class MapFx {
     this.drop((t) => t.key !== undefined && !keep.has(t.key));
     for (const b of fxOf(bursts, roomFor(this.phone))) {
       if (done.has(b.key)) continue;
-      const { ms, from, to } = LAND[b.fx];
-      this.tasks.push({ key: b.key, start: b.start + b.delay, ms, kind: b.fx, step: (m, k) => {
-        m.position.set(b.x + b.w / 2, HIGH, b.y + b.h / 2);
-        m.rotation.y = 0;
-        m.scale.set(b.w, 1, b.h).multiplyScalar(from + (to - from) * Math.min(1, k / 0.65));
-        return glow(k, 0.15, 0.5);
-      } });
+      this.tasks.push({ ...this.stamp(b, b.fx, b.start + b.delay, LAND[b.fx].ms), key: b.key });
     }
   }
 
-  /** 每帧一次；没有要演的立刻返回。来晚了的（页面刚切回来）不补。 */
-  step(now: number) {
+  /** 盖在一块底座上的一下。 */
+  private stamp({ x, y, w, h }: NonNullable<Light["box"]>, kind: Landed | Body | Opened, start: number, ms: number): Task {
+    const { from, to } = LAND[kind];
+    const body = BODIES.some((b) => b === kind);
+    return { start, ms, kind, step: (m, k) => {
+      m.position.set(x + w / 2, body ? LOW : HIGH, y + h / 2);
+      m.rotation.y = body ? facing(w, h, this.turn) : 0;
+      m.scale.set(w, 1, h).multiplyScalar(from + (to - from) * Math.min(1, k / 0.65));
+      return glow(k, 0.15, 0.5);
+    } };
+  }
+
+  /** 每帧一次；没有要演的立刻返回。来晚了的（页面刚切回来）不补。turn 是镜头绕桌子转了多少。 */
+  step(now: number, turn: number) {
     if (!this.tasks.length) return;
+    this.turn = turn;
     this.tasks = this.tasks.filter((t) => {
       const k = (now - t.start) / t.ms;
       if (k < 0) return true;

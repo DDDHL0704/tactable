@@ -5,9 +5,11 @@ import { maxHealth } from "./activation";
 import { figureNo, markersText, markerTotal, tokenLook, tokenName, zhName } from "./labels";
 import { MapDefs } from "./mapDefs";
 import { BELOW, LINE, linesAbove, linesOver, rowAt, type Burst } from "./bursts";
-import { boltLong, fxOf, FxShape, LAND, phoneWide, roomFor, SWING, type Landed, type Swing } from "./fx";
+import { bodiesOf } from "./conditionHints";
+import { boltLong, fxOf, FxShape, LAND, phoneWide, roomFor, SWING, type Body, type Landed, type Opened, type Swing } from "./fx";
 import { BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Light, type Moments } from "./moments";
 import { around, closeUp, READ_CELL, shortTop, spreads, spreadTop, TINY_CELL, within } from "./frameMap";
+import { cardsBottom, duelView, type View } from "./duelFrame";
 import type { Base } from "./landing";
 import type { Strike } from "./strikes";
 import type { Pointed } from "./MapTip";
@@ -18,6 +20,8 @@ import { TOKEN_ICONS, iconInk, tokenIconKind } from "./tokenIcons";
 
 /** 一格在 SVG 里的边长。所有坐标都按格换算，缩放交给外层 transform。 */
 export const CELL = 48;
+/** 战斗时推近，一格最大多少像素。 */
+const DUEL_CELL = 84;
 
 export type Ping = { id: number; x: number; y: number; seat: Seat | null };
 
@@ -71,6 +75,8 @@ export type MapViewProps = {
    * 要露出来的格子也避开它们。
    */
   dock?: { key: string; measure: () => Cover[] };
+  /** 战斗画面开着时正在交战的两枚棋子占的格子：镜头推近到它们之间，不给就退回原来的地方。 */
+  duel?: { x: number; y: number }[];
   /** 这个值变了（换回合、进状态阶段）就重新整图适配：之前为露出交战格子挪开的地图回到中间。玩家拖过地图就不动。 */
   refitKey?: string;
   /** 正在行动的棋子：换了就把给待选区、详情让位时缩小或挪偏的地图放回来。 */
@@ -599,8 +605,12 @@ export function MapView(props: MapViewProps) {
     if (saveRef.current) sessionStorage.setItem(saveRef.current, JSON.stringify(v));
   };
 
+  /** 战斗时推近以前的视角，打完退回这里。有它的时候别的取景都先不动。 */
+  const before = useRef<{ view: View; size: string; cards: number } | null>(null);
+
   // WASD 平移：屏幕上每秒挪 600 像素，和缩放无关。
   useWasdPan((x, y, dt) => {
+    if (before.current) return;
     const v = viewRef.current;
     moveView({ ...v, tx: v.tx - x * 600 * dt, ty: v.ty - y * 600 * dt });
   });
@@ -619,7 +629,7 @@ export function MapView(props: MapViewProps) {
     if (saved) putView(JSON.parse(saved));
     // grow：只在能放大一成以上、或地图有一截挪到画面外时才重新适配。force：玩家点了按钮，一定重摆。返回有没有动。
     const fit = (how?: "grow" | "force") => {
-      if (userMoved.current) return false;
+      if (userMoved.current || before.current) return false;
       const { width: full, height: tall } = box.getBoundingClientRect();
       if (full === 0 || tall === 0) return false;
       const all = boundsRef.current;
@@ -667,10 +677,33 @@ export function MapView(props: MapViewProps) {
     fitRef.current = fit;
     fit();
     // 窗口变了、取景没动：候选可能被裁掉一截，或一屏放不下了，下面露格子的照新尺寸再算一次。
-    const ro = new ResizeObserver(() => void (fit() || userMoved.current || setFits((n) => n + 1)));
+    const ro = new ResizeObserver(() => void (fit() || (userMoved.current && !before.current) || setFits((n) => n + 1)));
     ro.observe(box);
     return () => ro.disconnect();
   }, [map.id, bounds.x, bounds.y, bounds.w, bounds.h, saveKey]);
+
+  // 战斗时推近到交战双方，和立体图的 closeUp 一样：收了画面退回去，再把这期间没顾上的取景补一遍。
+  const duelKey = props.duel?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
+  useEffect(() => {
+    const box = boxRef.current!.getBoundingClientRect();
+    const { width, height } = box;
+    const size = `${width}x${height}`;
+    const go = reducedMotion() ? putView : glideTo;
+    if (duelKey) {
+      before.current ??= { view: goal.current ?? viewRef.current, size, cards: cardsBottom(box) };
+      return go(duelView(props.duel!, width, height, CELL, DUEL_CELL, before.current.cards));
+    }
+    if (!before.current) return;
+    // 从确认换到掷骰中间会空一下，等一等再退，镜头不来回晃。
+    const wait = window.setTimeout(() => {
+      const was = before.current!;
+      before.current = null;
+      if (userMoved.current || was.size === size) go(was.view);
+      fitRef.current?.(was.size === size ? "grow" : "force");
+      setFits((n) => n + 1);
+    }, 150);
+    return () => window.clearTimeout(wait);
+  }, [duelKey, fits]);
 
   // 状态条折行变高（窄屏激活时）：没手动动过地图就重新适配一次，整张图挪到它下面。
   useEffect(() => void fitRef.current?.(), [hudSpace, bottomInset, sideInset]);
@@ -731,7 +764,7 @@ export function MapView(props: MapViewProps) {
   const measureDock = props.dock?.measure;
   useEffect(() => {
     const box = boxRef.current;
-    if (!box) return;
+    if (!box || before.current) return;
     const { width, height } = box.getBoundingClientRect();
     const below = topInset + 6;
     // 放不放得下按待选区下面真正剩的地方算，不然会以为放得下、其实压在它底下。
@@ -1064,7 +1097,7 @@ export function MapView(props: MapViewProps) {
           {props.reach && <Reach cells={props.reach} />}
           {props.hints && <CellHints hints={props.hints} tags={!props.reach} />}
           {showMarks && <Edges map={map} subtle={artMode} />}
-          {props.moments?.doors.map((d) => <DoorParting key={d.key} edgeId={d.edgeId} at={d.at} />)}
+          {props.moments?.doors.map((d) => <DoorParting key={d.key} edgeId={d.edgeId} at={d.at} quick={Boolean(props.moments!.lights)} />)}
           {props.hints && <EdgeHints hints={props.hints} />}
           {props.foeTrail && <FoeTrailMarks trail={props.foeTrail} />}
           {props.onDoorClick && <DoorHits map={map} />}
@@ -1106,7 +1139,7 @@ export function MapView(props: MapViewProps) {
           {props.doorPick && <DoorPick pick={props.doorPick} />}
           {props.moments?.lights?.map((l) => <LightMark key={l.key} light={l} />)}
           {fxOf(props.bursts, roomFor(phoneWide())).map((b) => (
-            <LandMark key={`fx ${b.key}`} b={b} />
+            <StampMark key={`fx ${b.key}`} on={b} fx={b.fx} at={b.start + b.delay} />
           ))}
           {props.bursts?.map((b) => (
             <BurstMark key={b.key} b={b} row={rowAt(b.row, linesAbove(rest.ty + b.y * CELL * rest.k, topInset, LINE * rest.k))} />
@@ -1340,14 +1373,14 @@ function FallenMark({ b: m }: { b: NonNullable<MapViewProps["bursts"]>[number] }
   );
 }
 
-/** 落在格子上的形状，和立体图里的一样大、一样快（mapFx3d.ts）。 */
-function LandMark({ b }: { b: Burst & { fx: Landed } }) {
-  const { ms, from, to } = LAND[b.fx];
-  const late = useStart(b.start + b.delay);
+/** 盖在一块底座上的形状，和立体图里的一样大、一样快（mapFx3d.ts）。at 是从哪一刻起。 */
+function StampMark({ on, fx, at, ms = LAND[fx].ms }: { on: NonNullable<Light["box"]>; fx: Landed | Body | Opened; at: number; ms?: number }) {
+  const { from, to } = LAND[fx];
+  const late = useStart(at);
   return (
-    <svg className="map-fx" x={b.x * CELL} y={b.y * CELL} width={b.w * CELL} height={b.h * CELL} viewBox="0 0 64 64" preserveAspectRatio="none" pointerEvents="none">
+    <svg className={`map-fx ${fx}`} x={on.x * CELL} y={on.y * CELL} width={on.w * CELL} height={on.h * CELL} viewBox="0 0 64 64" preserveAspectRatio="none" pointerEvents="none">
       <g style={{ ...late, animationDuration: `${ms}ms`, ["--from" as string]: from, ["--to" as string]: to }}>
-        <FxShape kind={b.fx} />
+        <FxShape kind={fx} />
       </g>
     </svg>
   );
@@ -1374,12 +1407,12 @@ function SwingMark({ line: [[x1, y1], [x2, y2]], fx, style }: { line: NonNullabl
 /** 闪一下：从谁指向谁的一道线，或者框住一件东西。 */
 function LightMark({ light: { line, box, ms, at, fx } }: { light: Light }) {
   const style = { ...useStart(at), animationDuration: `${ms}ms` };
-  // 短尾和刀弧是新画面的，旧画面照旧是一道线：两样都摆上，样式表里各藏一样。
-  if (line && fx)
+  // 有自己形状的是新画面的，旧画面照旧是一道线、一个框：两样都摆上，样式表里各藏一样。
+  if (fx)
     return (
       <>
-        <SwingMark line={line} fx={fx} style={style} />
-        <LightMark light={{ key: "", at, ms, line }} />
+        {fx === "lid" ? <StampMark on={box!} fx={fx} at={at} ms={ms} /> : <SwingMark line={line!} fx={fx} style={style} />}
+        <LightMark light={{ key: "", at, ms, line, box }} />
       </>
     );
   if (line) return <line className="map-light" pointerEvents="none" x1={line[0][0] * CELL} y1={line[0][1] * CELL} x2={line[1][0] * CELL} y2={line[1][1] * CELL} style={style} />;
@@ -1524,7 +1557,7 @@ function DoorBadges({ doors, zoom, fine }: { doors: DoorObject[]; zoom: number; 
 }
 
 /** 门打开的那一下：两扇门板从中间往两边缩进立柱，缩完就只剩 Edges 画的虚线。 */
-function DoorParting({ edgeId, at }: { edgeId: string; at: number }) {
+function DoorParting({ edgeId, at, quick }: { edgeId: string; at: number; quick: boolean }) {
   const [delay] = useState(() => at - performance.now());
   const s = edgeSegment(edgeId);
   if (!s) return null;
@@ -1532,7 +1565,7 @@ function DoorParting({ edgeId, at }: { edgeId: string; at: number }) {
   const mid = { x2: (x1 + x2) / 2, y2: (y1 + y2) / 2 };
   const late = delay > 0 ? { animationDelay: `${delay}ms` } : undefined;
   return (
-    <g className="door-parting" pointerEvents="none">
+    <g className={quick ? "door-parting quick" : "door-parting"} pointerEvents="none">
       <line pathLength={1} x1={x1} y1={y1} {...mid} style={late} />
       <line pathLength={1} x1={x2} y1={y2} {...mid} style={late} />
     </g>
@@ -1965,6 +1998,11 @@ function FigureMark(p: {
         </text>
       )}
       <Base className="figure-rim" fill="none" />
+      {bodiesOf(f, p.conditions).map((k) => (
+        <svg key={k} className="body-mark" x={cx - w / 2} y={cy - h / 2} width={w} height={h} viewBox="0 0 64 64" preserveAspectRatio="none">
+          <FxShape kind={k} />
+        </svg>
+      ))}
       {!p.lone && (
         <g className="figure-no">
           <circle cx={cx + r * 0.78} cy={cy - r * 0.78} r={7.5} />
@@ -1973,7 +2011,7 @@ function FigureMark(p: {
           </text>
         </g>
       )}
-      {/* 负伤的英雄：底座外圈换成断开的虚线，左下角一个“伤”字，一眼看出已经翻到负伤面。 */}
+      {/* 负伤的英雄：左下角一个“伤”字，写在底座的缺口上；旧画面没有缺口，外圈换成断开的虚线。 */}
       {f.flags.wounded && (
         <g className="wound-tag">
           <rect x={cx - r * 0.95 - 7} y={cy + r * 0.62 - 7} width={14} height={14} rx={2} />
@@ -2103,7 +2141,7 @@ function HpBar(p: { figure: Figure; health: number; fine?: Fine | false; place?:
   );
 }
 
-function TokenMark(p: { token: Token; def: TokenDef | undefined; faded: boolean; moving: boolean; /** 现在打得到，和敌人一样描一圈。 */ inRange?: boolean; place?: { dx: number; dy: number; s: number; held?: string } }) {
+export function TokenMark(p: { token: Token; def: TokenDef | undefined; faded: boolean; moving: boolean; /** 现在打得到，和敌人一样描一圈。 */ inRange?: boolean; place?: { dx: number; dy: number; s: number; held?: string } }) {
   const { token, def, faded, place } = p;
   const cx = (token.x + 0.5) * CELL;
   const cy = (token.y + 0.5) * CELL;

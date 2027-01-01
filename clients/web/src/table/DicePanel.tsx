@@ -607,7 +607,8 @@ function RollCard(p: {
                 瞄准第 {r.targetCell.y + 1} 行第 {r.targetCell.x + 1} 列
               </span>
             )}
-            {m && !m.los && <em>无视线</em>}
+            {/* 自动打的，服务器已经照规则放行了（隔着墙也能打的那几种），不再说“无视线”。 */}
+            {m && !m.los && !r.automatic && <em>无视线</em>}
           </span>
         )}
       </header>

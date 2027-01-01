@@ -13,13 +13,13 @@ const SHOT_MS = 200;
 /** 波及是怎么来的，落在格子上各是什么形状；战斗面板里那几行用的是同一套。 */
 export const SIGN = { blast: "arc", cleave: "hook", effect: "tick" } as const satisfies Record<string, Landed>;
 
-const WORDS: Partial<Record<LogChange["kind"], (n: number) => Pick<Mark, "kind" | "text">>> = {
+const WORDS: Partial<Record<LogChange["kind"], (n: number) => Pick<Mark, "kind" | "text" | "fx">>> = {
   damage: (n) => ({ kind: "hurt", text: `-${n}` }),
   heal: (n) => ({ kind: "heal", text: `+${n}` }),
   strain: (n) => (n < 0 ? { kind: "rest", text: `疲劳 -${-n}` } : { kind: "tired", text: `疲劳 +${n}` }),
   "condition.add": () => ({ kind: "gain" }),
   "condition.remove": () => ({ kind: "lose" }),
-  wound: () => ({ kind: "hurt", text: "负伤" }),
+  wound: () => ({ kind: "hurt", text: "负伤", fx: "wounded" }),
   defeat: () => ({ kind: "down", text: "击败" }),
   "token.destroy": () => ({ kind: "down", text: "摧毁" }),
   "door.destroy": () => ({ kind: "down", text: "摧毁" }),
@@ -108,6 +108,9 @@ export function onMap(prev: TableView, next: TableView, cues: Cue[], told: Map<L
     return !f || f.x === null || f.y === null || f.defeated;
   };
   let opened = 0;
+  // 开了箱子才有翻牌。战报没说是哪个箱子的（旧存档）不猜。
+  const crates = cues.some((c) => c.kind === "change" && c.changes.some((x) => x.kind === "supply"));
+  const lids = new Set<string>();
   const light = (at: number, ms: number, what: Pick<Light, "line" | "box" | "fx">) => lights.push({ key: `${next.seq}:${next.log.length}:${lights.length}`, at, ms, ...what });
   /** 不是主目标掉的血，照结算明细认是爆炸还是顺劈；对不上的（路上的陷阱、旧记录）只画短刻，不猜。 */
   const hurtBy = (c: LogChange): Landed => {
@@ -162,7 +165,9 @@ export function onMap(prev: TableView, next: TableView, cues: Cue[], told: Map<L
         const at = baseOf(c);
         if (!id || !at) continue;
         // 开门、摆弄、收走：框一下那个东西。
-        if (/^(interact|door|token)/.test(c.kind)) light(cue.at, cue.ms, { box: at });
+        const lid = crates && c.tokenId && /^(interact|token.remove)$/.test(c.kind) ? c.tokenId : null;
+        if (/^(interact|door|token)/.test(c.kind) && !(lid && lids.has(lid))) light(cue.at, cue.ms, { box: at, ...(lid && { fx: "lid" }) });
+        if (lid) lids.add(lid);
         if (c.kind === "door.open" || c.kind === "door.destroy") opened = Math.max(opened, cue.at);
         if (c.kind === "deploy" || c.kind === "reinforce") late[id] = cue.at;
         const word = WORDS[c.kind]?.(c.amount ?? 0);

@@ -494,7 +494,12 @@ function applyOp(view: TableView, op: Op): { view: TableView; result: Result } {
       const used = defId === "c-intel";
       const crates = v.story?.supplyCrates;
       if (crates) v.story = { ...v.story!, supplyCrates: { ...crates, total: crates.total + 1, opened: [...(crates.opened ?? []), { heroId, cardId: defId, used }] } };
-      const changes = [{ kind: "supply" as const, figureId: f!.id, cardId: defId, used, ...(used ? { revealed: v.groups.filter((g) => g.owner === "p1").map((g) => g.unitDefId) } : {}) }];
+      const by = { tokenId: t.id, sourceFigureId: f!.id };
+      const changes = [
+        { kind: "interact" as const, ...by },
+        { kind: "token.remove" as const, ...by },
+        { kind: "supply" as const, figureId: f!.id, cardId: defId, used, ...(used ? { revealed: v.groups.filter((g) => g.owner === "p1").map((g) => g.unitDefId) } : {}) },
+      ];
       if (used) {
         log(`${f!.label} 领取物资箱`, undefined, changes);
         return { view: v, result: { ok: true, seq: v.seq } };

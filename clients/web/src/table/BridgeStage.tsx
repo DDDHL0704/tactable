@@ -108,12 +108,13 @@ export function BridgeCard({ who, foe, gear, dice, was, fate, busy, quick, blow,
         {(gear || dice) && (
           <small>
             {gear}
-            {dice?.map((d, i) => <i key={i} className="bt-swatch" style={{ background: d?.color ?? "#777" }} title={d ? zhName(d) : undefined} />)}
+            {Boolean(dice?.length) && <span className="bt-swatches">{dice!.map((d, i) => <i key={i} className="bt-swatch" style={{ background: d?.color ?? "#777" }} title={d ? zhName(d) : undefined} />)}</span>}
           </small>
         )}
       </div>
       {fate && <b className="bt-fell" aria-hidden>{fate}</b>}
       {who.max > 0 && <Life left={who.left} max={who.max} was={was ?? who} anew={hurt && !still} quick={quick} />}
+      {who.strain && <Strain {...who.strain} />}
     </div>
   );
 }
@@ -160,6 +161,25 @@ function Life({ left: end, max: top, was, anew, quick }: { left: number; max: nu
           {left < was.left && <i className="lost" style={{ left: `${(left / max) * 100}%`, width: `${((was.left - left) / max) * 100}%` }} />}
         </span>
       )}
+    </div>
+  );
+}
+
+/** 生命下面的一行疲劳，和台面底座上那一行一样。刚花掉、刚恢复的那几格亮一下；换了数就换一批格子，接连花两次各亮各的。 */
+function Strain({ now, max }: { now: number; max: number }) {
+  const seen = useRef({ now, was: now });
+  if (seen.current.now !== now) seen.current = { now, was: seen.current.now };
+  const { was } = seen.current;
+  return (
+    <div className="bt-strain">
+      <Word tip={TERMS.疲劳}>疲劳</Word>
+      <b>
+        {now}
+        <i>/{max}</i>
+      </b>
+      <span className="bt-cells" aria-hidden>
+        {Array.from({ length: max }, (_, i) => <i key={`${now} ${i}`} className={[i < now && "on", i >= Math.min(was, now) && i < Math.max(was, now) && "fresh"].filter(Boolean).join(" ") || undefined} />)}
+      </span>
     </div>
   );
 }

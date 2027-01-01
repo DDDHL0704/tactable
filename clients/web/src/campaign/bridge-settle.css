@@ -46,15 +46,60 @@
     font: 800 60px/1.2 var(--font-ui);
     letter-spacing: 0.04em;
     color: var(--lit);
-    animation: fin-land 0.24s cubic-bezier(0.2, 0.8, 0.3, 1);
+    position: relative;
+  }
+  .fin-head.landing h1 {
+    animation: fin-land 0.18s cubic-bezier(0.2, 0.8, 0.3, 1);
   }
   .won .fin-head h1 {
     color: #ffc869;
   }
   .lost .fin-head h1 {
-    color: #c3cfd0;
+    color: #dfe8e8;
   }
+  /* 标题两端：赢的是三片金色短翼，输的一道冷白横线。打完的那一刻从外面向内扣住。 */
+  :is(.won, .lost) .fin-head h1::before,
+  :is(.won, .lost) .fin-head h1::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: calc(100% + 20px);
+    width: 76px;
+    height: 30px;
+    --bar: linear-gradient(90deg, transparent, #ffc869 55%);
+    background: var(--bar) 100% 0 / 100% 6px, var(--bar) 100% 50% / 72% 6px, var(--bar) 100% 100% / 42% 6px;
+    background-repeat: no-repeat;
+    --rest: -50%;
+    translate: 0 var(--rest);
+    transform: skewX(24deg);
+    filter: drop-shadow(0 2px 4px #000);
+    --out: -30px;
+  }
+  :is(.won, .lost) .fin-head h1::after {
+    right: auto;
+    left: calc(100% + 20px);
+    transform: scaleX(-1) skewX(24deg);
+    --out: 30px;
+  }
+  .lost .fin-head h1::before,
+  .lost .fin-head h1::after {
+    height: 2px;
+    background: linear-gradient(90deg, transparent, #cfe0e6 70%);
+  }
+  .fin-head.landing h1::before,
+  .fin-head.landing h1::after {
+    animation: fin-clasp 0.18s cubic-bezier(0.3, 0, 0.3, 1);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .fin-head.landing h1,
+    .fin-head.landing h1::before,
+    .fin-head.landing h1::after {
+      animation: none;
+    }
+  }
+  /* 两翼伸在标题两边，这句话另起一行。 */
   .fin-head p {
+    flex-basis: 100%;
     font-size: 22px;
     font-weight: 500;
   }
@@ -134,17 +179,14 @@
     justify-items: center;
     gap: 3px;
     text-align: center;
-    animation: fin-in 0.2s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
   }
-  .fin-pay:nth-child(2) {
-    animation-delay: 0.06s;
-  }
-  .fin-pay:nth-child(n + 3) {
-    animation-delay: 0.12s;
-  }
+  /* 比胜负小一级；对面那一份再暗一点。 */
   .fin-pay > b {
-    font: 700 62px/1 var(--font-num);
+    font: 700 46px/1 var(--font-num);
     color: var(--lit);
+  }
+  .fin-side + .fin-side :is(.fin-pay, .fin-heroes span) > b {
+    color: var(--text-2);
   }
   .fin-pay > b i {
     margin-left: 4px;
@@ -315,7 +357,7 @@
       gap: 12px 24px;
     }
     .fin-pay > b {
-      font-size: 48px;
+      font-size: 40px;
     }
     .fin-goods {
       width: 100%;
@@ -381,7 +423,6 @@
     gap: 2px;
     width: 96px;
     font-size: 14px;
-    animation: fin-in 0.2s 0.06s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
   }
   .fin-heroes .fin-unit {
     width: 100%;
@@ -718,7 +759,7 @@
       min-height: 190px;
     }
     .fin-pay > b {
-      font-size: 50px;
+      font-size: 40px;
     }
     .fin-face {
       height: 104px;
@@ -745,7 +786,7 @@
         gap: 8px 22px;
       }
       .fin-pay > b {
-        font-size: 42px;
+        font-size: 34px;
       }
       .fin-goods {
         gap: 8px 12px;
@@ -818,6 +859,36 @@
     }
     .fin-head h1 {
       font-size: 40px;
+      padding-inline: 10px;
+    }
+    /* 两边没有地方，缩成一对角。 */
+    .won .fin-head h1::before,
+    .won .fin-head h1::after {
+      top: 4px;
+      right: 100%;
+      width: 16px;
+      height: 16px;
+      --rest: 0px;
+      transform: none;
+      background: linear-gradient(#ffc869 0 0) 0 0 / 100% 4px no-repeat, linear-gradient(#ffc869 0 0) 0 0 / 4px 100% no-repeat;
+      --out: -14px;
+    }
+    .won .fin-head h1::after {
+      top: auto;
+      right: auto;
+      bottom: 4px;
+      left: 100%;
+      transform: rotate(180deg);
+      --out: 14px;
+    }
+    .lost .fin-head h1::before,
+    .lost .fin-head h1::after {
+      right: calc(100% + 4px);
+      width: 34px;
+    }
+    .lost .fin-head h1::after {
+      right: auto;
+      left: calc(100% + 4px);
     }
     .fin-head p {
       font-size: 17px;
@@ -847,7 +918,7 @@
       padding: 8px 0 20px;
     }
     .fin-pay > b {
-      font-size: 46px;
+      font-size: 34px;
     }
     .fin-pay > span:not(.fin-to) {
       max-width: 150px;
@@ -905,7 +976,7 @@
         > b {
           grid-area: 1 / 1 / span 2 / 1;
           align-self: start;
-          font-size: 34px;
+          font-size: 28px;
         }
         > small {
           max-width: 8em;
@@ -1103,6 +1174,12 @@
   from {
     opacity: 0;
     transform: scale(1.3);
+  }
+}
+@keyframes fin-clasp {
+  from {
+    opacity: 0;
+    translate: var(--out) var(--rest);
   }
 }
 @keyframes fin-in {

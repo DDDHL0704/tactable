@@ -390,6 +390,7 @@ export function StoryGallery() {
           notes={sampleStory.result!.rewardPreview!.notes}
           onSettle={() => setSettling(true)}
           onClose={() => go({ s: "play" })}
+          onward="去整备"
         />
       )}
       {settling && (
@@ -442,6 +443,7 @@ function SampleEnd({ kind, tale, view, pkg, book, seat, cards, onSettle, onClose
       book={book}
       seat={seat}
       settled={p.settled}
+      landing
       telling={telling}
       onTold={() => setTelling(false)}
       pay={kind === "failed" ? null : payout({ before: p.before, after: p.after, preview: hand.preview, perCrate: 50 })}
@@ -460,6 +462,7 @@ function SampleEnd({ kind, tale, view, pkg, book, seat, cards, onSettle, onClose
       onSettle={onSettle}
       onClose={onClose}
       campaignHref="#/fixture/story?s=journey"
+      onward="去整备"
       onConfirm={
         kind === "manual" && !hand.recipients
           ? undefined

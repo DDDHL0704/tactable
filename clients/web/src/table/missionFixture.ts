@@ -265,11 +265,17 @@ export function stepsView(you: Seat, asking: boolean): TableView {
   };
 }
 
-/** 英雄方开了一箱：used 是当场用掉、亮出对方手里部署牌的那种，不然收进手里。 */
+/** 英雄方开了一箱：used 是当场用掉、亮出对方手里部署牌的那种，不然收进手里。变化和服务器写的一样：互动、收走箱子、开出什么。 */
 export function openCrate(v: TableView, used: boolean): TableView {
   const hand = ["u-heavy", "u-assault", "u-assault", "u-chief", "u-gunner"];
-  const change = { kind: "supply" as const, figureId: "mf0", cardId: used ? "c-intel" : "c-medkit", used, ...(used ? { revealed: hand } : {}) };
-  return { ...v, seq: v.seq + 1, log: [...v.log, { seq: v.seq + 1, batchId: "crate", at: "2026-12-07T19:09:00+08:00", seat: "p2", text: "斥候·阿黎 领取物资箱", undone: false, changes: [change] }] };
+  const crate = v.tokens.find((t) => t.defId === "t-crate")!;
+  const by = { tokenId: crate.id, sourceFigureId: "mf0" };
+  const changes = [
+    { kind: "interact" as const, ...by },
+    { kind: "token.remove" as const, ...by },
+    { kind: "supply" as const, figureId: "mf0", cardId: used ? "c-intel" : "c-medkit", used, ...(used ? { revealed: hand } : {}) },
+  ];
+  return { ...v, seq: v.seq + 1, tokens: v.tokens.filter((t) => t !== crate), log: [...v.log, { seq: v.seq + 1, batchId: "crate", at: "2026-12-07T19:09:00+08:00", seat: "p2", text: "斥候·阿黎 领取物资箱", undone: false, changes }] };
 }
 
 /** 牌换地方的几种，一步一种。对方的暗牌只有张数。 */

@@ -240,6 +240,14 @@ test("开枪从开火的指向目标闪一道；面板里演过的那一下伤�
   assert.equal(again.lights.length, 0);
 });
 
+test("打到一半自己付的、自己恢复的疲劳当拍就到账；别人让他受的和结论一起", () => {
+  const [a, b] = base.figures.filter((x) => x.x !== null && !x.defeated);
+  const roll = { id: "shot", seq: base.seq + 1, seat: "p1", kind: "attack", automatic: true, applied: true, attackerFigureId: a.id, targetFigureId: b.id, target: { kind: "figure", id: b.id }, dice: [{ dieId: "red", pool: "attack", face: 1, rerolled: false }] };
+  const tired = (id, amount, order, sourceFigureId) => line(base.seq + 1, "疲劳", { changes: [{ kind: "strain", figureId: id, amount, order, sourceFigureId }] });
+  const m = played([line(base.seq + 1, "攻击", { rollId: "shot", order: 1 }), tired(a.id, 1, 2, a.id), tired(b.id, 1, 3, a.id), line(base.seq + 1, "结论", { kind: "attack.result", rollId: "shot", order: 4 })], { rolls: [...base.rolls, roll] });
+  assert.deepEqual(m.marks.map((x) => [x.id, x.told.said, x.told.seen]), [[a.id, true, true], [b.id, true, false]]);
+});
+
 test("出手从底座边上出去、到目标的近边为止；朝选中的那一格打，门只有薄薄一片", () => {
   const cell = (x, y, w = 1, h = 1) => ({ x, y, w, h });
   const near = (line, want) => line.flat().forEach((n, i) => assert.ok(Math.abs(n - want[i]) < 0.001, `${line} ≠ ${want}`));
@@ -491,4 +499,14 @@ test("换轮只报第几回合；进状态阶段、断线补上来的不报", ()
   // 报着的时候来了别的，接着报。
   assert.equal(nextRecap(next, v({ seq: 3, round: 2 }), true).recap, next.recap);
   assert.equal(nextRecap(said, v({ seq: 5, round: 2 }), true).recap, null);
+});
+
+test("开箱：箱子那一格弹一次锁扣，收走时不再来一遍；没说是哪个箱子的不猜，别的互动照旧是一个框", () => {
+  const crate = base.tokens[0];
+  const gone = { tokens: base.tokens.filter((t) => t.id !== crate.id) };
+  const supply = { kind: "supply", figureId: "f1", cardId: "c1" };
+  const boxes = (changes, extra) => (played([line(base.seq + 1, "互动", { changes: changes.map((c, i) => ({ ...c, order: i + 1 })) })], extra)?.lights ?? []).filter((l) => l.box).map((l) => l.fx);
+  assert.deepEqual(boxes([{ kind: "interact", tokenId: crate.id }, supply, { kind: "token.remove", tokenId: crate.id }], gone), ["lid"]);
+  assert.deepEqual(boxes([{ kind: "interact", tokenId: crate.id }]), [undefined]);
+  assert.deepEqual(boxes([supply, { kind: "interact", tokenId: "没有这个" }]), []);
 });

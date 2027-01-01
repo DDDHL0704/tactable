@@ -1,12 +1,15 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { ContentPackage, Seat, UnitDef } from "../api/types";
 import { skin } from "../campaign/StoryParts";
+import { playCue } from "../ui/sound";
 import type { Storybook } from "../campaign/story";
 import { zhName } from "./labels";
 import type { Recap } from "./recap";
 import { Portrait } from "./stageParts";
 
 const MOST_CARDS = 4;
+/** 落定过的那几次换轮：被别的窗口挡住又露出来时，不再合一遍、响一遍。 */
+const struck = new WeakSet<Recap>();
 
 /** 横在地图中间的一道：第几回合、谁先手，下面是这次换轮变了什么。几秒后自己收，点一下马上收（hold 时常驻，给样例页截图用）。 */
 export function RoundRecap({ recap, pkg, units, seat, seatName, book, topInset = 0, hold, quick, onDone }: {
@@ -23,7 +26,13 @@ export function RoundRecap({ recap, pkg, units, seat, seatName, book, topInset =
   quick?: boolean;
   onDone?: () => void;
 }) {
-  const s = skin(book, seat, hold ? "round-banner hold" : quick ? "round-banner quick" : "round-banner");
+  const [fresh] = useState(() => Boolean(quick) && recap.at !== "end" && !struck.has(recap));
+  useEffect(() => {
+    if (!fresh || struck.has(recap)) return;
+    struck.add(recap);
+    if (!document.hidden) playCue("toll");
+  }, []);
+  const s = skin(book, seat, hold ? "round-banner hold" : quick ? `round-banner quick${fresh ? " struck" : ""}` : "round-banner");
   const card = (id: string) => { const c = pkg.cards.find((x) => x.id === id); return c ? zhName(c) : null; };
   const rows: [string, ReactNode][] = [];
   if (recap.threat) {

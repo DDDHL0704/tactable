@@ -61,7 +61,7 @@ function board(seat: Seat, gunner: boolean): TableView {
         f.id === "f1" ? { ...at(f, 5, 3), conditions: ["focus"] }
         : f.id === "f4" ? { ...at(f, 8, 4), conditions: ["stun"] }
         : f.id === "f7" ? { ...f, conditions: ["hidden"] }
-        : f.id === "f9" ? { ...at(f, 9, 3), damage: 4 }
+        : f.id === "f9" ? { ...at(f, 9, 3), damage: 4, strain: 2 }
         : f),
       ...(seat === "p2" ? [walker] : []),
       ...(gunner ? [shooter] : []),
