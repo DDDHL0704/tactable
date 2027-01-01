@@ -1610,7 +1610,13 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
       return false;
     }
     tapped.current.asking = at;
+    // 手已经按在“攻击”这类键上了，松手才算点。答复赶在这中间回来，就会先多走一步，所以一按下就作废。
+    const pressed = (e: PointerEvent) => {
+      if ((e.target as Element).closest("button")) tapped.current.n++;
+    };
+    window.addEventListener("pointerdown", pressed, true);
     const r = await Promise.race([askRoute(routeAsk(x, y)), new Promise<null>((go) => setTimeout(go, 400, null))]);
+    window.removeEventListener("pointerdown", pressed, true);
     if (tapped.current.asking === at) tapped.current.asking = "";
     if (n !== tapped.current.n || tapped.current.key !== tapKey) return null;
     return Boolean(r?.ok && worthLook(r.steps));
