@@ -53,7 +53,7 @@ export class CardTrips extends Component<Props, { flights: Flight[] }> {
   }
 
   render() {
-    return toBody(this.state.flights.map((f) => <Flying key={f.key} f={f} card={this.props.cards.get(f.cardId)} onDone={() => this.setState((s) => ({ flights: s.flights.filter((x) => x !== f) }))} />));
+    return this.state.flights.length > 0 && toBody(this.state.flights.map((f) => <Flying key={f.key} f={f} card={this.props.cards.get(f.cardId)} onDone={() => this.setState((s) => ({ flights: s.flights.filter((x) => x !== f) }))} />));
   }
 }
 
