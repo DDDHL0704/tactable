@@ -30,6 +30,7 @@ internal sealed record AttackPosition(AttackTarget Target, Cell? Cell, int Dista
 {
     public Cell? TargetOrigin { get; init; }
     public int? TargetWidth { get; init; }
+    public bool SightWaived { get; init; }
     public RangedPosition? Borrowed { get; init; }
     internal string PositionLabel => Borrowed is null ? "" : $"（{Borrowed.Label}）";
 }
@@ -400,9 +401,10 @@ internal sealed partial class BoardActions
                 ? StoryDeploymentCells.ResolveRegions(StoryDeploymentCells.CurrentStage(room, board), board)
                     .FirstOrDefault(region => region.Id == regionId)
                 : null;
+            bool WaivesSight(Cell cell) => visibleRegion?.Cells.Any(pair => pair[0] == cell.X && pair[1] == cell.Y) == true;
             var candidates = cells.Select((cell, index) => new TargetCandidate(index.ToString(),
                 MeasureTarget.ForFigureCell(figure.Id, cell), figure.Owner,
-                InSight: visibleRegion?.Cells.Any(pair => pair[0] == cell.X && pair[1] == cell.Y) == true));
+                InSight: WaivesSight(cell)));
             if (!IsHostileAttackTarget(attacker, figure))
                 return new(target, GroupDisplay.InSentence(room, board, figure), [],
                     figure.Id == attacker.Id ? "不能攻击自己" : "目标不是敌方棋子");
@@ -413,7 +415,10 @@ internal sealed partial class BoardActions
                 allFiguresHostile: ControlsHostileAttacker(attacker));
             var positions = assessments.Select((assessment, index) => (assessment, cell: cells[index]))
                 .Where(item => item.assessment.IsLegal)
-                .Select(item => new AttackPosition(target, item.cell, item.assessment.Distance!.Value)).ToArray();
+                .Select(item => new AttackPosition(target, item.cell, item.assessment.Distance!.Value)
+                {
+                    SightWaived = WaivesSight(item.cell)
+                }).ToArray();
             var figureLabel = GroupDisplay.InSentence(room, board, figure);
             if (positions.Length < cells.Length && ranged && IsHostileAttackTarget(attacker, figure)
                 && !suppressAbilities && EffectRuntime.HasTargetPreview(room, board, RuleTiming.AttackTargetCheck)
