@@ -240,6 +240,14 @@ test("开枪从开火的指向目标闪一道；面板里演过的那一下伤�
   assert.equal(again.lights.length, 0);
 });
 
+test("打到一半自己付的、自己恢复的疲劳当拍就到账；别人让他受的和结论一起", () => {
+  const [a, b] = base.figures.filter((x) => x.x !== null && !x.defeated);
+  const roll = { id: "shot", seq: base.seq + 1, seat: "p1", kind: "attack", automatic: true, applied: true, attackerFigureId: a.id, targetFigureId: b.id, target: { kind: "figure", id: b.id }, dice: [{ dieId: "red", pool: "attack", face: 1, rerolled: false }] };
+  const tired = (id, amount, order, sourceFigureId) => line(base.seq + 1, "疲劳", { changes: [{ kind: "strain", figureId: id, amount, order, sourceFigureId }] });
+  const m = played([line(base.seq + 1, "攻击", { rollId: "shot", order: 1 }), tired(a.id, 1, 2, a.id), tired(b.id, 1, 3, a.id), line(base.seq + 1, "结论", { kind: "attack.result", rollId: "shot", order: 4 })], { rolls: [...base.rolls, roll] });
+  assert.deepEqual(m.marks.map((x) => [x.id, x.told.said, x.told.seen]), [[a.id, true, true], [b.id, true, false]]);
+});
+
 test("出手从底座边上出去、到目标的近边为止；朝选中的那一格打，门只有薄薄一片", () => {
   const cell = (x, y, w = 1, h = 1) => ({ x, y, w, h });
   const near = (line, want) => line.flat().forEach((n, i) => assert.ok(Math.abs(n - want[i]) < 0.001, `${line} ≠ ${want}`));

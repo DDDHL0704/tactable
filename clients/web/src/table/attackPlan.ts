@@ -1,7 +1,7 @@
 // 攻击确认面板要摆的数据：谁打谁、骰子从哪来、伤害分布怎么画。命中率和期望都用服务器给的，这里不推算规则。
 
 import type { AttackPreview, AttackTarget, ConditionDef, ContentPackage, Figure, Owner, Roll, SourcedDie, SourcedModifier, TableView, TokenDef, UnitDef } from "../api/types";
-import { faceOf, figureFace, maxHealth } from "./activation";
+import { faceOf, figureFace, maxHealth, maxStrain } from "./activation";
 import { sayFigure, tokenLook, tokenName, zhName } from "./labels";
 import { nextTo, objectHost, objectParts, type DoorObject } from "./objects";
 import { heldWeapons } from "./weapons";
@@ -25,6 +25,8 @@ export type Combatant = {
   color: string | null;
   left: number;
   max: number;
+  /** 受了几点疲劳、耐力多少；没有耐力的单位没有。 */
+  strain?: { now: number; max: number };
   conditions: ConditionDef[];
   end: "负伤" | "击败" | "摧毁";
 };
@@ -33,6 +35,7 @@ const remaining = (max: number, damage: number | null | undefined) => ({ left: M
 
 function figureSide(f: Figure, { view, pkg, units }: Lookup): Combatant {
   const unit = units.get(f.unitDefId);
+  const endurance = maxStrain(f, faceOf(unit, f));
   const hero = Boolean(view.groups.find((g) => g.id === f.groupId)?.heroId);
   return {
     name: sayFigure(f, units, view),
@@ -40,6 +43,7 @@ function figureSide(f: Figure, { view, pkg, units }: Lookup): Combatant {
     image: unit?.image ?? null,
     color: null,
     ...remaining(maxHealth(f, faceOf(unit, f)), f.damage),
+    ...(endurance !== null && { strain: { now: f.strain, max: endurance } }),
     conditions: f.conditions.flatMap((id) => pkg.conditions.filter((c) => c.id === id)),
     end: hero && !f.flags.wounded ? "负伤" : "击败",
   };

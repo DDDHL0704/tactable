@@ -271,8 +271,10 @@ function toldIn(prev: TableView, lines: LogEntry[], ended: Roll[]): Map<LogChang
   const out = new Map<LogChange, Told>();
   items.forEach(({ line, change }, i) => {
     if (!change || change.kind === "supply") return;
+    // 自己付的、自己恢复的疲劳当场就到账：按下去那一拍就换，不等结论。别人让他受的照旧和结论一起。
+    const own = change.kind === "strain" && (change.sourceFigureId ?? change.figureId) === change.figureId;
     const end = items.slice(i).find((x) => isKind(x.line, "attack.result") && of.has(x.line.rollId!) && since(x.line.rollId!) <= i)?.line;
-    if (end) return void out.set(change, of.get(end.rollId!)![0]);
+    if (end) return void out.set(change, own ? { roll: end.rollId!, said: true, seen: true } : of.get(end.rollId!)![0]);
     const last = items.slice(0, i).filter((x) => !x.change && of.has(x.line.rollId!)).at(-1)?.line;
     if (!last) return;
     // 旧记录没写结论是哪一行，都当是画面会说的。

@@ -149,7 +149,7 @@
   .bt-plate {
     position: absolute;
     z-index: 1;
-    inset: auto 0 50px;
+    inset: auto 0 calc(50px + var(--tired, 0px));
     display: grid;
     gap: 2px;
     padding: 40px 14px 7px;
@@ -203,11 +203,11 @@
     position: absolute;
     z-index: 1;
     inset: auto 0 0;
-    height: 50px;
+    height: calc(50px + var(--tired, 0px));
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 0 14px;
+    padding: 0 14px var(--tired, 0px);
     background: rgba(8, 15, 18, 0.88);
     --hp: var(--hp-high);
   }
@@ -240,6 +240,38 @@
   .bt-cells i.on {
     background: var(--hp);
     box-shadow: 0 0 6px color-mix(in srgb, var(--hp) 45%, transparent);
+  }
+  /* 有一边画疲劳，两边的名字、骰子、血条都往上让一行，仍在一条线上。 */
+  .bt:has(.bt-strain) {
+    --tired: 24px;
+  }
+  .bt-strain {
+    position: absolute;
+    z-index: 1;
+    inset: auto 0 0;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 14px 6px;
+    font-size: 13px;
+    color: var(--text-2);
+    --hp: var(--amber);
+  }
+  .bt-strain b {
+    font: 700 17px/1 var(--font-num);
+    color: var(--lit);
+  }
+  .bt-strain b i {
+    font-style: normal;
+    font-size: 13px;
+    opacity: 0.6;
+  }
+  .bt-strain .bt-cells {
+    height: 7px;
+  }
+  .bt-cells i.fresh {
+    animation: bt-fresh 0.4s ease-out;
   }
   /* 刚掉的几格：先亮红，再留一层暗红，看得出是这一下打掉的。 */
   .bt-cells i.lost {
@@ -1266,7 +1298,7 @@
     .bt-card .bt-gear {
       position: relative;
       inset: auto;
-      padding: 10px 10px 126px;
+      padding: 10px 10px calc(126px + var(--tired, 0px));
     }
     .bt-card.tap {
       --jolt: 1px;
@@ -1301,7 +1333,7 @@
       top: 27%;
     }
     .bt-plate {
-      inset-block-end: 40px;
+      inset-block-end: calc(40px + var(--tired, 0px));
       padding: 26px 11px 5px;
     }
     .bt-plate strong {
@@ -1317,12 +1349,23 @@
       margin-left: 0;
     }
     .bt-life {
-      height: 40px;
-      padding: 0 11px;
+      height: calc(40px + var(--tired, 0px));
+      padding: 0 11px var(--tired, 0px);
       gap: 8px;
     }
     .bt-life b {
       font-size: 23px;
+    }
+    .bt:has(.bt-strain) {
+      --tired: 20px;
+    }
+    .bt:has(.bt-strain) .bt-card {
+      min-height: 184px;
+    }
+    .bt-strain {
+      height: 25px;
+      gap: 5px;
+      padding: 0 11px 5px;
     }
     .bt .duel-weapons button {
       min-height: 44px;
@@ -1552,6 +1595,13 @@
   40% {
     background: #ff6a50;
     box-shadow: 0 0 12px #ff5a43;
+  }
+}
+@keyframes bt-fresh {
+  0%,
+  30% {
+    background: #fff3d6;
+    box-shadow: 0 0 12px var(--hp);
   }
 }
 @keyframes bt-hit {
