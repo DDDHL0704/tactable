@@ -59,7 +59,7 @@ const HITS: Step[][] = [
 const tell = (text: string, changes: LogChange[], change: Partial<TableView> | ((v: TableView) => Partial<TableView>) = {}): Step => (v) => ({ ...v, ...(typeof change === "function" ? change(v) : change), log: [...v.log, line(v, text, { changes: changes.map((c, i) => ({ order: i + 1, ...c })) })] });
 const without = (id: string) => (v: TableView): Partial<TableView> => ({ tokens: v.tokens.filter((t) => t.id !== id) });
 const goal = (...objectives: Objective[]) => (v: TableView): Partial<TableView> => ({ story: { ...v.story!, objectives } });
-const HOLD: Objective = { id: "hold", seat: "p1", text: "守住终端，直到第 6 回合结束。" };
+const HOLD: Objective = { id: "hold", seat: "p1", text: "第 6 回合结束时对方还没撤出。" };
 /** 掉血的几种来路、地形变了、东西拿走、换目标（#/fixture/foe/hurt）。先后两次改图换目标：一次没有通讯，一次被通讯盖着。 */
 const HURT: Step[][] = [
   [tell("巡逻兵 受 3 点疲劳，满了的 1 点变成伤害", [{ kind: "damage", figureId: "f9", amount: 1, reason: "overflow" }, { kind: "strain", figureId: "f9", amount: 2 }], each({ f9: (f) => ({ damage: f.damage + 1, strain: f.strain + 2 }) }))],
@@ -124,7 +124,7 @@ export function foeView(you: Seat, kind = ""): TableView {
   }
   if (kind !== "story" && kind !== "hurt") return v;
   // 读过的剧情记在本机，每次打开换一个任务编号，不然只弹得出一次。
-  const goals = [{ id: "take", seat: "p2" as const, text: "拿到终端里的船期表，带着它撤出地图。" }, { id: "hold", seat: "p1" as const, text: "第 6 回合结束时对方还没撤出。" }];
+  const goals = [{ id: "take", seat: "p2" as const, text: "拿到终端里的船期表，带着它撤出地图。" }, HOLD];
   const view: TableView = { ...v, story: { storybookId: "grey-harbor", missionId: `demo-${Date.now()}`, missionNo: 1, briefing: { text: "码头已经封了，天亮前得有人摸进去。" }, objectives: goals, events: [], doors: [] } };
   if (kind === "story") return view;
   const flood = (minValue: number, cells: [number, number][], terrain: "~" | "#") => ({ trackerId: "flood", minValue, cells, terrain });

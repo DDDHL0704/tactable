@@ -58,6 +58,8 @@ export function useGoals(live: TableView, hold: boolean, motion: boolean, onNew:
   const now = performance.now();
   if (r.live !== live) {
     if (!motion || instant() || jumped(r.live, live) || r.live.you !== live.you) r.shown = live;
+    // 正划着又换了一次：先到上一次换成的，再从它划起，中间那条不漏掉。
+    else if (r.since && goalsGone(r.live, live).length) Object.assign(r, { shown: r.live, since: 0 });
     r.live = live;
   }
   const gone = goalsGone(r.shown, live);
