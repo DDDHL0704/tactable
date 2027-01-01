@@ -1124,7 +1124,7 @@ export function MapView(props: MapViewProps) {
             ),
           )}
           {props.tokens.filter((t) => tokenPlace.get(t.id)?.top).map(tokenMark)}
-          {walk && <WalkCosts walk={walk} zoom={view.k} />}
+          {walk && <WalkCosts walk={walk} zoom={view.k} figures={props.figures} />}
           <g className="hp-bars">
             {props.tokens.map((t) => t.health != null && <TokenLife key={t.id} token={t} fine={props.fine && (aimed(t.x, t.y, t.id) ? "hot" : "cool")} faded={dragging === t.id} zoom={view.k} place={tokenPlace.get(t.id)} />)}
             {byArea.map((f) => {
@@ -1649,14 +1649,16 @@ function WalkLine({ walk }: { walk: RouteLook }) {
 }
 
 /** 每步花几点，靠着走到的那一格左边。字在屏幕上一样大，图缩小了也认得出。 */
-function WalkCosts({ walk, zoom }: { walk: RouteLook; zoom: number }) {
+function WalkCosts({ walk, zoom, figures }: { walk: RouteLook; zoom: number; figures: Figure[] }) {
   const u = Math.max(1, 1 / zoom);
   return (
     <g className="walk" pointerEvents="none">
       {walk.costs.map((c, i) => {
         const r = c.why ? 9 : 7.5;
+        // 下面一格站着人，他的生命写在这一格的下沿：往上让一点。
+        const up = figures.some((f) => f.x !== null && !f.defeated && f.y === Math.floor(c.y) + 1 && f.x <= c.x && c.x < f.x + f.w) ? 7 : 0;
         return (
-          <g key={i} className={c.why ? "walk-cost more" : "walk-cost"} transform={`translate(${c.x * CELL + 3} ${c.y * CELL}) scale(${u}) translate(${r} 0)`}>
+          <g key={i} className={c.why ? "walk-cost more" : "walk-cost"} transform={`translate(${c.x * CELL + 3} ${c.y * CELL - up}) scale(${u}) translate(${r} 0)`}>
             <circle r={r} />
             <text>{c.cost}</text>
             {c.why && (
