@@ -81,4 +81,9 @@ test("点了甲又点乙、关了资料：甲的回音到了也不说，不按�
   // 正在挑目标时点的，跟开着谁的资料无关。
   assert.ok(stillAsking({ ...why, aiming: true }, { ...at, attack: "hero", selected: "hero" }));
   assert.ok(!stillAsking({ ...why, aiming: true }, at));
+  // 能力选目标：只认那一问，答了、问到下一个就不算。
+  const ability = { ...why, action: "effect.activate", effectId: "e", choiceId: "first" };
+  assert.ok(stillAsking(ability, { ...at, choice: "first" }));
+  for (const choice of ["second", undefined]) assert.ok(!stillAsking(ability, { ...at, choice }));
+  assert.ok(!stillAsking(why, { ...at, choice: "first" }));
 });

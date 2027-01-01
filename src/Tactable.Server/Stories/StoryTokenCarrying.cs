@@ -76,7 +76,7 @@ internal sealed partial class StoryEngine
         RemoveStoryToken(token, action.Reason ?? "claimed", carrier!.Owner);
         var audience = state.Tokens[token.Id].Audience;
         if (action.Damage is > 0 && batch is not null)
-            FigureDamage.ApplyDamage(batch, carrier.Id, action.Damage.Value, audience);
+            FigureDamage.ApplyDamage(batch, carrier.Id, action.Damage.Value, audience, cause: new("rule"));
         return new(action.Type, $"耗用标记物 {(token.FaceUp ? token.Label : "暗面标记")}", audience);
     }
 

@@ -821,18 +821,21 @@ export type SurgePreviewRequest = { choiceId: string; surgeIds: string[] };
 /**
  * 花电试排：estimate 是这一组花完打出去会怎样，options 里每项是再加上它以后的总结果，不能再加的写着原因。只读，不花电。
  * ok 是 false 时（待选过期、正在商量撤销）别的都没有。
- * possible 是有人可能插一手。现在战役里每次都是 true，写出来等于没说，页面先不显示。
+ * possible 是结果还说不准，possibleReason 是为什么：pendingChoice 买了还要再选、再掷；response 是对方亮着的能力可能插一手；hidden 是排除不了暗牌，战役里每次都有，说了等于没说。
  */
 export type SurgePreview = {
   viewOrder: number;
   ok: boolean;
   estimate: Roll["estimate"];
   possible: boolean;
-  options: { id: string; canSelect: boolean; reason: string | null; estimate: Roll["estimate"]; possible: boolean }[] | null;
+  possibleReason?: SurgeDoubt;
+  options: { id: string; canSelect: boolean; reason: string | null; estimate: Roll["estimate"]; possible: boolean; possibleReason?: SurgeDoubt }[] | null;
 };
+export type SurgeDoubt = "pendingChoice" | "response" | "hidden" | null;
 
 /** 点到的目标为什么不行（QueryTargetReason）。只看本席看得见的，问了不花什么；行不行仍以真正提交为准。 */
-export type TargetAsk = { figureId: string; action: "attack" | "interact"; target: AttackTarget; weaponId?: string };
+/** effectId 是刚发动的能力（available 里那一项的 id），choiceId 是它正在问的这一次：只认眼前这一问，不会建议走过去。 */
+export type TargetAsk = { figureId: string; action: "attack" | "interact" | "effect.activate"; target: AttackTarget; weaponId?: string; effectId?: string; choiceId?: string };
 export type TargetReason = {
   code: "unavailable" | "waiting" | "used" | "ineligible" | "check" | "protected" | "action" | "movement" | "doorClosed" | "distance" | "sight";
   current?: number | null;
@@ -1037,6 +1040,8 @@ export type OpenGroupChoice = {
   unavailable?: { unitDefId: string; cost: number; total: number; reason: string }[];
 };
 export type ChoiceView = {
+  /** 插入行动：选了移动格以后还会接着攻击；false 是只走这一步。旧待选没有。 */
+  attackAfterMove?: boolean;
   optionCount: number;
   /** 发给不选的一方：对方在选什么，一句能公开的话；牵涉暗牌、手牌时没有。 */
   waitText?: string | null;
@@ -1056,9 +1061,10 @@ export type ChoiceView = {
   /** dieIndex：rollId 那张骰卡里的第几颗，从 0 数；同一颗可能有几种重掷法。dieId：骰子种类，骰子还没掷、选的是骰面、要换成别的骰时给。face：改成第几面，从 0 数。旧待选没有。 */
   /** surgeUsesLeft：这次攻击里这一项还能买几次，买不买得起另看余电。旧待选没有，只能一项一项问。 */
   /** surgeCost：花几点电，0 是免费；结束花费那一项没有。surgeLabel：得到什么，不带费用。surgeOnly：只加距离、只穿透或只有这两样时才有，别的不能当成白花。旧待选没有。 */
+  /** noEffect：这一项现在买了白花，noEffectReason 是为什么；照样能买。没标的不保证有用。 */
   /** target：说的是哪扇门。 */
   /** 攻击里问要不要用能力（#1476）：maxDamage 是照现在的骰面花完电最多几点净伤害，blastTargets、cleaveTargets 是现在会波及、能顺劈到的。空数组是没有目标，缺字段是说不上，不写。 */
-  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null; w?: number; h?: number; moveCost?: MovementCost | null; tokenId?: string | null; cardId?: string | null; region?: TargetRegion | null; source?: ChoiceSource | null; dieIndex?: number | null; dieId?: string | null; face?: number | null; surgeCost?: number | null; surgeUsesLeft?: number | null; surgeLabel?: string | null; surgeOnly?: "accuracy" | "pierce" | "accuracyPierce" | null; target?: { kind: string; id: string } | null; maxDamage?: number | null; blastTargets?: AttackTarget[] | null; cleaveTargets?: AttackTarget[] | null }[];
+  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null; w?: number; h?: number; moveCost?: MovementCost | null; tokenId?: string | null; cardId?: string | null; region?: TargetRegion | null; source?: ChoiceSource | null; dieIndex?: number | null; dieId?: string | null; face?: number | null; surgeCost?: number | null; surgeUsesLeft?: number | null; surgeLabel?: string | null; noEffect?: boolean; noEffectReason?: string | null; surgeOnly?: "accuracy" | "pierce" | "accuracyPierce" | null; target?: { kind: string; id: string } | null; maxDamage?: number | null; blastTargets?: AttackTarget[] | null; cleaveTargets?: AttackTarget[] | null }[];
   /** 整个待选的来源（#1169）。等待方只在来源公开时收到；规则本身的询问（选武器、选攻击格）和旧存档没有。 */
   source?: ChoiceSource | null;
   placement?: { figureId: string; figureLabel: string; index: number; total: number; selectedCells: { x: number; y: number }[] } | null;

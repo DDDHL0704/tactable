@@ -152,6 +152,10 @@ public sealed class RoutePreviewTests
         rules.Resolve("cell:11:7");
         rules.Drain();
         Assert.Null(batch.Choice);
+        var damage = rules.Logs.SelectMany(l => l.Changes ?? []).Concat(rules.TakeChanges() ?? [])
+            .Where(c => c.Kind == "damage").ToArray();
+        Assert.Equal(2, damage.Length);
+        Assert.All(damage, change => Assert.Equal("terrain", change.Reason));
         var moved = b.Figures[0];
         Assert.Equal((11, 7, 1), (moved.X, moved.Y, moved.Damage));
         Assert.True(moved.Flags["wounded"]);

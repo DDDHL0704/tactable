@@ -37,7 +37,7 @@ internal sealed partial class StoryEngine
 
         var damage = ids.Length * action.Damage!.Value;
         if (target is not null && damage > 0 && batch is not null)
-            FigureDamage.ApplyDamage(batch, target.Id, damage, audience);
+            FigureDamage.ApplyDamage(batch, target.Id, damage, audience, cause: new("rule"));
         return new(action.Type, $"结算部署牌上的 {ids.Length} 枚标记", audience);
     }
 }

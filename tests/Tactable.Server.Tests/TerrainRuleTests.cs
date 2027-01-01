@@ -581,6 +581,7 @@ public sealed class TerrainRuleTests
         var changes = arrived.Log.Where(entry => entry.Seq == arrived.Seq)
             .SelectMany(entry => entry.Changes ?? []).ToArray();
         var hurt = Assert.Single(changes, c => c.Kind == "damage");
+        Assert.Equal("rule", hurt.Reason);
         var sequence = changes.Where(c => c.FigureId == hurt.FigureId).ToArray();
         Assert.Equal(new[] { "deploy", "damage", "heal" }, sequence.Select(c => c.Kind));
         Assert.All(sequence, c => Assert.Equal(1, c.PathIndex));

@@ -541,6 +541,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
     setError(null);
     // 上一次操作指着的格子也作废，要接着用的由 runAimed 在提交后再记（ZS-135）。
     aimed.current = null;
+    if (op.type === "effect.activate") lastAbility.current = op.effectId as string;
     inFlight.current++;
     const walk = op.type === "figure.move" && strainAsk !== null;
     if (walk) setGoing(true);
@@ -1052,8 +1053,8 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   const pose = turned && poses.includes(turned) ? turned : poses[0];
   const spots = useMemo(() => inPose(landed, pose), [landed, pose]);
   const big = spots.some((l) => l.w * l.h > 1);
-  // 正在行动的这枚插进来走一步，走完常接着攻击：也先看从那里打得到谁。
-  const looks = big || (crowd !== null && myChoice!.kind === "action.inserted" && myChoice!.figureId === view.action?.figureId);
+  // 插进来走一步、走完接着攻击的：也先看从那里打得到谁。只走这一步的点了就走。旧待选没说，正在行动的那枚多半会接着打。
+  const looks = big || (crowd !== null && myChoice!.kind === "action.inserted" && (myChoice!.attackAfterMove ?? myChoice!.figureId === view.action?.figureId));
   /** 看好了、还没放下的那一格：触屏没有悬停，先点一下看整个底座占哪几格、打得到谁。 */
   const [aimedSpot, setAimedSpot] = useState<{ choice?: string; x: number; y: number } | null>(null);
   const ready = looks && aimedSpot && aimedSpot.choice === myChoice?.id ? landingFor(spots, aimedSpot.x, aimedSpot.y, crowd) : undefined;
@@ -1564,9 +1565,11 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
 
   // 点了没亮的敌人、物件：问一句为什么不行，写在状态条上，差几格、被什么挡着、换到哪儿就行画在地图上。
   const [why, setWhy] = useState<Why | null>(null);
+  /** 最近发动的能力，它问选谁的时候拿去问原因。是不是它在问由服务器认，不对就答不上来，照旧只开资料。 */
+  const lastAbility = useRef<string | null>(null);
   const [whyTold, setWhyTold] = useState<{ why: Why; key: string; reason: TargetReason } | null>(null);
   const whyLive =
-    why && !myChoice && actions.queryTargetReason && stillAsking(why, { seq: view.seq, actor: view.action?.figureId, attack: targeting, interact: interacting, selected: selectedId }) ? why : null;
+    why && actions.queryTargetReason && stillAsking(why, { seq: view.seq, actor: view.action?.figureId, choice: myChoice?.id, attack: targeting, interact: interacting, selected: selectedId }) ? why : null;
   const whyKey = whyLive && [connection, live.viewOrder ?? 0].join(" ");
   useEffect(() => {
     if (!whyLive) return;
@@ -1632,8 +1635,10 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
     if (pickTargets.includes(target.id) || view.action?.figureId !== figureId || !actions.queryTargetReason) return go();
     setWhy({ figureId, action, target, ...(action === "attack" && liveWeapon ? { weaponId: liveWeapon } : {}), seq: view.seq, aiming: true, go });
   };
-  /** 没在选目标，直接点了圈外的敌人：看他资料的同时，说一句差在哪。没行动了就不说。 */
+  /** 没在选目标，直接点了圈外的敌人：看他资料的同时，说一句差在哪。没行动了就不说。刚发动的能力正在选目标时，点到选不了的那个也说。 */
   const peekWhy = (f: Figure) => {
+    const actor = view.action?.figureId;
+    if (myChoice?.id && actor && lastAbility.current) setWhy({ figureId: actor, action: "effect.activate", effectId: lastAbility.current, choiceId: myChoice.id, target: { kind: "figure", id: f.id }, seq: view.seq, aiming: false, go: () => {} });
     // 一个都打不到时攻击项整个是灰的，差在哪照样去问：隔着墙、够不着的说清楚，别的原因回来也不说（worthSaying）。
     const o = actingId && !myChoice && f.owner !== view.you && !f.defeated && (view.action?.actionsLeft ?? 0) > 0 ? option(view, "attack") : undefined;
     if (o) setWhy({ figureId: actingId!, action: "attack", target: { kind: "figure", id: f.id }, seq: view.seq, aiming: false, go: () => {} });
