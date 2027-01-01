@@ -25,7 +25,8 @@ function observe(p, inspect) {
       let data;
       try { data = JSON.parse(part); } catch { continue; }
       const v = data.arguments?.[0] ?? data.result;
-      if (v?.action) { p.view = v; inspect?.(v); }
+      if (v?.action) p.view = v;
+      if (v) inspect?.(v);
     }
   }));
 }

@@ -518,7 +518,10 @@
       "id": "reward",
       "name": "工具",
       "deck": "奖励",
-      "preparation": { "sellable": true, "sellFor": 25 },
+      "preparation": {
+        "sellable": true,
+        "sellFor": 25
+      },
       "side": "p2",
       "cost": 0
     },
@@ -1961,6 +1964,27 @@
             "objectKind": "hero",
             "relation": "ally"
           }
+        }
+      ]
+    },
+    {
+      "id": "use-kit",
+      "nameZh": "读完弃掉地图册",
+      "schemaVersion": 1,
+      "source": {
+        "kind": "card",
+        "ref": "kit0"
+      },
+      "mode": "activated",
+      "visibility": "owner",
+      "timing": [
+        "effect.activate"
+      ],
+      "operations": [
+        {
+          "type": "card.move",
+          "card": "source.card",
+          "destination": "p2-discard"
         }
       ]
     }

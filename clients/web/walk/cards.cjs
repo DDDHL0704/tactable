@@ -2,13 +2,13 @@ const { base, create, observe, controls } = require('./controls.cjs');
 
 module.exports = async ({ browser, open, log, shot }) => {
   let step = 0;
-  for (const task of ['部署', '目标', '号令', '转交']) {
+  for (const task of ['部署', '目标', '号令', '转交', '弃牌']) {
     const a = await open(browser, true);
     const b = await open(browser, false);
     const seats = [a, b];
     const alerts = new Set();
     const privateInfo = q => q===b ? /后门警铃|"openGroups":\{/
-      : task==='转交' ? /修理包|急救包|kit[12]/ : null;
+      : ['转交','弃牌'].includes(task) ? /修理包|急救包|kit[12]/ : null;
     function inspect(q, value, where) {
       const hit = value.match(privateInfo(q) ?? /(?!)/);
       if (hit) alerts.add([task, q===b?'英雄':'守卫', where, hit[0]].join(' '));
@@ -36,7 +36,7 @@ module.exports = async ({ browser, open, log, shot }) => {
       for (let j=0;j<n;j++) {
         for (const q of seats) await story(q);
         const q = seats.find(t=>t.view?.action.choice?.options?.length);
-        if (!q || q.view.action.choice.openGroups) return;
+        if (!q || q.view.action.choice.kind==='campaign.reward' || q.view.action.choice.openGroups) return;
         const c = q.view.action.choice;
         const pick = c.options.find(o=>o.id==='kit0') ?? c.options[0];
         await answer(q,pick);
@@ -100,7 +100,10 @@ module.exports = async ({ browser, open, log, shot }) => {
     try {
       const { roomId } = await create(a,'watch-route','watch');
       for (const q of seats) {
-        observe(q, v => inspect(q, JSON.stringify(v), '推送 '+v.seq));
+        observe(q, v => {
+          if (v?.reason?.code || v?.code) log('目标原因 '+JSON.stringify(v));
+          if (v?.action) inspect(q, JSON.stringify(v), '推送 '+v.seq);
+        });
         await q.goto(base+'/#/room/'+roomId);
         await q.locator('.briefing button.story-go').waitFor();
         await story(q);
@@ -135,12 +138,16 @@ module.exports = async ({ browser, open, log, shot }) => {
         await click(b,'.desk-key.interact','互动','选择物资箱');
         await cell(b,{x:0,y:1},'开箱',1500);
         await resolve();
+        if (task==='弃牌') {
+          await press(b,b.getByRole('button',{name:/读完弃掉地图册/}),'使用补给','进入英雄弃牌堆');
+          continue;
+        }
         await press(b,b.getByRole('button',{name:/递交地图册/}),'转交补给','交给另一名英雄');
         await click(b,'.desk-key.interact','互动','选择信标');
         await cell(b,{x:1,y:3},'取回信标',1700);
         await resolve();
         for (let n=0;n<8;n++) {
-          const next = b.locator('.me-foot .story-go, .bt-key.go, a.desk-key.go:not(.end), .fin-who:not(.on), .fin-take:not(.on)').filter({visible:true});
+          const next = b.locator('.me-pick button:enabled:not([aria-pressed=true]), .me-foot .story-go:enabled, .bt-key.go:enabled, a.desk-key.go:not(.end), .fin-who:not(.on), .fin-take:not(.on)').filter({visible:true});
           if (!await next.count()) break;
           await press(b,next,'查看结算','没用的补给归还');
         }

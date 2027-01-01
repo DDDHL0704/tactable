@@ -159,8 +159,8 @@ public sealed class StorySampleTests
             Assert.All(opened.Map.Edges.Where(edge => edge.Kind == "door"), edge => Assert.True(edge.Open));
             Assert.DoesNotContain(opened.Story!.Events, item => item.Id == "silent-alarm");
             Assert.Equal(2, opened.Trackers.Single(tracker => tracker.Id == "signal").Value);
-            Assert.Contains(opened.Groups, group => group.UnitDefId == "patrol" && group.Activated);
-            Assert.Contains(opened.Figures, figure => figure.UnitDefId == "patrol" && figure.Conditions.Contains("slowed"));
+            Assert.Contains(opened.Groups, group => group.UnitDefId == "infantry" && group.Activated);
+            Assert.Contains(opened.Figures, figure => figure.UnitDefId == "infantry" && figure.Conditions.Contains("slowed"));
             Assert.Contains(opened.Groups, group => group.UnitDefId == "heavy");
             Assert.Contains(opened.Story.Objectives, item => item.Id == "relay");
 
