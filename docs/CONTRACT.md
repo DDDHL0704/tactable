@@ -526,7 +526,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 指令牌响应 `source.commandResponse: "effectUser"` 仅用于 `effect.after`，须配置 `commandUser`。单位主动能力全部结算后，按 `effect.figure` 检查本方原使用者。可用 `effect.id` 限定能力。通过 `completion.targetRef` 导出原目标时，首步追加攻击可用 `effect.target` 锁定目标，并设置 `requireCandidate: true`，目标失效时不询问。
 - 指令牌响应 `source.commandResponse: "exchange"` 仅用于 `effect.after`。原效果须为单项 `exchangeCommandDiscards` 并设置 `completion.targetRef: "exchange.payment"`。双方实际弃牌后，`effect.target` 指向本次支付的己方牌实例。用 `effect.figure` 核对使用者，并可按 `effect.id` 限定来源效果。跳过支付或该实例已不在本方公开弃牌区时不询问。
 - 持牌方私下选择打出或跳过。首项操作须为 `returnExchangePayment`。打出后沿用取消流程，取消或跳过不撤回原支付，整批撤销时一并恢复。
-- `searchCommandByFigureName` 是无参数操作。仅用于指定使用者的指令牌，在 `card.commandPlay` 以 `triggered` 触发，消耗一次行动且为唯一操作。没有相邻友方棋子时不能打出。先选相邻友方棋子，再按其 `printedName`（缺省用 `name`）精确匹配本方指令牌堆中的 `commandUser.unitName`。不按其他特性、牌名或说明文字匹配。两步各仅有一个候选时自动选中。
+- `searchCommandByFigureName` 是无参数操作。仅用于指定使用者的指令牌，在 `card.commandPlay` 以 `triggered` 触发，消耗一次行动且为唯一操作。没有相邻友方棋子时不能打出。先选相邻友方棋子，再按其 `printedName`（缺省用 `name`）精确匹配本方指令牌堆中的 `commandUser.unitName`。不按其他特性、牌名或说明文字匹配。只有一名相邻友军时自动选中该友军。检索到牌就由本人确认，只有一张也要确认，其他席看不到候选张数。
 - 选牌仅出牌方可见。抽取所选实例到本方手牌并触发 `card.draw`，在公开日志中展示该牌名称，手牌保持私有。检索完成后洗牌。没有匹配牌或本轮禁止抽牌时只洗牌。被取消时不检索也不洗牌。
 - `borrowCommand` 是无参数操作。仅用于指定使用者的指令牌，在 `card.commandPlay` 以 `triggered` 触发，消耗一次行动且为唯一操作。公开前对手弃牌区须有可用的公开指令牌。打出且未被取消后选择一个实例，只有一个时自动选中。牌仍在原弃牌区，不计入手牌，也不能作为手牌支付费用。
 - 本方手牌区快照可带 `borrowedCommandIds?: string[]`，仅本人可见。用编号在对手公开弃牌区查牌。主动打出仍提交 `card.playCommands`，阶段、响应和取消仍走原询问，按借用方校验时点、使用者和费用。只有仍在原弃牌区且公开可用的实例可打出。每次借用限本轮一次，公开即消耗，被取消也不退回。换轮清除未用许可。打出时原实例进入借用方场上区，`commandReturnSeat` 指明原属方，通常弃置、被取消或解除附属时回原属方弃牌区。显式移牌效果按指定去向处理。
@@ -620,7 +620,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `source.speed` 读取来源棋子经修正的当前速度，`source.attackType` 读取当前单位面的攻击类型。没有来源棋子时引用缺失。
 - `source.damage` 读取效果来源棋子当前累计承受的伤害。可用 `compare` 检查伤害阈值。没有来源棋子时引用缺失。
 - 遭遇战非附属升级牌可填 `skirmishUpgrade.commandDrawSearchTag`（非空特性）。己方有该特性的在场棋子且牌可横置时，从本方指令牌堆抽入手牌前可横置并少抽一张。起手、状态阶段、手动和效果抽牌共用，每批只问一次。禁抽或实际可抽数为零时跳过。
-- 先抽剩余张数，再从剩余牌堆按 `commandUser.tags` 或 `tagsAny` 私选一张匹配牌，公开牌名，盖面入手，洗混牌堆。检索入手不触发抽牌事件，也不进入仅限本批抽牌的弃置候选。检索无结果也洗牌。按检索牌费用由符合特性的己方棋子承受疲劳，零费用跳过。沿用 `effect` 待选，选棋子时带锚格 `cell`。
+- 先抽剩余张数，再从剩余牌堆按 `commandUser.tags` 或 `tagsAny` 私选一张匹配牌（只有一张也要确认，其他席看不到候选张数），公开牌名，盖面入手，洗混牌堆。检索入手不触发抽牌事件，也不进入仅限本批抽牌的弃置候选。检索无结果也洗牌。按检索牌费用由符合特性的己方棋子承受疲劳，零费用跳过。沿用 `effect` 待选，选棋子时带锚格 `cell`。
 - `source.hasCommandTop` 在遭遇战中检查己方指令牌堆顶是否有可处理的指令牌。只返回布尔值，禁止抽牌时仍能展示或弃置。
 - `source.deck` 指效果所属座位的牌堆编号，即 `p1-deck` 或 `p2-deck`。用 `source.drawableCards` 读取从牌堆顶连续可抽的张数。牌堆缺失或停用时是 0。主动抽牌效果可先用 `compare` 检查够不够抽。遭遇战中 `source.canDrawCommand` 为布尔值，按 `drawCommands` 的禁抽、牌区和顶牌条件判断能否抽一张指令牌。
 - `effect.activate` 在棋子激活期间提供 `activation.figure`、`activation.seat`、`activation.groupId`、`activation.hero`、`activation.damage` 和 `activation.tokens`。后两个分别读取棋子累计承受的伤害和组的激活标记总数。场景、任务和故事书的主动效果只能由当前激活棋子的所属方发动。以这些来源配置时，`target.kind: "self"` 指当前激活棋子。 棋子激活期间，单位来源的能力只列当前行动棋子自己的。

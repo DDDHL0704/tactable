@@ -87,7 +87,8 @@ internal static class CampaignSupply
             || board.Zones.Find(zone => zone.Id == $"p2-hero-{hero}" && !zone.Disabled) is not { } zone)
             yield break;
         foreach (var card in zone.Cards)
-            if (card.Supply == true && card.HeroId == hero && card.FaceUp && !card.Disabled
+            // 替换待选期间暂放的牌还不属于英雄，不能让公开属性提前暴露牌面。
+            if (card.Supply == true && card.HeroId == hero && card.SecretOwner is null && card.FaceUp && !card.Disabled
                 && !board.Interaction.ExhaustedCardIds.Contains(card.Id)
                 && room.Package.Cards.FirstOrDefault(def => def.Id == card.DefId)?.SupplyBonus is { } bonus)
                 yield return (zone, card, bonus);
