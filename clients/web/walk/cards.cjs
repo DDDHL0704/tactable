@@ -113,7 +113,12 @@ module.exports = async ({ browser, open, log, shot }) => {
       for (const q of seats) {
         observe(q, v => {
           if (v?.reason?.code) log('目标原因 '+JSON.stringify(v.reason));
-          if (v?.action) inspect(q, JSON.stringify(v), '推送 '+v.seq);
+          if (v?.log) inspect(q, JSON.stringify(v), '推送 '+v.seq);
+          if (task==='转交' && Array.isArray(v?.log)) {
+            for (const row of v.log.filter(l=>l.operation==='campaign.settle' ||
+              l.changes?.some(c=>c.toZoneId==='supply-deck' && c.fromZoneId?.startsWith('p2-hero-'))))
+              log('归还 '+(q===a?'守卫':'英雄')+' '+JSON.stringify(row.changes));
+          }
         });
         await q.goto(base+'/#/room/'+roomId);
         await q.locator('.briefing button.story-go').waitFor();
@@ -138,6 +143,8 @@ module.exports = async ({ browser, open, log, shot }) => {
         await press(b,b.getByRole('button',{name:/展示补给/}),'展示补给','两席能看到顶牌，只有本人决定放回哪端',1600);
         await resolve();
         await record(b,'放回后','只有操作席知道放回哪端');
+        // 两次行动都已花完，才有明确因行动不足而变灰的键。
+        await explainGrey();
       } else if (task==='目标') {
         await explainGrey();
         await press(b,b.getByRole('button',{name:/短距照射/}),'发动能力','进入选目标');
