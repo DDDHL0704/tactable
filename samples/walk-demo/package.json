@@ -477,6 +477,7 @@
     },
     {
       "id": "p1-cmd0",
+      "commandUser": {"anyFigure": true},
       "name": "集合",
       "side": "p1",
       "deck": "command",

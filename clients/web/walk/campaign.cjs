@@ -190,7 +190,7 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
     }
     for (const p of pages) await record(p,'查看整备进度','下一关');
   }
-  try {
+  await attempt(hero,'结算和整备',async()=>{
   await place(hero);
   log(JSON.stringify(hero.view?.figures.map(f => [f.unitDefId,f.x,f.y])));
   await record(officer, '对照两席', '等待对方');
@@ -201,9 +201,63 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
   await place(hero);
   await story(officer);
   await settle();
-  } catch (e) {
-    log(e.message.slice(0,400));
-    await record(hero, '查看进度', '能继续');
-    throw e;
+  });
+
+  // 每组操作从同一开局走起，互不依赖随机抽到的牌。
+  async function scene(title, work) {
+    const a = await open(browser, false);
+    const p = await open(browser, true);
+    await attempt(p,title,async()=>{
+      const next = await create(a);
+      for (const t of [a,p]) {
+        observe(t);
+        await t.goto(base+'/#/room/'+next.roomId);
+        await t.locator('.briefing button.story-go').waitFor();
+        await story(t);
+      }
+      await press(p,p.locator('.desk-key.p2'),'入席','选择英雄',1200);
+      await place(p);
+      await activate(p);
+      await switchMap(p,true);
+      await work(p,a);
+    });
+    await p.context().close();
+    await a.context().close();
   }
+  await scene('开箱',async(p,a)=>{
+    await press(p,p.locator('.desk-key.interact'),'互动','点选物资箱');
+    await cell(p,{x:0,y:1},'开箱',250);
+    await record(p,'查看补给','三选一',1300);
+    await record(a,'查看对席','不多见暗牌',0);
+    await place(p);
+    await record(a,'核对去向','仅领取的牌归英雄');
+    await press(p,p.getByRole('button',{name:/过载/}),'使用能力','超出耐力的疲劳转为伤害',220);
+    await record(p,'核对损失','疲劳满且生命少1',1300);
+  });
+  await scene('移动',async(p,a)=>{
+    await press(p,p.locator('.desk-key.move'),'移动','显示可达区域');
+    await cell(p,{x:1,y:2},'进入警戒区',280);
+    await record(p,'查看路线或事件','伤害格和触发说明');
+    const go = p.locator('button:visible').filter({hasText:/^(走过去|确认移动|走到这里|按这条路走)/});
+    if(await go.count()) await press(p,go,'确认走过去','扣血并提示原因',220);
+    await record(a,'查看地图变化','更新任务进度');
+    await record(p,'移动结束','亮弧收起',1600);
+  });
+  await scene('攻击',async(p,a)=>{
+    await press(p,p.locator('.desk-key.attack'),'攻击','选择目标');
+    await cell(p,{x:5,y:1},'点隔墙守卫');
+    if(!await p.locator('.desk-key.attack.held').count()) await press(p,p.locator('.desk-key.attack'),'攻击','重新选目标');
+    await cell(p,{x:1,y:1},'选近处守卫');
+    await press(p,p.locator('button:visible').filter({hasText:/掷骰开火|掷骰攻击/}),'掷骰','攻击和防御',300);
+    for (let n=0;n<10;n++){
+      await p.waitForTimeout(1300);
+      const t=[p,a].find(t=>t.view?.action.choice?.options?.length);
+      if (!t) break;
+      const c=t.view.action.choice;
+      log(JSON.stringify(c.options.map(o=>[o.id,o.surgeCost])));
+      await record(t,'选择 '+c.kind,'显示可选项',0);
+      await answer(t,c.options[0]);
+    }
+    await record(p,'攻击后','命中和伤害来源');
+  });
 };
