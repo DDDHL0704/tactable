@@ -26,7 +26,7 @@ module.exports = async ({ browser, open, log, shot }) => {
         const keys = await q.locator('button:visible').evaluateAll(bs =>
           bs.map(k=>k.innerText || k.title).filter(Boolean).join(' / ').slice(-230));
         const changes = q.view.log.slice(-3).flatMap(l=>l.changes||[]);
-        log(JSON.stringify([i+1,q.view.seq,c?.kind,c?.options?.map(o=>o.id),changes,keys]));
+        log(JSON.stringify([i+1,q.view.seq,q.view.round,q.view.trackers?.find(t=>t.id==="threat")?.value,c?.kind,c?.options?.map(o=>o.id),changes,keys]));
       }
     }
     async function click(p, selector, what, expect, wait) {
@@ -64,20 +64,34 @@ module.exports = async ({ browser, open, log, shot }) => {
         }
         await press(q,q.getByRole('button',{name:'继续',exact:true}),'收起本席结果','不替对席确认');
       }
-      const more = a.locator('.log-more:visible');
-      if (await more.count()) await press(a,more.last(),'展开战报','显示攻击细节');
+      const grey = b.locator('.desk-key.attack.dim:visible, .desk-key.attack[aria-disabled=true]:visible');
+      if (await grey.count()) await press(b,grey,'再点攻击','解释本次不能再攻击');
+      const last = b.locator('button.desk-last:visible');
+      if (await last.count()) await press(b,last,'看战报','显示本批战报');
+      const more = b.locator('.log-more:visible');
+      if (await more.count()) await press(b,more.last(),'展开战报','显示攻击细节');
+      if (await last.count() && await last.first().getAttribute('aria-expanded')==='true')
+        await press(b,last,'收起战报','可继续行动');
     }
     async function round() {
       for (let n=0;n<30 && b.view.round===1;n++) {
         await resolve();
-        const buttons = 'button.hud-end, .desk-key.stay, .deploy-list button, .desk-pick, .desk-key.end';
+        if (b.view.round!==1) break;
         let acted = false;
         for (const q of seats) {
-          const key = q.locator(buttons).filter({visible:true}).and(q.locator(':enabled:not(.dim):not([aria-disabled=true])'));
-          if (!await key.count()) continue;
-          await press(q,key,'推进轮次','下一个单位、部署或换轮',1150);
-          acted = true;
-          break;
+          const keys = [
+            'button:text-is("巡兵 1")', 'button:text-is("巡兵 2")',
+            '.deploy-where button.primary', '.deploy-list:has(small:text("补 1 枚")) button', '.deploy-list button',
+            'button.desk-key.stay', 'button.hud-end', 'button.desk-key.end', 'button.desk-pick',
+          ];
+          for (const selector of keys) {
+            const key = q.locator(selector+':enabled:visible:not(.dim):not([aria-disabled=true])');
+            if (!await key.count()) continue;
+            await press(q,key,'推进轮次 '+await key.first().innerText(),'结算所选动作，核对威胁或轮次',1150);
+            acted = true;
+            break;
+          }
+          if (acted) break;
         }
         if (!acted) break;
       }
@@ -93,9 +107,9 @@ module.exports = async ({ browser, open, log, shot }) => {
       }
       await click(b,'.desk-key.p2, .seat-btn.p2','入席','等待暗选',1400);
       await resolve();
-      await click(a,'.og-more[aria-label="带上步兵"]','带步兵','已选一组');
+      await click(a,'.og-more[aria-label="带上巡兵"]','带巡兵','已选一组');
       if (task==='部署') {
-        await click(a,'.og-more[aria-label="再带一份步兵"]','再加一份','两组步兵');
+        await click(a,'.og-more[aria-label="再带一份巡兵"]','再加一份','两组巡兵');
         await click(a,'.og-seat button[title="拿掉一份"]','拿掉一份','还剩一组');
       }
       await click(a,'.og-more[aria-label="带上重装兵"]','加重装兵','两个名额选满');
@@ -122,6 +136,14 @@ module.exports = async ({ browser, open, log, shot }) => {
         await cell(b,{x:0,y:1},'开箱',1500);
         await resolve();
         await press(b,b.getByRole('button',{name:/递交地图册/}),'转交补给','交给另一名英雄');
+        await click(b,'.desk-key.interact','互动','选择信标');
+        await cell(b,{x:1,y:3},'取回信标',1700);
+        await resolve();
+        for (let n=0;n<8;n++) {
+          const next = b.locator('.me-foot .story-go, .bt-key.go, a.desk-key.go:not(.end), .fin-who:not(.on), .fin-take:not(.on)').filter({visible:true});
+          if (!await next.count()) break;
+          await press(b,next,'查看结算','没用的补给归还');
+        }
       }
     } catch (e) {
       log(task+' 未走完 '+e.message.slice(0,400));

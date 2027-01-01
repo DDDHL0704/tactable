@@ -55,11 +55,11 @@ public sealed class StorySampleTests
                 seq = opening.Seq, requestId = Guid.NewGuid()
             }, token);
             var menu = opening.Action.Choice!;
-            Assert.Contains(menu.OpenGroups!.Candidates, c => c.UnitDefId == "infantry" && c.Remaining >= 2);
+            Assert.Contains(menu.OpenGroups!.Candidates, c => c.UnitDefId == "patrol" && c.Remaining >= 2);
             opening = await officer.Apply(new
             {
                 type = "choice.resolve", choiceId = menu.Id, optionId = "confirm",
-                unitDefIds = new[] { "infantry", "heavy" }, seq = opening.Seq, requestId = Guid.NewGuid()
+                unitDefIds = new[] { "patrol", "heavy" }, seq = opening.Seq, requestId = Guid.NewGuid()
             }, token);
             while (opening.Action.Choice is { Options.Length: > 0 } pick)
                 opening = await officer.Apply(new
@@ -159,8 +159,8 @@ public sealed class StorySampleTests
             Assert.All(opened.Map.Edges.Where(edge => edge.Kind == "door"), edge => Assert.True(edge.Open));
             Assert.DoesNotContain(opened.Story!.Events, item => item.Id == "silent-alarm");
             Assert.Equal(2, opened.Trackers.Single(tracker => tracker.Id == "signal").Value);
-            Assert.Contains(opened.Groups, group => group.UnitDefId == "infantry" && group.Activated);
-            Assert.Contains(opened.Figures, figure => figure.UnitDefId == "infantry" && figure.Conditions.Contains("slowed"));
+            Assert.Contains(opened.Groups, group => group.UnitDefId == "patrol" && group.Activated);
+            Assert.Contains(opened.Figures, figure => figure.UnitDefId == "patrol" && figure.Conditions.Contains("slowed"));
             Assert.Contains(opened.Groups, group => group.UnitDefId == "heavy");
             Assert.Contains(opened.Story.Objectives, item => item.Id == "relay");
 

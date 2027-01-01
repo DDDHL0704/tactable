@@ -174,6 +174,41 @@
           "damage": 1,
           "textZh": "伤害＋1"
         }
+      ]
+    },
+    {
+      "id": "patrol",
+      "name": "Patrol",
+      "nameZh": "巡兵",
+      "side": "p1",
+      "figures": 2,
+      "size": {
+        "w": 1,
+        "h": 1
+      },
+      "health": 2,
+      "speed": 4,
+      "defense": [
+        "shield"
+      ],
+      "attack": {
+        "type": "ranged",
+        "dice": [
+          "strike",
+          "aim"
+        ]
+      },
+      "surges": [
+        {
+          "cost": 1,
+          "condition": "slowed",
+          "textZh": "迟缓"
+        },
+        {
+          "cost": 1,
+          "damage": 1,
+          "textZh": "伤害＋1"
+        }
       ],
       "cost": 2,
       "reinforceCost": 1,
@@ -483,10 +518,7 @@
       "id": "reward",
       "name": "工具",
       "deck": "奖励",
-      "preparation": {
-        "sellable": true,
-        "sellFor": 25
-      },
+      "preparation": { "sellable": true, "sellFor": 25 },
       "side": "p2",
       "cost": 0
     },
@@ -1179,7 +1211,7 @@
           "groups": [
             {
               "ref": "guard",
-              "unitDefId": "infantry",
+              "unitDefId": "patrol",
               "seat": "p1",
               "regionId": "guard-post"
             },
@@ -1207,7 +1239,7 @@
           ],
           "openGroupCount": 2,
           "sharedOpenSlotLimits": {
-            "infantry": 3
+            "patrol": 3
           }
         },
         "events": [
@@ -1811,7 +1843,7 @@
       "schemaVersion": 1,
       "source": {
         "kind": "unit",
-        "ref": "infantry"
+        "ref": "patrol"
       },
       "mode": "triggered",
       "timing": [
