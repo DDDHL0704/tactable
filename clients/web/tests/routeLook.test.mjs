@@ -82,6 +82,7 @@ test("同一格上好几份伤害加起来写，同名的响应写几份", () =>
   assert.equal(flag(hit, hit, hit), "受 6 伤害");
   assert.equal(flag(hit, { ...hit, outcome: "defeated" }, e({ kind: "stop" })), "受 4 伤害，倒下");
   assert.equal(flag(hit, { ...hit, targetId: "foe" }), "受 2 伤害，突击兵 受 2 伤害");
-  const bell = e({ kind: "reaction", sourceLabel: "警铃", possible: true });
-  assert.equal(flag(bell, bell), "可能触发「警铃」 ×2");
+  const bell = (sourceId) => e({ kind: "reaction", sourceId, sourceLabel: "警铃", possible: true });
+  assert.equal(flag(bell("a"), bell("a")), "可能触发「警铃」");
+  assert.equal(flag(bell("a"), bell("a"), bell("b"), bell("b")), "可能触发「警铃」 ×2");
 });

@@ -63,12 +63,13 @@ export function routeLook(mover: Base & { id: string }, steps: RouteStep[], name
   );
   const flags = [...spots.values()].map(({ at, step, events }): RouteFlag => {
     const gone = events.some((e) => !e.possible && e.outcome && e.targetId === mover.id);
-    const said = new Map<string, number>();
+    // 一条能力里有几个操作服务器就报几次，写几份要按来源数，不按条数。
+    const said = new Map<string, Set<string | undefined>>();
     for (const e of addUp(events.filter((e) => !(gone && e.kind === "stop")))) {
       const text = flagText(e, e.targetId && e.targetId !== mover.id ? name(e.targetId) : undefined);
-      said.set(text, (said.get(text) ?? 0) + (e.kind === "reaction" ? 1 : 0));
+      said.set(text, (said.get(text) ?? new Set()).add(e.kind === "reaction" ? e.sourceId : undefined));
     }
-    return { x: at.x + 0.5, y: at.y + 0.5, text: [...said].map(([text, n]) => (n > 1 ? `${text} ×${n}` : text)).join("，"), sure: events.some((e) => !e.possible), side: freeSide(points, step) };
+    return { x: at.x + 0.5, y: at.y + 0.5, text: [...said].map(([text, from]) => (from.size > 1 ? `${text} ×${from.size}` : text)).join("，"), sure: events.some((e) => !e.possible), side: freeSide(points, step) };
   });
   return { line: points.slice(0, end), rest: cut < 0 ? [] : points.slice(cut), costs, flags };
 }
