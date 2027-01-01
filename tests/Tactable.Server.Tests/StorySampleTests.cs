@@ -7,6 +7,60 @@ namespace Tactable.Server.Tests;
 
 public sealed class StorySampleTests
 {
+    [Fact]
+    public async Task WalkDemoImportsAndReachesFirstSettlement()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        http.DefaultRequestHeaders.Add("X-Player-Id", officer.PlayerId);
+        var file = Path.GetFullPath("../../../../../samples/walk-demo/package.json", AppContext.BaseDirectory);
+        var package = JsonNode.Parse(await File.ReadAllTextAsync(file, token))!.AsObject();
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        var side = new { values = Array.Empty<object>(), items = Array.Empty<object>() };
+        using var created = await http.PostAsJsonAsync("/api/campaigns", new
+        {
+            name = "仓库演练", packageId = "walk-demo", storybookId = "supply-route", seat = "p1",
+            sides = new { p1 = side, p2 = side },
+            heroes = new[]
+            {
+                new { id = "scout", unitDefId = "scout", name = "侦察员" },
+                new { id = "porter", unitDefId = "porter", name = "搬运员" }
+            }
+        }, token);
+        created.EnsureSuccessStatusCode();
+        var id = (string)(await created.Content.ReadFromJsonAsync<JsonObject>(token))!["id"]!;
+        using var setup = await http.PostAsJsonAsync($"/api/campaigns/{id}/preparation/setup",
+            new { version = 0, commanderDeckId = "commander", agendaSetIds = new[] { "agenda" } }, token);
+        setup.EnsureSuccessStatusCode();
+        using var opened = await http.PostAsJsonAsync("/api/rooms",
+            new { name = "仓库演练", mode = "campaign", campaignId = id, missionId = "recover", version = 1 }, token);
+        opened.EnsureSuccessStatusCode();
+        var room = (string)(await opened.Content.ReadFromJsonAsync<JsonObject>(token))!["roomId"]!;
+        await officer.Connect(room, "守卫", token);
+        var view = await hero.Join(room, "运输队", "p2", token);
+        while (view.Action.Choice is { } choice)
+            view = await hero.Apply(new
+            {
+                type = "choice.resolve", choiceId = choice.Id, optionId = choice.Options![0].Id,
+                seq = view.Seq, requestId = Guid.NewGuid().ToString()
+            }, token);
+
+        var scout = view.Figures.Single(figure => figure.UnitDefId == "scout");
+        var beacon = view.Tokens.Single(item => item.DefId == "beacon");
+        await hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, token);
+        var result = await hero.Apply(new
+        {
+            type = "interact", figureId = scout.Id, target = new { kind = "token", id = beacon.Id }
+        }, token);
+        Assert.NotNull(result.Story?.Result?.RewardPreview);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

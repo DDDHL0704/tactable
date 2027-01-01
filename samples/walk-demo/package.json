@@ -783,10 +783,7 @@
             "actions": [
               {
                 "type": "figure.adjust",
-                "selector": {
-                  "heroes": true,
-                  "match": "entered"
-                },
+                "byActor": true,
                 "damage": 1
               },
               {
@@ -1222,6 +1219,76 @@
             "kit3"
           ],
           "prompt": "领取哪一份补给？"
+        }
+      ]
+    },
+    {
+      "id": "boost",
+      "nameZh": "过载",
+      "schemaVersion": 1,
+      "source": {
+        "kind": "unit",
+        "ref": "scout"
+      },
+      "mode": "activated",
+      "timing": [
+        "effect.activate"
+      ],
+      "cost": {
+        "type": "action",
+        "amount": 1
+      },
+      "conditions": {
+        "type": "compare",
+        "ref": "activation.figure",
+        "operator": "eq",
+        "value": {
+          "ref": "source.figure"
+        }
+      },
+      "operations": [
+        {
+          "type": "strain",
+          "target": {
+            "kind": "self"
+          },
+          "amount": 5
+        }
+      ]
+    },
+    {
+      "id": "close-hit",
+      "nameZh": "邻格敲击",
+      "schemaVersion": 1,
+      "source": {
+        "kind": "unit",
+        "ref": "porter"
+      },
+      "mode": "activated",
+      "timing": [
+        "effect.activate"
+      ],
+      "cost": {
+        "type": "action",
+        "amount": 1
+      },
+      "conditions": {
+        "type": "compare",
+        "ref": "activation.figure",
+        "operator": "eq",
+        "value": {
+          "ref": "source.figure"
+        }
+      },
+      "operations": [
+        {
+          "type": "damage",
+          "target": {
+            "kind": "adjacent",
+            "relation": "enemy",
+            "objectKind": "figure"
+          },
+          "amount": 1
         }
       ]
     }
