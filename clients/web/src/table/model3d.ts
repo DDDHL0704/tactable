@@ -81,6 +81,22 @@ export function loadModel(assetId: string): Promise<THREE.Group | null> {
 }
 
 /**
+ * 照原样摆一份：形状和贴图共用，材质换成自己的，记在 own 里，收场时由用的人放掉。
+ * three 在材质上记着画过它的渲染器，共用的话，关掉的桌面和预览一直被它拽着，反复进出越积越多；形状和贴图，渲染器收场时自己会断开。
+ */
+export function cloneModel(proto: THREE.Group, own: Map<THREE.Material, THREE.Material>) {
+  const m = proto.clone();
+  m.traverse((o) => {
+    const mesh = o as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+    if (!mesh.isMesh) return;
+    const made = own.get(mesh.material) ?? mesh.material.clone();
+    own.set(mesh.material, made);
+    mesh.material = made;
+  });
+  return m;
+}
+
+/**
  * 摆进 w×h 格。模型按契约已是一格一单位，大小合理就原样用（保留高矮比例）；
  * 明显过大或过小（没按约定导出）才缩放进占格：小单位底座约 0.9 格、身高不超过 1.15 格，大单位按占地铺满。
  * 长方形的大单位，模型长边和占格长边对齐。

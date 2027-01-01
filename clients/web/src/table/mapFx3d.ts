@@ -192,6 +192,11 @@ export class MapFx {
     } };
   }
 
+  /** 还有没演完的，接着要下一帧。 */
+  get busy() {
+    return this.tasks.length > 0;
+  }
+
   /** 每帧一次；没有要演的立刻返回。来晚了的（页面刚切回来）不补。turn 是镜头绕桌子转了多少。 */
   step(now: number, turn: number) {
     if (!this.tasks.length) return;
