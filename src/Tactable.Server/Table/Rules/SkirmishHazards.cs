@@ -78,7 +78,7 @@ internal static class SkirmishHazards
         }
         foreach (var figure in candidates.Where(f => affected.Contains(f.Id)))
         {
-            var after = FigureDamage.ApplyDamage(rules, figure.Id, rule.Damage);
+            var after = FigureDamage.ApplyDamage(rules, figure.Id, rule.Damage, cause: new("terrain"));
             if (after.Damage > figure.Damage)
                 rules.Log(Damage, $"{GroupDisplay.InSentence(rules.Room, board, figure)}受到 {after.Damage - figure.Damage} 点轮末伤害");
         }

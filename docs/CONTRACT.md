@@ -1474,7 +1474,8 @@ type TableView = {
       cardId?: string; used?: boolean; revealed?: string[];
       revealId?: string; destination?: "top" | "bottom" | "discard" | "shuffle" | "hand" | "stay";
       event?: "insert" | "additional" | "replace" | "resume" | "end"; from?: TurnView; to?: TurnView;
-      subject?: "damage" | "defeat"; reason?: "immune" | "replace" | "redirect" | "defer";
+      subject?: "damage" | "defeat"; reason?: "immune" | "replace" | "redirect" | "defer"
+        | "attack" | "blast" | "cleave" | "condition" | "terrain" | "overflow" | "ability" | "rule";
       toResource?: "strain" | "zero"; toTarget?: { kind: string; id: string }; until?: "activationEnd";
       sourceLabel?: string;
       figureId?: string; tokenId?: string; doorId?: string;
@@ -1634,6 +1635,8 @@ type Roll = {
 `reveal` 表示一次公开展示，`cardId` 是牌定义，部署牌用 `revealed` 按展示顺序列单位定义，可重复。按同一 `batchId` 和 `revealId` 更新原项，续答只补去向，不再翻一次。去向可为牌顶、牌底、弃置、洗回、手牌、留在原处。看不到去向或仍在待选时省略，不能猜。开场检索和按标签检索后展示入手只发选中牌的定义与 `hand`，不发实例号。展示后遇到替换抽牌，等选择结束才补去向。另取一张时原牌记 `shuffle`，另取的牌按实际去向单独记。附组或手动公开后留场的议程记 `stay`。附到公开组时原项带 `event: "attach"` 和 `groupId`，有权知道起点的席位见实际区号，其余只见 `owned`。私看不发公开项。开箱仍只播一次 `supply`。非开箱领取补给也等牌选定后才发一条 `cardMove`。未选的牌不发。洗混只向有权知道的席位发 `shuffle`，不发顺序。
 
 `actionTurn` 只在实际交接时记，`from/to` 是当时的行动者。临时接手用 `insert`，同一激活追加行动用 `additional`，换人用 `replace`，交还用 `resume`，没有接手者用 `end`。候选、放弃、无合法选项不算交接。重连按 `action.suspended` 从外到内画暂停者。单次移动或攻击可能保留原激活，这时当前临时行动者读 `action.insertedActor`，其余读 `activation`。宣告前出牌待选已经算接手，正式宣告不重复记。交还时 `from` 取内层结束时的余额。可见来源用 `sourceLabel`，缺失时不补。
+
+`damage.reason?` 说明实际扣血的来路。主攻击为 `attack`，爆炸和顺劈为 `blast`、`cleave`，与骰卡 `steps.others` 里的同名值一致。状态为 `condition`，同时给 `conditionId`。进格或停留触发的地形、地图物件为 `terrain`。疲劳超出耐力改扣生命为 `overflow`，由已知状态引起的优先标状态。单位或牌的能力为 `ability`，任务规则为 `rule`。伤害转移后在实际承受者上保留原来路。手动修正、旧记录、该席看不清来源或不能确定时省略，按普通扣血显示，不从相邻记录推断。
 
 `ruling` 仅说明已触发的裁定。伤害免疫、改零或转疲劳、转移分别为 `damage` 的 `immune/replace/redirect`。转移时原目标用原编号，新目标用 `toTarget`。击败被替代或推迟是 `defeat` 的 `replace/defer`，`activationEnd` 指该棋子激活结束。已扣生命照常显示。`amount` 只表示受裁定影响的点数，实际扣减只按原伤害和疲劳变化播。未命中、格挡或生命封底不推断裁定。旧记录缺字段时沿用原文，跳过已撤销的批次，重连不重播。
 

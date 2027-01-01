@@ -9,7 +9,7 @@ namespace Tactable.Server.Table;
 
 internal sealed record ObjectGuard(AttackTarget Target, string? DoorInstance, int Damage, string Source,
     string? Audience, string Seat, string? Attacker, string? PrimaryAttackId, string Attribute, string[] Heroes, int Index = 0,
-    string? AttackId = null);
+    string? AttackId = null, DamageCause Cause = default);
 
 internal sealed partial class BoardActions
 {
@@ -17,7 +17,7 @@ internal sealed partial class BoardActions
 
     private bool QueueObjectGuard(RuleBatchContext context, TokenView? token, StoryDoor? door, AttackTarget target,
         int damage, string source, string? audience, string? attacker, string? primaryAttackId, string attribute,
-        string? attackId = null)
+        string? attackId = null, DamageCause cause = default)
     {
         // 按本次伤害确定相邻者。大底座和多格目标都不能让同一英雄重复检定。
         var cells = door is null ? [] : DoorObjects.Cells(board, door);
@@ -29,7 +29,7 @@ internal sealed partial class BoardActions
             return false;
 
         var guard = new ObjectGuard(target, door is null ? null : board.DoorObjects[door.Id].InstanceId,
-            damage, source, audience, seat, attacker, primaryAttackId, attribute, heroes, AttackId: attackId);
+            damage, source, audience, seat, attacker, primaryAttackId, attribute, heroes, AttackId: attackId, Cause: cause);
         context.EnqueueContinuation(GuardObject, JsonSerializer.SerializeToElement(guard, Database.Json));
         return true;
 
@@ -92,7 +92,7 @@ internal sealed partial class BoardActions
             return;
         }
         var actual = actions.ApplyObjectAttackDamage(context, guard.Target, guard.Damage, guard.Source,
-            guard.Audience, guard.Attacker, guard.PrimaryAttackId, guarded: true, attackId: guard.AttackId);
+            guard.Audience, guard.Attacker, guard.PrimaryAttackId, guarded: true, attackId: guard.AttackId, cause: guard.Cause);
         // 只改本次攻击主目标的实伤。爆破和顺劈不能覆盖主目标，也不改骰面合计。
         if (board.Attack is { Completion: { } completion } attack && attack.Id == guard.PrimaryAttackId)
         {

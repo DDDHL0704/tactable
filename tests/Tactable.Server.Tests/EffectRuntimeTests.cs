@@ -5415,6 +5415,43 @@ public sealed partial class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task PrivateCardDamageDoesNotRevealTheSourceToOtherViewers()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+
+        LogChange[] Run(string cardId)
+        {
+            var effect = Effect("private-hit", "card", cardId, RuleTiming.AttackAfter,
+                """{"type":"damage","target":{"kind":"self"},"amount":1}""");
+            var room = TestRoom(package with { Effects = [effect] });
+            BoardActions.AddGroup(room.Board, package.Units.Single(u => u.Id == Unit), "p1", "巡线员");
+            var actor = room.Board.Figures[0] = room.Board.Figures[0] with { Id = "visible-actor", X = 1, Y = 1 };
+            var card = new CardView("source-instance", cardId, false, false);
+            room.Board.Zones.Single(z => z.Id == "p1-play").Cards.Add(card);
+            var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("private-hit"));
+            var source = new ActiveEffect(effect.Id, RuleHookScope.P1, 0, effect, "演习牌", "p1",
+                FigureId: actor.Id, CardId: card.Id);
+            var state = new EffectContinuation(source, new(RuleTiming.AttackAfter, "attack", null), new(Values: []));
+            state.Steps.Add(new(effect.Operations[0], null));
+            new EffectExecution(rules, state).Continue();
+            return [.. rules.Logs.SelectMany(l => l.Changes ?? []), .. rules.TakeChanges() ?? []];
+        }
+
+        var first = Run("p1-card-01");
+        var other = Run("p1-card-02");
+        Assert.Equal("ability", Assert.Single(LogChange.ForSeat(first, "p1")!, c => c.Kind == "damage").Reason);
+        foreach (var viewer in new string?[] { "p2", null })
+        {
+            var visible = LogChange.ForSeat(first, viewer);
+            Assert.Null(Assert.Single(visible!, c => c.Kind == "damage").Reason);
+            Assert.Equal(JsonSerializer.Serialize(visible, Database.Json),
+                JsonSerializer.Serialize(LogChange.ForSeat(other, viewer), Database.Json));
+        }
+    }
+
+    [Fact]
     public async Task ReadyCardCanDirectlyResetItsExhaustedSourceCard()
     {
         await using var app = new TactableApp();

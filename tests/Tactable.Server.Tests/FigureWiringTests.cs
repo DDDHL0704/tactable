@@ -551,6 +551,8 @@ public sealed class FigureWiringTests
         var rules = new RuleBatchContext(room, board, "p1", null, hooks, new("伤害"));
 
         var wounded = FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Suffer, 9);
+        Assert.Equal("overflow", Assert.Single(rules.Logs.SelectMany(l => l.Changes ?? [])
+            .Concat(rules.TakeChanges() ?? []), change => change.Kind == "damage").Reason);
         Assert.True(wounded.IsWounded);
         Assert.Equal(7, wounded.Health);
         Assert.Equal(3, wounded.Strain);

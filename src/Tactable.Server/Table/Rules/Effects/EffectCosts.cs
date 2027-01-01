@@ -172,7 +172,7 @@ internal sealed partial class EffectExecution
         }
         if (payer is not null && damage is { } paidDamage)
         {
-            FigureDamage.ApplyDamage(rules, payer.Id, paidDamage, Audience);
+            FigureDamage.ApplyDamage(rules, payer.Id, paidDamage, Audience, cause: DamageOrigin);
             var detail = strainAsDamage && cost.Damage is null
                 ? $"{FigureDamage.NoEnduranceText(paidDamage)}。"
                 : $"承受 {paidDamage} 点伤害作为费用。";

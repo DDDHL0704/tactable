@@ -532,6 +532,7 @@ public sealed class StrainTests
         Assert.True(bleed >= 0 && bleed < converted && converted < wound, string.Join(" / ", text));
         var damage = Assert.Single(result.Log.Where(l => l.Seq == result.Seq).SelectMany(l => l.Changes ?? []),
             c => c.FigureId == figureId && c.Kind == "damage");
+        Assert.Equal("condition", damage.Reason);
         Assert.Equal("bleed", damage.ConditionId);
         Assert.Equal(1, damage.Amount);
     }

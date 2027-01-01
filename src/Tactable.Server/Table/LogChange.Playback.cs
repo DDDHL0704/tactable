@@ -62,6 +62,8 @@ public sealed partial record LogChange
             CardAudience = null,
             SourceLabel = StoryVisibility.Allows(SourceAudience, seat) ? SourceLabel : null,
             FromZoneId = Kind == "reveal" && !StoryVisibility.Allows(SourceAudience, seat) ? "owned" : FromZoneId,
+            Reason = Kind == "damage" && !StoryVisibility.Allows(SourceAudience, seat) ? null : Reason,
+            ConditionId = Kind == "damage" && !StoryVisibility.Allows(SourceAudience, seat) ? null : ConditionId,
             SourceAudience = null,
             Destination = StoryVisibility.Allows(DestinationAudience, seat) ? Destination : null,
             DestinationAudience = null

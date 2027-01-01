@@ -29,7 +29,7 @@ internal static class FigureDamage
     internal static FigureView ApplyDamage(RuleBatchContext context, string figureId, int amount,
         string? audience = null, bool fromInteractionCheck = false, string? sourceFigureId = null,
         bool halfVictoryPoints = false, bool directDefeat = false, string? primaryAttackSeat = null,
-        string attackReason = "effect", string? attackId = null, bool reported = false)
+        string attackReason = "effect", string? attackId = null, bool reported = false, DamageCause cause = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
         var figure = RequireFigure(context.Board, figureId);
@@ -38,7 +38,7 @@ internal static class FigureDamage
 
         var suffered = CappedDamage(figure, context.Room.Package, amount);
         if (suffered > 0 && !directDefeat && !reported)
-            context.Note(new("damage", figureId, Amount: suffered, SourceFigureId: sourceFigureId, Audience: audience));
+            context.Note(cause.Change(suffered, figureId, sourceFigureId, audience));
         if (suffered > 0 && audience is null)
             BoardActions.NoteAttackChange(context.Board, figureId, steps => steps with
             {
@@ -156,6 +156,7 @@ internal static class FigureDamage
         var board = context.Board;
         var room = context.Room;
         var before = figure;
+        DamageCause cause = new("rule");
         if (!figure.IsIncapacitated)
         {
             var damageImmune = board.FigureConditions.DamageImmuneFigureIds.Contains(figure.Id);
@@ -165,8 +166,14 @@ internal static class FigureDamage
                 : SufferedDamage(board, figure, room.Package, damage);
             figure = figure with { Damage = Math.Max(0, figure.Damage + adjustment) };
             if (strain > 0)
+            {
+                var beforeStrain = figure.Damage;
                 figure = ChangeStrain(room, board, figure, StrainMode.Suffer, strain,
                     damageImmune ? 0 : SufferedDamage(board, figure, room.Package, int.MaxValue), context, audience);
+                // 剧本直接扣血与疲劳溢出合记时，不能给整笔标一个来路。
+                if (figure.Damage > beforeStrain && Endurance(room, board, figure) is not null)
+                    cause = beforeStrain > before.Damage ? default : new("overflow");
+            }
             else if (strain < 0)
                 figure = figure with { Strain = Endurance(room, board, figure) is { } limit
                     ? Math.Max(0, Math.Min(figure.Strain, limit) + strain) : 0 };
@@ -179,7 +186,7 @@ internal static class FigureDamage
                 conditions = ConditionEngine.Add(conditions, new(id, RoomState.NewId()));
         figure = SetConditions(board, figure, conditions.Where(condition => !removed.Contains(condition.Id)
             || FigureConditionHooks.Retained(board, room.Package, figure, condition.Id)).ToArray());
-        context.NoteFigure(before, figure, audience);
+        context.NoteFigure(before, figure, audience, cause: cause);
         if (figure.Damage > before.Damage || damage > 0 && CanSufferDamage(board, figure, room.Package))
             ResolveDamage(context, before, figure, audience);
         // 按本次调整后的数值记账，避免击败翻面清零被写成恢复。
@@ -190,7 +197,8 @@ internal static class FigureDamage
         ChangeStrain(context, figureId, mode, amount, out _);
 
     internal static FigureView ChangeStrain(RuleBatchContext context, string figureId, StrainMode mode, int amount,
-        out int damageSuffered, string? audience = null, string? sourceFigureId = null, string? conditionId = null)
+        out int damageSuffered, string? audience = null, string? sourceFigureId = null, string? conditionId = null,
+        DamageCause cause = default)
     {
         var figure = RequireFigure(context.Board, figureId);
         damageSuffered = 0;
@@ -199,7 +207,14 @@ internal static class FigureDamage
         var damageCapacity = mode == StrainMode.Suffer ? SufferedDamage(context.Board, figure, context.Room.Package, int.MaxValue) : (int?)null;
         var changed = ChangeStrain(context.Room, context.Board, figure, mode, amount, damageCapacity, context, audience);
         changed = ResolveStrain(context, figure, changed, audience);
-        context.NoteFigure(figure, changed, audience, sourceFigureId, conditionId);
+        if (changed.Damage > figure.Damage)
+        {
+            if (conditionId is not null)
+                cause = new("condition", conditionId);
+            else if (cause.Reason != "condition" && Endurance(context.Room, context.Board, figure) is not null)
+                cause = new("overflow", Audience: cause.Audience);
+        }
+        context.NoteFigure(figure, changed, audience, sourceFigureId, conditionId, cause: cause);
         // 负伤或击败会重置棋子的伤害，先保留本次实际承受量。
         damageSuffered = Math.Max(0, changed.Damage - figure.Damage);
         return damageSuffered > 0 ? ResolveDamage(context, figure, changed, audience, sourceFigureId) : Store(context.Board, changed);

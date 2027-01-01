@@ -89,7 +89,7 @@ internal sealed partial class EffectExecution
             actions.BeginEffectInteraction(figureId, candidate.Target, state);
         }
         else
-            state.Changed |= actions.DamageEffectDoor(candidate.Target, damage, Audience, state.Window.AttackId) > 0;
+            state.Changed |= actions.DamageEffectDoor(candidate.Target, damage, Audience, state.Window.AttackId, DamageOrigin) > 0;
     }
 
     private bool InteractsAsHero() => Arg("asHero").ValueKind == System.Text.Json.JsonValueKind.True;

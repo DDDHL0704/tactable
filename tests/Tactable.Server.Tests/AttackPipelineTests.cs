@@ -5288,9 +5288,10 @@ public sealed partial class AttackPipelineTests
         foreach (var view in new[] { settled, otherSeat })
         {
             var changes = view.Log.SelectMany(entry => entry.Changes ?? []).Where(c => c.Kind == "damage").ToArray();
-            Assert.Contains(changes, c => c.FigureId == attacker.Id && c.Amount == 2);
-            Assert.Contains(changes, c => c.DoorId != null && c.Amount == 2);
-            Assert.Contains(changes, c => c.TokenId == barrier.Id && c.Amount == 2);
+            Assert.Contains(changes, c => c.Reason == "attack" && (attackToken ? c.TokenId == beacon.Id : c.FigureId == defender.Id));
+            Assert.Contains(changes, c => c.FigureId == attacker.Id && c.Amount == 2 && c.Reason == "blast");
+            Assert.Contains(changes, c => c.DoorId != null && c.Amount == 2 && c.Reason == "blast");
+            Assert.Contains(changes, c => c.TokenId == barrier.Id && c.Amount == 2 && c.Reason == "blast");
             Assert.All(changes, c => Assert.Null(c.Audience));
             var others = Assert.Single(view.Rolls).Steps!.Others;
             Assert.Equal(covered && view.You == "p2" ? 3 : 4, others.Length);
@@ -5353,6 +5354,8 @@ public sealed partial class AttackPipelineTests
         var option = choosing.Action.Choice!.Options!.Single(o => o.Target?.Id == beacon.Id);
         var settled = await player.Apply(Choose(choosing, option.Id), token);
         Assert.Equal(3, settled.Tokens.Single(t => t.Id == beacon.Id).Damage);
+        Assert.Equal(new[] { "cleave", "ability" }, settled.Log.SelectMany(row => row.Changes ?? [])
+            .Where(c => c.Kind == "damage" && c.TokenId == beacon.Id).Select(c => c.Reason));
         Assert.Equal(new[] { new StepOther(null, beacon.Label, 2, "cleave"), new StepOther(null, beacon.Label, 1, "effect") },
             Assert.Single(settled.Rolls).Steps!.Others);
     }
