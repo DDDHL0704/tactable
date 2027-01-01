@@ -5,7 +5,8 @@ import { maxHealth } from "./activation";
 import { figureNo, markersText, markerTotal, tokenLook, tokenName, zhName } from "./labels";
 import { MapDefs } from "./mapDefs";
 import { BELOW, LINE, linesAbove, linesOver, rowAt, type Burst } from "./bursts";
-import { boltLong, fxOf, FxShape, LAND, phoneWide, roomFor, SWING, type Landed, type Swing } from "./fx";
+import { bodiesOf } from "./conditionHints";
+import { boltLong, fxOf, FxShape, LAND, phoneWide, roomFor, SWING, type Body, type Landed, type Swing } from "./fx";
 import { BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Light, type Moments } from "./moments";
 import { around, closeUp, READ_CELL, shortTop, spreads, spreadTop, TINY_CELL, within } from "./frameMap";
 import type { Base } from "./landing";
@@ -1330,7 +1331,7 @@ function BurstMark({ b, row }: { b: Burst; row: number }) {
 }
 
 /** 落在格子上的形状，和立体图里的一样大、一样快（mapFx3d.ts）。 */
-function LandMark({ b }: { b: Burst & { fx: Landed } }) {
+function LandMark({ b }: { b: Burst & { fx: Landed | Body } }) {
   const { ms, from, to } = LAND[b.fx];
   return (
     <svg className="map-fx" x={b.x * CELL} y={b.y * CELL} width={b.w * CELL} height={b.h * CELL} viewBox="0 0 64 64" preserveAspectRatio="none" pointerEvents="none">
@@ -1947,6 +1948,11 @@ function FigureMark(p: {
         </text>
       )}
       <Base className="figure-rim" fill="none" />
+      {bodiesOf(f, p.conditions).map((k) => (
+        <svg key={k} className="body-mark" x={cx - w / 2} y={cy - h / 2} width={w} height={h} viewBox="0 0 64 64" preserveAspectRatio="none">
+          <FxShape kind={k} />
+        </svg>
+      ))}
       {!p.lone && (
         <g className="figure-no">
           <circle cx={cx + r * 0.78} cy={cy - r * 0.78} r={7.5} />
@@ -1955,7 +1961,7 @@ function FigureMark(p: {
           </text>
         </g>
       )}
-      {/* 负伤的英雄：底座外圈换成断开的虚线，左下角一个“伤”字，一眼看出已经翻到负伤面。 */}
+      {/* 负伤的英雄：左下角一个“伤”字，写在底座的缺口上；旧画面没有缺口，外圈换成断开的虚线。 */}
       {f.flags.wounded && (
         <g className="wound-tag">
           <rect x={cx - r * 0.95 - 7} y={cy + r * 0.62 - 7} width={14} height={14} rx={2} />

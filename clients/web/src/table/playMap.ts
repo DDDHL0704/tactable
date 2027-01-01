@@ -13,13 +13,13 @@ const SHOT_MS = 200;
 /** 波及是怎么来的，落在格子上各是什么形状；战斗面板里那几行用的是同一套。 */
 export const SIGN = { blast: "arc", cleave: "hook", effect: "tick" } as const satisfies Record<string, Landed>;
 
-const WORDS: Partial<Record<LogChange["kind"], (n: number) => Pick<Mark, "kind" | "text">>> = {
+const WORDS: Partial<Record<LogChange["kind"], (n: number) => Pick<Mark, "kind" | "text" | "fx">>> = {
   damage: (n) => ({ kind: "hurt", text: `-${n}` }),
   heal: (n) => ({ kind: "heal", text: `+${n}` }),
   strain: (n) => (n < 0 ? { kind: "rest", text: `疲劳 -${-n}` } : { kind: "tired", text: `疲劳 +${n}` }),
   "condition.add": () => ({ kind: "gain" }),
   "condition.remove": () => ({ kind: "lose" }),
-  wound: () => ({ kind: "hurt", text: "负伤" }),
+  wound: () => ({ kind: "hurt", text: "负伤", fx: "wounded" }),
   defeat: () => ({ kind: "down", text: "击败" }),
   "token.destroy": () => ({ kind: "down", text: "摧毁" }),
   "door.destroy": () => ({ kind: "down", text: "摧毁" }),

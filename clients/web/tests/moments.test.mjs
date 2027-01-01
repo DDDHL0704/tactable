@@ -15,6 +15,7 @@ const vite = await createServer({
 after(() => vite.close());
 const { along, diffMoments, jumped, lastFoeStep, legs, resumed, slideOf, walkedTo } = await vite.ssrLoadModule("/src/table/moments.ts");
 const { layBursts, stack } = await vite.ssrLoadModule("/src/table/bursts.ts");
+const { bodiesGained, bodiesOf } = await vite.ssrLoadModule("/src/table/conditionHints.ts");
 const { awaitingMe } = await vite.ssrLoadModule("/src/table/awaiting.ts");
 const { campaignWaits } = await vite.ssrLoadModule("/src/campaign/activeChoices.ts");
 
@@ -99,6 +100,21 @@ test("同一个 seq 来两批：先得到专注，打完又去掉，两条字的
   const both = stack(gained, layBursts(mark("lose"), defs, 1600, 0));
   assert.deepEqual(both.map((b) => b.text), ["专注", "专注解除"]);
   assert.equal(new Set(both.map((b) => b.key)).size, 2);
+});
+
+test("专注、隐匿、负伤在脚下有自己的形状，得到时扣一下、各响一声，去掉时不响", () => {
+  const defs = new Map([["focus", { id: "focus", name: "Focus", nameZh: "专注", color: "#46c07a" }], ["hidden", { id: "hidden", name: "隐匿", color: "#6b7a90" }], ["stun", { id: "stun", name: "眩晕", color: "#8e6bd1" }]]);
+  const on = (id, conditions, wounded) => bodiesOf({ id, conditions, flags: { wounded } }, defs);
+  assert.deepEqual(on("f1", ["stun", "focus", "hidden"], true), ["wounded", "focused", "hidden"]);
+  assert.deepEqual(on("f1", ["stun"], false), []);
+  const at = (id, kind, conditionId, more) => ({ id, kind, conditionId, x: 1, y: 1, w: 1, h: 1, ...more });
+  const marks = [at("f1", "gain", "focus", { delay: 200 }), at("f2", "gain", "focus", { delay: 600 }), at("f2", "gain", "stun"), at("f3", "lose", "hidden")];
+  assert.deepEqual(layBursts(marks, defs, 0, 0).map((b) => b.fx), ["focused", "focused", undefined, undefined]);
+  assert.deepEqual(bodiesGained(marks, defs), [{ body: "focused", delay: 200 }]);
+  // 翻到负伤面也算一次。
+  const hero = { id: "f9", x: 2, y: 2, w: 1, h: 1, damage: 9, strain: 0, conditions: [], flags: {} };
+  const turned = diffMoments(view({ figures: [hero] }), view({ seq: 2, figures: [{ ...hero, damage: 0, flags: { wounded: true } }] }), 0);
+  assert.deepEqual(bodiesGained(turned.marks, defs).map((b) => b.body), ["wounded"]);
 });
 
 test("聊天、重连后隔了几步、撤销，都不播", () => {

@@ -6,7 +6,9 @@ import { IconSound } from "./icons";
  */
 export type Cue = "turn" | "roll" | "hit" | "pass" | "defeat" | "door" | "round" | Beat;
 /** 战斗画面里和图形同一拍响的短音：开枪、挥刀、花电、抗电、盾挡、大防御、差一点够不到、掉一点、掉两点以上、负伤换面、爆炸。 */
-type Beat = "shot" | "slash" | "spend" | "evade" | "block" | "dodge" | "short" | "tap" | "blow" | "wound" | "blast";
+type Beat = "shot" | "slash" | "spend" | "evade" | "block" | "dodge" | "short" | "tap" | "blow" | "wound" | "blast" | Body;
+/** 棋子得到专注、隐匿，和脚下的形状同一拍。负伤用 wound 那一声。 */
+type Body = "focused" | "hidden";
 
 /** 一个音：从 at 秒开始响 len 秒，音高从 from 滑到 to。 */
 type Tone = { at: number; len: number; wave: OscillatorType; from: number; to: number; gain: number };
@@ -61,6 +63,8 @@ const CUES: Record<Cue, Sound> = {
   blow: beat([t(190, 75, 145, 0.34)], [n(1450, 480, 65, 0.24)]),
   wound: beat([t(260, 390, 105, 0.09)], []),
   blast: beat([t(132, 58, 160, 0.1)], [n(1800, 210, 170, 0.14)]),
+  focused: beat([t(1560, 1180, 46, 0.09)], [n(5200, 2600, 30, 0.09)]),
+  hidden: beat([], [n(900, 2300, 130, 0.07)]),
 };
 
 const KEY = "tactable.muted";

@@ -2,6 +2,7 @@
 
 import { useRef } from "react";
 import type { ConditionDef, TableView } from "../api/types";
+import { bodyOf } from "./conditionHints";
 import { zhName } from "./labels";
 import { jumped, type Mark, type Moments } from "./moments";
 
@@ -40,7 +41,8 @@ export function layBursts(marks: Mark[], conditions: Map<string, ConditionDef>, 
     const n = nth.get(m.id) ?? 0;
     nth.set(m.id, n + 1);
     const text = def ? (m.kind === "gain" ? zhName(def) : `${zhName(def)}解除`) : m.text!;
-    return [{ ...m, text, key: `${m.id}:${batch}:${n}`, color: m.kind === "gain" ? (def?.color ?? null) : null, start, delay: delay ?? after + n * NEXT, row: 0 }];
+    const body = m.kind === "gain" ? bodyOf(def) : undefined;
+    return [{ ...m, ...(body && { fx: body }), text, key: `${m.id}:${batch}:${n}`, color: m.kind === "gain" ? (def?.color ?? null) : null, start, delay: delay ?? after + n * NEXT, row: 0 }];
   });
 }
 

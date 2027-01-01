@@ -1,4 +1,6 @@
 import type { ConditionDef, ContentPackage, Figure } from "../api/types";
+import type { Body } from "./fx";
+import type { Mark } from "./moments";
 
 /**
  * 常见状态到点该做的事，只提醒、不改数值，处理交给玩家。
@@ -23,6 +25,28 @@ const HINTS: Record<string, Partial<Record<HintMoment, string>>> = {
 // 别的内容包可能用别的编号，按中文名再认一次。
 const BY_NAME: Record<string, string> = { 眩晕: "stunned", 流血: "bleeding", 虚弱: "weakened", 专注: "focused", 隐匿: "hidden" };
 
+const knownAs = (c: ConditionDef) => (HINTS[c.id] ? c.id : BY_NAME[(c.nameZh ?? c.name).trim()]);
+
+/** 这个状态在棋子脚下画哪一种；别的状态只有小牌，没有。 */
+export function bodyOf(c: ConditionDef | undefined): Body | undefined {
+  const key = c && knownAs(c);
+  return key === "focused" || key === "hidden" ? key : undefined;
+}
+/** 这枚棋子脚下要画的。 */
+export const bodiesOf = (f: Figure, conditions: Map<string, ConditionDef>): Body[] => [
+  ...(f.flags.wounded ? (["wounded"] as const) : []),
+  ...f.conditions.flatMap((id) => bodyOf(conditions.get(id)) ?? []),
+];
+
+/** 这一步得到了哪几种，每种只算头一个：几枚一起得到也只响一声。 */
+export function bodiesGained(marks: Mark[], conditions: Map<string, ConditionDef>): { body: Body; delay?: number }[] {
+  const all = marks.flatMap((m) => {
+    const body = m.fx === "wounded" ? m.fx : m.kind === "gain" ? bodyOf(conditions.get(m.conditionId!)) : undefined;
+    return body ? [{ body, delay: m.delay }] : [];
+  });
+  return all.filter((x, i) => all.findIndex((y) => y.body === x.body) === i);
+}
+
 export type ConditionHint = { condition: ConditionDef; text: string };
 
 /** 这个棋子身上、在这个时机该提醒的状态。 */
@@ -32,7 +56,7 @@ export function hintsFor(f: Figure | undefined, moment: HintMoment, pkg: Content
   for (const id of f.conditions) {
     const condition = pkg.conditions.find((c) => c.id === id);
     if (!condition) continue;
-    const key = HINTS[id] ? id : BY_NAME[(condition.nameZh ?? condition.name).trim()];
+    const key = knownAs(condition);
     const text = key ? HINTS[key]?.[moment] : undefined;
     if (text) out.push({ condition, text });
   }

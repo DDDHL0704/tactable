@@ -41,7 +41,7 @@ import type {
 } from "../api/types";
 import { otherSeat } from "../api/types";
 import { newId } from "../ids";
-import { hintsFor, type HintMoment } from "./conditionHints";
+import { bodiesGained, hintsFor, type HintMoment } from "./conditionHints";
 import { useDetailsOpen } from "./detailsOpen";
 import { useAttention } from "../ui/attention";
 import { IconLayers, IconLock, IconRecenter, IconTurn } from "../ui/icons";
@@ -233,6 +233,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
     if (moments.doors.some((d) => d.at >= moments.at)) playCue("door", after);
     if (moments.defeat && !staged) playCue("defeat", after);
     else if (!staged && moments.marks.some((k) => k.kind === "hurt")) playCue("hit", after);
+    if (!staged) for (const { body, delay } of bodiesGained(moments.marks, conditions)) playCue(body === "wounded" ? "wound" : body, reducedMotion() ? 0 : (delay ?? after));
     if (moments.round) playCue("round");
   }, [moments]);
   // 轮到自己（激活、待选、部署、换轮）时提醒：标签页标题、图标加点、响一声。排在上面的音效后面，不和它们叠在一起。

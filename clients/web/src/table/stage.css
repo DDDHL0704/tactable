@@ -1182,6 +1182,7 @@ button.duel-die.empty {
   }
 }
 /* 落在格子上的碎弧、弯钩、短刻、破角，和出手的短尾、刀弧（fx.tsx）。多久、从多大到多大写在元素上。 */
+.body-mark,
 .map-fx,
 .map-swing svg {
   overflow: visible;
@@ -1241,11 +1242,18 @@ button.duel-die.empty {
     opacity: 0.22;
   }
 }
-:root:not([data-skin]) :is(.map-fx, .map-swing) {
+:root:not([data-skin]) :is(.body-mark, .map-fx, .map-swing) {
+  display: none;
+}
+/* 有了缺口，“伤”字直接写在上面，外圈不用再断开。 */
+:root[data-skin] .figure.wounded .figure-rim {
+  stroke-dasharray: none;
+}
+:root[data-skin] .wound-tag rect {
   display: none;
 }
 @media (max-width: 640px) {
-  :is(.map-fx, .map-swing) .wide {
+  :is(.body-mark, .map-fx, .map-swing) .wide {
     display: none;
   }
 }
