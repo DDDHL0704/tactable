@@ -64,7 +64,7 @@ export function routeLook(mover: Base & { id: string }, steps: RouteStep[], name
   const flags = [...spots.values()].map(({ at, step, events }): RouteFlag => {
     const gone = events.some((e) => !e.possible && e.outcome && e.targetId === mover.id);
     // 一条能力里有几个操作服务器就报几次，写几份要按来源数，不按条数。
-    const said = new Map<string, Set<string | undefined>>();
+    const said = new Map<string, Set<unknown>>();
     for (const e of addUp(events.filter((e) => !(gone && e.kind === "stop")))) {
       const text = flagText(e, e.targetId && e.targetId !== mover.id ? name(e.targetId) : undefined);
       said.set(text, (said.get(text) ?? new Set()).add(e.kind === "reaction" ? e.sourceId : undefined));
