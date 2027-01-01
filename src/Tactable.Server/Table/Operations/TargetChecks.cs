@@ -140,7 +140,7 @@ internal sealed partial class BoardActions
         }
     }
 
-    private TargetBlocker? BlockingDoor(FigureView actor, MeasureTarget from, MeasureTarget to)
+    internal TargetBlocker? BlockingDoor(FigureView actor, MeasureTarget from, MeasureTarget to)
     {
         // 没有可数的通路时，单独打开一扇门再量。隔着墙或另有绕路不能归因于这扇门。
         var groups = DoorObjects.Groups(room, board);

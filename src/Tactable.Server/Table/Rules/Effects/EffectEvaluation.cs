@@ -413,12 +413,7 @@ internal sealed partial class EffectExecution
             ? (long?)null : NumberValue(spec.MaxFigureCost, 0);
         var minimumFigureCost = spec.MinFigureCost.ValueKind == JsonValueKind.Undefined
             ? (long?)null : NumberValue(spec.MinFigureCost, 0);
-        // 只扩展单位能力明确指定的友军目标，不改变其他相邻判定。
-        if (spec.UseAttachmentRange && Definition.Source.Kind == "unit"
-            && Board.Figures.Find(f => f.Id == Source.FigureId) is { } holder
-            && SkirmishAttachments.ForFigure(rules.Room, Board, holder)?.AllyRange is { } extended
-            && extended > (spec.Range ?? 1))
-            spec = spec with { Kind = spec.Kind == "adjacent" ? "range" : spec.Kind, Range = extended };
+        spec = WithAttachmentRange(rules.Room, Board, Source, spec);
 
         var needsGeometry = spec.Kind is "adjacent" or "range" || spec.Range.HasValue
             || spec.MinRange.HasValue || spec.LineOfSight.HasValue || spec.Nearest || spec.AcrossWall == true;
@@ -589,6 +584,17 @@ internal sealed partial class EffectExecution
         bool AcrossLookoutWall(EffectTarget target) => Board.Map.LookoutCells is not null && target.Kind != "door"
             && TestTeamDistance(anchor!, target) is null
             && !Points(anchor!).Any(from => Points(target).Any(to => geometry!.IsWithin(from, to, 1)));
+    }
+
+    // 候选和原因查询必须使用同一个有效范围，附牌只扩展明确指定的友军目标。
+    internal static TargetSpec WithAttachmentRange(RoomState room, BoardState board, ActiveEffect source, TargetSpec spec)
+    {
+        if (spec.UseAttachmentRange && source.Definition.Source.Kind == "unit"
+            && board.Figures.Find(f => f.Id == source.FigureId) is { } holder
+            && SkirmishAttachments.ForFigure(room, board, holder)?.AllyRange is { } extended
+            && extended > (spec.Range ?? 1))
+            return spec with { Kind = spec.Kind == "adjacent" ? "range" : spec.Kind, Range = extended };
+        return spec;
     }
 
     private IEnumerable<EffectTarget> AttackAreaTargets(int radius)
