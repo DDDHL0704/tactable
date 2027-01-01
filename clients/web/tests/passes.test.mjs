@@ -15,6 +15,7 @@ const vite = await createServer({
 after(() => vite.close());
 const { holdAt, passesOf } = await vite.ssrLoadModule("/src/table/passes.ts");
 const { cuesOf, newLines, playOf } = await vite.ssrLoadModule("/src/table/play.ts");
+const { missionView } = await vite.ssrLoadModule("/src/table/missionFixture.ts");
 
 const zone = (id, kind, owner) => ({ id, kind, owner, name: "", visibility: "all", count: 0, cards: [] });
 const zones = [
@@ -70,7 +71,7 @@ test("借对方弃牌堆里的牌打出去又还回去：停在借的人那边�
 test("亮牌以后要选完才知道去哪：先亮一次，答完只从原处收走，不再亮；盖着攒到一起的只露一次面", () => {
   const shown = { kind: "reveal", revealId: "r1", cardId: "a", fromZoneId: "p2-deck", order: 1 };
   const row = (change, seat = "p2") => ({ seq: 2, batchId: "b", at: "", seat, text: "亮牌", undone: false, changes: [change] });
-  const desk = (...log) => ({ seq: 2, round: 1, you: "p1", log, rolls: [], figures: [], tokens: [], zones, action: null, map: { width: 1, height: 1, cells: [], edges: [] } });
+  const desk = (...log) => ({ ...missionView("p1"), seq: 2, rolls: [], log });
   const play = (prev, next) => playOf(desk(...prev), desk(...next), newLines(prev, next)).cues;
   const [ask, done] = [row(shown), row({ ...shown, destination: "shuffle" })];
   const [first, then] = [play([], [ask]), play([ask], [done])];
