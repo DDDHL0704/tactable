@@ -1575,6 +1575,7 @@ type Roll = {
   weaponCardId?: string; // 自动攻击选定或手动指定的武器牌实例。手动未指定时仅有一件可用武器才记录。
   automatic?: boolean; targetCell?: { x: number; y: number }; seed?: string;
   targetLabel?: string; targetMultiCell?: boolean;
+  // 自动攻击的 los 表示宣告时的视线。区域免查视线时，隔墙为 false，仍可攻击。旧快照缺记录按 true。
   measure: { distance: number | null; los: boolean; ranged: boolean } | null;
   dice: { dieId: string; pool: "attack" | "defense" | "free" | "test"; face: number; rerolled: boolean; rerollCount: 0 | 1 }[];
   modifiers: { damage: number; surge: number; accuracy: number; block: number; evade: number; pierce: number; surgeSpent: number; notes: string[]; dodge?: number };
