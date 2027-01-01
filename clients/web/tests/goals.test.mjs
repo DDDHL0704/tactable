@@ -75,6 +75,22 @@ test("目标里数得出来的：现有和上限写在目标那一行；好几�
   assert.equal(text.match(/英雄负伤/g).length, 2);
 });
 
+test("进度的名字就是目标原文：那句话和同一项的数只写一遍，别的数照写", () => {
+  const v = missionView("p2");
+  const count = (kind, label, current, target, extra) => ({ kind, label, current, target, op: "gte", direction: "up", missing: target - current, ...extra });
+  const [wreck, hold] = v.story.objectives;
+  const tokenIds = ["term0", "term1", "term2"];
+  const told = (heroes, total) => {
+    const counts = [count("removed", "已摧毁", 0, 3, { tokenIds }), count("inside", "区内英雄", heroes, total, { regionLabel: "露台", figureIds: [] })];
+    const progress = [{ seat: wreck.seat, objectiveId: wreck.id, label: { text: wreck.text, textZh: wreck.textZh }, done: 0, total: 3, tokenIds }];
+    return board({ ...v, story: { ...v.story, objectives: [{ ...wreck, counts }, hold], progress } });
+  };
+  assert.match(told(1, 2), /摧毁四台终端。 0\/3 1 \/2 露台英雄/);
+  // 两样的数碰巧一样，也不是同一项。
+  assert.match(told(0, 3), /摧毁四台终端。 0\/3 0 \/3 露台英雄/);
+  assert.equal(told(1, 2).match(/摧毁四台终端/g).length, 1);
+});
+
 test("目标收成一行：数字前带着短名字；长的占任务名的位置", () => {
   const v = missionView("p2");
   assert.deepEqual(tallyOf(v, "p2"), { name: "摧毁终端", long: true, now: 1, limit: "/4" });

@@ -41,11 +41,12 @@ export function woundedHeroes(view: TableView, isHero: (unitDefId: string) => bo
 
 type Progress = NonNullable<NonNullable<TableView["story"]>["progress"]>[number];
 const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
-/** 进度里已经写着的就是这一样：数的是同一个计数器、同一批标记，都没写就看两个数。 */
+/** 进度里已经写着的就是这一样：数的是同一个计数器，或者两个数都对得上、说的也是同一批标记。进度从不数一块地方里有几个人。 */
 const told = (c: ObjectiveCount, o: Objective, p: Progress) =>
   p.seat === o.seat &&
   (!p.objectiveId || p.objectiveId === o.id) &&
-  (c.trackerId || p.trackerId ? c.trackerId === p.trackerId : c.tokenIds && p.tokenIds ? sameIds(c.tokenIds, p.tokenIds) : p.done === c.current && p.total === c.target);
+  !c.regionLabel &&
+  (c.trackerId || p.trackerId ? c.trackerId === p.trackerId : p.done === c.current && p.total === c.target && (!p.tokenIds || (c.tokenIds !== undefined && sameIds(c.tokenIds, p.tokenIds))));
 
 /** 目标里数得出来、进度没写的几样。 */
 export const goalCounts = (o: Objective, progress: Progress[]): ObjectiveCount[] => (o.counts ?? []).filter((c) => !progress.some((p) => told(c, o, p)));

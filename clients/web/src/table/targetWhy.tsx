@@ -16,6 +16,10 @@ export type Why = TargetAsk & {
   go: () => void;
 };
 
+/** 问的还是眼前这件事：桌面没走、还在替它挑目标；只是点了看看的，资料还开着那个敌人。换了人、关了资料，晚到的回音就不算。 */
+export const stillAsking = (w: Why, at: { seq: number; actor?: string | null; attack: string | null; interact: string | null; selected: string | null }) =>
+  w.seq === at.seq && w.figureId === at.actor && (w.aiming ? at[w.action] === w.figureId : !at.attack && !at.interact && at.selected === w.target.id);
+
 /** 没在选目标时，跟位置无关的原因不说：他可能只是想看看资料。 */
 export const worthSaying = (r: TargetReason, aiming: boolean) => aiming || r.positionRelated || r.code === "protected";
 

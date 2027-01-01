@@ -77,7 +77,8 @@ import { combatant, printedDice, unquoted } from "./attackPlan";
 import { armyPoints, rosterStage, sealedArmy, type RosterStage } from "./roster";
 import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, HeroCards, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { deedAnswer, sentDeed } from "./checkPlan";
-import { choiceRoll, dieIndexOf, optionDie, optionDieKind, pickedDie, type ChoiceOption, type PickedDice } from "./choiceDice";
+import { choiceRoll, dieIndexOf, optionDie, optionDieKind, type ChoiceOption } from "./choiceDice";
+import { DicePicks } from "./dicePicks";
 import { attackHints, optionFace, optionParts, placed, regionLabel, SURGE_END, surgeEnd, tileCellsOf, tileName } from "./choiceText";
 import { sourceBefore, sourceName } from "./choiceSource";
 import { errorText } from "./errorText";
@@ -119,9 +120,9 @@ import { guarded, tallyOf } from "./goals";
 import { EndAsk, leftBehind, SpareNote, untouched, useSpare, WinAsk, winOther, type Spare } from "./Spare";
 import { spotAt, spread, strikesFrom, walkSpots, type Strike, type WalkSpot } from "./strikes";
 import { farCells, HitOrStepAsk, StrainAsk, strainRoom, type HitOrStep, type StrainStep } from "./strainWalk";
-import { WhyAsk, whyMarks, whyText, worthSaying, type Why } from "./targetWhy";
+import { stillAsking, WhyAsk, whyMarks, whyText, worthSaying, type Why } from "./targetWhy";
 import { costTitle, ThreatCost, ThreatValue } from "./Threat";
-import { UndoAsk, undoTalk } from "./UndoAsk";
+import { UndoAsk, undoKey, undoTalk } from "./UndoAsk";
 import { CutBar, STALE_UNDO, UndoButton, useUndoCut } from "./undoCut";
 import { WhyButton } from "./WhyButton";
 import { Statuses, Words } from "./Words";
@@ -242,7 +243,9 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   // 撤销请求不排队：停在打完的结果上、对方的动作还在演，也马上看得到、答得了。
   const newest = follow?.live ?? live;
   const undoing = newest.undoRequest && [newest.undoTarget, ...(newest.undoPoints ?? [])].find((t) => t?.id === newest.undoRequest!.targetId);
-  const undoAsk = undoTalk(newest, undoing ? undoSummary(newest, undoing) : null);
+  const undoSaid = newest.you ? undoTalk(newest, undoing ? undoSummary(newest, undoing) : null) : null;
+  const [undoRead, setUndoRead] = useState("");
+  const undoAsk = undoSaid && undoKey(undoSaid) !== undoRead ? undoSaid : null;
   useAttention(
     [
       ...(undoAsk?.kind === "answer" ? [{ key: `undo:${undoAsk.id}`, text: "对方想撤销", name: tableName }] : []),
@@ -682,8 +685,9 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
     });
     return sent;
   };
-  // 确认面板里挑好的攻击骰：服务器宣告后逐颗问，照挑好的答（见下面的 useEffect）。
-  const pickedDice = useRef<PickedDice | null>(null);
+  // 确认面板里挑好的攻击骰：服务器宣告后逐颗问，照挑好的答（见 dicePicks.ts）。
+  const [pickTurn, nextPick] = useReducer((n: number) => n + 1, 0);
+  const [dicePicks] = useState(() => new DicePicks(nextPick));
   const attack = (attackerId: string, target: AttackTarget, cell?: { x: number; y: number }) => {
     setError(null);
     setAim({ attackerId, target, cell });
@@ -694,7 +698,6 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   const strike = async (attackerId: string, target: AttackTarget, order: AttackOrder) => {
     const a = view.figures.find((f) => f.id === attackerId);
     if (!a) return false;
-    pickedDice.current = { seq: view.seq + 1, next: 1, dice: order.attackDice ?? [] };
     struckAt.current = performance.now();
     // 自动攻击（B 包）：服务器掷骰、算结果，重掷、电、顺劈这些在待选区里选。
     let sent: Promise<boolean>;
@@ -703,6 +706,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
         { type: "attack.declare", attackerFigureId: attackerId, target: { kind: target.kind, id: target.id }, ...(order.weaponCardId ? { weaponCardId: order.weaponCardId } : {}), ...(order.cell ? { cell: order.cell } : {}) },
         order.cell,
       );
+      void dicePicks.hold({ attackerFigureId: attackerId, target }, order.attackDice, view.seq + 1, view.rolls, sent);
     } else {
       // 手动掷骰时骰子由前端给，服务器照单掷：英雄按选中的武器给骰，没有武器的按当前这一面（负伤面、徒手）的骰池。
       const dice = printedDice(a, target, order.weaponCardId ?? null, { view, pkg, units, tokenDefs, doors });
@@ -1152,9 +1156,10 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
       weapons: [], weaponId: asked!.weaponCardId ?? null, onWeapon: () => {},
       onAttack: (order: AttackOrder) => {
         // 挑好的骰子服务器确认后才逐颗问，和自己宣告的攻击一样照着答，不让人再挑一遍。
-        pickedDice.current = { seq: view.seq, next: 1, dice: order.attackDice ?? [] };
         struckAt.current = performance.now();
-        return answer();
+        const sent = answer();
+        void dicePicks.hold({ attackerFigureId: asked!.attackerFigureId, target }, order.attackDice, view.seq, view.rolls, sent);
+        return sent;
       },
     });
     if (myChoice?.kind === "attack.confirm" && asked?.target) {
@@ -1211,7 +1216,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   const early = !clear && !stageOn && awaitingMe(view) !== null;
   /** 这一下是不是锁着的时候按下去的：松手时正好亮了，也不算。 */
   const pressedEarly = useRef(false);
-  // 打大型单位：瞄准哪一格在确认面板里选好了，占格直接用它，不再问一遍。挑好的攻击骰同样照着答。
+  // 打大型单位：瞄准哪一格在确认面板里选好了，占格直接用它，不再问一遍。
   // 上一步的结果还没看清时键锁着，代答也等到那时候；同一问只答一次。
   const metChoice = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -1239,21 +1244,15 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
       if (answer !== null) void resolveChoice(answer);
       return;
     }
-    if (myChoice.kind === "attack.dice") {
-      const picked = pickedDice.current;
-      const die = pickedDie(picked, myChoice, view.seq);
-      pickedDice.current = die && picked ? { ...picked, next: picked.next + 1 } : null;
-      if (die) void resolveChoice(die);
-      return;
-    }
     if (!cell || myChoice.kind !== "attack.cell") return;
     const hit = options.filter((o) => o.cell?.x === cell.x && o.cell?.y === cell.y);
     if (hit.length === 1) void resolveChoice(hit[0].id);
   }, [myChoice?.id, early, connection]);
-  // 骰子掷出来了，没用上的不留给下一次攻击。
+  useEffect(() => dicePicks.prune(view), [view]);
+  // pickTurn：上一颗的回执到了，接着答下一颗。
   useEffect(() => {
-    pickedDice.current = null;
-  }, [lastRollSeq]);
+    if (myChoice?.kind === "attack.dice" && !early && connection === "online") void dicePicks.answer(myChoice, view.seq, resolveChoice);
+  }, [myChoice?.id, early, connection, pickTurn]);
   // 开出的牌停在地图边上，跟着那一步翻过来，不等谁关。
   const { crate, flip, more: moreCrates, close: closeCrate } = useOpened(live, follow);
   const crateOn = crate !== null && !briefOpen && !stageOn;
@@ -1566,7 +1565,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   const [why, setWhy] = useState<Why | null>(null);
   const [whyTold, setWhyTold] = useState<{ why: Why; key: string; reason: TargetReason } | null>(null);
   const whyLive =
-    why && why.seq === view.seq && !myChoice && actions.queryTargetReason && view.action?.figureId === why.figureId && (why.aiming ? (why.action === "attack" ? targeting : interacting) === why.figureId : !targeting && !interacting) ? why : null;
+    why && !myChoice && actions.queryTargetReason && stillAsking(why, { seq: view.seq, actor: view.action?.figureId, attack: targeting, interact: interacting, selected: selectedId }) ? why : null;
   const whyKey = whyLive && [connection, live.viewOrder ?? 0].join(" ");
   useEffect(() => {
     if (!whyLive) return;
@@ -2343,8 +2342,8 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
               }
               goals={goalBoard}
               tally={tallyOf(live, me)}
-              // 地图下沿正说着这一步：这里只留翻战报的入口，说完了再写回来。
-              last={lastStep ? [foeBeat && !beatRead && foeStep?.key === lastStep.key ? "战报" : lastLine(lastStep, { view, units })] : []}
+              // 地图下沿正说着这一步：这里只留翻战报的入口，说完了再写回来。撤销那一句占着下沿时看不到，照写。
+              last={lastStep ? [foeBeat && !beatRead && !undoAsk && foeStep?.key === lastStep.key ? "战报" : lastLine(lastStep, { view, units })] : []}
               log={<Log view={live} online={connection === "online"} onChat={actions.chat} undo={undo} only="log" onBottom={setLogLow} />}
               onLog={setLogOpen}
             />
@@ -2592,7 +2591,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
           <Log view={live} online={connection === "online"} onChat={actions.chat} undo={undo} />
         </aside>
       )}
-      {live.you && <UndoAsk talk={undoAsk} seat={otherSeat(live.you)} name={seatName(otherSeat(live.you))} send={run} />}
+      {live.you && undoAsk && <UndoAsk talk={undoAsk} seat={otherSeat(live.you)} name={seatName(otherSeat(live.you))} send={run} onRead={() => setUndoRead(undoKey(undoAsk))} />}
       {armiesShown && <ArmyReveal view={live} pkg={pkg} units={units} onClose={closeArmies} />}
       {cratesShown && <CrateList opened={cratesOpened} count={crates?.count ?? 0} each={storyBook?.preparation?.supply?.creditsPerCrate ?? null} view={live} pkg={pkg} units={units} onClose={() => setCratesShown(false)} />}
       {myChoice?.openGroups && !briefOpen && !early && <OpenGroups key={myChoice.id} ask={myChoice.openGroups} units={units} pkg={pkg} sending={choiceSending !== null} onConfirm={(unitDefIds) => void resolveChoice("confirm", { unitDefIds })} />}

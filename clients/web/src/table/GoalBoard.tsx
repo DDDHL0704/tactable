@@ -121,6 +121,10 @@ export function GoalBoard({ view, me, name, tokenDefs, isHero, guard, lines = []
         const counts = progress.filter((p) => p.seat === s);
         // 进度没有另起名字时就是目标原文：数字直接跟在目标后面，不写两遍。
         const same = (text: string, list: { text: string; textZh?: string | null }[]) => list.some((x) => plain(storyZh(x)) === plain(text));
+        const row = (o: (typeof goals)[number], c: ReturnType<typeof goalCounts>[number], label: string, main: boolean) => (
+          <Tell key={`${o.id}:${label}`} label={label} now={c.current} limit={countLimit(c)} met={c.missing === 0} main={main} seek={c.tokenIds?.length || (c.direction === "down" && c.figureIds?.length) ? seeking(c.tokenIds?.length ? c.tokenIds : c.figureIds!) : undefined} />
+        );
+        const rows = (o: (typeof goals)[number]) => goalCounts(o, counts).map((c) => row(o, c, countName(c, (s) => `${name(s)}单位`), false));
         return (
           <div key={s} className={`goal-side ${s}`}>
             <h4>{name(s)}</h4>
@@ -129,20 +133,21 @@ export function GoalBoard({ view, me, name, tokenDefs, isHero, guard, lines = []
                 .filter((o) => !same(storyZh(o), counts.map((p) => p.label)))
                 .map((o) => {
                   const tells = goalCounts(o, counts);
-                  const row = (c: (typeof tells)[number], label: string, main: boolean) => (
-                    <Tell key={`${o.id}:${label}`} label={label} now={c.current} limit={countLimit(c)} met={c.missing === 0} main={main} seek={c.tokenIds?.length || (c.direction === "down" && c.figureIds?.length) ? seeking(c.tokenIds?.length ? c.tokenIds : c.figureIds!) : undefined} />
-                  );
                   // 只有一样可数的，数就写在目标这一行；好几样的各写一行。
-                  if (tells.length === 1 && known.current.has(o.id)) return row(tells[0], storyZh(o), true);
+                  if (tells.length === 1 && known.current.has(o.id)) return row(o, tells[0], storyZh(o), true);
                   return (
                     <Fragment key={o.id}>
                       <p className={known.current.has(o.id) ? undefined : "goal-new"}>{storyZh(o)}</p>
-                      {tells.map((c) => row(c, countName(c, (s) => `${name(s)}单位`), false))}
+                      {rows(o)}
                     </Fragment>
                   );
                 })}
               {counts.map((p, i) => (
-                <Count key={i} label={storyZh(p.label)} done={p.done} total={p.total} main={same(storyZh(p.label), goals)} seek={p.tokenIds?.length ? seeking(p.tokenIds) : undefined} />
+                <Fragment key={i}>
+                  <Count label={storyZh(p.label)} done={p.done} total={p.total} main={same(storyZh(p.label), goals)} seek={p.tokenIds?.length ? seeking(p.tokenIds) : undefined} />
+                  {/* 目标原文由这一行带着，它另外数着的几样跟在下面。 */}
+                  {goals.filter((o) => counts.findIndex((x) => same(storyZh(o), [x.label])) === i).flatMap(rows)}
+                </Fragment>
               ))}
               {lines
                 .filter((l) => l.seat === s)
