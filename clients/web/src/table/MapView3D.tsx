@@ -11,8 +11,10 @@ import { loadModel, placeModel, placeTokenModel } from "./model3d";
 import { clearShift, cornerBars, cornerMark, doorBrackets, doorFrame, doorSpan, edgeSegment, extendRoute, fitTop, FOLLOW_CELL, followShift, hpBarColor, inHexagon, isVoid, landOf, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, strayed, tokenLayout, ZONE_INSET, zoneShape, type Cover, type Frame, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import { BELOW, lifeOf, LINE, linesAbove, linesOver, rowAt } from "./bursts";
 import { around, clears, closeUp, frameMap, type Head, type Placed, READ_CELL, roomAt, shortTop, spreads, spreadTop, TILT, TINY_CELL, within } from "./frameMap";
+import { cardsBottom, duelSpot, spanOf } from "./duelFrame";
 import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
-import { MapFx } from "./mapFx3d";
+import { bodiesOf } from "./conditionHints";
+import { BodyMarks, facing, MapFx } from "./mapFx3d";
 import { extraTags } from "./moveCost";
 import type { DoorObject } from "./objects";
 import { moving } from "./skin";
@@ -58,6 +60,7 @@ const PLAIN = {
   hp: undefined as number[][] | undefined,
   /** 门和物件的生命条，换了皮和人分两种颜色。 */
   life: "#cfe6f0",
+  wound: "#ff4f45",
   num: "'DIN Alternate', -apple-system, sans-serif",
 };
 let ink = PLAIN;
@@ -88,6 +91,7 @@ function readInk(el: Element): typeof PLAIN {
     pass: new THREE.Color(`rgb(${cs.getPropertyValue("--reach")})`).lerp(new THREE.Color(0x000000), 0.35).getHex(),
     hp: ["--hp-low", "--hp-mid", "--hp-high"].map(rgb),
     life: cs.getPropertyValue("--sky").trim(),
+    wound: cs.getPropertyValue("--fx-wound").trim(),
     num: cs.getPropertyValue("--font-num"),
   };
 }
@@ -263,9 +267,9 @@ function drawLife(g: CanvasRenderingContext2D, x: number, y: number, hp: number,
 }
 
 /** 编号圆后面跟状态色点，再跟一个写标记总枚数的菱形（#276，和 2D 一样）；markers 为 0 不画。 */
-function tagMaterial(no: string, seatColor: string, conds: string[], markers = 0) {
-  const W = TAG_H + (conds.length ? 6 + conds.length * 18 : 0) + (markers ? 6 + 20 : 0);
-  return hudMaterial(`tag:${no}|${seatColor}|${conds.join(",")}|${markers}`, W, TAG_H, (g) => {
+function tagMaterial(no: string, seatColor: string, conds: string[], markers = 0, wounded = false) {
+  const W = TAG_H + (conds.length ? 6 + conds.length * 18 : 0) + (markers ? 6 + 20 : 0) + (wounded ? 24 : 0);
+  return hudMaterial(`tag:${no}|${seatColor}|${conds.join(",")}|${markers}|${wounded}`, W, TAG_H, (g) => {
     g.fillStyle = seatColor;
     g.beginPath();
     g.arc(TAG_H / 2, TAG_H / 2, TAG_H / 2 - 1, 0, Math.PI * 2);
@@ -286,6 +290,7 @@ function tagMaterial(no: string, seatColor: string, conds: string[], markers = 0
       g.strokeStyle = "rgba(10,14,19,0.8)";
       g.stroke();
     });
+    if (wounded) drawWound(g, TAG_H + (conds.length ? 6 + conds.length * 18 : 0) + 13, TAG_H / 2);
     if (markers) {
       const x = W - 10;
       const y = TAG_H / 2;
@@ -312,7 +317,7 @@ type Hud = { tag: THREE.Sprite; bar: THREE.Sprite };
  * 换了皮，头顶只有一块小牌：贴着头顶一条细分段的生命，一组多枚的左边带编号，状态、标记和锁排在上面一行。
  * 剩余几点平时不写字，指到、选中、打得到的时候（hot）才写在上面。棋子放在 bar 里，tag 空着。
  */
-type Plate = { hp: number; max: number; thing?: boolean; no?: string; seat?: string; conds?: string[]; markers?: number; locked?: boolean };
+type Plate = { hp: number; max: number; thing?: boolean; no?: string; seat?: string; conds?: string[]; wounded?: boolean; markers?: number; locked?: boolean };
 /** 分段多到画不清时，一段顶几点。 */
 const PIPS = 16;
 /** 最高大约这么多（屏幕像素）：下面一行带编号，上面一行状态点。取景给它让位；写着点数的不跟着缩小，至少留 PLATE_HOT。 */
@@ -323,7 +328,7 @@ function plateMaterial(p: Plate, hot: boolean) {
   const conds = p.conds ?? [];
   const life = p.max > 0 ? HP_W : 0;
   const low = p.no ? 26 : life ? 16 : 0;
-  const extras = conds.length * 18 + (p.markers ? 24 : 0) + (p.locked ? 24 : 0);
+  const extras = conds.length * 18 + (p.markers ? 24 : 0) + (p.locked ? 24 : 0) + (p.wounded ? 24 : 0);
   const high = text ? 34 : extras ? 24 : 0;
   const row = (p.no ? 30 : 0) + life;
   const above = text.length * 17 + (text && extras ? 8 : 0) + extras;
@@ -377,6 +382,10 @@ function plateMaterial(p: Plate, hot: boolean) {
     g.strokeStyle = "rgba(8,14,16,0.86)";
     if (p.locked) {
       drawLock(g, x + 11, mid - 1);
+      x += 24;
+    }
+    if (p.wounded) {
+      drawWound(g, x + 11, mid);
       x += 24;
     }
     for (const color of conds) {
@@ -523,6 +532,19 @@ function drawLock(g: CanvasRenderingContext2D, x: number, y: number) {
   g.beginPath();
   g.roundRect(x - 9, y - 4, 18, 14, 3);
   g.fill();
+}
+
+/** 负伤：红底一个“伤”字，和平面图上写的一样。 */
+function drawWound(g: CanvasRenderingContext2D, x: number, y: number) {
+  g.fillStyle = ink.wound;
+  g.beginPath();
+  g.roundRect(x - 11, y - 11, 22, 22, 4);
+  g.fill();
+  g.fillStyle = "#fff";
+  g.font = `bold 17px ${ink.num}`;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText("伤", x, y + 1);
 }
 
 /** 写着标记总枚数的菱形，x、y 是正中，r 是半宽。 */
@@ -889,6 +911,7 @@ class Board3D {
   private strikeLayer = new THREE.Group();
   /** 出手和落点的形状，新画面、新的演法才有。 */
   private fx: MapFx | null = null;
+  private bodies: BodyMarks | null = null;
   /** 掉血数字、落下去的门板：放完就清。burst（冒字）和 lit（门、闪光）记已经放过的，接着来的一步带着它也不重放；单子里没有了的就忘掉。 */
   private burstLayer = new THREE.Group();
   private burst = new Set<string>();
@@ -1000,6 +1023,7 @@ class Board3D {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.02;
     this.mapLayer.add(this.doorLayer);
+    if (ink.skin) this.bodies = new BodyMarks(box);
     if (ink.skin && moving()) this.scene.add((this.fx = new MapFx(box)).root);
     this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.foeLayer, this.noteLayer, this.strikeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer);
 
@@ -1057,6 +1081,7 @@ class Board3D {
     for (const layer of [this.deck, this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.foeLayer, this.noteLayer, this.strikeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer])
       clearGroup(layer);
     this.fx?.dispose();
+    this.bodies?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -1127,18 +1152,18 @@ class Board3D {
   }
 
   private closeIn(pair: { x: number; y: number }[]) {
-    const [x0, x1] = [Math.min(...pair.map((p) => p.x)), Math.max(...pair.map((p) => p.x + 1))];
-    const [y0, y1] = [Math.min(...pair.map((p) => p.y)), Math.max(...pair.map((p) => p.y + 1))];
+    const { x0, x1, y0, y1 } = spanOf(pair);
     // 朝向不变，放低一点看，棋子才立得起来。
     const away = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.controls.target));
     away.phi = Math.max(away.phi, CLOSE_TILT);
-    // 两边横着占六成宽，竖着占四成高；头顶的血条伸出去了就退一点，本来就更近的不往外退。
-    const fit = Math.max((x1 - x0 + 1) / (1.2 * this.tan * this.camera.aspect), ((y1 - y0 + 1) * Math.cos(away.phi)) / (0.8 * this.tan));
+    const r = this.box.getBoundingClientRect();
+    const { lid, floor, x } = duelSpot(pair, r.width, r.height, cardsBottom(r));
+    // 两边横着最多占六成宽，往左让了的以不出屏幕为限；竖着占四成高。头顶的血条伸出去了就退一点，本来就更近的不往外退。
+    const fit = Math.max((x1 - x0 + 1) / (2 * Math.min(0.6, 2 * x) * this.tan * this.camera.aspect), ((y1 - y0 + 1) * Math.cos(away.phi)) / (0.8 * this.tan));
     const mid = new THREE.Vector3((x0 + x1) / 2, 0, (y0 + y1) / 2);
     const far = away.radius;
-    const r = this.box.getBoundingClientRect();
-    // 两边的中点先放在 eye 那一高，头顶的血条伸到 lid 以上就往下挪，最多挪到 low，还不够才退远。手机上两张牌占着顶上，从牌下沿开始算。
-    const [lid, eye, low] = r.width <= 640 ? [0.25, 0.37, 0.46] : [0.02, 0.3, 0.38];
+    // 两边的中点先放在 eye 那一高，头顶的血条伸到 lid 以上就往下挪，最多挪到 low，还不够才退远。
+    const [eye, low] = [lid + (floor - lid) * 0.6, lid + (floor - lid) * 0.85];
     for (let near = Math.max(CLOSE_MIN, fit); ; near *= 1.08) {
       away.radius = Math.min(far, near);
       let short = 0;
@@ -1147,7 +1172,7 @@ class Board3D {
         this.camera.position.copy(mid).add(new THREE.Vector3().setFromSpherical(away));
         this.camera.lookAt(mid);
         this.camera.updateMatrixWorld();
-        const at = this.groundAt({ clientX: r.left + r.width / 2, clientY: r.top + r.height * Math.min(y, eye + short) });
+        const at = this.groundAt({ clientX: r.left + r.width * x, clientY: r.top + r.height * Math.min(y, eye + short) });
         if (!at) return;
         const shift = mid.clone().sub(new THREE.Vector3(at[0], 0, at[1]));
         this.camera.position.add(shift);
@@ -1177,7 +1202,7 @@ class Board3D {
     this.stepGlide(now);
     this.animatePings(now);
     this.animateMoments(now);
-    this.fx?.step(now);
+    this.fx?.step(now, this.controls.getAzimuthalAngle());
     this.controls.update();
     this.fitHuds(now - this.lastFrame);
     this.lastFrame = now;
@@ -1256,6 +1281,8 @@ class Board3D {
         // 剩余生命和标记枚数的小牌贴在图标下沿。
         if (badge) badge.center.y = 1 + px / 2 / ((badge.userData.px as [number, number])[1] * ((badge.userData.zoom as number | undefined) ?? 1));
       }
+      const bodies = g.userData.bodies as THREE.Group | undefined;
+      if (bodies) bodies.rotation.y = facing(...(g.userData.size as [number, number]), turn);
       const hud = g.userData.hud as Hud | undefined;
       if (!hud) continue;
       const { at: now, to } = hud.bar.userData.move as BarMove;
@@ -1963,6 +1990,7 @@ class Board3D {
       if (this.down?.pick?.id !== f.id) g.position.copy(at);
       g.scale.setScalar(st?.s ?? 1);
       g.userData.size = [f.w, f.h];
+      this.bodies?.wear(g, f.defeated ? [] : bodiesOf(f, p.conditions), f.w, f.h);
       const hud = g.userData.hud as Hud | undefined;
       if (hud) {
         const inv = 1 / (st?.s ?? 1);
@@ -1970,12 +1998,12 @@ class Board3D {
         const max = maxHealth(f, unit);
         if (ink.skin) {
           const no = (sizes.get(f.groupId) ?? 1) > 1 ? figureNo(f) : "";
-          hud.bar.userData.plate = { hp: Math.max(0, max - f.damage), max, no, seat: colors[f.owner], conds, markers: markerTotal(f.markers) } satisfies Plate;
+          hud.bar.userData.plate = { hp: Math.max(0, max - f.damage), max, no, seat: colors[f.owner], conds, wounded: f.flags.wounded, markers: markerTotal(f.markers) } satisfies Plate;
           hud.bar.userData.inv = inv;
           setPlate(hud.bar, Boolean(hud.bar.userData.hot));
           continue;
         }
-        setHud(hud.tag, tagMaterial(figureNo(f), colors[f.owner], conds, markerTotal(f.markers)), inv);
+        setHud(hud.tag, tagMaterial(figureNo(f), colors[f.owner], conds, markerTotal(f.markers), f.flags.wounded), inv);
         hud.bar.visible = max > 0;
         if (max > 0) setHud(hud.bar, hpBarMaterial(Math.max(0, max - f.damage), max), inv);
       }
@@ -3140,8 +3168,7 @@ function wrapOne(parent: THREE.Object3D, child: THREE.Object3D) {
 
 // ---------- React 外壳 ----------
 
-/** duel 是正在交战的两枚棋子占的格子，给了就把镜头推近到它们之间，不给就退回去。 */
-export function MapView3D(props: MapViewProps & { duel?: { x: number; y: number }[] }) {
+export function MapView3D(props: MapViewProps) {
   const boxRef = useRef<HTMLDivElement>(null);
   const boardRef = useRef<Board3D | null>(null);
   const latest = useRef(props);

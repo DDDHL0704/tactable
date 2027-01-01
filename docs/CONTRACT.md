@@ -183,7 +183,7 @@ type SurgePreview = {
 - 只读查询不花电、不答题、不记战报、不存档、不增加步号或撤销点。
 - 其他席、过期待选、非法组合都回 `ok=false`，短句、小计和选项均为 null。按 `viewOrder`、待选编号和本地排单顺序丢弃旧回包。同一桌面编辑多次时只采用最后一次查询。实际购买仍交 `choice.resolve`，提交时重新校验。
 
-`QueryTargetReason({figureId, action, target:{kind,id}, weaponId?, effectId?, choiceId?, optionId?})` 只按本席已知局面预查，不扣费或推送。用 `attack`、`interact` 或 `effect.activate`，目标种类为 `figure/token/door/region`。武器用当前武器选项的牌编号，未指定时任一可用即成功。能力用 `action:"effect.activate"` 和按钮的 `effectId`（即 `action.available[].id`），`figureId` 是行动棋子，`target` 是点击的对象。发动前按本席候选和费用判断，能确定时才给建议落点。发动后选目标还要带本次 `choiceId`，只认该能力本席本次的选项，此时不再扣算行动或建议走动。逐个选人时每轮都用最新的 `choiceId`，已经选过的目标不能再选。页面按 `viewOrder`、棋子、操作和目标丢弃过期回复。
+`QueryTargetReason({figureId, action, target:{kind,id}, weaponId?, effectId?, choiceId?, optionId?})` 只按本席已知局面预查，不扣费或推送。用 `attack`、`interact` 或 `effect.activate`，目标种类为 `figure/token/door/region`。武器用当前武器选项的牌编号，未指定时任一可用即成功。能力用 `action:"effect.activate"` 和按钮的 `effectId`（即 `action.available[].id`），`figureId` 是行动棋子，`target` 是点击的对象。发动前按本席候选和费用判断，能确定时才给建议落点。发动后选目标还要带本次 `choiceId`，只认该能力本席本次的选项，此时不再扣算行动或建议走动。带本次 `choiceId` 时可省略 `effectId`，仅在本席可见且能从该问认出已发动能力的选目标步骤时才可查询，否则返回 `unavailable`。逐个选人时每轮都用最新的 `choiceId`，已经选过的目标不能再选。页面按 `viewOrder`、棋子、操作和目标丢弃过期回复。
 
 - 成功省略 `reason`。目标不可见（包括本席看不见的私有区域）、编号不存在、空地或越权同回 `ok=false` 和 `reason.code=unavailable`，不回显目标。其他失败只给一个结构化原因。页面自己写句子，`sourceLabel` 仅用于本席可见的规则名称。
 - 先处理待选 `waiting`、次数用尽 `used`、不可选 `ineligible`、检定资格 `check`（`attribute`），再看 `protected`（`protectorId`）、行动 `action` 和移动点 `movement`，最后看关门 `doorClosed`、距离 `distance`、视线 `sight`。费用和格距给 `current/limit/missing`，无法数格时不报差值。远程精度在掷骰后比较。可确认的遮挡给 `blocker{kind,id?,x?,y?,edgeId?}`，棋子或地形标格，墙和门标边。
@@ -1474,7 +1474,8 @@ type TableView = {
       cardId?: string; used?: boolean; revealed?: string[];
       revealId?: string; destination?: "top" | "bottom" | "discard" | "shuffle" | "hand" | "stay";
       event?: "insert" | "additional" | "replace" | "resume" | "end"; from?: TurnView; to?: TurnView;
-      subject?: "damage" | "defeat"; reason?: "immune" | "replace" | "redirect" | "defer";
+      subject?: "damage" | "defeat"; reason?: "immune" | "replace" | "redirect" | "defer"
+        | "attack" | "blast" | "cleave" | "condition" | "terrain" | "overflow" | "ability" | "rule";
       toResource?: "strain" | "zero"; toTarget?: { kind: string; id: string }; until?: "activationEnd";
       sourceLabel?: string;
       figureId?: string; tokenId?: string; doorId?: string;
@@ -1634,6 +1635,8 @@ type Roll = {
 `reveal` 表示一次公开展示，`cardId` 是牌定义，部署牌用 `revealed` 按展示顺序列单位定义，可重复。按同一 `batchId` 和 `revealId` 更新原项，续答只补去向，不再翻一次。去向可为牌顶、牌底、弃置、洗回、手牌、留在原处。看不到去向或仍在待选时省略，不能猜。开场检索和按标签检索后展示入手只发选中牌的定义与 `hand`，不发实例号。展示后遇到替换抽牌，等选择结束才补去向。另取一张时原牌记 `shuffle`，另取的牌按实际去向单独记。附组或手动公开后留场的议程记 `stay`。附到公开组时原项带 `event: "attach"` 和 `groupId`，有权知道起点的席位见实际区号，其余只见 `owned`。私看不发公开项。开箱仍只播一次 `supply`。非开箱领取补给也等牌选定后才发一条 `cardMove`。未选的牌不发。洗混只向有权知道的席位发 `shuffle`，不发顺序。
 
 `actionTurn` 只在实际交接时记，`from/to` 是当时的行动者。临时接手用 `insert`，同一激活追加行动用 `additional`，换人用 `replace`，交还用 `resume`，没有接手者用 `end`。候选、放弃、无合法选项不算交接。重连按 `action.suspended` 从外到内画暂停者。单次移动或攻击可能保留原激活，这时当前临时行动者读 `action.insertedActor`，其余读 `activation`。宣告前出牌待选已经算接手，正式宣告不重复记。交还时 `from` 取内层结束时的余额。可见来源用 `sourceLabel`，缺失时不补。
+
+`damage.reason?` 说明实际扣血的来路。主攻击为 `attack`，爆炸和顺劈为 `blast`、`cleave`，与骰卡 `steps.others` 里的同名值一致。状态为 `condition`，同时给 `conditionId`。进格或停留触发的地形、地图物件为 `terrain`。疲劳超出耐力改扣生命为 `overflow`，由已知状态引起的优先标状态。单位或牌的能力为 `ability`，任务规则为 `rule`。伤害转移后在实际承受者上保留原来路。手动修正、旧记录、该席看不清来源或不能确定时省略，按普通扣血显示，不从相邻记录推断。
 
 `ruling` 仅说明已触发的裁定。伤害免疫、改零或转疲劳、转移分别为 `damage` 的 `immune/replace/redirect`。转移时原目标用原编号，新目标用 `toTarget`。击败被替代或推迟是 `defeat` 的 `replace/defer`，`activationEnd` 指该棋子激活结束。已扣生命照常显示。`amount` 只表示受裁定影响的点数，实际扣减只按原伤害和疲劳变化播。未命中、格挡或生命封底不推断裁定。旧记录缺字段时沿用原文，跳过已撤销的批次，重连不重播。
 

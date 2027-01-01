@@ -37,6 +37,10 @@
   --fx-cleave: #ffe0af;
   --fx-tick: #ffc9a8;
   --fx-chip: #ffc484;
+  --fx-focus: #86e8bd;
+  --fx-hidden: #a9c0dc;
+  --fx-wound: #b4472a;
+  --fx-lid: #ffc34d;
 
   --well: #0a1114;
   --bg: #0b0e10;
@@ -1712,6 +1716,55 @@
       top: calc(212px + env(safe-area-inset-top));
     }
   }
+  /* 牌换了地方：在那一方的“牌”旁边露一下。不接点击，也不挡。 */
+  .card-pass {
+    --w: 128px;
+    position: fixed;
+    inset: 0 auto auto 0;
+    z-index: 7;
+    display: flex;
+    pointer-events: none;
+    will-change: transform, opacity;
+    > .mini-card {
+      flex: none;
+      width: var(--w);
+      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.6);
+    }
+    > .mini-card + .mini-card {
+      margin-left: calc(var(--w) * -0.5);
+    }
+    > .card-back {
+      width: 58px;
+      height: 82px;
+      margin: 0;
+      border-radius: 6px;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.6);
+    }
+    > .card-back + .card-back {
+      margin-left: -44px;
+    }
+    > b {
+      position: absolute;
+      right: -8px;
+      bottom: -8px;
+      min-width: 28px;
+      padding: 4px 6px;
+      border-radius: 14px;
+      background: var(--accent);
+      color: #17120a;
+      font: 700 16px/1.2 var(--font-num);
+      text-align: center;
+    }
+    &.shuffle > .card-back {
+      animation: card-riffle 0.18s ease-in-out 4 alternate;
+    }
+    &.shuffle > .card-back + .card-back {
+      --to: 16px;
+    }
+    @media (max-width: 640px) {
+      --w: 96px;
+    }
+  }
   /* 问撤不撤的时候那一摞先收着：先答这一句。 */
   .table.desk:has(> .undo-ask) .desk-strip {
     visibility: hidden;
@@ -2453,6 +2506,29 @@
     font-size: 58px;
     vertical-align: -8px;
   }
+  /* 新轮号落定：两段刻线从两边合到轮号底下，和那一声低音同一下。 */
+  .round-banner.struck .rb-no b {
+    position: relative;
+  }
+  .round-banner.struck .rb-no b::before,
+  .round-banner.struck .rb-no b::after {
+    content: "";
+    position: absolute;
+    bottom: -6px;
+    width: 34px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--amber);
+    animation: rb-strike 0.18s cubic-bezier(0.3, 0, 0.3, 1) backwards;
+  }
+  .round-banner.struck .rb-no b::before {
+    --out: -64px;
+    right: calc(50% - 1px);
+  }
+  .round-banner.struck .rb-no b::after {
+    --out: 64px;
+    left: calc(50% - 1px);
+  }
   .round-banner .rb-first {
     letter-spacing: 0;
     font-weight: 600;
@@ -2656,6 +2732,12 @@
     box-shadow: inset 0 0 0 30px var(--amber);
   }
 }
+@keyframes rb-strike {
+  from {
+    translate: var(--out) 0;
+    opacity: 0;
+  }
+}
 @keyframes desk-banner {
   0% {
     opacity: 0;
@@ -2694,5 +2776,11 @@
   35% {
     background: rgba(243, 166, 59, 0.55);
     box-shadow: -5px 0 0 rgba(243, 166, 59, 0.55), 5px 0 0 rgba(243, 166, 59, 0.55);
+  }
+}
+/* 洗牌：上面那张来回插。 */
+@keyframes card-riffle {
+  to {
+    transform: translateX(var(--to, -16px));
   }
 }

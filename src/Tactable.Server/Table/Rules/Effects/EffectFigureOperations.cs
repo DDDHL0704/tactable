@@ -54,12 +54,12 @@ internal sealed partial class EffectExecution
         var start = Step.DamageHookStart ?? rules.AppendedHookIndex;
         if (area || target.Kind == "door")
             new BoardActions(rules.Room, Board, Seat, default, rules)
-                .ApplyAreaTargetDamage(AsAttackTarget(target)!, amount, Audience, Source.FigureId, "effect", state.Window.AttackId);
+                .ApplyAreaTargetDamage(AsAttackTarget(target)!, amount, Audience, Source.FigureId, "effect", state.Window.AttackId, DamageOrigin);
         else if (target.Figure is { } figure)
             ApplyFigureDamage(figure, amount);
         else
             new BoardActions(rules.Room, Board, Seat, default, rules).ApplyEffectTokenDamage(
-                target.Id, amount, Audience, Source.FigureId, state.Window.AttackId);
+                target.Id, amount, Audience, Source.FigureId, state.Window.AttackId, DamageOrigin);
         state.Changed = true;
         if (resolveHooks)
             WaitForAppendedHooks(start, EffectRuntime.DamageContinuationId);
@@ -107,7 +107,7 @@ internal sealed partial class EffectExecution
     {
         var suffered = FigureDamage.SufferedDamage(Board, figure, rules.Room.Package, amount);
         FigureDamage.ApplyDamage(rules, figure.Id, amount, Audience, sourceFigureId: Source.FigureId,
-            attackId: state.Window.AttackId);
+            attackId: state.Window.AttackId, cause: DamageOrigin);
         LogFigureResult(figure, $"结算 {amount} 点伤害，实际承受 {suffered} 点。");
     }
 
@@ -156,7 +156,7 @@ internal sealed partial class EffectExecution
     private void ApplyFigureStrain(FigureView figure, int amount, int prevented = 0)
     {
         var changed = FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Suffer, amount - prevented,
-            out var damageSuffered, Audience, sourceFigureId: Source.FigureId);
+            out var damageSuffered, Audience, sourceFigureId: Source.FigureId, cause: DamageOrigin);
         LogFigureResult(figure, $"结算 {amount} 点疲劳，疲劳 {figure.Strain} → {changed.Strain}，实际承受 {damageSuffered} 点伤害。");
     }
 
@@ -211,7 +211,7 @@ internal sealed partial class EffectExecution
         rules.Log("strain.replace", $"横置「{label}」，{target}少受 1 点疲劳。" +
             (discarded ? "对方随机弃置 1 张指令牌。" : "对方无法弃牌，改为结算 1 点伤害。"), Audience);
         if (!discarded)
-            FigureDamage.ApplyDamage(rules, figure.Id, 1, Audience, sourceFigureId: actor.Id);
+            FigureDamage.ApplyDamage(rules, figure.Id, 1, Audience, sourceFigureId: actor.Id, cause: DamageOrigin);
         return amount - 1;
     }
 

@@ -257,6 +257,23 @@ function SavedCampaign({ campaignId, invite, onMoved }: { campaignId: string; in
   const cards = cardIndex(pkg?.cards);
   const owned = campaign?.ownedCards ?? [];
   const loadout = config && prep?.loadout && you === "p2" ? editLoadout(prep.loadout, owned, cards, loadoutDraft) : null;
+  // 等着的时候对方把任务开了：手上没有没存的、没在打字，就直接过去，第一眼是新任务的简报，看完点一下就上桌。
+  // 人不在这一页时照旧响一声、亮标签，等他回来再过去。打开这一页以前就开着的房不动他：多半是自己从房里出来的。
+  const drafting = useRef(false);
+  const room = campaign?.activeRoomId ?? null;
+  const roomWas = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!campaign) return;
+    const was = roomWas.current;
+    roomWas.current = room;
+    if (was !== null || !room || !you) return;
+    const go = () => {
+      if (!document.hidden && !drafting.current && !document.activeElement?.matches("input, textarea")) location.hash = `#/room/${encodeURIComponent(room)}`;
+    };
+    go();
+    document.addEventListener("visibilitychange", go);
+    return () => document.removeEventListener("visibilitychange", go);
+  }, [campaign !== null, room]);
   // 整备时就选好的改装装法，先记在本机；能存方案了就合进去存上。带多了存不进去，留在草稿里，等他理完一起存。
   // 真存上了才从本机抹掉：没存成、半路刷新，选过的都还在。
   const [wish, setWish] = useState<Wish>(() => readWish(campaignId));
@@ -384,6 +401,7 @@ function SavedCampaign({ campaignId, invite, onMoved }: { campaignId: string; in
   const seatName = (seat: Seat) => (book ? sideName(book, seat) : campaignSeatLabel[seat]);
   const profileDirty = edit.name !== edit.base.name || SEATS.some((seat) => sideDirty(edit, seat));
   const dirty = profileDirty || loadoutDirty;
+  drafting.current = dirty;
   // 整备：有配置的书才有。开局没设置完、或整备没做完时星图上不给开任务。
   const heroes = campaign.story?.heroes ?? [];
   const foe: Seat = you === "p1" ? "p2" : "p1";

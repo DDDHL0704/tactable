@@ -43,10 +43,23 @@ public sealed partial class EffectRuntimeTests
                 choiceId = view.Action.Choice!.Id, target = new { kind = "figure", id }
             }], token);
 
+        Task<TargetReasonView> WithoutButton(TableSession player, TableView view, string id) =>
+            player.Invoke<TargetReasonView>("QueryTargetReason", [new
+            {
+                figureId = actor.FigureIds[0], action = "effect.activate",
+                choiceId = view.Action.Choice!.Id, target = new { kind = "figure", id }
+            }], token);
+
+        await using var blue = new TableSession(app);
+        await blue.Join(room, "蓝方", "p2", token);
         var ask = await red.Apply(new { type = "effect.activate", effectId = button.Id }, token);
         Assert.True((await Query(ask, first)).Ok);
+        Assert.Equal(await Query(ask, first), await WithoutButton(red, ask, first));
+        Assert.Equal("unavailable", (await WithoutButton(blue, ask, first)).Reason?.Code);
         var next = await red.Apply(Choose(ask, first), token);
         Assert.False((await Query(next, first)).Ok);
+        Assert.Equal(await Query(next, first), await WithoutButton(red, next, first));
+        Assert.Equal("waiting", (await WithoutButton(red, ask, second)).Reason?.Code);
         Assert.True((await Query(next, second)).Ok);
         Assert.Null((await red.Apply(Choose(next, second), token)).Action.Choice);
     }
@@ -75,6 +88,12 @@ public sealed partial class EffectRuntimeTests
         var enemy = await Place(blue, "p2", 3, 1, token);
         var ask = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
         Assert.True(ask.Action.Choice!.AttackAfterMove);
+        var unrelated = await red.Invoke<TargetReasonView>("QueryTargetReason", [new
+        {
+            figureId = actor.FigureIds[0], action = "effect.activate", choiceId = ask.Action.Choice.Id,
+            target = new { kind = "figure", id = enemy.FigureIds[0] }
+        }], token);
+        Assert.Equal("unavailable", unrelated.Reason?.Code);
         var landing = await red.Invoke<LandingView>("QueryLanding",
             [new { figureId = actor.FigureIds[0], x = 2, y = 1 }], token);
         Assert.Contains(enemy.FigureIds[0], landing.AttackTargetIds);
@@ -5412,6 +5431,43 @@ public sealed partial class EffectRuntimeTests
         Assert.Empty(undone.Rolls);
 
         FigureView Position(TableView table) => table.Figures.Single(figure => figure.Id == actor);
+    }
+
+    [Fact]
+    public async Task PrivateCardDamageDoesNotRevealTheSourceToOtherViewers()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+
+        LogChange[] Run(string cardId)
+        {
+            var effect = Effect("private-hit", "card", cardId, RuleTiming.AttackAfter,
+                """{"type":"damage","target":{"kind":"self"},"amount":1}""");
+            var room = TestRoom(package with { Effects = [effect] });
+            BoardActions.AddGroup(room.Board, package.Units.Single(u => u.Id == Unit), "p1", "巡线员");
+            var actor = room.Board.Figures[0] = room.Board.Figures[0] with { Id = "visible-actor", X = 1, Y = 1 };
+            var card = new CardView("source-instance", cardId, false, false);
+            room.Board.Zones.Single(z => z.Id == "p1-play").Cards.Add(card);
+            var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("private-hit"));
+            var source = new ActiveEffect(effect.Id, RuleHookScope.P1, 0, effect, "演习牌", "p1",
+                FigureId: actor.Id, CardId: card.Id);
+            var state = new EffectContinuation(source, new(RuleTiming.AttackAfter, "attack", null), new(Values: []));
+            state.Steps.Add(new(effect.Operations[0], null));
+            new EffectExecution(rules, state).Continue();
+            return [.. rules.Logs.SelectMany(l => l.Changes ?? []), .. rules.TakeChanges() ?? []];
+        }
+
+        var first = Run("p1-card-01");
+        var other = Run("p1-card-02");
+        Assert.Equal("ability", Assert.Single(LogChange.ForSeat(first, "p1")!, c => c.Kind == "damage").Reason);
+        foreach (var viewer in new string?[] { "p2", null })
+        {
+            var visible = LogChange.ForSeat(first, viewer);
+            Assert.Null(Assert.Single(visible!, c => c.Kind == "damage").Reason);
+            Assert.Equal(JsonSerializer.Serialize(visible, Database.Json),
+                JsonSerializer.Serialize(LogChange.ForSeat(other, viewer), Database.Json));
+        }
     }
 
     [Fact]

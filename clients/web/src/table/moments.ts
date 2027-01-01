@@ -1,5 +1,5 @@
 import type { Figure, Movement, Roll, Seat, TableView } from "../api/types";
-import type { Landed, Swing } from "./fx";
+import type { Body, Landed, Opened, Swing } from "./fx";
 import { logBatches, type LogBatch } from "./logBatches";
 import { isKind, undoneSeq } from "./logKind";
 import { doorObjects } from "./objects";
@@ -37,14 +37,14 @@ export type Moments = {
  */
 export type Told = { roll: string; said: boolean; seen: boolean };
 
-/** 地图上闪一下：line 是从谁指向谁，box 是框住哪几格。at 是从哪一刻起（和 Moments.at 同一只钟）。fx 是出手的样子（fx.tsx），这时 line 两头让开了底座。 */
-export type Light = { key: string; at: number; ms: number; fx?: Swing; line?: [[number, number], [number, number]]; box?: { x: number; y: number; w: number; h: number } };
+/** 地图上闪一下：line 是从谁指向谁，box 是框住哪几格。at 是从哪一刻起（和 Moments.at 同一只钟）。fx 是出手的样子（fx.tsx），这时 line 两头让开了底座；lid 是这个箱子打开了。 */
+export type Light = { key: string; at: number; ms: number; fx?: Swing | Opened; line?: [[number, number], [number, number]]; box?: { x: number; y: number; w: number; h: number } };
 
 /**
  * 一件变化：在谁身上、什么事。状态只记编号，名字和颜色由画的人查。框是变化前占的格子，新上场的是现在的。
  * come 是上场、摆出来、门开了：平时看得到它落下来，不用写字；被面板盖着错过了的，收起面板再指给人看（bursts.ts）。
  */
-export type Mark = { id: string; kind: "hurt" | "heal" | "tired" | "rest" | "gain" | "lose" | "down" | "come"; text?: string; conditionId?: string; x: number; y: number; w: number; h: number; /** 新的演法排好的：几毫秒后冒。 */ delay?: number; /** 落在那一格上的形状。 */ fx?: Landed; /** 这一笔以前他是什么样：字冒出来以前照它画。 */ was?: Figure; told?: Told };
+export type Mark = { id: string; kind: "hurt" | "heal" | "tired" | "rest" | "gain" | "lose" | "down" | "come"; text?: string; conditionId?: string; x: number; y: number; w: number; h: number; /** 新的演法排好的：几毫秒后冒。 */ delay?: number; /** 落在那一格上的形状。 */ fx?: Landed | Body; /** 这一笔以前他是什么样：字冒出来以前照它画。 */ was?: Figure; told?: Told };
 
 /** 相对新位置的偏移，按底座中心，单位是格。 */
 type Offset = [number, number];
@@ -178,7 +178,7 @@ export function diffMoments(prev: TableView, next: TableView, at: number, tempo?
     const was = p && p.x !== null && p.y !== null && !p.defeated ? { ...p, x: p.x, y: p.y } : null;
     if (was) {
       // 负伤是翻面，伤害清零：没有差值可写，直接写“负伤”。
-      if (f.flags.wounded && !was.flags.wounded) mark(f.id, "hurt", "负伤", was);
+      if (f.flags.wounded && !was.flags.wounded) marks.push({ id: f.id, kind: "hurt", text: "负伤", fx: "wounded", x: was.x, y: was.y, w: was.w, h: was.h });
       else {
         changed(f.id, "hurt", f.damage - was.damage, "", was);
         changed(f.id, "tired", f.strain - was.strain, "疲劳", was);

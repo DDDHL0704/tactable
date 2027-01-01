@@ -1057,7 +1057,7 @@ internal sealed partial class BoardActions
                 if (damage > 0)
                 {
                     context.Log("interact.damage", $"{GroupDisplay.InSentence(room, board, other)}受到 {damage} 点检定伤害", figureAudience,
-                        changes: [new("damage", other.Id, Amount: damage, SourceFigureId: figure.Id)]);
+                        changes: [new DamageCause("rule").Change(damage, other.Id, figure.Id)]);
                     FigureDamage.ApplyDamage(context, other.Id, damage, figureAudience, fromInteractionCheck: true, reported: true);
                 }
             }

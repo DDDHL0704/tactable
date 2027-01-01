@@ -26,11 +26,12 @@ export function outlook(r: Roll): string | null {
   return !now ? null : now.hit === false ? (hitLine(r).why ?? null) : `现在打得中，伤害 ${now.netDamage} 点`;
 }
 
-/** 花电的键上写的：这么花打出去会怎样。 */
-export function foretold(r: Roll, e: NonNullable<Roll["estimate"]>): string {
-  if (e.hit) return `造成 ${e.netDamage} 点伤害`;
+/** 花电的键上写的：这么花打出去会怎样。open 是买了还要再选、再掷，只说得出“可能”。 */
+export function foretold(r: Roll, e: NonNullable<Roll["estimate"]> & { open?: boolean }): string {
+  const maybe = e.open ? "可能" : "";
+  if (e.hit) return `${maybe}造成 ${e.netDamage} 点伤害`;
   const short = (needOf(r) ?? 0) - e.accuracy;
-  return e.dodge === 0 && short > 0 ? `距离还差 ${short}` : "打不中";
+  return e.dodge === 0 && short > 0 ? `距离${maybe}还差 ${short}` : `${maybe}打不中`;
 }
 
 /** 命中要掷出的距离。近战没有额外门槛时是 null。 */

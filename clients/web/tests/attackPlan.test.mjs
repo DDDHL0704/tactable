@@ -203,6 +203,8 @@ test("规则变紧了，挑过的只留下还合规的", () => {
 test("打满了会怎样：没负伤的英雄是负伤，其他棋子是击败，物件是摧毁", () => {
   const view = attackView("attack", "p1");
   const hero = combatant({ kind: "figure", id: "f9" }, look(view));
+  // 有耐力的带上疲劳，别的单位、物件没有。
+  assert.deepEqual([hero.strain, combatant({ kind: "figure", id: "f7" }, look(view)).strain, combatant({ kind: "token", id: "k2" }, look(view)).strain], [{ now: 2, max: 4 }, undefined, undefined]);
   assert.deepEqual([hero.end, hero.left, hero.max], ["负伤", 6, 10]);
   assert.equal(combatant({ kind: "figure", id: "f7" }, look(view)).end, "击败");
   assert.deepEqual([combatant({ kind: "token", id: "k2" }, look(view)).end, combatant({ kind: "token", id: "k2" }, look(view)).left], ["摧毁", 3]);

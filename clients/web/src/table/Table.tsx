@@ -41,7 +41,7 @@ import type {
 } from "../api/types";
 import { otherSeat } from "../api/types";
 import { newId } from "../ids";
-import { hintsFor, type HintMoment } from "./conditionHints";
+import { bodiesGained, hintsFor, type HintMoment } from "./conditionHints";
 import { useDetailsOpen } from "./detailsOpen";
 import { useAttention } from "../ui/attention";
 import { IconLayers, IconLock, IconRecenter, IconTurn } from "../ui/icons";
@@ -60,6 +60,7 @@ import { canActivate, doorActor, faceOf, figureFace, fillable, firstFigures, has
 import { awaitingMe, leadOf } from "./awaiting";
 import { SkirmishEnd } from "./SkirmishEnd";
 import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
+import { CardPasses } from "./CardPass";
 import { CrateList, CrateReveal, useOpened } from "./CrateReveal";
 import { OpenGroups } from "./OpenGroups";
 import { CheckConfirm } from "./CheckConfirm";
@@ -230,10 +231,17 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
     const staged = ended !== null && ended !== cuedBattle.current;
     cuedBattle.current = ended;
     if (moments.roll) playCue("roll");
-    if (moments.doors.some((d) => d.at >= moments.at)) playCue("door", after);
+    // 几扇门同开只响一声。新的演法里门和箱子各跟着自己那一下响。
+    const cued = (x: { at: number }) => (reducedMotion() ? 0 : x.at - moments.at);
+    const door = moments.doors.find((d) => d.at >= moments.at);
+    if (door && moments.lights) playCue("slide", cued(door));
+    else if (door) playCue("door", after);
+    for (const l of moments.lights ?? []) if (l.fx === "lid") playCue("latch", cued(l));
     if (moments.defeat && !staged) playCue("defeat", after);
     else if (!staged && moments.marks.some((k) => k.kind === "hurt")) playCue("hit", after);
-    if (moments.round) playCue("round");
+    if (!staged) for (const { body, delay } of bodiesGained(moments.marks, conditions)) playCue(body === "wounded" ? "wound" : body, reducedMotion() ? 0 : (delay ?? after));
+    // 新的演法里轮号落定那一下自己响（RoundRecap）。
+    if (moments.round && !follow?.motion) playCue("round");
   }, [moments]);
   // 轮到自己（激活、待选、部署、换轮）时提醒：标签页标题、图标加点、响一声。排在上面的音效后面，不和它们叠在一起。
   // 对方连着走了几步、还在一步步放时，等放到那里再提醒；人不在这一页就按最新的来。
@@ -540,6 +548,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
     setError(null);
     // 上一次操作指着的格子也作废，要接着用的由 runAimed 在提交后再记（ZS-135）。
     aimed.current = null;
+    if (op.type === "effect.activate") lastAbility.current = op.effectId as string;
     inFlight.current++;
     const walk = op.type === "figure.move" && strainAsk !== null;
     if (walk) setGoing(true);
@@ -1051,8 +1060,8 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   const pose = turned && poses.includes(turned) ? turned : poses[0];
   const spots = useMemo(() => inPose(landed, pose), [landed, pose]);
   const big = spots.some((l) => l.w * l.h > 1);
-  // 正在行动的这枚插进来走一步，走完常接着攻击：也先看从那里打得到谁。
-  const looks = big || (crowd !== null && myChoice!.kind === "action.inserted" && myChoice!.figureId === view.action?.figureId);
+  // 插进来走一步、走完接着攻击的：也先看从那里打得到谁。只走这一步的点了就走。旧待选没说，正在行动的那枚多半会接着打。
+  const looks = big || (crowd !== null && myChoice!.kind === "action.inserted" && (myChoice!.attackAfterMove ?? myChoice!.figureId === view.action?.figureId));
   /** 看好了、还没放下的那一格：触屏没有悬停，先点一下看整个底座占哪几格、打得到谁。 */
   const [aimedSpot, setAimedSpot] = useState<{ choice?: string; x: number; y: number } | null>(null);
   const ready = looks && aimedSpot && aimedSpot.choice === myChoice?.id ? landingFor(spots, aimedSpot.x, aimedSpot.y, crowd) : undefined;
@@ -1563,9 +1572,11 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
 
   // 点了没亮的敌人、物件：问一句为什么不行，写在状态条上，差几格、被什么挡着、换到哪儿就行画在地图上。
   const [why, setWhy] = useState<Why | null>(null);
+  /** 最近发动的能力，它问选谁的时候拿去问原因。是不是它在问由服务器认，不对就答不上来，照旧只开资料。 */
+  const lastAbility = useRef<string | null>(null);
   const [whyTold, setWhyTold] = useState<{ why: Why; key: string; reason: TargetReason } | null>(null);
   const whyLive =
-    why && !myChoice && actions.queryTargetReason && stillAsking(why, { seq: view.seq, actor: view.action?.figureId, attack: targeting, interact: interacting, selected: selectedId }) ? why : null;
+    why && actions.queryTargetReason && stillAsking(why, { seq: view.seq, actor: view.action?.figureId, choice: myChoice?.id, attack: targeting, interact: interacting, selected: selectedId }) ? why : null;
   const whyKey = whyLive && [connection, live.viewOrder ?? 0].join(" ");
   useEffect(() => {
     if (!whyLive) return;
@@ -1631,8 +1642,10 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
     if (pickTargets.includes(target.id) || view.action?.figureId !== figureId || !actions.queryTargetReason) return go();
     setWhy({ figureId, action, target, ...(action === "attack" && liveWeapon ? { weaponId: liveWeapon } : {}), seq: view.seq, aiming: true, go });
   };
-  /** 没在选目标，直接点了圈外的敌人：看他资料的同时，说一句差在哪。没行动了就不说。 */
+  /** 没在选目标，直接点了圈外的敌人：看他资料的同时，说一句差在哪。没行动了就不说。刚发动的能力正在选目标时，点到选不了的那个也说。 */
   const peekWhy = (f: Figure) => {
+    const actor = view.action?.figureId;
+    if (myChoice?.id && actor && lastAbility.current) setWhy({ figureId: actor, action: "effect.activate", effectId: lastAbility.current, choiceId: myChoice.id, target: { kind: "figure", id: f.id }, seq: view.seq, aiming: false, go: () => {} });
     // 一个都打不到时攻击项整个是灰的，差在哪照样去问：隔着墙、够不着的说清楚，别的原因回来也不说（worthSaying）。
     const o = actingId && !myChoice && f.owner !== view.you && !f.defeated && (view.action?.actionsLeft ?? 0) > 0 ? option(view, "attack") : undefined;
     if (o) setWhy({ figureId: actingId!, action: "attack", target: { kind: "figure", id: f.id }, seq: view.seq, aiming: false, go: () => {} });
@@ -2318,7 +2331,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
               <MapView3D {...gated} duel={duel} />
             </Suspense>
           ) : (
-            <MapView {...gated} {...(duel?.length ? besideStage(duel) : undefined)} />
+            <MapView {...gated} duel={duel} />
           );
         })()}
         <MapTip point={mapPoint} tell={(p) => describe(p, { figures: view.figures, tokens: mapTokens, doors, units, tokenDefs, map: view.map, hints, zones: p1Regions, names: { units, trackers: view.trackers, seatName }, groups: bridge ? view.groups : undefined })} />
@@ -2591,6 +2604,8 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
           <Log view={live} online={connection === "online"} onChat={actions.chat} undo={undo} />
         </aside>
       )}
+      {/* 结算时领的牌在结算那一屏上说，桌边不再演。 */}
+      {bridge && follow?.motion && !settled && <CardPasses play={follow.play} rushed={follow.rushed === view.seq} view={view} pkg={pkg} units={units} covered={veiled} clearAt={Math.max(0, ...hits.list.map((b) => b.start + b.delay))} />}
       {live.you && undoAsk && <UndoAsk talk={undoAsk} seat={otherSeat(live.you)} name={seatName(otherSeat(live.you))} send={run} onRead={() => setUndoRead(undoKey(undoAsk))} />}
       {armiesShown && <ArmyReveal view={live} pkg={pkg} units={units} onClose={closeArmies} />}
       {cratesShown && <CrateList opened={cratesOpened} count={crates?.count ?? 0} each={storyBook?.preparation?.supply?.creditsPerCrate ?? null} view={live} pkg={pkg} units={units} onClose={() => setCratesShown(false)} />}
@@ -2944,29 +2959,6 @@ function useDeskSpace(on: boolean) {
     return () => window.removeEventListener("resize", read);
   }, [on]);
   return space;
-}
-
-/**
- * 战斗画面开着时，平面地图只有骰子窗上面那一条看得见，手机上还要再去掉顶上两张牌。交战双方摆进这一条，关了照平常的留边放回去。
- * 立体地图是把镜头推近，见 MapView3D 的 closeIn，两边留的地方一样。
- */
-function besideStage(cells: { x: number; y: number }[]): Partial<MapViewProps> {
-  const h = window.innerHeight;
-  const [top, floor] = window.innerWidth <= 640 ? [h * 0.25, h * 0.46] : [0, h * 0.44];
-  return {
-    home: cells,
-    homeRing: 0,
-    focus: cells,
-    focusSpan: undefined,
-    focusWide: undefined,
-    bring: false,
-    glide: false,
-    topInset: top,
-    hudSpace: top,
-    bottomInset: h - floor,
-    sideInset: 0,
-    dock: { key: "duel", measure: () => [{ left: 0, right: Infinity, top: floor }] },
-  };
 }
 
 /**

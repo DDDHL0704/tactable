@@ -154,6 +154,10 @@ internal sealed record EffectOutput(string TriggerKey, string Type, Dictionary<s
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? PublicRollValue { get; init; }
 
+    // 爆炸和顺劈可能等到攻击结算才扣血。保留发动时的来源受众。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DamageSourceAudience { get; init; }
+
     public AttackFlag? RerollFlag { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool PublicReroll { get; init; }

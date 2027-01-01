@@ -3,7 +3,7 @@ import { assetUrl } from "../api/rest";
 import { otherSeat, type CardDef, type LogEntry, type Seat, type UnitDef } from "../api/types";
 import { Key } from "../table/BridgeStage";
 import { zhName } from "../table/labels";
-import { reducedMotion } from "../table/moments";
+import { playCue } from "../ui/sound";
 import { useCardLook } from "./cardLook";
 import { CardTrips } from "./CardTrips";
 import { extraNotes, summed, tellsMore, type PayPart, type PayRow, type Prize } from "./payout";
@@ -21,26 +21,14 @@ export type RewardPick = { id: string; prompt: string; options: { id: string; la
 
 type Look = { cards: Map<string, CardDef>; units: Map<string, UnitDef>; heroes: HeroEnd[]; book?: Storybook | null; peek: ReturnType<typeof useCardLook>["look"] };
 
-/** 数目从 0 跳到位，跳一次就停。 */
-function Tally({ text }: { text: string }) {
-  const [, sign, digits, unit] = /^([+-]?)(\d+)(.*)$/.exec(text) ?? [];
-  const goal = Number(digits ?? 0);
-  const [n, setN] = useState(() => (reducedMotion() ? goal : 0));
-  useEffect(() => {
-    if (reducedMotion()) return setN(goal);
-    const from = performance.now();
-    let frame = requestAnimationFrame(function step(now) {
-      const t = Math.min(1, (now - from) / 240);
-      setN(Math.round(goal * (1 - (1 - t) ** 2)));
-      if (t < 1) frame = requestAnimationFrame(step);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [goal]);
-  if (digits === undefined) return <b>{text}</b>;
-  return (
+/** 数目和单位。一摆出来就是定数：先看见的是胜负，账单不跟它抢。 */
+function Amount({ text }: { text: string }) {
+  const [, number, unit] = /^([+-]?\d+)(.*)$/.exec(text) ?? [];
+  return number === undefined ? (
+    <b>{text}</b>
+  ) : (
     <b aria-label={text}>
-      {sign}
-      {n}
+      {number}
       {unit && <i>{unit.trim()}</i>}
     </b>
   );
@@ -148,7 +136,7 @@ function Pay({ row: r, look, waitingFor }: { row: PayRow & { parts?: PayPart[] }
   }
   return (
     <li className={cls}>
-      <Tally text={r.amount ?? ""} />
+      <Amount text={r.amount ?? ""} />
       <span>{r.label}</span>
       <From row={r} />
       {r.was !== undefined && <small className="fin-hand">{r.was ? `手动改过，原来 ${r.was}` : "手动修正"}</small>}
@@ -172,7 +160,7 @@ function Team({ rows, look }: { rows: PayRow[]; look: Look }) {
               </div>
               {mine.map((r) => (
                 <span key={r.id}>
-                  <Tally text={r.amount!} />
+                  <Amount text={r.amount!} />
                   {r.label}
                   <From row={r} />
                 </span>
@@ -245,7 +233,7 @@ function Pick({ pick, chosen, onChoose, look }: { pick: RewardPick; chosen: stri
               <Seen id={prize.cardId} at={`prize:${prize.cardId}`} look={look} />
             ) : (
               <div className="fin-pay">
-                <Tally text={prize.amount} />
+                <Amount text={prize.amount} />
                 <span>{prize.label}</span>
               </div>
             )}
@@ -289,6 +277,8 @@ export function BridgeEnd(props: {
   book?: Storybook | null;
   seat: Seat | null;
   settled?: boolean;
+  /** 就在眼前打完的：标题扣一下、响一声。刷新进来的、看完桌面再回来的不重演。 */
+  landing?: boolean;
   /** 先放结局剧情，按“看奖励”或者关掉就算放过（见 storyNews.ts 的 useEndTale）。 */
   telling?: boolean;
   onTold?: () => void;
@@ -313,6 +303,8 @@ export function BridgeEnd(props: {
   onClose: () => void;
   campaignHref?: string;
   onConfirm?: () => Promise<string | null>;
+  /** 结算成了接着去哪，写在第二下的键上。 */
+  onward: string;
 }) {
   const { result, why, state, book, seat, settled, pay, rewardError, onRetryRewards, calculations, heroes, cards, units, waitingFor, onSettle, campaignHref } = props;
   const story = storyZh(result.story);
@@ -328,6 +320,12 @@ export function BridgeEnd(props: {
   const { onConfirm } = props;
   const { waiting, armed, busy, failure, confirmNow } = useConfirm(props);
   const [open, setOpen] = useState<"math" | "tale" | null>(null);
+  const w = result.winner;
+  const mood = !w || !seat ? "" : w === seat ? "won" : "lost";
+  const [landing] = useState(Boolean(props.landing));
+  useEffect(() => {
+    if (landing && mood && !document.hidden) playCue(mood);
+  }, []);
   const box = useRef<HTMLElement>(null);
   // 键自己要了焦点就留给键，读屏和回车都从那里开始。
   useEffect(() => {
@@ -341,9 +339,7 @@ export function BridgeEnd(props: {
   const [chosen, setChosen] = useState<{ asked: string; id: string } | null>(null);
   const taken = pick?.options.find((o) => chosen?.asked === asked && o.id === chosen.id);
 
-  const w = result.winner;
   const [near, far] = sidesFor(seat);
-  const mood = !w || !seat ? "" : w === seat ? "won" : "lost";
   const colors = Object.fromEntries((["p1", "p2"] as Seat[]).flatMap((s) => (book?.sides[s].color?.trim() ? [[`--${s}`, book.sides[s].color!.trim()]] : [])));
   const tale = [...plot, result.after ? storyZh(result.after) : ""].filter((t) => t.trim());
   const rows = pay ? [...pay.p1, ...pay.p2] : [];
@@ -402,7 +398,7 @@ export function BridgeEnd(props: {
     say = failure ? <p className="bad">{failure}</p> : armed && <p>两边一起结算，结算后桌面就不能再动了</p>;
     keys = (
       <Key tone="go" autoFocus disabled={busy || waiting} onClick={() => void confirmNow()}>
-        {armed ? "再点一次，结算" : "确认结算"}
+        {armed ? `结算并${props.onward}` : "确认结算"}
       </Key>
     );
   } else {
@@ -426,7 +422,7 @@ export function BridgeEnd(props: {
     <div className={["modal-backdrop duel-backdrop bt-backdrop fin-veil", mood].filter(Boolean).join(" ")} style={colors as CSSProperties}>
       <section className={["bt fin", pick && "asking"].filter(Boolean).join(" ")} role="dialog" aria-modal="true" aria-labelledby="fin-verdict" tabIndex={-1} ref={box}>
         <div className="bt-mid">
-          <header className="fin-head">
+          <header className={landing ? "fin-head landing" : "fin-head"}>
             <h1 id="fin-verdict">{w ? `${sideName(book, w)}胜利` : "任务结束"}</h1>
             {why && <p>{why}</p>}
           </header>

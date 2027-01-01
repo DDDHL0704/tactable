@@ -228,8 +228,12 @@ export class Follower {
   /** 前面的直接摆到位，只演最新一步；有打完的攻击就停在它前面，它的结果照样演。跳过了几步才算。 */
   private rush(): boolean {
     const stop = this.queue.findIndex((q) => q.ended);
-    const passed = this.queue.splice(0, stop < 0 ? this.queue.length - 1 : stop).at(-1);
+    const skipped = this.queue.splice(0, stop < 0 ? this.queue.length - 1 : stop);
+    const passed = skipped.at(-1);
     if (!passed) return false;
+    // 棋子挪了、掉了血，摆到位就看得出来；牌换过手看不出来，跟着下一步一起演。
+    const cards = skipped.flatMap((q) => q.play?.cues.filter((c) => c.kind === "cards") ?? []);
+    this.queue[0]?.play?.cues.unshift(...cards.map((c) => ({ ...c, at: 0 })));
     this.rushed = passed.view.seq;
     this.show(passed, false, true);
     return true;

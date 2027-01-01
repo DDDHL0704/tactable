@@ -63,14 +63,14 @@ test("走到一半触发的先演，再接着走完；同一种变化落在几�
   assert.deepEqual(brief(cuesOf([line(2, "放到", { order: 1, movement: move([[1, 1], [5, 5]], { mode: "place" }) })], [], at(1, 1))), ["put"]);
 });
 
-test("进账、翻牌、交接、裁定还没画，不占时间，也不让走路停下来", () => {
+test("进账、交接、裁定还没画；翻牌在一边演。都不占时间，也不让走路停下来", () => {
   const extra = ["balance", "reveal", "actionTurn", "ruling"].map((kind, i) => ({ kind, order: 2 + i, pathIndex: 1 }));
   const walk = line(2, "移动", { order: 1, movement: move([[1, 1], [2, 1], [3, 1]]) });
   const hit = { kind: "damage", figureId: "f1", amount: 1, order: 9 };
   const cues = cuesOf([walk, line(2, "一串", { changes: [...extra, hit] })], [], at(1, 1));
-  assert.deepEqual(brief(cues), ["0-2", "damage f1"]);
+  assert.deepEqual(brief(cues), ["0-2", "damage f1", "cards"]);
   assert.equal(cues[1].at, cues[0].ms);
-  assert.deepEqual(cuesOf([line(2, "只有进账", { changes: extra })], [], at(1, 1)), []);
+  assert.deepEqual(cuesOf([line(2, "只有进账", { changes: extra })], [], at(1, 1)).map((c) => [c.kind, c.at, c.ms]), [["cards", 0, 0]]);
 });
 
 test("走到一半停下来等人选：先走到停的那一格，选完接着走，走过的不再走", (t) => {
@@ -240,6 +240,14 @@ test("开枪从开火的指向目标闪一道；面板里演过的那一下伤�
   assert.equal(again.lights.length, 0);
 });
 
+test("打到一半自己付的、自己恢复的疲劳当拍就到账；别人让他受的和结论一起", () => {
+  const [a, b] = base.figures.filter((x) => x.x !== null && !x.defeated);
+  const roll = { id: "shot", seq: base.seq + 1, seat: "p1", kind: "attack", automatic: true, applied: true, attackerFigureId: a.id, targetFigureId: b.id, target: { kind: "figure", id: b.id }, dice: [{ dieId: "red", pool: "attack", face: 1, rerolled: false }] };
+  const tired = (id, amount, order, sourceFigureId) => line(base.seq + 1, "疲劳", { changes: [{ kind: "strain", figureId: id, amount, order, sourceFigureId }] });
+  const m = played([line(base.seq + 1, "攻击", { rollId: "shot", order: 1 }), tired(a.id, 1, 2, a.id), tired(b.id, 1, 3, a.id), line(base.seq + 1, "结论", { kind: "attack.result", rollId: "shot", order: 4 })], { rolls: [...base.rolls, roll] });
+  assert.deepEqual(m.marks.map((x) => [x.id, x.told.said, x.told.seen]), [[a.id, true, true], [b.id, true, false]]);
+});
+
 test("出手从底座边上出去、到目标的近边为止；朝选中的那一格打，门只有薄薄一片", () => {
   const cell = (x, y, w = 1, h = 1) => ({ x, y, w, h });
   const near = (line, want) => line.flat().forEach((n, i) => assert.ok(Math.abs(n - want[i]) < 0.001, `${line} ≠ ${want}`));
@@ -295,6 +303,17 @@ test("血一笔一笔换：战斗画面说到结论，它说过的才换；打�
   assert.deepEqual(hidden(true, 0), [false, false, true]);
   // 收起来以后，打完才挨的那一下等它的数字冒出来。
   assert.deepEqual([hidden(false, marks[2].delay - 1), hidden(false, marks[2].delay)], [[false, false, true], [false, false, false]]);
+});
+
+test("攻击带来的牌不归战斗画面说：说完结论它还在，也不让键多等", () => {
+  const [a, b] = base.figures.filter((x) => x.x !== null && !x.defeated);
+  const roll = { id: "shot", seq: base.seq + 1, seat: "p1", kind: "attack", automatic: true, applied: true, attackerFigureId: a.id, targetFigureId: b.id, target: { kind: "figure", id: b.id }, dice: [{ dieId: "red", pool: "attack", face: 1, rerolled: false }], modifiers: {} };
+  const card = (order) => line(base.seq + 1, "牌", { changes: [{ kind: "cardMove", amount: 1, fromZoneId: "p1-deck", toZoneId: "p1-hand", order }] });
+  const lines = [line(base.seq + 1, "攻击", { rollId: "shot", order: 1 }), card(2), line(base.seq + 1, "打完", { kind: "attack.result", rollId: "shot", order: 3 }), card(4)];
+  const play = playOf(base, { ...base, seq: base.seq + 1, log: [...base.log, ...lines], rolls: [...base.rolls, roll] }, lines);
+  assert.equal(play.told.size, 0);
+  settled(play, "shot");
+  assert.deepEqual([play.cues.map((c) => c.kind), play.clear], [["cards", "cards"], 0]);
 });
 
 test("检定没过掉的血归检定说，剧情接着带来的不归它说；路上挨的不归谁说", () => {
@@ -480,4 +499,14 @@ test("换轮只报第几回合；进状态阶段、断线补上来的不报", ()
   // 报着的时候来了别的，接着报。
   assert.equal(nextRecap(next, v({ seq: 3, round: 2 }), true).recap, next.recap);
   assert.equal(nextRecap(said, v({ seq: 5, round: 2 }), true).recap, null);
+});
+
+test("开箱：箱子那一格弹一次锁扣，收走时不再来一遍；没说是哪个箱子的不猜，别的互动照旧是一个框", () => {
+  const crate = base.tokens[0];
+  const gone = { tokens: base.tokens.filter((t) => t.id !== crate.id) };
+  const supply = { kind: "supply", figureId: "f1", cardId: "c1" };
+  const boxes = (changes, extra) => (played([line(base.seq + 1, "互动", { changes: changes.map((c, i) => ({ ...c, order: i + 1 })) })], extra)?.lights ?? []).filter((l) => l.box).map((l) => l.fx);
+  assert.deepEqual(boxes([{ kind: "interact", tokenId: crate.id }, supply, { kind: "token.remove", tokenId: crate.id }], gone), ["lid"]);
+  assert.deepEqual(boxes([{ kind: "interact", tokenId: crate.id }]), [undefined]);
+  assert.deepEqual(boxes([supply, { kind: "interact", tokenId: "没有这个" }]), []);
 });

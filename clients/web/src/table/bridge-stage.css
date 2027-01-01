@@ -149,7 +149,7 @@
   .bt-plate {
     position: absolute;
     z-index: 1;
-    inset: auto 0 50px;
+    inset: auto 0 calc(50px + var(--tired, 0px));
     display: grid;
     gap: 2px;
     padding: 40px 14px 7px;
@@ -170,6 +170,8 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 4px;
+    /* 只有骰子、没有字的那一行也占一行字的高，两张牌的名字才在一条线上。 */
+    min-height: 1.5em;
     font-size: 13px;
     color: var(--text-2);
   }
@@ -179,7 +181,10 @@
     border-radius: 3px;
     box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.4);
   }
-  .bt-plate small > .bt-swatch:first-of-type {
+  /* 一组骰子整行换，不拆开。 */
+  .bt-swatches {
+    display: inline-flex;
+    gap: 4px;
     margin-left: 3px;
   }
   .bt-conds {
@@ -200,11 +205,11 @@
     position: absolute;
     z-index: 1;
     inset: auto 0 0;
-    height: 50px;
+    height: calc(50px + var(--tired, 0px));
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 0 14px;
+    padding: 0 14px var(--tired, 0px);
     background: rgba(8, 15, 18, 0.88);
     --hp: var(--hp-high);
   }
@@ -237,6 +242,38 @@
   .bt-cells i.on {
     background: var(--hp);
     box-shadow: 0 0 6px color-mix(in srgb, var(--hp) 45%, transparent);
+  }
+  /* 有一边画疲劳，两边的名字、骰子、血条都往上让一行，仍在一条线上。 */
+  .bt:has(.bt-strain) {
+    --tired: 24px;
+  }
+  .bt-strain {
+    position: absolute;
+    z-index: 1;
+    inset: auto 0 0;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 14px 6px;
+    font-size: 13px;
+    color: var(--text-2);
+    --hp: var(--amber);
+  }
+  .bt-strain b {
+    font: 700 17px/1 var(--font-num);
+    color: var(--lit);
+  }
+  .bt-strain b i {
+    font-style: normal;
+    font-size: 13px;
+    opacity: 0.6;
+  }
+  .bt-strain .bt-cells {
+    height: 7px;
+  }
+  .bt-cells i.fresh {
+    animation: bt-fresh 0.4s ease-out;
   }
   /* 刚掉的几格：先亮红，再留一层暗红，看得出是这一下打掉的。 */
   .bt-cells i.lost {
@@ -1034,7 +1071,7 @@
   .bt .bt-key em {
     font-style: normal;
     font-size: 14px;
-    opacity: 0.75;
+    color: inherit;
   }
   .bt .bt-key:hover:not(:disabled),
   .bt .duel-ask .choice-options button:hover:not(:disabled) {
@@ -1263,7 +1300,7 @@
     .bt-card .bt-gear {
       position: relative;
       inset: auto;
-      padding: 10px 10px 108px;
+      padding: 10px 10px calc(136px + var(--tired, 0px));
     }
     .bt-card.tap {
       --jolt: 1px;
@@ -1298,19 +1335,39 @@
       top: 27%;
     }
     .bt-plate {
-      inset-block-end: 40px;
+      inset-block-end: calc(40px + var(--tired, 0px));
       padding: 26px 11px 5px;
     }
     .bt-plate strong {
       font-size: 16px;
     }
+    /* 骰子总在武器下面一行，没有骰子也空着：左右两张牌的名字、骰子、血条各在一条线上。 */
+    .bt-plate small {
+      align-content: start;
+      min-height: 39px;
+    }
+    .bt-swatches {
+      flex-basis: 100%;
+      margin-left: 0;
+    }
     .bt-life {
-      height: 40px;
-      padding: 0 11px;
+      height: calc(40px + var(--tired, 0px));
+      padding: 0 11px var(--tired, 0px);
       gap: 8px;
     }
     .bt-life b {
       font-size: 23px;
+    }
+    .bt:has(.bt-strain) {
+      --tired: 20px;
+    }
+    .bt:has(.bt-strain) .bt-card {
+      min-height: 184px;
+    }
+    .bt-strain {
+      height: 25px;
+      gap: 5px;
+      padding: 0 11px 5px;
     }
     .bt .duel-weapons button {
       min-height: 44px;
@@ -1464,6 +1521,32 @@
       padding: 10px 14px;
     }
   }
+  /* 带着浏览器工具栏的、机身短的矮屏：骰子窗、大数字、留白都收一档，“继续”和花电的键不用往下翻。 */
+  @media (max-width: 640px) and (max-height: 800px) {
+    .bt {
+      row-gap: 8px;
+      --ctl: 100px;
+    }
+    .bt-above {
+      padding-bottom: 8px;
+    }
+    .bt-screen {
+      height: 92px;
+    }
+    .bt-readout b {
+      font-size: 38px;
+    }
+    .bt-count,
+    .bt-count.middle {
+      --mark: 32px;
+    }
+    .bt-verdict b {
+      font-size: 72px;
+    }
+    .bt-verdict b.word {
+      font-size: 44px;
+    }
+  }
   /* 直接摆结果的：标记、印、掉的几格、大数字都一下到位。等人拿主意的那几处照样一明一暗。 */
   .bt.calm :is(.bt-above *, .bt-fell, .bt-cells i),
   .bt.calm .bt-above *::after {
@@ -1540,6 +1623,13 @@
   40% {
     background: #ff6a50;
     box-shadow: 0 0 12px #ff5a43;
+  }
+}
+@keyframes bt-fresh {
+  0%,
+  30% {
+    background: #fff3d6;
+    box-shadow: 0 0 12px var(--hp);
   }
 }
 @keyframes bt-hit {

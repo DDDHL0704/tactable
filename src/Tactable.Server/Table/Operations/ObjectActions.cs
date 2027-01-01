@@ -194,12 +194,12 @@ internal sealed partial class BoardActions
         return revealed;
     }
 
-    internal int DamageEffectDoor(AttackTarget target, int damage, string? audience, string? attackId) =>
-        ApplyObjectAttackDamage(rules!, target, damage, "effect", audience, attackId: attackId);
+    internal int DamageEffectDoor(AttackTarget target, int damage, string? audience, string? attackId, DamageCause cause) =>
+        ApplyObjectAttackDamage(rules!, target, damage, "effect", audience, attackId: attackId, cause: cause);
 
     private int ApplyObjectAttackDamage(RuleBatchContext rules, AttackTarget target, int damage,
         string source, string? audience, string? sourceFigureId = null, string? primaryAttackId = null,
-        bool guarded = false, string? attackId = null)
+        bool guarded = false, string? attackId = null, DamageCause cause = default)
     {
         if (damage <= 0)
             return 0;
@@ -212,7 +212,7 @@ internal sealed partial class BoardActions
         var door = state is null ? null : DoorObjects.Find(board, DoorObjects.Groups(room, board), target.Id);
         attackId ??= board.Attack?.Id;
         if (!guarded && (token?.AttackRules ?? state?.AttackRules)?.Defense?.AdjacentHeroTest is { } attribute
-            && QueueObjectGuard(rules, token, door, target, damage, source, audience, sourceFigureId, primaryAttackId, attribute, attackId))
+            && QueueObjectGuard(rules, token, door, target, damage, source, audience, sourceFigureId, primaryAttackId, attribute, attackId, cause))
             return 0;
         if (token is not null)
             token = RevealObject(token, rules);
@@ -223,13 +223,15 @@ internal sealed partial class BoardActions
         // 代表棋子的标记按剩余生命记实伤。普通可摧毁物件仍报告全部伤害。
         if (retain || token is not null && room.Package.Tokens.Any(def => def.Id == token.DefId && def.CountsAsFigure))
             damage = actual;
+        if (cause.Reason is null && source is "attack" or "blast" or "cleave")
+            cause = new(source);
         rules.Log("attack.damage", $"{label} 受到 {damage} 点{DamageLabel(source)}伤害", audience,
             kind: primaryAttackId is null ? null : "attack.primary", rollId: primaryAttackId,
             summary: token is null || CanReportLife(token, audience)
                 ? label + BattleReport.Damage(health - previous, damage,
                 source == "attack" ? null : DamageLabel(source)) : null,
-            changes: actual > 0 ? [new("damage", TokenId: token?.Id, DoorId: door?.Id, Amount: actual,
-                SourceFigureId: sourceFigureId)] : null);
+            changes: actual > 0 ? [cause.Change(actual, source: sourceFigureId,
+                tokenId: token?.Id, doorId: door?.Id)] : null);
         NoteObjectDamage(target, token, label, damage, SecondaryReason(source), audience, attackId);
         if (retain || previous + (long)damage < health)
         {

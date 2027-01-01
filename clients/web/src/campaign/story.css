@@ -289,7 +289,8 @@
   margin: 0;
   padding: 20px;
   overflow: hidden;
-  background: radial-gradient(ellipse 72% 62% at 50% 56%, color-mix(in srgb, var(--sk-holo) 17%, transparent), transparent 76%);
+  /* 吸顶的块自成一层，染色只乘得到自己的底：底要是不透光的暗色，不然地图四周整片发亮。 */
+  background: radial-gradient(ellipse 72% 62% at 50% 56%, color-mix(in srgb, var(--sk-holo) 17%, transparent), transparent 76%) var(--sk-panel);
 }
 
 .brief-holo .map-thumb {
@@ -2452,15 +2453,31 @@
     grid-auto-flow: row;
   }
   .brief-body {
-    display: block;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 22px;
     overflow: visible;
   }
-  .brief-objs + .brief-body,
-  .brief-body > * + * {
-    margin-top: 22px;
+  .brief-objs + .brief-body {
+    margin-top: 16px;
   }
+  /* 整张地图摆在目标和长规则中间，一打开就看得全，不用往下翻。 */
   .brief-holo {
+    order: -1;
+    flex: none;
     position: relative;
+    padding: 0;
+  }
+  .brief-holo .map-thumb {
+    height: 120px;
+    max-height: none;
+  }
+  .brief-holo::before {
+    inset: 0;
+  }
+  .brief-holo::after {
+    display: none;
   }
 }
 
