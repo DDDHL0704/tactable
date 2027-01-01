@@ -67,7 +67,8 @@ function CardPass({ pass: p, late, pkg, units, onDone }: { pass: Shown; late: bo
     const home = squad(p.seat);
     if (!home) return done.current();
     const [w, h] = [el.offsetWidth, el.offsetHeight];
-    const at = holdAt(home.getBoundingClientRect(), chip(p.seat)!.getBoundingClientRect(), { w, h }, { w: innerWidth, h: innerHeight }, p.slot);
+    const row = [...document.querySelectorAll<HTMLElement>(`.card-pass.${p.seat}[data-step="${p.step}"]`)].slice(0, p.slot + 1);
+    const at = holdAt(home.getBoundingClientRect(), chip(p.seat)!.getBoundingClientRect(), row.map((e) => e.offsetWidth), h, { w: innerWidth, h: innerHeight });
     /** 收进谁的“牌”里：缩到那个键上。 */
     const tuck = (seat: Seat) => {
       const r = chip(seat)?.getBoundingClientRect();
@@ -98,7 +99,7 @@ function CardPass({ pass: p, late, pkg, units, onDone }: { pass: Shown; late: bo
   }, [late]);
   const more = p.count > (open ? Math.min(faces.length, FACES) : 1);
   return (
-    <div ref={box} className={["card-pass", p.seat, open ? "open" : "", p.shuffle && "shuffle"].filter(Boolean).join(" ")} aria-hidden>
+    <div ref={box} data-step={p.step} className={["card-pass", p.seat, open ? "open" : "", p.shuffle && "shuffle"].filter(Boolean).join(" ")} aria-hidden>
       {open
         ? faces.slice(0, FACES).map((f, i) => {
             if (!f.unit)

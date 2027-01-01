@@ -69,16 +69,21 @@ export function passesOf(cues: Cue[], zones: Zone[], me: Seat | null): Pass[] {
 type Box = Pick<DOMRect, "left" | "right" | "top" | "bottom">;
 const EDGE = 12;
 
-/** 停在哪（左上角）：队伍那一栏靠里的一侧，和“牌”那个键对齐；手机上队伍占满一行，就停在它朝里的那一边。slot 是这一步里的第几叠。 */
-export function holdAt(squad: Box, chip: Box, size: { w: number; h: number }, screen: { w: number; h: number }, slot: number): { x: number; y: number } {
+/**
+ * 停在哪（左上角）：队伍那一栏靠里的一侧，和“牌”那个键对齐；手机上队伍占满一行，就停在它朝里的那一边。
+ * widths 是这一步里从头一叠到自己各多宽，挨着排，不压在一处。
+ */
+export function holdAt(squad: Box, chip: Box, widths: number[], h: number, screen: { w: number; h: number }): { x: number; y: number } {
   const inside = (v: number, max: number) => Math.max(EDGE, Math.min(v, max - EDGE));
-  const step = size.w + 10;
+  const w = widths.at(-1)!;
+  const before = widths.slice(0, -1).reduce((sum, x) => sum + x + 10, 0);
+  const row = (start: number, right: boolean) => inside(right ? start + before : start - before - w, screen.w - w);
   const leftSide = squad.left + squad.right < screen.w;
   const room = leftSide ? screen.w - squad.right : squad.left;
-  if (room > size.w + 2 * EDGE) return { x: inside(leftSide ? squad.right + EDGE + slot * step : squad.left - EDGE - size.w - slot * step, screen.w - size.w), y: inside((chip.top + chip.bottom - size.h) / 2, screen.h - size.h) };
+  if (room > w + 2 * EDGE) return { x: row(leftSide ? squad.right + EDGE : squad.left - EDGE, leftSide), y: inside((chip.top + chip.bottom - h) / 2, screen.h - h) };
   const upper = squad.top + squad.bottom < screen.h;
-  // 手机窄，朝里那边摆满了就往外摆，几叠不压在一处。
-  const first = inside(chip.right - size.w, screen.w - size.w);
-  const fit = Math.floor((first - EDGE) / step);
-  return { x: inside(first + (slot <= fit ? -slot : slot - fit) * step, screen.w - size.w), y: inside(upper ? squad.bottom + EDGE : squad.top - EDGE - size.h, screen.h - size.h) };
+  // 头一叠和“牌”右边对齐，后面的往宽的那边排。
+  const first = inside(chip.right - widths[0], screen.w - widths[0]);
+  const right = chip.left + chip.right < screen.w;
+  return { x: row(right ? first : first + widths[0], right), y: inside(upper ? squad.bottom + EDGE : squad.top - EDGE - h, screen.h - h) };
 }

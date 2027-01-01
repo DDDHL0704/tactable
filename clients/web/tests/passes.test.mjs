@@ -78,16 +78,17 @@ test("牌不占时间：夹在伤害中间、走到半路都不把别的拆开",
   assert.equal(all.filter((c) => c.kind === "cards").length, 1);
 });
 
-test("停在队伍那一栏靠里的一侧，和“牌”对齐；手机上队伍占满一行就上下放，都不出屏", () => {
-  const size = { w: 128, h: 190 }, wide = { w: 1280, h: 800 }, phone = { w: 390, h: 844 };
+test("停在队伍那一栏靠里的一侧，和“牌”对齐；手机上队伍占满一行就上下放；几叠挨着排，不压在一处，也不出屏", () => {
+  const wide = { w: 1280, h: 800 }, phone = { w: 390, h: 844 };
   const box = (left, top, right, bottom) => ({ left, top, right, bottom });
-  assert.deepEqual(holdAt(box(12, 400, 230, 620), box(180, 400, 224, 432), size, wide, 0), { x: 242, y: 321 });
-  assert.deepEqual(holdAt(box(1040, 90, 1268, 300), box(1210, 90, 1260, 122), size, wide, 0), { x: 900, y: 12 });
-  const low = holdAt(box(0, 600, 390, 690), box(320, 600, 380, 644), size, phone, 0);
-  assert.deepEqual(low, { x: 250, y: 398 });
-  // 三叠并排放得下，不压在一处，也不出屏。
-  for (const right of [171, 380]) {
-    const xs = [0, 1, 2].map((slot) => holdAt(box(0, 600, 390, 690), box(right - 50, 600, right, 644), { w: 96, h: 134 }, phone, slot).x).sort((a, b) => a - b);
-    assert.ok(xs[0] >= 12 && xs[2] + 96 <= 378 && xs[1] - xs[0] >= 96 && xs[2] - xs[1] >= 96, String(xs));
+  const mine = [box(12, 400, 230, 620), box(180, 400, 224, 432)], foe = [box(1040, 90, 1268, 300), box(1210, 90, 1260, 122)];
+  assert.deepEqual(holdAt(...mine, [128], 190, wide), { x: 242, y: 321 });
+  assert.deepEqual(holdAt(...foe, [128], 190, wide), { x: 900, y: 12 });
+  assert.deepEqual(holdAt(box(0, 600, 390, 690), box(320, 600, 380, 644), [128], 190, phone), { x: 250, y: 398 });
+  // 头一叠两张更宽，后面的按它的宽度让开。
+  const rows = [[mine, wide, [192, 128, 128]], [foe, wide, [192, 128, 128]], [[box(0, 600, 390, 690), box(121, 600, 171, 644)], phone, [144, 96]], [[box(0, 90, 390, 150), box(280, 90, 330, 134)], phone, [144, 96]]];
+  for (const [[squad, chip], screen, widths] of rows) {
+    const xs = widths.map((w, i) => [holdAt(squad, chip, widths.slice(0, i + 1), 134, screen).x, w]).sort((a, b) => a[0] - b[0]);
+    assert.ok(xs[0][0] >= 12 && xs.at(-1)[0] + xs.at(-1)[1] <= screen.w - 12 && xs.every(([x], i) => !i || x >= xs[i - 1][0] + xs[i - 1][1]), JSON.stringify(xs));
   }
 });
