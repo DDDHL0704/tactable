@@ -39,7 +39,7 @@ async function run() {
     await phone.locator('.map-3d canvas').waitFor();
     await shot(desktop, 'desktop');
     await shot(phone, 'phone');
-    for (const [name, walk] of Object.entries({ idle: require('./idle.cjs') })) {
+    for (const [name, walk] of Object.entries({ idle: require('./idle.cjs'), reenter: require('./reenter.cjs') })) {
       if (process.env.SCRIPT === 'all' || process.env.SCRIPT === name)
         await walk({ desktop, phone, log, shot });
     }

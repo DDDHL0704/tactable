@@ -11,7 +11,7 @@ on:
       script:
         type: choice
         description: 走查脚本
-        options: [all, idle]
+        options: [all, idle, reenter]
         default: all
 
 permissions:
@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       matrix:
         target: [main, web/v13-idle]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -62,7 +62,7 @@ jobs:
           web=$!
           trap 'kill "$api" "$web" 2>/dev/null || true' EXIT
           curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:5277/api/health
-          curl -fsS -X PUT -H 'Content-Type: application/json' --data-binary @app/samples/demo/package.json http://127.0.0.1:5288/api/packages/demo
+          curl -fsS -o /dev/null -X PUT -H 'Content-Type: application/json' --data-binary @app/samples/demo/package.json http://127.0.0.1:5288/api/packages/demo
           node clients/web/walk/run.cjs
       - uses: actions/upload-artifact@v4
         if: always()
