@@ -1,5 +1,7 @@
 name: 演示桌走查
 on:
+  push:
+    branches: [tf/walk-campaign]
   workflow_dispatch:
     inputs:
       branch:
@@ -9,7 +11,7 @@ on:
       script:
         type: choice
         description: 走查脚本
-        options: [all, idle, reenter, route]
+        options: [all, idle, reenter, route, 战役]
         default: all
 
 permissions:
@@ -22,7 +24,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: clients/web/walk
+          sparse-checkout: |
+            clients/web/walk
+            samples/walk-demo
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -41,12 +45,12 @@ jobs:
           (cd app/clients/web && npm ci && npm run build)
           npm install --prefix "$RUNNER_TEMP/tools" --no-save --package-lock=false playwright@1.56.1
           "$RUNNER_TEMP/tools/node_modules/.bin/playwright" install --with-deps chromium
-          sudo apt-get install -y fonts-noto-cjk
+          sudo apt-get install -y fonts-noto-cjk imagemagick
       - name: 只导入演示包并走查
         env:
           NODE_PATH: ${{ runner.temp }}/tools/node_modules
           Tactable__DataPath: ${{ runner.temp }}/walk-data
-          SCRIPT: ${{ inputs.script || 'all' }}
+          SCRIPT: ${{ inputs.script || '战役' }}
         run: |
           mkdir out
           git -C app rev-parse HEAD > out/result.txt
@@ -56,8 +60,19 @@ jobs:
           web=$!
           trap 'kill "$api" "$web" 2>/dev/null || true' EXIT
           curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:5277/api/health
-          curl -fsS -o /dev/null -X PUT -H 'Content-Type: application/json' --data-binary @app/samples/demo/package.json http://127.0.0.1:5288/api/packages/demo
+          if [[ "$SCRIPT" == 战役 ]]; then
+            curl --fail-with-body -sS -o out/import.txt -X PUT -H 'Content-Type: application/json' --data-binary @samples/walk-demo/package.json http://127.0.0.1:5288/api/packages/walk-demo || { head -c 1500 out/import.txt; exit 1; }
+          else
+            curl -fsS -o /dev/null -X PUT -H 'Content-Type: application/json' --data-binary @app/samples/demo/package.json http://127.0.0.1:5288/api/packages/demo
+          fi
           node clients/web/walk/run.cjs
+      - name: 拼图
+        if: always()
+        run: |
+          cd out
+          if compgen -G '*.png' > /dev/null; then
+            montage -font DejaVu-Sans -pointsize 14 -set label '%f' *.png -tile 4x3 -geometry '350x360+2+2' sheet-%02d.png
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
