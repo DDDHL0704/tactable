@@ -3,8 +3,8 @@ const { base, create, observe, controls } = require('./controls.cjs');
 module.exports = async ({ browser, open, log, shot }) => {
   let step = 0;
   for (const task of ['部署', '目标', '号令', '转交']) {
-    const a = await open(browser, false);
-    const b = await open(browser, true);
+    const a = await open(browser, true);
+    const b = await open(browser, false);
     const seats = [a, b];
     const { press, story, cell, answer, switchMap } = controls(record);
     async function record(p, action, expected, wait = 850) {

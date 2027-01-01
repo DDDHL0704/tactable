@@ -1226,8 +1226,7 @@
               {
                 "type": "figure.adjust",
                 "selector": {
-                  "heroes": true,
-                  "match": "all"
+                  "heroes": true
                 },
                 "damage": 1
               }
@@ -1645,8 +1644,7 @@
           "cardIds": [
             "kit0",
             "kit1",
-            "kit2",
-            "kit3"
+            "kit2"
           ],
           "creditsPerCrate": 50
         }
