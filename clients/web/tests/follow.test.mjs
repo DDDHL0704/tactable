@@ -143,6 +143,20 @@ test("一步里有谁倒下、什么被毁，提到最前面；只留一句时�
   assert.equal(lastLine(kept, { view, units }), "北门打开");
 });
 
+test("枪以外又掉的血紧跟着那一枪说，来源带着，不用展开", () => {
+  const view = foeView("p1");
+  const row = (text, extra) => ({ seq: 9, at: "2026-12-31T00:00:00Z", seat: "p2", text, undone: false, ...extra });
+  const rows = [
+    row("巡逻兵横置 步枪"),
+    row("巡逻兵获得专注"),
+    row("巡逻兵 攻击 步兵，命中，造成 3 点伤害", { kind: "attack.result", changes: [{ kind: "damage", figureId: "f1", amount: 3 }] }),
+    row("北门打开"),
+    row("「步兵」的「流血」，受到 1 点伤害", { changes: [{ kind: "damage", figureId: "f1", amount: 1 }] }),
+  ];
+  const step = { key: "s", at: 0, seat: "p2", lines: rows, from: rows, summary: rows.map((r) => r.text), folded: false, undone: false };
+  assert.deepEqual(beatLines(step, { view, units }).slice(0, 2), ["巡逻兵 攻击 步兵，命中，造成 3 点伤害", "「步兵」的「流血」，受到 1 点伤害"]);
+});
+
 test("走路说走了几格，不写坐标；说得出是谁", () => {
   const first = foeView("p1");
   const steps = foeTurn(first);

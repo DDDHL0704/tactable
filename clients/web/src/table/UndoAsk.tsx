@@ -22,10 +22,11 @@ export function undoTalk(view: TableView, summary: string[] | null): UndoTalk | 
   return { kind: done.status, id: done.requestId };
 }
 
-export function UndoAsk({ talk, seat, name, send }: { talk: UndoTalk | null; seat: Seat; name: string; send: (op: Op) => Promise<unknown> }) {
+/** 认是不是同一句：点过“知道了”的不再说。 */
+export const undoKey = (t: UndoTalk) => `${t.kind}:${t.id}`;
+
+export function UndoAsk({ talk, seat, name, send, onRead }: { talk: UndoTalk; seat: Seat; name: string; send: (op: Op) => Promise<unknown>; onRead: () => void }) {
   const [sending, setSending] = useState(false);
-  const [closed, setClosed] = useState("");
-  if (!talk || closed === `${talk.kind}:${talk.id}`) return null;
   const go = async (op: Op) => {
     setSending(true);
     await send({ ...op, undoRequestId: talk.id });
@@ -35,7 +36,7 @@ export function UndoAsk({ talk, seat, name, send }: { talk: UndoTalk | null; sea
     return (
       <div className="undo-ask" role="status">
         <p>{talk.kind === "declined" ? `${name}没同意撤销` : "桌面又变了，刚才的撤销没撤成"}</p>
-        <button onClick={() => setClosed(`${talk.kind}:${talk.id}`)}>知道了</button>
+        <button onClick={onRead}>知道了</button>
       </div>
     );
   return (

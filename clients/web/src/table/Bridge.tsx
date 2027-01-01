@@ -12,6 +12,7 @@ import { conditionTip, figureNo, groupName, markerText, TERMS, zhName } from "./
 import { Word } from "./Words";
 import { DiceRow } from "./UnitStats";
 import { useRise } from "./GoalBoard";
+import type { tallyOf } from "./goals";
 import type { Headline } from "./headline";
 import type { Burst } from "./bursts";
 import { reducedMotion } from "./moments";
@@ -77,13 +78,18 @@ function Art({ face, className }: { face: Face | undefined; className: string })
   return <span className={className}>{face?.image ? <img src={assetUrl(face.image)} alt="" draggable={false} /> : <b>{face ? zhName(face).slice(0, 1) : "?"}</b>}</span>;
 }
 
-/** 底座左边：正在行动的人和他拿的武器，点一下看卡牌和能力；旁边是生命、疲劳和身上的状态。 */
-export function DeskFigure({ figure: f, name, view, pkg, units, onOpen }: { figure: Figure; name: string; view: TableView; pkg: ContentPackage; units: Map<string, UnitDef>; onOpen: () => void }) {
+/**
+ * 底座左边：正在行动的人和他拿的武器，点一下看卡牌和能力；旁边是生命、疲劳和身上的状态。
+ * using 是正在用的那把武器牌，排最前面；没有时两把一样亮，手机上只写有几把。没有疲劳的（部署单位）只有一根血条，和头像合成一块。
+ */
+export function DeskFigure({ figure: f, name, view, pkg, units, using, onOpen }: { figure: Figure; name: string; view: TableView; pkg: ContentPackage; units: Map<string, UnitDef>; using?: string | null; onOpen: () => void }) {
   const face = figureFace(units.get(f.unitDefId), f, view, pkg);
   if (!face) return null;
   const hp = hpOf(f, face);
   const endurance = maxStrain(f, face);
-  const weapons = face.weapons?.length ? face.weapons : [{ id: face.id, name: face.attack.type === "melee" ? "近战" : "远程", attack: face.attack }];
+  const held = face.weapons?.length ? face.weapons : [{ id: face.id, name: face.attack.type === "melee" ? "近战" : "远程", attack: face.attack }];
+  const inUse = held.find((w) => w.id === using);
+  const weapons = inUse ? [inUse, ...held.filter((w) => w !== inUse)] : held;
   const meter = (kind: "hp" | "strain", label: string, now: number, max: number) => (
     <div className="desk-meter">
       {kind === "strain" ? <Word tip={TERMS.疲劳}>{label}</Word> : <span>{label}</span>}
@@ -94,26 +100,30 @@ export function DeskFigure({ figure: f, name, view, pkg, units, onOpen }: { figu
       <DeskBar kind={kind} now={now} max={max} />
     </div>
   );
+  const meters = (
+    <div className="desk-meters">
+      {meter("hp", "生命", hp.now, hp.max)}
+      {endurance !== null && meter("strain", "疲劳", f.strain, endurance)}
+      <Ails figure={f} pkg={pkg} open />
+    </div>
+  );
   return (
-    <>
+    <div className={endurance === null ? "desk-figure solo" : "desk-figure"}>
       <button className={`desk-face ${f.owner}`} title="看卡牌和能力" onClick={onOpen}>
         <Art face={face} className="desk-art" />
-        <span className="desk-name">
+        <span className={inUse || held.length < 2 ? "desk-name" : "desk-name many"}>
           <b>{name}</b>
           {weapons.slice(0, 2).map((w) => (
-            <span key={w.id}>
+            <span key={w.id} className={inUse && w !== inUse ? "rest" : undefined}>
               {w.name}
               <DiceRow pkg={pkg} ids={w.attack.dice} />
             </span>
           ))}
+          <span className="desk-arms">{held.length} 把武器</span>
         </span>
       </button>
-      <div className="desk-meters">
-        {meter("hp", "生命", hp.now, hp.max)}
-        {endurance !== null && meter("strain", "疲劳", f.strain, endurance)}
-        <Ails figure={f} pkg={pkg} open />
-      </div>
-    </>
+      {meters}
+    </div>
   );
 }
 
@@ -155,11 +165,12 @@ function Ails({ figure: f, pkg, open }: { figure: Figure; pkg: ContentPackage; o
   );
 }
 
-/** 行动小灯：亮的是还能用的，追加的接在后面。自由桌面能点着改。 */
+/** 行动小灯：前面写还剩几次，亮的是还能用的，追加的接在后面。自由桌面能点着改。 */
 export function DeskPips({ total, left, onSet }: { total: number; left: number; onSet?: (n: number) => void }) {
   return (
     <span className="desk-pips" aria-label={`还能行动 ${left} 次`}>
       行动
+      <b>{left}</b>
       {Array.from({ length: total }, (_, i) => {
         const on = i < left;
         return onSet ? <button key={i} className={on ? "on" : undefined} title={on ? "用掉一个行动" : "退回一个行动"} onClick={() => onSet(on ? left - 1 : left + 1)} /> : <i key={i} className={on ? "on" : undefined} />;
@@ -167,6 +178,14 @@ export function DeskPips({ total, left, onSet }: { total: number; left: number; 
     </span>
   );
 }
+
+/** 已经付过、还没走的移动点：和“移动”键同一个图标，颜色跟图上能走的格子；走不动了就暗下去。 */
+export const DeskSteps = ({ left, on }: { left: number; on: boolean }) => (
+  <span className={on ? "desk-steps on" : "desk-steps"} role="img" aria-label={`还剩 ${left} 移动点`}>
+    <DeskIcon name="move" />
+    <b>{left}</b>
+  </span>
+);
 
 /** 底座里挑人、挑组：一张脸一个键。 */
 export function DeskPick({ face, name, note, on, onClick, onHover }: { face: Face | undefined; name: string; note?: ReactNode; on?: boolean; onClick: () => void; onHover?: (over: boolean) => void }) {
@@ -327,17 +346,18 @@ export function Squad({ seat, view, pkg, units, selectedId, hits, onSelect, pick
 const CONNECTION: Record<ConnectionState, string> = { connecting: "连接中", online: "已连接", reconnecting: "重新连接中", offline: "已断开" };
 
 /** 单独成一块：宽屏上没有它，那时涨的数不能留到窗口变窄了才亮。 */
-function Tally({ done, total }: { done: number; total: number }) {
-  const rise = useRise(done);
+function Tally({ now, limit }: { now: number; limit: string }) {
+  const rise = useRise(now);
   return (
     <b className={rise.up ? "desk-tally up" : "desk-tally"} onAnimationEnd={rise.done}>
-      {done}/{total}
+      {now}
+      {limit.startsWith("/") ? limit : limit && <small>{limit}</small>}
     </b>
   );
 }
 
 /** 左上：任务名、目标和进度，底下挂着最近一件事。点名字看简报和任务说明，点最近一件事看全部记录。窄屏先收成一行。 */
-export function GoalPanel({ name, tally, connection, narrow, files, goals, last, log }: { name: string; /** 自己这边做到几分之几：手机上目标收着，写在任务名后面。 */ tally?: { done: number; total: number }; connection: ConnectionState; narrow: boolean; files: ReactNode; goals: ReactNode; last: string[]; log: ReactNode }) {
+export function GoalPanel({ name, tally, connection, narrow, files, goals, last, log, onLog }: { /** 战报摊开、收起时说一声。 */ onLog?: (open: boolean) => void; name: string; /** 自己这边做到哪儿：手机上目标收着，写在任务名后面。 */ tally?: ReturnType<typeof tallyOf>; connection: ConnectionState; narrow: boolean; files: ReactNode; goals: ReactNode; last: string[]; log: ReactNode }) {
   const [open, setOpen] = useState<"files" | "log" | "goals" | null>(null);
   const flip = (what: "files" | "log" | "goals") => setOpen((v) => (v === what ? null : what));
   const box = useDismiss<HTMLElement>(narrow && open !== null, () => setOpen(null));
@@ -348,12 +368,22 @@ export function GoalPanel({ name, tally, connection, narrow, files, goals, last,
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
   }, [narrow, open]);
+  useEffect(() => {
+    onLog?.(open === "log");
+  }, [open]);
+  const tight = narrow && !open ? tally : null;
   return (
     <section className={open ? `desk-goal open ${open}` : "desk-goal"} ref={box} data-cover>
       <button className="desk-mission" aria-expanded={open === (narrow ? "goals" : "files")} onClick={() => flip(narrow ? "goals" : "files")}>
         <i className={`conn ${connection}`} title={CONNECTION[connection]} />
-        <strong>{name}</strong>
-        {narrow && tally && <Tally {...tally} />}
+        {/* 数的那样没有短名字时，任务名让给它。 */}
+        {!tight?.long && <strong>{name}</strong>}
+        {tight && (
+          <>
+            <span className={tight.long ? "desk-tally-name long" : "desk-tally-name"}>{tight.name}</span>
+            <Tally now={tight.now} limit={tight.limit} />
+          </>
+        )}
         <IconChevron size={14} />
       </button>
       {(!narrow || open) && (
