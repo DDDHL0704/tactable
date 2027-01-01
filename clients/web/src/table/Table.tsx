@@ -102,7 +102,7 @@ import { cellsOf as cellsUnder, coveredBy, inPose, isWalk, landingAt, landingFor
 import { actionsFix, fixableTrackers, fixKey, freelyCounted, freeObjects, MAX_ACTIONS, PRESET_TRACKERS, settledByRules, trackerFix, withReason, type Fix } from "./manual";
 import { pinned, seenSeq, watch, type Seen } from "./seen";
 import { followFoe, trailOf, type FoeWalk } from "./foeTrail";
-import { carryOver, diffMoments, jumped, lastFoeStep, reducedMotion, type FoeTrail, type Moments } from "./moments";
+import { carryOver, diffMoments, footfalls, jumped, lastFoeStep, reducedMotion, type FoeTrail, type Moments } from "./moments";
 import { describe, MapTip, type Pointed } from "./MapTip";
 import { MapView, regionLabelAt, routeOpen, type Cover, type MapCell, type MapViewProps, type Ping } from "./MapView";
 import { costText } from "./moveCost";
@@ -243,6 +243,15 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
     if (door && moments.lights) playCue("slide", cued(door));
     else if (door) playCue("door", after);
     for (const l of moments.lights ?? []) if (l.fx === "lid") playCue("latch", cued(l));
+    // 走路：起步轻、落定沉，只走一格的只响后一下。停在半路等人选的只响起步，还没落定。
+    const going = live.action?.pendingMovement?.figureId;
+    const walk = moments.moved.find((s) => s.times || s.id === going);
+    if (walk) {
+      const feet = footfalls(walk);
+      const halfway = walk.id === going;
+      if (halfway || (feet.length > 1 && !reducedMotion())) playCue("step", reducedMotion() ? 0 : walk.times?.[walk.times.indexOf(feet[0]) - 1]);
+      if (!halfway) playCue("plant", reducedMotion() ? 0 : feet.at(-1));
+    }
     if (moments.defeat && !staged) playCue("defeat", after);
     else if (!staged && moments.marks.some((k) => k.kind === "hurt" && !OWN_CUES.some((fx) => fx === k.fx))) playCue("hit", after);
     if (!staged) for (const { body, delay } of bodiesGained(moments.marks, conditions)) playCue(body === "wounded" ? "wound" : body, reducedMotion() ? 0 : (delay ?? after));
@@ -2132,6 +2141,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
             focus: broughtCells ? broughtCells : strainBase ? [{ x: strainBase.x, y: strainBase.y }, { x: strainBase.x + strainBase.w - 1, y: strainBase.y + strainBase.h - 1 }] : seekFocus ? seekMarks : hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceFocus.length ? choiceFocus : targetFocus ? targetFocus : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn && !coming ? moverFocus : (beatCells ?? fightCells ?? moverFocus ?? (acting && ((bridge && details) || view.activation?.seat === view.you) ? figureCells(acting) : undefined)),
             focusSpan: seekFocus || hotTile.length || choiceCells.length || choiceFocus.length ? undefined : targetSpan,
             bring: broughtCells !== null,
+            keep: beside(view.figures.find((f) => f.id === selectedId && f.x !== null) ?? acting, view.map),
             glide,
             // 该自己动了、又没在跟着看：跟着看时挪开、放大的地图这时放回来。
             // 指挥舱点开详情也会让，关掉就放回来。
@@ -2944,6 +2954,13 @@ function useHeld(view: TableView, moments: Moments | null, hits: ReturnType<type
     });
     return { ...table, figures: [...figures, ...[...old.values()].filter((f) => !here.has(f.id))] };
   }, [view, [...leaving.map((h) => h.figure.id), ...waiting.map((b) => b.key)].join()]);
+}
+
+/** 一枚棋子连同四周一圈，出了图的不算。 */
+function beside(f: Figure | undefined, map: TableView["map"]) {
+  if (!f || f.x === null || f.y === null) return undefined;
+  const [x, y] = [Math.max(0, f.x - 1), Math.max(0, f.y - 1)];
+  return { x, y, w: Math.min(map.width, f.x + f.w + 1) - x, h: Math.min(map.height, f.y + f.h + 1) - y };
 }
 
 /** 这一步还在演就是 true，演完重画一次。 */

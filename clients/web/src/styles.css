@@ -4283,6 +4283,21 @@ body:has(.desk-drawer.early) .peek-tools button {
   stroke: rgba(0, 0, 0, 0.75);
   stroke-width: 2;
 }
+/* 血条左边的编号牌，和立体图头顶那块一个样。 */
+.figure-tag rect {
+  fill: var(--seat);
+}
+.hp-bar .figure-tag text {
+  stroke: none;
+}
+/* 落脚时底座前缘压出来的一小段，平时看不见。 */
+.foot-arc {
+  fill: none;
+  stroke: #a5d8ee;
+  stroke-width: 3;
+  stroke-linecap: round;
+  opacity: 0;
+}
 .figure-no circle {
   fill: #0f1115;
   stroke: rgba(255, 255, 255, 0.4);

@@ -7,7 +7,7 @@ import { MapDefs } from "./mapDefs";
 import { BELOW, LINE, linesAbove, linesOver, rowAt, type Burst } from "./bursts";
 import { bodiesOf } from "./conditionHints";
 import { AilShape, boltLong, fxOf, FxShape, LAND, phoneWide, roomFor, SWING, type Ail, type Body, type Landed, type Opened, type Swing } from "./fx";
-import { BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Light, type Moments } from "./moments";
+import { BURST_MS, footfalls, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Light, type Moments } from "./moments";
 import { around, closeUp, READ_CELL, shortTop, spreads, spreadTop, TINY_CELL, within } from "./frameMap";
 import { cardsBottom, duelView, type View } from "./duelFrame";
 import type { Base } from "./landing";
@@ -59,6 +59,8 @@ export type MapViewProps = {
   focusSpan?: { x: number; y: number }[];
   /** focus 是对方刚动过的地方：平滑地跟过去，四周多留一点；平面图上格子太小时放大到看得清。 */
   glide?: boolean;
+  /** 刚切到这张图时，保证这一块在画面里：正盯着的那枚棋子连同四周一圈，按格。 */
+  keep?: { x: number; y: number; w: number; h: number };
   /** 该自己动了、又没在跟着对方看：变成真时地图放回默认取景。 */
   settled?: boolean;
   /** 地图顶上被状态条（含展开的待选区）盖住的高度，像素。 */
@@ -834,6 +836,17 @@ export function MapView(props: MapViewProps) {
     if (dx || dy || v.k !== k) place({ k: v.k, tx: v.tx + dx, ty: v.ty + dy });
   }, [focusKey, spanKey, wideKey, topInset, bottomInset, dockKey, measureDock, fits, props.bring]);
 
+  // 从立体图切过来：刚才盯着的那枚连同邻格要在画面里，不然得重新找。存着的视角、整图都放得下时不动。
+  useEffect(() => {
+    const box = boxRef.current!.getBoundingClientRect();
+    const keep = props.keep;
+    if (!keep || before.current) return;
+    const { k, tx, ty } = goal.current ?? viewRef.current;
+    const s = CELL * k;
+    const [dx, dy, zoom] = clearShift([tx + keep.x * s, tx + (keep.x + keep.w) * s, ty + keep.y * s, ty + (keep.y + keep.h) * s], { width: box.width, height: box.height, top: topInset }, measureDock?.() ?? []);
+    if (zoom === 1 && (dx || dy)) putView({ k, tx: tx + dx, ty: ty + dy });
+  }, []);
+
   // 滚轮缩放要阻止页面滚动，React 的 onWheel 是被动监听，只能挂原生事件。
   useEffect(() => {
     const box = boxRef.current;
@@ -871,7 +884,15 @@ export function MapView(props: MapViewProps) {
   useLayoutEffect(() => {
     const m = props.moments;
     if (!m) for (const a of boxRef.current?.getAnimations({ subtree: true }) ?? []) if (a.id === "slide") a.cancel();
-    if (!m || performance.now() - m.at > BURST_MS || reducedMotion()) return;
+    if (!m || performance.now() - m.at > BURST_MS) return;
+    /** 底座前缘压出一小段亮弧，每走进一格一下；手机上只有停下那一下。减少动态时不滑，只在终点亮一会儿。 */
+    const press = (el: Element, feet: number[], ms: number) => {
+      for (const at of window.matchMedia("(pointer: coarse)").matches ? feet.slice(-1) : feet) el.querySelector(".foot-arc")?.animate([{ opacity: 1 }, { opacity: reducedMotion() ? 1 : 0 }], { duration: ms, delay: at });
+    };
+    if (reducedMotion()) {
+      for (const v of m.moved) for (const el of boxRef.current?.querySelectorAll(`[data-figure="${CSS.escape(v.id)}"]`) ?? []) press(el, [0], 600);
+      return;
+    }
     // 新的演法里走路、开火、冒字都从同一刻数起，那一刻可能还没到。
     const wait = m.lights ? m.at - performance.now() : 0;
     const parts = (id: string) => {
@@ -887,6 +908,7 @@ export function MapView(props: MapViewProps) {
         const [x, y = 0] = now && now !== "none" ? now.split(" ").map((s) => parseFloat(s) / CELL) : [0];
         const s = resumed(v, [x, y]);
         el.animate(s.trail.map(([dx, dy], i) => ({ translate: `${dx * CELL}px ${dy * CELL}px`, ...(s.times && { offset: s.times[i] / s.ms }) })), { id: "slide", duration: s.ms, delay: wait, fill: "backwards", easing: s.times ? "linear" : "ease-in-out" });
+        press(el, footfalls(s).map((at) => wait + at), 90);
       }
     }
     for (const id of m.placed.filter((x) => !m.late || x !== dropped.current))
@@ -1112,7 +1134,7 @@ export function MapView(props: MapViewProps) {
               <FigureMark
                 key={f.id}
                 figure={f}
-                lone={props.fine && lone(f)}
+                fine={props.fine && (lone(f) ? "lone" : "tagged")}
                 unit={props.units.get(f.unitDefId)}
                 conditions={props.conditions}
                 activated={props.groupsActivated.has(f.groupId)}
@@ -1131,7 +1153,7 @@ export function MapView(props: MapViewProps) {
               // 上限读补偿后的 figures[].health，没发时按单位定义。
               const health = maxHealth(f, props.units.get(f.unitDefId));
               return f.x === null || f.y === null || f.defeated || health <= 0 ? null : (
-                <HpBar key={f.id} figure={f} health={health} fine={props.fine && (f.id === props.selectedId || props.inRange?.includes(f.id) || occupied(f).some((c) => aimed(c.x, c.y)) ? "hot" : "cool")} place={stack.get(f.id)} faded={dragging === f.id} zoom={view.k} />
+                <HpBar key={f.id} figure={f} health={health} no={lone(f) ? undefined : figureNo(f)} fine={props.fine && (f.id === props.selectedId || props.inRange?.includes(f.id) || occupied(f).some((c) => aimed(c.x, c.y)) ? "hot" : "cool")} place={stack.get(f.id)} faded={dragging === f.id} zoom={view.k} />
               );
             })}
           </g>
@@ -1222,7 +1244,7 @@ export function MapView(props: MapViewProps) {
           {ghost && <rect className="drop-ghost" x={ghost[0] * CELL + 2} y={ghost[1] * CELL + 2} width={CELL - 4} height={CELL - 4} rx={8} />}
           {base && <rect className="drop-ghost base" x={base.x * CELL + 2} y={base.y * CELL + 2} width={base.w * CELL - 4} height={base.h * CELL - 4} rx={8} />}
           {props.strikes?.map((s) => <StrikeLine key={s.id} strike={s} />)}
-          {walk && <WalkFlags walk={walk} zoom={view.k} taken={takenOn(props.reach ?? [], props.figures)} land={bounds} />}
+          {walk && <WalkFlags walk={walk} zoom={view.k} taken={takenOn(props.reach ?? [], props.figures, view.k)} land={bounds} />}
           {base?.note && (
             <text className="base-note" x={(base.x + base.w / 2) * CELL} y={(base.y + base.h / 2) * CELL} pointerEvents="none">
               {base.note}
@@ -1566,7 +1588,7 @@ function DoorBadges({ doors, zoom, fine }: { doors: DoorObject[]; zoom: number; 
               {/* 有锁时生命写在锁下面，两样都看得清。 */}
               {hp !== null && (
                 <g className="hp-bar">
-                  {fine ? <FineBar cx={0} y={d.shut ? 9 : -3} w={34} hp={hp} max={d.health!} fine={fine(d)} thing /> : <LifeBar cx={0} y={d.shut ? 7 : -h / 2} w={34} hp={hp} max={d.health!} zoom={zoom} />}
+                  {fine ? <FineBar cx={0} y={d.shut ? 9 : -3} w={34} hp={hp} max={d.health!} fine={fine(d)} zoom={zoom} thing /> : <LifeBar cx={0} y={d.shut ? 7 : -h / 2} w={34} hp={hp} max={d.health!} zoom={zoom} />}
                 </g>
               )}
             </g>
@@ -1656,7 +1678,7 @@ function WalkCosts({ walk, zoom, figures }: { walk: RouteLook; zoom: number; fig
       {walk.costs.map((c, i) => {
         const r = c.why ? 9 : 7.5;
         // 下面一格站着人，他的生命写在这一格的下沿：往上让一点。
-        const up = figures.some((f) => f.x !== null && !f.defeated && f.y === Math.floor(c.y) + 1 && f.x <= c.x && c.x < f.x + f.w) ? 7 : 0;
+        const up = figures.some((f) => f.x !== null && !f.defeated && f.y === Math.floor(c.y) + 1 && f.x <= c.x && c.x < f.x + f.w) ? Math.max(0, r * u + fineRise(zoom) + 1 - CELL / 2) : 0;
         return (
           <g key={i} className={c.why ? "walk-cost more" : "walk-cost"} transform={`translate(${c.x * CELL + 3} ${c.y * CELL - up}) scale(${u}) translate(${r} 0)`}>
             <circle r={r} />
@@ -1674,9 +1696,9 @@ function WalkCosts({ walk, zoom, figures }: { walk: RouteLook; zoom: number; fig
 }
 
 /** 短牌要让开的：右边中间的步数，棋子和它头上写的生命。棋子要紧一些。 */
-const takenOn = (reach: MapCell[], figures: Figure[]): Taken[] => [
+const takenOn = (reach: MapCell[], figures: Figure[], zoom: number): Taken[] => [
   ...reach.filter((c) => c.cost >= 0).map((c) => ({ x: c.x + 0.68, y: c.y + 0.39, w: 0.2, h: 0.22, n: 1 })),
-  ...figures.flatMap((f) => (f.x === null || f.y === null || f.defeated ? [] : [{ x: f.x + f.w / 2 - 0.35, y: f.y - 0.36, w: 0.7, h: 0.36, n: 3 }, { x: f.x + 0.1, y: f.y + 0.1, w: f.w - 0.2, h: f.h - 0.2, n: 3 }])),
+  ...figures.flatMap((f) => (f.x === null || f.y === null || f.defeated ? [] : [{ x: f.x + f.w / 2 - 0.35, y: f.y - fineRise(zoom) / CELL, w: 0.7, h: fineRise(zoom) / CELL, n: 3 }, { x: f.x + 0.1, y: f.y + 0.1, w: f.w - 0.2, h: f.h - 0.2, n: 3 }])),
 ];
 
 /** 沿途会碰上的事，挂在那一格旁边。 */
@@ -2031,8 +2053,8 @@ function octagon(cx: number, cy: number, radius: number): string {
 
 function FigureMark(p: {
   figure: Figure;
-  /** 一组就它一枚，不写编号。 */
-  lone?: boolean;
+  /** 指挥舱：编号写在血条左边（FineBar），这里不画；状态让到右上角。lone 是一组就它一枚，没有编号。 */
+  fine?: "lone" | "tagged" | false;
   unit: UnitDef | undefined;
   conditions: Map<string, ConditionDef>;
   activated: boolean;
@@ -2090,7 +2112,9 @@ function FigureMark(p: {
           <FxShape kind={k} />
         </svg>
       ))}
-      {!p.lone && (
+      {p.fine ? (
+        <path className="foot-arc" d={footArc(cx, cy + (round ? 0 : h / 2 - w / 2), round ? r + 3 : w / 2 - 3)} />
+      ) : (
         <g className="figure-no">
           <circle cx={cx + r * 0.78} cy={cy - r * 0.78} r={7.5} />
           <text x={cx + r * 0.78} y={cy - r * 0.78 + 3.2}>
@@ -2107,10 +2131,10 @@ function FigureMark(p: {
           </text>
         </g>
       )}
-      {/* 身上的状态：左上角一排小方块，状态色底、状态名的第一个字，悬停看全名。 */}
+      {/* 身上的状态：左上角（有编号牌的在右上角）一排小方块，状态色底、状态名的第一个字，悬停看全名。 */}
       {f.conditions.map((c, i) => {
         const def = p.conditions.get(c);
-        const x = cx - r * 0.95 + i * 13;
+        const x = p.fine === "tagged" ? cx + r * 0.95 - i * 13 : cx - r * 0.95 + i * 13;
         const y = cy - r * 0.95;
         return (
           <g key={c} className="cond-chip">
@@ -2136,6 +2160,9 @@ function FigureMark(p: {
   );
 }
 
+/** 底座正前方（图的下面）那一小段弧。 */
+const footArc = (cx: number, cy: number, r: number) => `M${cx - r * 0.64} ${cy + r * 0.77}A${r} ${r} 0 0 0 ${cx + r * 0.64} ${cy + r * 0.77}`;
+
 /**
  * 头顶生命条：横条按剩余生命 / 上限填充，条上写“5/10”。
  * 单独一层画在所有棋子和标记物上面，不会被相邻格的棋子压住；不接点击（.hp-bars），点它等于点下面的棋子。
@@ -2159,26 +2186,47 @@ function LifeBar({ cx, y, w, hp, max, zoom }: { cx: number; y: number; w: number
 
 /** 指挥舱的血条：细细一条，一点一格，数得出剩几点。hot 时上面写“3/7”；cool 时字也在，指到了才亮（[data-over]）。thing 是门和物件。 */
 type Fine = "hot" | "cool";
-function FineBar({ cx, y, w, hp, max, fine, thing }: { cx: number; y: number; w: number; hp: number; max: number; fine: Fine; thing?: boolean }) {
+function FineBar({ cx, y, w: all, hp, max, fine, thing, zoom, no, seat }: { cx: number; y: number; w: number; hp: number; max: number; fine: Fine; thing?: boolean; zoom: number; /** 一组好几枚的：血条左边一块阵营色小牌写编号，和立体图头顶那块一个样。 */ no?: string; seat?: string }) {
   const each = Math.ceil(max / 16);
   const n = Math.ceil(max / each);
+  const size = fineFont(zoom);
+  const tag = no ? tagWidth(no, zoom) : 0;
+  const w = all - tag;
+  const left = cx - all / 2 + tag;
   const step = (w - 2) / n;
   const ratio = hp / max;
   return (
     <g className={["fine-bar", fine, thing && "thing"].filter(Boolean).join(" ")}>
-      <rect className="hp-bar-track" x={cx - w / 2} y={y} width={w} height={6} rx={1.5} />
+      {no && (
+        <g className={`figure-tag ${seat}`}>
+          <rect x={left - tag} y={y + 3 - tagHeight(zoom) / 2} width={tag - 1} height={tagHeight(zoom)} rx={3} />
+          <text x={left - (tag + 1) / 2} y={y + 3 + tagHeight(zoom) * 0.3} fontSize={tagHeight(zoom) - 3}>
+            {no}
+          </text>
+        </g>
+      )}
+      <rect className="hp-bar-track" x={left} y={y} width={w} height={6} rx={1.5} />
       <g className={ratio < 0.5 ? "hp-fill low" : "hp-fill"} style={{ ["--mix" as string]: `${Math.round((ratio * 2 - (ratio < 0.5 ? 0 : 1)) * 100)}%` }}>
         {Array.from({ length: n }, (_, i) => {
           const full = Math.min(1, Math.max(0, hp / each - i));
-          return full > 0 && <rect key={i} x={cx - w / 2 + 1.5 + i * step} y={y + 1.5} width={(step - 1) * full} height={3} />;
+          return full > 0 && <rect key={i} x={left + 1.5 + i * step} y={y + 1.5} width={(step - 1) * full} height={3} />;
         })}
       </g>
-      <text x={cx} y={y - 3} fontSize={13}>
+      <text className="fine-hp" x={Math.max(left + w / 2, tag && left + `${hp}/${max}`.length * size * 0.26)} y={y - 3 + fineDrop(zoom)} fontSize={size}>
         {hp}/{max}
       </text>
     </g>
   );
 }
+
+/** 剩几点、编号：地图缩得再小，屏幕上也不小于 12 像素。 */
+const fineFont = (zoom: number) => Math.max(13, 12 / zoom);
+/** 字放大了就往下贴着血条，不往上压住那一格的步数。 */
+const fineDrop = (zoom: number) => Math.min(4, (fineFont(zoom) - 13) * 0.6);
+/** 棋子头上写的“3/7”伸进上一格多高。 */
+const fineRise = (zoom: number) => 7 - fineDrop(zoom) + fineFont(zoom) * 0.72;
+const tagHeight = (zoom: number) => Math.max(11, 12 / zoom) + 3;
+const tagWidth = (no: string, zoom: number) => tagHeight(zoom) + 1 + (no.length - 1) * 6;
 
 // 地图缩得小时字跟着放大一点（屏幕上不小于约 8 像素，最多放到 12），条宽不变，不压到隔壁格的血条。
 const barFont = (zoom: number) => Math.min(12, Math.max(8, 8 / zoom));
@@ -2194,7 +2242,7 @@ function TokenLife({ token, fine, faded, zoom, place }: { token: Token; fine?: F
   return (
     <g className={faded ? "hp-bar faded" : "hp-bar"} data-life={token.id}>
       {fine ? (
-        <FineBar cx={x + beside} y={beside ? y - 3 : Math.min(y + r + 3, (token.y + 1) * CELL - 7)} w={w} hp={Math.max(0, token.health! - (token.damage ?? 0))} max={token.health!} fine={fine} thing />
+        <FineBar cx={x + beside} y={beside ? y - 3 : Math.min(y + r + 3, (token.y + 1) * CELL - 7)} w={w} hp={Math.max(0, token.health! - (token.damage ?? 0))} max={token.health!} fine={fine} zoom={zoom} thing />
       ) : (
         <LifeBar
           cx={x + beside}
@@ -2209,7 +2257,7 @@ function TokenLife({ token, fine, faded, zoom, place }: { token: Token; fine?: F
   );
 }
 
-function HpBar(p: { figure: Figure; health: number; fine?: Fine | false; place?: { dx: number; dy: number; s: number }; faded: boolean; zoom: number }) {
+function HpBar(p: { figure: Figure; health: number; fine?: Fine | false; no?: string; place?: { dx: number; dy: number; s: number }; faded: boolean; zoom: number }) {
   const { figure: f, health, place, faded } = p;
   const w = f.w * CELL;
   const cx = f.x! * CELL + w / 2;
@@ -2220,7 +2268,7 @@ function HpBar(p: { figure: Figure; health: number; fine?: Fine | false; place?:
   return (
     <g className={faded ? "hp-bar faded" : "hp-bar"} data-hp={f.id} transform={transform}>
       {p.fine ? (
-        <FineBar cx={cx} y={f.y! * CELL - 4} w={Math.min(w - 8, 60)} hp={Math.max(0, health - f.damage)} max={health} fine={p.fine} />
+        <FineBar cx={cx} y={f.y! * CELL - 4} w={Math.min(w - (p.no ? 4 : 8), 60)} hp={Math.max(0, health - f.damage)} max={health} fine={p.fine} zoom={p.zoom} no={p.no} seat={f.owner} />
       ) : (
         <LifeBar cx={cx} y={y} w={Math.min(w - 8, 60)} hp={Math.max(0, health - f.damage)} max={health} zoom={p.zoom} />
       )}
