@@ -3319,6 +3319,10 @@ body:has(.desk-drawer.early) .peek-tools button {
   .board:has(.foe-beat) > .crate-reveal.at-low {
     bottom: calc(var(--dock-h, 0px) + var(--squad-h, 0px) + 72px);
   }
+  /* 那一步说了不止一句，再高一点。 */
+  .board:has(.foe-beat-now p > span) > .crate-reveal.at-low {
+    bottom: calc(var(--dock-h, 0px) + var(--squad-h, 0px) + 142px);
+  }
   .crate-reveal:is(.at-top, .at-low) > .crate-got {
     width: auto;
     grid-template-columns: 66px minmax(0, 1fr);
