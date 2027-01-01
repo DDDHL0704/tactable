@@ -6127,7 +6127,13 @@ public sealed partial class AttackPipelineTests
             Assert.False(result.Ok);
             var reason = Assert.IsType<TargetReason>(result.Reason);
             Assert.Equal(expected, reason.Code);
-            Assert.Null(reason.Current);
+            if (layout == "minimum")
+            {
+                Assert.Equal(1, reason.Current);
+                Assert.Equal(2, reason.Limit);
+            }
+            else
+                Assert.Null(reason.Current);
             Assert.Null(reason.Missing);
             if (expected == "doorClosed")
             {

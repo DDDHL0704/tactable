@@ -51,8 +51,10 @@ internal static partial class EffectRuntime
                     ? new("doorClosed", Blocker: door) : new("distance");
             if (limit is { } range && distance > range)
                 return new("distance", distance, range, distance - range);
+            if (spec.MinRange is { } minimum && distance < minimum)
+                return new("distance", distance, minimum);
             // 瞭望格隔墙能数出一格，但不算相邻，也不能用一格范围选中。
-            if (distance < spec.MinRange || spec.Kind == "adjacent" && !map.IsAdjacent(from, to)
+            if (spec.Kind == "adjacent" && !map.IsAdjacent(from, to)
                 || spec.Range == 1 && !map.IsWithin(from, to, 1))
                 return new("distance");
         }
