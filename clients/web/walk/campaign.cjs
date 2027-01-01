@@ -37,13 +37,29 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
   }
   async function story(p) {
     for (let n = 0; n < 5; n++) {
-      const key = p.locator('.story-go:visible, .foe-beat > button:visible');
+      const key = p.locator('button.story-go:visible:not(.me-foot *), .foe-beat > button:visible');
       if (!await key.count()) break;
       await press(p, key, '继续', '下段简报或桌面');
     }
   }
+  async function switchMap(p, flat) {
+    if (!!await p.locator('.map > svg:visible').count() === flat) return;
+    await press(p,p.locator('button[title="工具"]'),'工具','切换地图',150);
+    await press(p,p.getByRole('button',{name:flat?'切回平面':'3D 桌面'}),'切换地图',flat?'平面':'立体',950);
+  }
+  async function cell(p, {x,y}, action, wait=850) {
+    await switchMap(p,true);
+    const at = await p.locator('.map > svg > g[transform]').first().evaluate((g, [x,y]) => {
+      const a = new DOMPoint((x+.5)*48, (y+.5)*48).matrixTransform(g.getScreenCTM());
+      return [a.x,a.y];
+    },[x,y]);
+    if (p.viewportSize().width === 390) await p.touchscreen.tap(...at);
+    else await p.mouse.click(...at);
+    await record(p,action+' '+x+','+y,'落点与选择一致',wait);
+  }
   async function answer(p, option) {
     const c = p.view.action.choice;
+    if (option.cell) return cell(p, option.cell, c.kind);
     const key = p.locator('button:visible').filter({ hasText: option.label });
     await press(p, key, c.kind + '/' + option.id, '进入下一问或完成操作');
   }
@@ -54,7 +70,9 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
       if (!c?.options?.length) break;
       log(JSON.stringify(c.options.map(o => o.id)));
       log(JSON.stringify(c.options[0]));
-      await answer(p, c.options[0]);
+      const before = c.id;
+      await answer(p, c.options.find(o => o.cell?.x===1 && o.cell.y===3) ?? c.options[0]);
+      if (before === p.view?.action.choice?.id) break;
     }
   }
   log('图 | 做了什么 | 应见 | 实见步号 | 待选 | 页面上的键');
@@ -111,14 +129,50 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
   }
   const officer = await changeDevice(desktop, true);
   const hero = await changeDevice(phone, false);
+  async function settle() {
+    const pages = [hero, officer];
+    const counts = new Map();
+    let idle = 0;
+    for (let turn = 0; turn < 52; turn++) {
+      let hit = false;
+      for (const p of pages) {
+        const candidates = [
+          '.me-pick button:not([aria-pressed=true])', '.me-foot .story-go', 'a.desk-key.go', 'a.bt-key.go',
+          '.pick-key', 'button.up-learn:not(.stop)', 'button.up-done', 'button.pick-go', 'button.story-go',
+        ];
+        const candidatesOnPage = candidates.map(q => p.locator(q).filter({visible:true}).first());
+        candidatesOnPage.push(p.locator('button:visible:enabled,a:visible').filter({hasText:/^(看奖励|结算奖励|确认结算|去整备|开始升级|前往整备|前往升级|继续整备|开始任务|确认开始|进入任务|开始下一关|确认选择|再点一次|完成整备|去商店|进入商店|去升级|选择这关|选这一关|开始整备|确认购买|去选任务|下一步|进入房间|去任务|确认出发)/}).first());
+        for (const k of candidatesOnPage) {
+          if (!await k.count() || !await k.isEnabled()) continue;
+          const label = (await k.innerText()).replaceAll('\n',' ');
+          const id = pages.indexOf(p) + ':' + label;
+          const limit = label.includes('买') ? 10 : 3;
+          if ((counts.get(id) || 0) >= limit) continue;
+          counts.set(id, (counts.get(id) || 0) + 1);
+          await press(p,k,label,'办理当前事项',230);
+          await record(p,'核对结果','显示余额或后续操作',1000);
+          hit = true;
+          break;
+        }
+        if (hit) break;
+      }
+      if (!hit) {
+        if (++idle > 2) break;
+        await hero.waitForTimeout(1400);
+      } else idle = 0;
+    }
+    for (const p of pages) await record(p,'查看整备进度','下一关');
+  }
   try {
   await place(hero);
   log(JSON.stringify(hero.view?.figures.map(f => [f.unitDefId,f.x,f.y])));
   await record(officer, '对照两席', '等待对方');
   await record(hero, '对照两席', '可以行动');
-  await press(hero, hero.locator('.desk-pick'), '激活', '两次行动');
+  await press(hero, hero.locator('.desk-pick').filter({hasText:'侦察员'}), '激活', '两次行动');
   await press(hero, hero.locator('.desk-key.interact'), '互动', '选择信标');
+  await cell(hero,{x:1,y:3},'取回信标',1700);
   await place(hero);
+  await settle();
   } catch (e) {
     log(e.message.slice(0,400));
     await record(hero, '查看进度', '能继续');
