@@ -67,7 +67,7 @@ test("进账、交接、裁定还没画；翻牌在一边演。都不占时间�
   const cues = cuesOf([walk, line(2, "一串", { changes: [...extra, hit] })], [], at(1, 1));
   assert.deepEqual(brief(cues), ["0-2", "damage f1", "cards"]);
   assert.equal(cues[1].at, cues[0].ms);
-  assert.deepEqual(cuesOf([line(2, "只有进账", { changes: extra })], [], at(1, 1)), []);
+  assert.deepEqual(cuesOf([line(2, "只有进账", { changes: extra })], [], at(1, 1)).map((c) => [c.kind, c.at, c.ms]), [["cards", 0, 0]]);
 });
 
 test("走到一半停下来等人选：先走到停的那一格，选完接着走，走过的不再走", (t) => {
