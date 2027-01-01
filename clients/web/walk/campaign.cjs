@@ -60,7 +60,9 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
   async function answer(p, option) {
     const c = p.view.action.choice;
     if (option.cell) return cell(p, option.cell, c.kind);
-    const key = p.locator('button:visible').filter({ hasText: option.label });
+    const cards = p.locator('button.choice-card:visible');
+    const key = await cards.count() ? cards.nth(c.options.findIndex(o=>o.id===option.id))
+      : p.locator('button:visible').filter({ hasText: option.label });
     await press(p, key, c.kind + '/' + option.id, '进入下一问或完成操作');
   }
   async function place(p) {
@@ -168,8 +170,9 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
       let hit = false;
       for (const p of pages) {
         const candidates = [
-          '.fin .bt-keys button.go:enabled', '.bt-key.go:enabled', '.fin-who:not(.on), .fin-take:not(.on)', '.me-pick button:enabled:not([aria-pressed=true])', '.me-foot .story-go', 'a.desk-key.go', 'a.bt-key.go',
-          '.prep-row .prep-cards button:enabled:not(.prep-zoom)', '.prep-panel .primary,.prep-warn ~ button.primary', '.pick-key', 'button.up-learn:enabled', 'li:not(.on):not(.dim) > .rack-card', 'button.can[aria-pressed=false]', 'button.up-done', 'button.pick-go', 'button.story-go',
+          '.prep-warn ~ button.primary', 'a.bt-key.go',
+          '.fin .bt-keys button.go:enabled', '.bt-key.go:enabled', '.fin-who:not(.on), .fin-take:not(.on)', '.me-pick button:enabled:not([aria-pressed=true])', '.me-foot .story-go', 'a.bt-key.go', 'a.desk-key.go:not(.end)',
+          '.prep-cards li.open > button:enabled, .prep-cards li.asking > button:enabled', '.prep-panel .primary,.prep-warn ~ button.primary', '.pick-key', 'button.up-learn:enabled', 'li:not(.on):not(.dim) > .rack-card', 'button.can[aria-pressed=false]', 'button.up-done', 'button.pick-go', 'button.story-go',
         ];
         if (sell && await p.locator('.up-shelf').count() && await p.locator('.up-own button').count()) {
           candidates.unshift('.up-own button');
@@ -180,7 +183,7 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
           undoLearn = false;
         }
         const candidatesOnPage = candidates.map(q => p.locator(q).filter({visible:true}).first());
-        candidatesOnPage.push(p.locator('button:visible:enabled,a:visible').filter({hasText:/^(看奖励|结算奖励|确认结算|去整备|开始升级|前往整备|前往升级|继续整备|开始任务|确认开始|进入任务|开始下一关|确认选择|再点一次|完成整备|完成职业升级|这次不能再|回到战役|返回战役|去商店|进入商店|去升级|选择这关|选这一关|开始整备|确认购买|去选任务|下一步|进入房间|去任务|确认出发)/}).first());
+        candidatesOnPage.push(p.locator('button:visible:enabled,a:visible').filter({hasText:/^(看奖励|结算奖励|确认结算|去整备|开始升级|前往整备|前往升级|继续整备|开始任务|确认开始|进入任务|开始下一关|确认选择|再点一次|完成整备|完成职业升级|这次不能再|回到战役|返回战役|买下|出发|开始下一场|进入下一关|去商店|进入商店|去升级|选择这关|选这一关|开始整备|确认购买|去选任务|下一步|进入房间|去任务|确认出发)/}).first());
         for (const k of candidatesOnPage) {
           if (!await k.count() || !await k.isEnabled()) continue;
           const label = (await k.innerText()).replaceAll('\n',' ');
@@ -196,7 +199,10 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
         if (hit) break;
       }
       if (!hit) {
-        if (++idle > 2) break;
+        if (++idle > 2) {
+          for (const q of pages) log(await q.locator('button:enabled:visible, a:visible').evaluateAll(bs=>bs.map(b=>b.className+' '+b.textContent.slice(0,25)).join('/').slice(0,550)));
+          break;
+        }
         await hero.waitForTimeout(1400);
       } else idle = 0;
     }
@@ -254,6 +260,31 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
     if(await go.count()) await press(p,go,'确认走过去','扣血并提示原因',220);
     await record(a,'查看地图变化','更新任务进度');
     await record(p,'移动结束','亮弧收起',1600);
+    for(let n=0;n<18;n++){
+      for (const t of [p,a]) {
+        const ok = t.getByRole('button',{name:'收到',exact:true});
+        if(await ok.count()) await press(t,ok,'读完事件','回到桌面');
+        await story(t);
+      }
+      if (p.view.round>1) break;
+      const t = [p,a].find(t=>t.view?.action.choice?.options?.length);
+      if (t) {
+        const options = t.view.action.choice.options;
+        await answer(t,options.find(o=>['@skip','done','pass'].includes(o.id)) || options[0]);
+        continue;
+      }
+      let acted = false;
+      for (const q of [p,a]) {
+        const next = q.locator('button.desk-pick:enabled:visible,button.desk-key.end:enabled:visible:not([aria-disabled=true]):not(.dim)');
+        if (!await next.count()) continue;
+        await press(q,next,'推进激活','轮到下一个单位或新一轮',1150);
+        acted = true;
+        break;
+      }
+      if (!acted) break;
+    }
+    await record(p,'查看轮次','进入下一轮');
+    await record(a,'查看轮次','两席一致');
   });
   await scene('慢网改点', async p=>{
     await press(p,p.locator('.desk-key.move'),'移动','显示可达范围');
@@ -262,7 +293,7 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
     await net.send('Network.emulateNetworkConditions', {
       offline:false,latency:750,downloadThroughput:90000,uploadThroughput:45000,connectionType:'cellular3g'
     });
-    await cell(p,{x:1,y:2});
+    await cell(p,{x:2,y:2});
     await cell(p,{x:1,y:4},'紧接着改点困难地形');
     await record(p,'等待路线','只保留最后一次落点',3300);
   });
@@ -282,12 +313,12 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
       if (c.kind === 'surge') {
         const opts = t.locator('.duel-options.surge:visible button');
         await press(t,opts.nth(c.options.findIndex(o=>o.surgeCost===1)), '选电','加入结算顺序');
-        const remove = t.locator('button:visible[title*=移除],button:visible[aria-label*=撤掉],button:visible[title*=取消]');
+        const remove = t.locator('button.slot:visible[title=拿掉]');
         if (await remove.count()) {
           await press(t,remove,'撤选','恢复电');
           await press(t,opts.first(),'重选','加入结算顺序');
         }
-        await press(t,t.locator('.duel-options.surge .go:visible'),'结束花电','扣血和状态',300);
+        await press(t,t.locator('.duel-options.surge .primary.pass:visible'),'结束花电','扣血和状态',300);
         break;
       }
       await answer(t,c.options[0]);
