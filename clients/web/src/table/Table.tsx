@@ -1446,10 +1446,13 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   /** 走到标出来的一格。要补疲劳的先问一句，再点同一格也算答应。手指点的，路上有多花的、会触发什么的也先看清。 */
   const walkTo = async (figureId: string, x: number, y: number) => {
     setOnto(null);
+    // 只有紧接着又点同一格才算答应：中间点过别的格，前面那一下就不作数了。
+    const waiting = tapped.current.asking;
+    tapped.current.asking = "";
     const strain = moveCells?.find((c) => c.x === x && c.y === y)?.strain ?? 0;
     // 手指没有悬停：占好几格的先点一下看清占哪几格、打得到谁，再点同一处才走。
     const again = strainAsk?.x === x && strainAsk.y === y;
-    const first = !again && (strain > 0 || (finger.touching() && (wide(walker) || (await lookFirst(x, y)))));
+    const first = !again && (strain > 0 || (finger.touching() && (wide(walker) || (await lookFirst(x, y, waiting)))));
     if (first === null) return;
     if (first) return setStrainStep({ x, y, strain, seq: view.seq });
     // 画着哪条路就交哪条路。
@@ -1602,13 +1605,10 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   const tapKey = [connection, view.seq, myChoice?.id, targeting, interacting, doorMode, tokenOn?.id, benchOn?.id].join(" ");
   tapped.current.key = tapKey;
   /** 手指点的这一下要不要先看清再走。问的工夫里又点了别处、桌面变了，这一下就不算，是 null。不让人等：没答复又点了同一格，或者过了 0.4 秒，就直接走。 */
-  const lookFirst = async (x: number, y: number): Promise<boolean | null> => {
+  const lookFirst = async (x: number, y: number, waiting: string): Promise<boolean | null> => {
     const n = ++tapped.current.n;
     const at = `${x},${y} ${tapKey}`;
-    if (tapped.current.asking === at) {
-      tapped.current.asking = "";
-      return false;
-    }
+    if (waiting === at) return false;
     tapped.current.asking = at;
     // 手已经按在“攻击”这类键上了，松手才算点。答复赶在这中间回来，就会先多走一步，所以一按下就作废。
     const pressed = (e: PointerEvent) => {

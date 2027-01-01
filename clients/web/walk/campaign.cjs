@@ -258,24 +258,29 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
     await cell(p,{x:1,y:4},'单点困难地形');
     await record(p,'查看代价','说明困难地形额外费用');
   });
-  await scene('慢网改点', async p=>{
+  // 先点会扣血的格，再点要补疲劳的格，路线还没答复又点回头一格：应当停下来问，不能把两次点击当成答应。
+  await scene('点回原格', async p=>{
     await press(p,p.locator('.desk-key.move'),'移动','显示可达范围');
     const net = await p.context().newCDPSession(p);
     await net.send('Network.enable');
-    await net.send('Network.emulateNetworkConditions', {
-      offline:false,latency:750,downloadThroughput:90000,uploadThroughput:45000,connectionType:'cellular3g'
-    });
+    await net.send('Network.emulateNetworkConditions', { offline:false,latency:250,downloadThroughput:90000,uploadThroughput:45000 });
     const seq=p.view.seq;
     const points = await p.locator('.map > svg > g[transform]').first().evaluate(g =>
-      [[2,2],[1,4]].map(([x,y]) => {
+      [[1,2],[2,0],[1,2]].map(([x,y]) => {
         const dot = new DOMPoint((x+.5)*48,(y+.5)*48).matrixTransform(g.getScreenCTM());
         return [dot.x,dot.y];
       }));
-    await p.touchscreen.tap(...points[0]);
-    log('初次选路步号 '+seq+'，改点前步号 '+p.view.seq);
-    await p.touchscreen.tap(...points[1]);
-    await record(p,'紧接着改点困难地形','只显示第二段路线',650);
-    await record(p,'等待路线','只保留最后一次落点',3300);
+    await p.evaluate(() => {
+      window.taps = [];
+      addEventListener('click', () => window.taps.push(Math.round(performance.now())), true);
+    });
+    await Promise.all(points.flatMap(([x,y]) => [
+      net.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]}),
+      net.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]}),
+    ]));
+    await record(p,'连点三下','停在头一格的提示上，还没走',3300);
+    const taps = await p.evaluate(() => window.taps);
+    log('三下各隔 '+taps.map(t=>t-taps[0])+' 毫秒，步号 '+seq+' 到 '+p.view.seq);
   });
   await scene('攻击',async(p,a)=>{
     await press(p,p.locator('.desk-key.attack'),'攻击','选择目标');
