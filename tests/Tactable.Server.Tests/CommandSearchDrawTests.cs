@@ -76,11 +76,16 @@ public sealed class CommandSearchDrawTests
                 Assert.All(Zone(other, "hand").Cards, c => Assert.Null(c.DefId));
                 view = await game.Pending(game.Red, other);
             }
-            if (view.Action.Choice?.Options is { } choices && !choices.Any(o => o.Id == "@skip"))
+            // 开局先洗牌，先抽到手的匹配牌不会再出现在检索中。
+            var remaining = 2 - Zone(view, "hand").Cards.Count(c => c.DefId is "p1-card-04" or "p1-card-05");
+            if (remaining > 0)
             {
-                Assert.Equal(2, choices.Length);
+                var choices = Assert.IsType<ChoiceView>(view.Action.Choice).Options!;
+                Assert.Equal(remaining, choices.Length);
                 view = await game.Choose(game.Red, view, choices[^1].Id);
             }
+            else
+                Assert.Null(view.Action.Choice);
             if (mode != "zero" && view.Action.Choice is not null)
                 view = await game.Choose(game.Red, view, mode == "prevent" ? "2" : "@skip");
         }
