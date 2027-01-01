@@ -1,7 +1,7 @@
 // 有剧本的战役任务样例（#/fixture/mission，加 /p2 坐英雄方）：四名英雄各带武器和几张牌，看常驻状态、平铺的牌和指挥官方的剧本。
 // 内容全部是原创占位，不对应任何现成游戏。
 
-import type { ActionOption, CardDef, CardInstance, ContentPackage, Figure, Group, LandingTargets, MovementCost, ObjectiveInteraction, Op, ReachCell, Roll, Seat, Shortfall, TableView, Token, UnitDef, Zone } from "../api/types";
+import type { ActionOption, CardDef, CardInstance, ContentPackage, Figure, Group, LandingTargets, LogChange, MovementCost, ObjectiveInteraction, Op, ReachCell, Roll, Seat, Shortfall, TableView, Token, UnitDef, Zone } from "../api/types";
 import { otherSeat } from "../api/types";
 import { storybooks, storyPackage, storyView } from "../campaign/storyFixture";
 import type { MissionScript } from "../campaign/story";
@@ -270,6 +270,25 @@ export function openCrate(v: TableView, used: boolean): TableView {
   const hand = ["u-heavy", "u-assault", "u-assault", "u-chief", "u-gunner"];
   const change = { kind: "supply" as const, figureId: "mf0", cardId: used ? "c-intel" : "c-medkit", used, ...(used ? { revealed: hand } : {}) };
   return { ...v, seq: v.seq + 1, log: [...v.log, { seq: v.seq + 1, batchId: "crate", at: "2026-12-07T19:09:00+08:00", seat: "p2", text: "斥候·阿黎 领取物资箱", undone: false, changes: [change] }] };
+}
+
+/** 牌换地方的几种，一步一种。对方的暗牌只有张数。 */
+export function cardSteps(first: TableView): TableView[] {
+  const mine = first.you === "p1";
+  const deck = "z-p1-deck", hand = "z-p1-hand", discard = "z-p1-discard", scout = "p2-hero-m-scout", watch = "p2-hero-m-watch";
+  const move = (fromZoneId: string, toZoneId: string, cardId?: string, amount = 1): LogChange => ({ kind: "cardMove", fromZoneId, toZoneId, amount, ...(cardId ? { cardId } : {}) });
+  const steps: [Seat, string, LogChange[]][] = [
+    ["p1", "抽了 2 张牌", mine ? [move(deck, hand, "c-rush"), move(deck, hand, "c-cover")] : [move(deck, hand, undefined, 2)]],
+    ["p1", "打出「突进」，用完弃掉", [move(hand, "z-p1-play", "c-rush"), { kind: "strain", figureId: "mf0", amount: 1 }, move("z-p1-play", discard, "c-rush")]],
+    ["p1", "洗了牌库", [{ kind: "cardMove", event: "shuffle", fromZoneId: deck, toZoneId: deck }]],
+    ["p2", "斥候把信号弹交给观测员", [move(scout, watch, "c-flare")]],
+    ["p2", "用掉急救包", [move(watch, "removed", "c-medkit")]],
+    ["p1", "亮出牌库顶一张，压到牌库底", [{ kind: "reveal", cardId: "c-cover", fromZoneId: deck, destination: "bottom" }]],
+    ["p1", "3 张手牌不知去向", [move(hand, "owned", undefined, 3)]],
+  ];
+  const zone = (id: string, kind: Zone["kind"]): Zone => ({ id, owner: "p1", kind, name: "", visibility: "all", count: 0, cards: [] });
+  const log = steps.map(([seat, text, changes], i) => ({ seq: first.seq + i + 1, batchId: `card${i}`, at: "2026-12-07T19:09:00+08:00", seat, text, undone: false, changes: changes.map((c, n) => ({ ...c, order: n + 1 })) }));
+  return steps.map((_, i) => ({ ...first, seq: first.seq + i + 1, zones: [...first.zones, zone(discard, "discard"), zone("z-p1-play", "play")], log: [...first.log, ...log.slice(0, i + 1)] }));
 }
 
 /** 刚选了斥候，什么都没做：另外几名英雄点一下就换过去。 */
