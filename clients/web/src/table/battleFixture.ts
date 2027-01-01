@@ -22,6 +22,8 @@ type Script = {
   asks?: Ask[];
   surges?: { cost: number; label: string; damage?: number; pierce?: number; accuracy?: number; condition?: string }[];
   others?: AttackSteps["others"];
+  /** 结论以后打人的自己又掉几点：不算在这一枪里，收了面板才轮到它。 */
+  bleed?: number;
   conditions?: AttackSteps["conditions"];
   /** 被效果弄成打空。 */
   void?: boolean;
@@ -39,8 +41,8 @@ const SCRIPTS: Record<string, Script> = {
   },
   // 够不到。
   "f1 f7": { faces: [1, 0, 0, 4] },
-  // 终端打坏。
-  "f1 k2": { faces: [0, 3, 4] },
+  // 终端打坏，炸开时离得近的自己也挨一下，打完身上的流血再掉一点。
+  "f1 k2": { faces: [0, 3, 4], others: [{ figureId: "f1", label: "突击兵 1", damage: 1, reason: "blast" }], bleed: 1 },
   // 被完全避开。
   "f11 f9": { faces: [3, 3, 3], surges: [PLUS] },
   // 骰子够了，被效果弄空。
@@ -191,6 +193,7 @@ function settle(v: TableView, roll: Roll, st: State, log: string): TableView {
   const line = (text: string, kind?: LogEntry["kind"], ...changes: LogChange[]): LogEntry => ({ seq, batchId: `b${seq}`, at: next.log.at(-1)!.at, seat: r.seat, text, undone: false, ...(kind ? { kind, rollId: r.id } : {}), ...(changes.length ? { changes } : {}) });
   const aim = r.target!.kind === "figure" ? { figureId: r.target!.id } : r.target!.kind === "token" ? { tokenId: r.target!.id } : { doorId: r.target!.id };
   const from = { sourceFigureId: r.attackerFigureId! };
+  const bleed = st.script.bleed ?? 0;
   return {
     ...next,
     log: [
@@ -199,11 +202,12 @@ function settle(v: TableView, roll: Roll, st: State, log: string): TableView {
       ...r.steps!.others.map((o) => line(`${o.label} 受到 ${o.damage} 点伤害`, undefined, { kind: "damage", figureId: o.figureId ?? undefined, amount: o.damage, ...from })),
       ...(gone ? [line(!r.targetFigureId ? `${target} 被摧毁` : hero ? `${target} 负伤` : `击败 ${target}，移出地图`, undefined, { kind: hero ? "wound" : aim.figureId ? "defeat" : aim.tokenId ? "token.destroy" : "door.destroy", ...aim })] : []),
       line(`${name(r.attackerFigureId)} 攻击 ${target}，${result}`, "attack.result"),
+      ...(bleed ? [line(`${name(r.attackerFigureId)} 流血，受到 ${bleed} 点伤害`, undefined, { kind: "damage", figureId: r.attackerFigureId!, amount: bleed })] : []),
     ],
     figures: next.figures.map((f) => {
       const gains = r.steps!.conditions.filter((c) => c.figureId === f.id).map((c) => c.conditionId);
       const extra = r.steps!.others.find((o) => o.figureId === f.id)?.damage ?? 0;
-      const after = { ...f, damage: f.damage + extra + (f.id === r.targetFigureId ? hurt : 0), conditions: [...f.conditions, ...gains] };
+      const after = { ...f, damage: f.damage + extra + (f.id === r.attackerFigureId ? bleed : 0) + (f.id === r.targetFigureId ? hurt : 0), conditions: [...f.conditions, ...gains] };
       if (!gone || f.id !== r.targetFigureId) return after;
       return hero ? { ...after, damage: 0, flags: { ...f.flags, wounded: true } } : { ...after, defeated: true, x: null, y: null };
     }),
