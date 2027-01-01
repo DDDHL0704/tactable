@@ -10,6 +10,8 @@ import "./trips.css";
 const FLY = 420;
 /** 几张一起到手时依次晚一点。 */
 const NEXT = 110;
+/** n 张牌都落到手里要多久，再多也不让人等过 0.7 秒。多出来的是等桌面推过来的那一下。 */
+export const flyMs = (n: number) => (n && !reducedMotion() ? Math.min(700, FLY + (n - 1) * NEXT + 80) : 0);
 
 type Box = { x: number; y: number; w: number; h: number };
 type Flight = { key: string; cardId: string; from: Box; to: Box | null; away: boolean; wait: number };

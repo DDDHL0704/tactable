@@ -36,6 +36,9 @@ function Amount({ text }: { text: string }) {
 
 const Portrait = ({ name, image }: { name: string; image?: string | null }) => (image ? <img src={assetUrl(image)} alt="" draggable={false} /> : <b className="bt-initial">{name.slice(0, 1)}</b>);
 
+/** 结算的键换成了这一个，焦点也接过来：接着按回车照样走得了。 */
+const takeFocus = (e: HTMLElement | null) => e?.focus({ preventScroll: true });
+
 /** 发给谁：头像挨着名字；人人都有就写每名英雄。 */
 function To({ ids, heroes }: { ids: string[]; heroes: HeroEnd[] }) {
   if (!ids.length) return null;
@@ -363,7 +366,7 @@ export function BridgeEnd(props: {
     // 一席确认，两席就都结算了：没点的那一席也要看得出已经办完，不用再等谁。
     say = <p>两边都结算好了</p>;
     keys = campaignHref && (
-      <a className="bt-key go" href={campaignHref}>
+      <a className="bt-key go" href={campaignHref} ref={takeFocus}>
         <span>回到战役</span>
       </a>
     );

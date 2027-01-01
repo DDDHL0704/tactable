@@ -837,7 +837,7 @@ export type SurgePreview = {
 export type SurgeDoubt = "pendingChoice" | "response" | "hidden" | null;
 
 /** 点到的目标为什么不行（QueryTargetReason）。只看本席看得见的，问了不花什么；行不行仍以真正提交为准。 */
-/** effectId 是刚发动的能力（available 里那一项的 id），choiceId 是它正在问的这一次：只认眼前这一问，不会建议走过去。 */
+/** 能力正在问选谁时带 choiceId 就够了，是哪条能力由服务器认；还没发动的带 effectId（available 里那一项的 id）。只认眼前这一问，不会建议走过去。 */
 export type TargetAsk = { figureId: string; action: "attack" | "interact" | "effect.activate"; target: AttackTarget; weaponId?: string; effectId?: string; choiceId?: string };
 export type TargetReason = {
   code: "unavailable" | "waiting" | "used" | "ineligible" | "check" | "protected" | "action" | "movement" | "doorClosed" | "distance" | "sight";
