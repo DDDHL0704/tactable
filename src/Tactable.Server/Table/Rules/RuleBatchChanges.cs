@@ -31,7 +31,7 @@ internal sealed partial class RuleBatchContext
     internal void RecordSupply(string tokenId, string figureId, CardView card)
     {
         // 现在占好演出顺序。具体去向等响应结束才知道，实例编号只在服务端配对。
-        var change = Stamp(new("supply", FigureId: figureId) { CardId = card.DefId }, null);
+        var change = Stamp(new("supply", FigureId: figureId) { CardId = card.DefId, FromZoneId = CampaignSupply.ZoneId }, null);
         batch.PendingSupplies.Add(new(tokenId, card.HeroId!, card.Id, change));
     }
 

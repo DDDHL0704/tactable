@@ -86,6 +86,9 @@ public sealed class CommandSearchDrawTests
         }
         Assert.Null(view.Action.Choice);
         var hand = Zone(view, "hand");
+        if (mode == "missing")
+            Assert.Equal(new[] { "p1-card-01", "p1-card-02" }, view.Log.SelectMany(entry => entry.Changes ?? [])
+                .Where(c => c.Kind == "cardMove" && c.FromZoneId == "p1-deck").Select(c => c.CardId));
         Assert.Equal(used || mode == "exhausted", Zone(view, "play").Cards[0].Exhausted);
         if (mode == "opening")
         {
@@ -114,6 +117,8 @@ public sealed class CommandSearchDrawTests
             Assert.Single(other.Log, l => l.Text.Contains("展示指令牌"));
             var reveal = Assert.Single(other.Log.SelectMany(l => l.Changes ?? []), c => c.Kind == "reveal");
             Assert.Equal("p1-card-05", reveal.CardId);
+            Assert.Equal("p1-deck", reveal.FromZoneId);
+            Assert.DoesNotContain(other.Log.SelectMany(l => l.Changes ?? []), c => c.Kind == "cardMove" && c.CardId == reveal.CardId && c.ToZoneId == "p1-hand");
             Assert.NotNull(reveal.RevealId);
             Assert.True(reveal.Order > 0);
             Assert.Equal("hand", reveal.Destination);

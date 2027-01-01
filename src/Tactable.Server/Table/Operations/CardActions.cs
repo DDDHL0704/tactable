@@ -15,6 +15,8 @@ internal sealed partial class BoardActions
         var zone = Zone("zoneId");
         var count = Count(input.OptionalInt("count") ?? 1);
         AppendCards(zone, def.Id, count);
+        foreach (var card in zone.Cards.TakeLast(count))
+            rules?.MoveCard(null, zone, card, card);
         var name = zone.Visibility == "all" ? $"（{ContentName.Display(def.Name, def.NameZh)}）" : "";
         return $"向 {zone.Name} 加入 {count} 张牌{name}";
     }
@@ -49,7 +51,12 @@ internal sealed partial class BoardActions
             return $"从 {from.Name} 开始抽牌";
         foreach (var card in drawn)
             from.Cards.Remove(card);
-        to.Cards.AddRange(drawn.Select(card => card with { FaceUp = to.Visibility == "all", Exhausted = false }));
+        foreach (var card in drawn)
+        {
+            var moved = card with { FaceUp = to.Visibility == "all", Exhausted = false };
+            to.Cards.Add(moved);
+            rules?.MoveCard(from, to, card, moved);
+        }
         return $"从 {from.Name} 抽 {count} 张牌到 {to.Name}";
     }
 
@@ -66,6 +73,7 @@ internal sealed partial class BoardActions
         var faceUp = card.Supply == true || (input.OptionalBool("faceUp") ?? to.Visibility == "all");
         var moved = card with { FaceUp = faceUp, AttachedToGroupId = from.Id == to.Id && faceUp ? card.AttachedToGroupId : null };
         to.Cards.Insert(input.OptionalBool("toTop") == true ? 0 : to.Cards.Count, moved);
+        rules?.MoveCard(from, to, card, moved);
         var label = PublicCardName(to, moved) ?? "1 张牌";
         return $"从 {from.Name} 移动 {label} 到 {to.Name}";
     }
@@ -101,6 +109,7 @@ internal sealed partial class BoardActions
             if (card.SupplyAttachment)
                 throw new OperationError("供应附属牌由小组效果更换或归还");
             zone.Cards.RemoveAt(index);
+            rules?.MoveCard(zone, null, card, null);
             EffectRuntime.SyncEquipment(room, board, zone, card with { FaceUp = false });
             board.Interaction.ExhaustedCardIds.Remove(card.Id);
         }
@@ -143,6 +152,7 @@ internal sealed partial class BoardActions
             (zone.Cards[left], zone.Cards[right]) = (zone.Cards[right], zone.Cards[left]);
         }
 
+        rules?.ShuffleCards(zone, CardAudience);
         return $"洗匀 {zone.Name} 的 {slots.Length} 张牌";
     }
 

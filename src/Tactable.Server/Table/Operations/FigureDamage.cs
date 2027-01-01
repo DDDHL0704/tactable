@@ -478,9 +478,9 @@ internal static class FigureDamage
             AwaitingReinforcement = true
         });
         if (GroupAttachments.LastDefeated(board, figure.GroupId))
-            GroupAttachments.Return(board, figure.GroupId);
+            GroupAttachments.Return(board, figure.GroupId, context);
         else if (GroupAttachments.OffMap(board, figure.GroupId))
-            GroupAttachments.ReturnSupply(board, figure.GroupId);
+            GroupAttachments.ReturnSupply(board, figure.GroupId, context);
         if (board.Activation is { } active && active.FigureId == figure.Id)
             ActionEngine.EndActivation(context, active);
     }
@@ -644,7 +644,7 @@ internal static class FigureDamage
             if (SkirmishAttachments.Transferable(context, data) is not null)
                 context.EnqueueContinuation(GroupAttachments.ReturnContinuation, JsonSerializer.SerializeToElement(data, Database.Json));
             else
-                GroupAttachments.AfterDefeat(context.Board, before.GroupId, result.Kind);
+                GroupAttachments.AfterDefeat(context.Board, before.GroupId, result.Kind, context);
         }
         context.Log(RuleTiming.FigureDefeated, DescribeDefeat(context.Room, context.Board, result),
             StoryVisibility.Intersect(audience, Audience(context.Board, before.Id)),

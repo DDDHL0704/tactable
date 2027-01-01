@@ -19,6 +19,7 @@ internal sealed partial class EffectExecution
         if (Pick("enemyGroup", options, $"将「{Source.Label}」附到哪个敌方部署组？") is not { } groupId)
             return;
         entry.Zone.Cards[entry.Index] = entry.Card with { AttachedToGroupId = groupId, CommandAttachment = true };
+        rules.MoveCard(entry.Zone, entry.Zone, entry.Card, entry.Zone.Cards[entry.Index], action: "attach");
         state.Changed = true;
     }
 
@@ -56,7 +57,7 @@ internal sealed partial class EffectExecution
 
         if (current is not null)
         {
-            GroupAttachments.ReturnSupply(Board, group.Id);
+            GroupAttachments.ReturnSupply(Board, group.Id, rules);
             EffectRuntime.ExpireAttachmentStats(rules.Room, Board, current.Id);
         }
         var card = new CardView(RoomState.NewId(), selected, true, false) { SupplyAttachment = true };

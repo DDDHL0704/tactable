@@ -49,6 +49,7 @@ internal static class SkirmishStrain
             rules.Board.Effects.CardOrigins.TryAdd(card.Id, new(deck.Id, index, card.SecretOwner));
             var moved = card with { FaceUp = true, SecretOwner = null, AttachedToGroupId = null };
             discard.Cards.Add(moved);
+            rules.MoveCard(deck, discard, card, moved);
             EffectRuntime.EnqueueDiscard(rules, figure.Owner, moved, deck.Id);
         }
         deck.Cards.RemoveRange(0, count);

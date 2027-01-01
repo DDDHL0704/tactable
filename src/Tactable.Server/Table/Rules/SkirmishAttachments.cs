@@ -173,6 +173,7 @@ internal static class SkirmishAttachments
             var groups = rules.Board.Groups;
             groups[groups.IndexOf(group)] = group with { SetAside = true };
             play.Cards[index] = card with { AttachedToGroupId = group.Id };
+            rules.MoveCard(play, play, card, play.Cards[index], action: "attach");
             rules.Log(Choice, $"{GroupDisplay.Group(rules.Board, group)} 留在场外，延迟部署");
             return;
         }
