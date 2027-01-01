@@ -43,8 +43,8 @@ export class CardTrips extends Component<Props, { flights: Flight[] }> {
       const start = from ?? trip.from.flatMap(marked).map(boxOf).find(inSight);
       if (!start) return [];
       const wait = i * NEXT;
-      // 前面的记号先认；同一个记号有几处时落在最近的一处。
-      const end = trip.to.map((at) => marked(at).map((e) => ({ e, box: boxOf(e) })).filter((x) => inSight(x.box)).sort((a, b) => Math.hypot(a.box.x - start.x, a.box.y - start.y) - Math.hypot(b.box.x - start.x, b.box.y - start.y))[0]).find(Boolean);
+      // 前面的记号先认；同一个记号有几处时落在最大的一处（结算页名字旁边也有小头像），一样大就落最近的。
+      const end = trip.to.map((at) => marked(at).map((e) => ({ e, box: boxOf(e) })).filter((x) => inSight(x.box)).sort((a, b) => Math.round(b.box.h - a.box.h) || Math.hypot(a.box.x - start.x, a.box.y - start.y) - Math.hypot(b.box.x - start.x, b.box.y - start.y))[0]).find(Boolean);
       // 落到持有的那一排时，先别露出来，等飞到了再摆上。
       if (end && !end.e.matches("[data-at^='who:']")) end.e.animate([{ opacity: 0 }, { opacity: 0 }], wait + FLY - 60);
       return [{ key: `${++this.n}`, cardId: trip.cardId, from: start, to: end?.box ?? null, away: trip.to.length === 0, wait }];

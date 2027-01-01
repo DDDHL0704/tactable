@@ -166,7 +166,7 @@ function Team({ rows, look }: { rows: PayRow[]; look: Look }) {
         return (
           mine.length > 0 && (
             <li key={h.id}>
-              <div className="fin-unit">
+              <div className="fin-unit" data-at={`who:${h.id}`}>
                 <Portrait name={h.name} image={h.image} />
                 <strong>{h.name}</strong>
               </div>
