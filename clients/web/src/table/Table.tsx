@@ -66,7 +66,7 @@ import { CheckConfirm } from "./CheckConfirm";
 import { AttackConfirm, type AttackConfirmProps, type AttackOrder } from "./AttackConfirm";
 import { BattleStage, BattleStrip, useBattle } from "./BattleStage";
 import { warmTray } from "./BridgeStage";
-import { useBursts } from "./bursts";
+import { unseen, useBursts } from "./bursts";
 import { RoundRecap } from "./RoundRecap";
 import { useRecap } from "./recap";
 import { useSkin } from "./skin";
@@ -85,7 +85,7 @@ import { DicePanel, DieChip } from "./DicePanel";
 import { FoeBeat, lastLine } from "./FoeBeat";
 import { watchingNow, watchingText } from "./watching";
 import { answerNow, lockMap, tooEarly } from "./early";
-import type { Follower } from "./follow";
+import { instant, type Follower } from "./follow";
 import { doorSides } from "./frameMap";
 import { LayerMenu } from "./LayerMenu";
 import { conditionTip, figureName, figureNo, groupName, groupNumber, groupSuffix, isOnlyOne, isTokenBack, markerText, origName, sayFigure, TOKEN_BACK, tokenLook, tokenName, zhName } from "./labels";
@@ -98,7 +98,6 @@ import { actionsFix, fixableTrackers, fixKey, freelyCounted, freeObjects, MAX_AC
 import { pinned, seenSeq, watch, type Seen } from "./seen";
 import { followFoe, trailOf, type FoeWalk } from "./foeTrail";
 import { carryOver, diffMoments, jumped, lastFoeStep, reducedMotion, type FoeTrail, type Moments } from "./moments";
-import { FAST_KEY } from "./StageShell";
 import { describe, MapTip, type Pointed } from "./MapTip";
 import { MapView, regionLabelAt, routeOpen, type Cover, type MapCell, type MapViewProps, type Ping } from "./MapView";
 import { costText } from "./moveCost";
@@ -1279,8 +1278,9 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   }, [live.round]);
   // 面板盖着地图时先攒着，收起来再冒：打完点“继续”，看得到谁头上掉了多少。
   // 新的演法里换轮那一道不挡着后面的：半秒后下一步就接着演。
-  const hits = useBursts(live, moments, stageOn || storyOn || (recapOn && !follow?.motion), conditions);
-  const drawn = useHeld(view, moments);
+  const veiled = stageOn || storyOn || (recapOn && !follow?.motion);
+  const hits = useBursts(live, moments, veiled, conditions);
+  const drawn = useHeld(view, moments, hits);
   const bursts = useMemo(
     () => hits.list.map((b) => (b.kind === "down" ? { ...b, name: sayFigure(live.figures.find((f) => f.id === b.id), units, live).replace(/^\?$/, "") } : b)),
     [hits.list, units],
@@ -2587,7 +2587,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
       {stageOn && (
         <BattleStage
           battle={battle}
-          look={{ view: live, pkg, units, tokenDefs, doors }}
+          look={{ view: { ...live, figures: drawn.figures }, pkg, units, tokenDefs, doors }}
           choice={choiceOnStage ? pendingChoice! : null}
           panel={choiceOnStage && <ChoicePanel key={pendingChoice!.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} units={units} name={seatName} sending={choiceSending !== null} onResolve={resolveChoice} onHover={setHoverOption} at={() => null} hints={askHints} />}
           hints={askHints}
@@ -2806,23 +2806,33 @@ function useMoments(view: TableView, online: boolean, follow: Follower | null): 
   return moments && performance.now() - moments.at < 2000 ? moments : null;
 }
 
-/** 画在地图和两侧头像上的棋子：这一步还没演到它挨打那一刻，血、疲劳、状态先照原来的画，到点换一次。快速结算不等。 */
-function useHeld(view: TableView, moments: Moments | null): TableView {
+/** 画在地图、两侧头像和战斗画面上的棋子：挨的每一笔露面以前，血、疲劳、状态照那一笔以前的画，一笔一笔换。快速结算不等。 */
+function useHeld(view: TableView, moments: Moments | null, hits: ReturnType<typeof useBursts>): TableView {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
-  const now = moments ? performance.now() - moments.at : 0;
-  const held = reducedMotion() || localStorage.getItem(FAST_KEY) === "1" ? [] : (moments?.held ?? []).filter((h) => h.until > now);
-  const wait = held.length ? Math.min(...held.map((h) => h.until)) - now : 0;
+  const now = performance.now();
+  const calm = instant();
+  const hurt = calm ? [] : [...hits.list.filter((b) => unseen(b, false, now)), ...hits.held.filter((b) => unseen(b, true, now))];
+  const leaving = calm ? [] : (moments?.held ?? []).filter((h) => moments!.at + h.until > now);
+  const due = Math.min(...leaving.map((h) => moments!.at + h.until), ...hurt.map((b) => b.start + b.delay).filter((t) => t > now));
   useEffect(() => {
-    if (wait <= 0) return;
-    const t = window.setTimeout(redraw, wait + 5);
+    if (due === Infinity) return;
+    const t = window.setTimeout(redraw, due - performance.now() + 5);
     return () => window.clearTimeout(t);
-  }, [moments, held.length]);
+  }, [due]);
   return useMemo(() => {
-    if (!held.length) return view;
-    const old = new Map(held.map((h) => [h.figure.id, h.figure]));
+    // 同一个人挨了几笔，照最早还没露面的那一笔。
+    const old = new Map([...leaving.map((h) => h.figure), ...hurt.map((b) => b.was!).reverse()].map((f) => [f.id, f]));
+    if (!old.size) return view;
     const here = new Set(view.figures.map((f) => f.id));
-    return { ...view, figures: [...view.figures.map((f) => old.get(f.id) ?? f), ...held.flatMap((h) => (here.has(h.figure.id) ? [] : [h.figure]))] };
-  }, [view, moments, held.length]);
+    const figures = view.figures.map((f) => {
+      const was = old.get(f.id);
+      if (!was) return f;
+      const { damage, health, strain, conditions, flags } = was;
+      // 倒下的、走掉的还站在原地；别的人该在哪儿就在哪儿，只有身上的数照旧。
+      return f.x === null || f.defeated ? was : { ...f, damage, health, strain, conditions, flags };
+    });
+    return { ...view, figures: [...figures, ...[...old.values()].filter((f) => !here.has(f.id))] };
+  }, [view, [...leaving.map((h) => h.figure.id), ...hurt.map((b) => b.key)].join()]);
 }
 
 /** 这一步还在演就是 true，演完重画一次。 */
@@ -2834,7 +2844,7 @@ function usePlaying(follow: Follower | null): boolean {
     if (left <= 0) return;
     const t = window.setTimeout(redraw, left + 10);
     return () => window.clearTimeout(t);
-  }, [play]);
+  }, [play, play?.ms]);
   return left > 0;
 }
 

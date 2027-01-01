@@ -80,9 +80,11 @@ test("伤害算式：每一项带来源，加起来等于净伤害", () => {
 });
 
 test("生命：有明细按明细，没有就从开打前往下减", () => {
-  assert.deepEqual(b.lifeChange(roll({ steps: steps() }), null), { before: 6, after: 4, max: 8 });
-  assert.deepEqual(b.lifeChange(roll({ damageSuffered: 3 }), { left: 5, max: 8 }), { before: 5, after: 2, max: 8 });
-  assert.deepEqual(b.lifeChange(roll({ applied: false }), { left: 5, max: 8 }), { before: 5, after: 5, max: 8 });
+  assert.deepEqual(b.lifeChange(roll({ steps: steps() }), null), { before: 6, after: 4, max: 8, top: 8 });
+  // 负伤换了一面：打完的上限是新一面的。
+  assert.deepEqual(b.lifeChange(roll({ steps: steps() }), null, 7), { before: 6, after: 4, max: 8, top: 7 });
+  assert.deepEqual(b.lifeChange(roll({ damageSuffered: 3 }), { left: 5, max: 8 }), { before: 5, after: 2, max: 8, top: 8 });
+  assert.deepEqual(b.lifeChange(roll({ applied: false }), { left: 5, max: 8 }), { before: 5, after: 5, max: 8, top: 8 });
   assert.equal(b.lifeChange(roll(), null), null);
   // 旧记录没写实际扣了多少，不拿算出来的 2 点去减。
   assert.equal(b.lifeChange(roll(), { left: 5, max: 8 }), null);

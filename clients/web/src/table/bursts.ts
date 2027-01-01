@@ -26,6 +26,12 @@ export const rowAt = (row: number, room: number) => (row < room ? row : room - 1
 export const linesOver = (bursts: Pick<Burst, "x" | "y" | "w" | "h" | "row">[], c: { x: number; y: number }) =>
   Math.max(0, ...bursts.filter((b) => c.x >= Math.floor(b.x) && c.x < b.x + b.w && c.y >= Math.floor(b.y) && c.y < b.y + b.h).map((b) => b.row + 1));
 
+/**
+ * 这一笔还没露面，他的血、疲劳、状态照这一笔以前的画：等战斗画面说到，或者等字冒出来。
+ * held 是画面盖着、攒着没冒的：结论以后的那几笔要等画面收起来，和字一起出。
+ */
+export const unseen = (b: Burst, held: boolean, now: number) => b.was !== undefined && !b.told?.seen && (b.start + b.delay > now || (held && b.told !== undefined));
+
 /** 排过几批了。同一个 seq 会来两批（先用牌得到状态，打完又去掉），键按批数编才不重；键重了后一批在地图上冒不出来。 */
 let batch = 0;
 
@@ -81,9 +87,9 @@ const HELD_MS = 260;
 /**
  * 地图上现在该冒的字。covered 是过程面板、剧情正盖着地图：先攒着，收起来再冒，不然什么都没看到。
  * cells 是盖着时上场的、打开的在哪几格：镜头要带过去看一眼，下一步就不管了。at 是最近一批从哪一刻开始冒。
- * 撤销、断线补上来的都不冒，攒着的也不要了。
+ * 撤销、断线补上来的都不冒，攒着的也不要了。held 是攒着的。
  */
-export function useBursts(view: TableView, moments: Moments | null, covered: boolean, conditions: Map<string, ConditionDef>): { list: Burst[]; cells: { x: number; y: number }[]; at: number } {
+export function useBursts(view: TableView, moments: Moments | null, covered: boolean, conditions: Map<string, ConditionDef>): { list: Burst[]; held: Burst[]; cells: { x: number; y: number }[]; at: number } {
   const ref = useRef({ view, from: moments, list: [] as Burst[], held: [] as Burst[], cells: [] as { x: number; y: number }[], at: 0, beats: false });
   const r = ref.current;
   const now = performance.now();
@@ -104,9 +110,10 @@ export function useBursts(view: TableView, moments: Moments | null, covered: boo
   }
   if (!covered && r.held.length) {
     const first = Math.min(...r.held.map((b) => b.delay));
-    // 新的演法：盖着的时候已经过了的时刻不再等，先后不变，一拍接一拍冒。
+    // 新的演法：盖着的时候已经过了的时刻、战斗画面说过的不再等，先后不变，一拍接一拍冒；还没到的照旧等到那一刻。
     const beats = [...new Set(r.held.map((b) => b.delay))].sort((a, b) => a - b);
-    r.list = stack(alive(r.list), r.held.map((b) => ({ ...b, start: now, delay: r.beats ? beats.indexOf(b.delay) * HELD_MS : b.delay - first })));
+    const due = (b: Burst) => Math.max(beats.indexOf(b.delay) * HELD_MS, b.told?.seen ? 0 : b.start + b.delay - now);
+    r.list = stack(alive(r.list), r.held.map((b) => ({ ...b, start: now, delay: r.beats ? due(b) : b.delay - first })));
     r.cells = r.held.filter((b) => b.kind === "come").map((b) => ({ x: Math.max(0, Math.floor(b.x)), y: Math.max(0, Math.floor(b.y)) }));
     r.held = [];
     r.at = now;

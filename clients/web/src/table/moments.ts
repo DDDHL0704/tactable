@@ -27,9 +27,15 @@ export type Moments = {
   /** 下面两样只有新的演法才有：晚几毫秒才落下的（按编号），和地图上闪一下的。 */
   late?: Record<string, number>;
   lights?: Light[];
-  /** 演到那一刻以前，血、疲劳、状态还照原来的画：until 是第几毫秒。 */
+  /** 走出地图的：走完这条路才拿掉。until 是第几毫秒。 */
   held?: { until: number; figure: Figure }[];
 };
+
+/**
+ * 战斗画面盖着地图时，这一笔跟着哪张骰卡。said 是结论以前的，画面自己会说；结论以后的是 false，等收了画面再露。
+ * seen 是已经说到了。同一张骰卡的几笔共用一份。
+ */
+export type Told = { roll: string; said: boolean; seen: boolean };
 
 /** 地图上闪一下：line 是从谁指向谁，box 是框住哪几格。at 是从哪一刻起（和 Moments.at 同一只钟）。fx 是出手的样子（fx.tsx），这时 line 两头让开了底座。 */
 export type Light = { key: string; at: number; ms: number; fx?: Swing; line?: [[number, number], [number, number]]; box?: { x: number; y: number; w: number; h: number } };
@@ -38,7 +44,7 @@ export type Light = { key: string; at: number; ms: number; fx?: Swing; line?: [[
  * 一件变化：在谁身上、什么事。状态只记编号，名字和颜色由画的人查。框是变化前占的格子，新上场的是现在的。
  * come 是上场、摆出来、门开了：平时看得到它落下来，不用写字；被面板盖着错过了的，收起面板再指给人看（bursts.ts）。
  */
-export type Mark = { id: string; kind: "hurt" | "heal" | "tired" | "rest" | "gain" | "lose" | "down" | "come"; text?: string; conditionId?: string; x: number; y: number; w: number; h: number; /** 新的演法排好的：几毫秒后冒。 */ delay?: number; /** 落在那一格上的形状。 */ fx?: Landed };
+export type Mark = { id: string; kind: "hurt" | "heal" | "tired" | "rest" | "gain" | "lose" | "down" | "come"; text?: string; conditionId?: string; x: number; y: number; w: number; h: number; /** 新的演法排好的：几毫秒后冒。 */ delay?: number; /** 落在那一格上的形状。 */ fx?: Landed; /** 这一笔以前他是什么样：字冒出来以前照它画。 */ was?: Figure; told?: Told };
 
 /** 相对新位置的偏移，按底座中心，单位是格。 */
 type Offset = [number, number];

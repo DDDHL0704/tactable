@@ -63,6 +63,36 @@ test("牌翻完才算看见，掉血一露面就算；自己走的路不等，�
   assert.equal(playOf(foe, theirs, lines(foe, theirs)).clear, 390);
 });
 
+/** 我打了一下，打完 after 里的事才发生。 */
+const shoot = (v, after = []) => {
+  const b = v.figures.find((f) => f.id !== "mf0" && f.x !== null && !f.defeated);
+  const roll = { id: "shot", seq: v.seq + 1, seat: "p2", kind: "attack", automatic: true, applied: true, attackerFigureId: "mf0", targetFigureId: b.id, target: { kind: "figure", id: b.id }, dice: [{ dieId: "red", pool: "attack", face: 1, rerolled: false }] };
+  const row = (text, more) => ({ seq: v.seq + 1, batchId: "shot", at: "2026-12-31T00:00:00Z", seat: "p2", text, undone: false, ...more });
+  const log = [row("掷骰", { rollId: "shot", order: 1 }), row("伤害", { changes: [{ kind: "damage", figureId: b.id, amount: 1, sourceFigureId: "mf0", order: 2 }] }), row("打完", { kind: "attack.result", rollId: "shot", order: 3 }), ...(after.length ? [row("之后", { changes: after })] : [])];
+  return { ...v, seq: v.seq + 1, log: [...v.log, ...log], rolls: [...v.rolls, roll] };
+};
+
+test("跳过战斗画面：说过的那一下不再等，打完才发生的照旧等到自己那一刻", (t) => {
+  const plain = desk(t, base());
+  plain.f.push(shoot(plain.f.view));
+  plain.wait(300);
+  assert.equal(plain.f.clear(), false);
+  plain.f.settle("别的骰卡");
+  assert.equal(plain.f.clear(), false);
+  plain.f.settle("shot");
+  assert.equal(plain.f.clear(), true);
+  plain.f.stop();
+  for (const after of [[{ kind: "damage", figureId: "mf0", amount: 1, order: 4 }], [{ kind: "supply", figureId: "mf0", cardId: "c-medkit", used: false, order: 4 }]]) {
+    const d = desk(t, base());
+    d.f.push(shoot(d.f.view, after));
+    const all = d.f.clearAt;
+    d.wait(300);
+    d.f.settle("shot");
+    assert.deepEqual([d.f.clear(), d.f.clearAt], [false, all]);
+    d.f.stop();
+  }
+});
+
 test("开箱：问话先到，牌翻完键才亮；两席各算各的，都不等谁关窗", (t) => {
   for (const you of ["p1", "p2"]) {
     const d = desk(t, base(you));

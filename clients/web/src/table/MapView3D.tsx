@@ -889,9 +889,10 @@ class Board3D {
   private strikeLayer = new THREE.Group();
   /** 出手和落点的形状，新画面、新的演法才有。 */
   private fx: MapFx | null = null;
-  /** 掉血数字、落下去的门板：放完就清。burst 记已经放过的，接着来的一步带着它也不重放。 */
+  /** 掉血数字、落下去的门板：放完就清。burst（冒字）和 lit（门、闪光）记已经放过的，接着来的一步带着它也不重放；单子里没有了的就忘掉。 */
   private burstLayer = new THREE.Group();
   private burst = new Set<string>();
+  private lit = new Set<string>();
   /** 正在滑动或落下的棋子：离现在的位置还差多少（开始时的差）。 */
   /** 正在走的路：drop 是从多高落下来（刚上场的）。 */
   private slides = new Map<string, Slide & { start: number; drop: number }>();
@@ -2325,6 +2326,7 @@ class Board3D {
     // 撤销以后列表里没有了的，还没放完也收掉。
     const keep = new Set(bursts?.map((b) => b.key));
     for (const o of [...this.burstLayer.children]) if (o.userData.from && !keep.has(o.userData.from)) clearGroup(wrapOne(this.burstLayer, o));
+    for (const k of this.burst) if (!keep.has(k)) this.burst.delete(k);
     const still = reducedMotion();
     if (!still) this.fx?.land(bursts, this.burst);
     for (const b of bursts ?? []) {
@@ -2721,18 +2723,20 @@ class Board3D {
     for (const v of m.moved) if (v.id !== this.dropped) slide(v, 0);
     for (const id of m.placed) if (!m.late || id !== this.dropped) slide({ id, trail: [[0, 0], [0, 0]], ms: SLIDE_MS }, 0.9, m.late?.[id]);
     this.dropped = null;
+    const keep = new Set([...m.doors, ...(m.lights ?? [])].map((x) => x.key));
+    for (const k of this.lit) if (!keep.has(k)) this.lit.delete(k);
     for (const d of m.doors) {
       const e = edgeSegment(d.edgeId);
-      if (!e || this.burst.has(d.key)) continue;
+      if (!e || this.lit.has(d.key)) continue;
       const flat = e[1] === e[3];
       const panel = new THREE.Mesh(new THREE.BoxGeometry(flat ? 0.94 : 0.12, 0.5, flat ? 0.12 : 0.94), new THREE.MeshStandardMaterial({ color: 0xb8722a, roughness: 0.45, metalness: 0.35 }));
       panel.position.set((e[0] + e[2]) / 2, FLOOR + 0.25, (e[1] + e[3]) / 2);
-      this.burst.add(d.key);
+      this.lit.add(d.key);
       this.addBurst(panel, d.at, m.lights ? 240 : BURST_MS, (k) => (panel.position.y = FLOOR + 0.25 - k * k * 0.5));
     }
     for (const l of m.lights ?? []) {
-      if (this.burst.has(l.key)) continue;
-      this.burst.add(l.key);
+      if (this.lit.has(l.key)) continue;
+      this.lit.add(l.key);
       if (l.fx && this.fx) {
         this.fx.shoot(l);
         continue;

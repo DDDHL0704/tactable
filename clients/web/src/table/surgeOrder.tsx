@@ -36,6 +36,9 @@ export function nextOf(answer: SurgePreview | null, id: string, affordable: bool
   return { off: !affordable || said?.canSelect === false, why: said?.reason ?? null, estimate: said?.estimate ?? null };
 }
 
+/** 排完还剩几点：有的项标着 1 点，实际还要按挑的那一组补交，所以服务器算过就照它的；没回来时先按标价。 */
+export const leftOf = (answer: SurgePreview | null, listed: number): number => Math.min(listed, answer?.estimate?.netSurge ?? listed);
+
 export type SurgeOrder = {
   /** 排好的几项，按先后；没排、或者不用排时是空的。 */
   picked: ChoiceOption[];
@@ -67,7 +70,7 @@ export function useSurgeOrder(choice: ChoiceView | null, left: number, query: (r
   const { answer, stale } = useAsked(query, options.length ? { choiceId, surgeIds: ids } : null, choiceId, version, "花电预计");
   return {
     picked: ids.map((id) => options.find((o) => o.id === id)!),
-    left: left - totalOf(options, ids),
+    left: ids.length ? leftOf(stale ? null : answer, left - totalOf(options, ids)) : left,
     add: stack ? (id) => set([...ids, id]) : null,
     drop: (at) => set(ids.filter((_, i) => i !== at)),
     swap: (at) => set(ids.map((id, i) => (i === at ? ids[at - 1] : i === at - 1 ? ids[at] : id))),

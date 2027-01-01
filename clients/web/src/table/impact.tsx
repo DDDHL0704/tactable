@@ -27,18 +27,20 @@ export const blocked = (c: Counters) => c.guard.some((x) => x.kind === "block" &
 export function guardCue(impact: Impact | null, c: Counters): { cue: Cue; loud: number; /** 要等盾撞上去。 */ touch: boolean } | null {
   if (impact === "shield") return { cue: "block", loud: 1, touch: true };
   if (impact === "spark") return blocked(c) ? { cue: "block", loud: 0.5, touch: true } : null;
-  return impact === "dodge" || impact === "short" ? { cue: impact, loud: 1, touch: false } : null;
+  return impact === "dodge" || impact === "short" || impact === "break" ? { cue: impact, loud: 1, touch: false } : null;
 }
 
 /** 刚花掉的电：花了几点，加到了哪里。不是同一次攻击、没有新花的（放弃、撤销）是 null。 */
-export function paidFor(was: Roll, now: Roll): { cost: number; damage: number; pierce: number; range: boolean } | null {
+export function paidFor(was: Roll, now: Roll): { cost: number; damage: number; /** 新穿掉几面盾。 */ pierce: number; range: boolean } | null {
   const [a, b] = [was.steps, now.steps];
   const fresh = was.id === now.id && a && b ? b.surgesSpent.slice(a.surgesSpent.length) : [];
   if (!fresh.length) return null;
+  // 穿透比盾还多的那几点没有盾可穿，不算。
+  const pierced = ({ damage: d }: NonNullable<Roll["steps"]>) => Math.min(Math.max(0, d.block), d.pierce);
   return {
     cost: fresh.reduce((n, s) => n + s.cost, 0),
     damage: Math.max(0, b!.damage.surge - a!.damage.surge),
-    pierce: Math.max(0, b!.damage.pierce - a!.damage.pierce),
+    pierce: Math.max(0, pierced(b!) - pierced(a!)),
     range: b!.accuracy.surge > a!.accuracy.surge,
   };
 }

@@ -1241,7 +1241,8 @@ button.duel-die.empty {
     opacity: 0.22;
   }
 }
-:root:not([data-skin]) :is(.map-fx, .map-swing) {
+:root:not([data-skin]) :is(.map-fx, .map-swing),
+:root[data-skin] .map-swing + .map-light {
   display: none;
 }
 @media (max-width: 640px) {
