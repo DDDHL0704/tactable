@@ -6074,14 +6074,17 @@ public sealed partial class AttackPipelineTests
         {
             var map = package["maps"]![0]!;
             var edges = map["edges"]!.AsArray();
-            // 整列隔断只在同一行留门。能绕行的场景只挡住直射线。
-            for (var x = 3; x <= (layout == "twoDoors" ? 4 : 3); x++)
-            for (var y = 0; y < map["height"]!.GetValue<int>(); y++)
+            // 相邻两格能从墙端看到对方。隔一格再把墙贴在目标近侧，才能绕行但不能直视。
+            if (layout == "detour")
+                edges.Add(new JsonObject { ["id"] = "v:4,1", ["kind"] = "wall" });
+            else if (layout != "minimum")
             {
-                if (layout == "minimum" || layout == "detour" && y != 1)
-                    continue;
-                var door = y == 1 && layout is not ("wall" or "detour");
-                edges.Add(new JsonObject { ["id"] = $"v:{x},{y}", ["kind"] = door ? "door" : "wall" });
+                for (var x = 3; x <= (layout == "twoDoors" ? 4 : 3); x++)
+                for (var y = 0; y < map["height"]!.GetValue<int>(); y++)
+                {
+                    var door = y == 1 && layout != "wall";
+                    edges.Add(new JsonObject { ["id"] = $"v:{x},{y}", ["kind"] = door ? "door" : "wall" });
+                }
             }
             var effects = JsonNode.Parse("""
                 [{"id":"repair","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
@@ -6107,7 +6110,7 @@ public sealed partial class AttackPipelineTests
         await player.Join(room, "红方", "p1", token);
         var actor = await Deploy(player, "p1-unit-1", "p1", 2, 1, token);
         var ally = await Deploy(player, "p1-unit-2", "p1", layout == "minimum" ? 0 : 1, 1, token);
-        var target = await Deploy(player, "p1-unit-3", "p1", layout == "twoDoors" ? 4 : 3, 1, token);
+        var target = await Deploy(player, "p1-unit-3", "p1", layout is "twoDoors" or "detour" ? 4 : 3, 1, token);
         await player.Apply(new { type = "figure.adjust", figureId = ally.Id, damage = 1 }, token);
         if (layout != "healthy")
             await player.Apply(new { type = "figure.adjust", figureId = target.Id, damage = 1 }, token);
