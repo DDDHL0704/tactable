@@ -7086,12 +7086,21 @@ a.button.primary {
 }
 .goal-count {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 2px 8px;
   color: var(--text-2);
 }
 .goal-count.main {
   color: inherit;
+}
+/* 数贴在目标头一行的右边，长句子从它底下绕过去，不另占一栏。 */
+.goal-tell,
+.goal-seek.goal-count.goal-tell {
+  display: flow-root;
+}
+.goal-tell > b {
+  float: right;
+  margin-left: 8px;
 }
 .goals b {
   font: 700 16px/1.2 var(--font-num);
@@ -7099,6 +7108,9 @@ a.button.primary {
 }
 .goals b.hurt {
   color: var(--accent);
+}
+.goals b.met {
+  color: var(--ok);
 }
 .goals b small {
   margin-left: 2px;

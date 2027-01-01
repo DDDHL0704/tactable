@@ -172,7 +172,22 @@ export type PreparationState = {
 };
 
 /** 目标：属于哪一方，audience 缺省时只给所属一方看（后端已按座位过滤）。 */
-export type Objective = StoryText & { id: string; seat: Seat; audience?: "all" | Seat | null };
+export type Objective = StoryText & { id: string; seat: Seat; audience?: "all" | Seat | null; counts?: ObjectiveCount[] | null };
+/** 公开目标里数得出来的一样：现在几个，要到几个。direction 是还要多（up）还是要少（down）；够了 missing 是 0。 */
+export type ObjectiveCount = {
+  kind: string;
+  label: string;
+  current: number;
+  target: number;
+  op: "lte" | "gte" | "eq";
+  direction: "up" | "down";
+  missing: number;
+  seat?: Seat;
+  regionLabel?: string;
+  trackerId?: string;
+  tokenIds?: string[];
+  figureIds?: string[];
+};
 
 /** 剧本里的门：一扇门可以占几条门边，开关时整扇一起动。可攻击的门带 health、damage，锁着的带 locked。 */
 export type StoryDoor = {

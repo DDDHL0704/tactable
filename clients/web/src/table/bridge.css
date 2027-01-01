@@ -163,7 +163,7 @@
     font: 700 20px/1 var(--font-num);
   }
   .desk-line > strong {
-    font-size: 30px;
+    font-size: 24px;
     line-height: 1.25;
     font-weight: 600;
     color: var(--lit);
@@ -189,7 +189,7 @@
     color: #b9c4c2;
   }
 
-  /* 正下方：一块机壳，位置不动，里头换内容。 */
+  /* 正下方：桌沿和深色台面的位置、高矮都不动；浅色机壳只包着手里有的东西。 */
   .desk-dock {
     position: absolute;
     left: 50%;
@@ -204,15 +204,46 @@
     position: absolute;
     inset: 0;
     z-index: -1;
-    background: linear-gradient(var(--case-hi), var(--case) 16%, #aeab9f 88%, var(--case-lo));
+    background: linear-gradient(#152126, var(--glass) 30%);
     clip-path: polygon(26px 0, calc(100% - 26px) 0, 100% 100%, 0 100%);
   }
   .desk-plate {
+    --face-w: 226px;
+    --meters-w: 190px;
+    --gap: 18px;
+    --slant: 26px;
+    position: relative;
+    isolation: isolate;
     display: flex;
     align-items: stretch;
-    gap: 18px;
+    gap: var(--gap);
     height: var(--dock-h);
     padding: 16px 34px 14px;
+    transition: filter 0.12s;
+  }
+  .desk-plate::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(var(--case-hi), var(--case) 16%, #aeab9f 88%, var(--case-lo));
+    clip-path: polygon(var(--slant) 0, calc(100% - var(--slant)) 0, 100% 100%, 0 100%);
+  }
+  /* 挑人、挑组：几张牌就多宽，两侧各留一点；太多时占满，自己横着划。 */
+  .desk-dock.pick .desk-plate {
+    --slant: 8px;
+    width: fit-content;
+    max-width: 100%;
+    margin-inline: auto;
+    padding-inline: 12px;
+  }
+  /* 上面正问着一句：底座暗下去，键照样按得动。 */
+  .desk-dock:has(> .desk-strip > .hud-spare[role="alert"]) .desk-plate,
+  .table.desk:has(.undo-ask[role="alertdialog"]) .desk-plate {
+    filter: brightness(0.5) saturate(0.7);
+  }
+  .desk-dock:has(> .desk-strip > .hud-spare[role="alert"]) .desk-key {
+    animation: none;
   }
   /* 上排的键换行多了，底座跟着高。 */
   .desk-plate:has(.desk-body.act) {
@@ -239,10 +270,13 @@
     background: var(--glass);
     box-shadow: var(--bezel);
   }
+  .desk-figure {
+    display: contents;
+  }
   .desk-face {
     position: relative;
     flex: none;
-    width: 226px;
+    width: var(--face-w);
     padding: 0;
     border: 0;
     overflow: hidden;
@@ -301,9 +335,15 @@
   .desk-name .die {
     font-size: 0;
   }
+  .desk-name > .desk-arms {
+    display: none;
+  }
+  .desk-name > .rest {
+    opacity: 0.55;
+  }
   .desk-meters {
     flex: none;
-    width: 190px;
+    width: var(--meters-w);
     padding: 10px 14px;
     display: grid;
     align-content: space-evenly;
@@ -373,6 +413,42 @@
     background: color-mix(in srgb, var(--c, #7c8a8c) 72%, #101719);
   }
 
+  /* 只有一根血条的：和头像合成一块，左边人、右边名字和血；占的地方和两块一样宽，右边的键不挪。 */
+  .desk-figure.solo {
+    position: relative;
+    flex: none;
+    display: flex;
+    width: calc(var(--face-w) + var(--gap) + var(--meters-w));
+    --art-w: calc(var(--face-w) - 14px);
+  }
+  .solo > .desk-face {
+    flex: 1;
+  }
+  .solo .desk-art {
+    inset: 0 auto 0 0;
+    width: var(--art-w);
+    -webkit-mask-image: linear-gradient(90deg, #000 70%, transparent);
+    mask-image: linear-gradient(90deg, #000 70%, transparent);
+  }
+  .solo .desk-name {
+    inset: 0 0 auto var(--art-w);
+    padding: 10px 16px 0 4px;
+    background: none;
+  }
+  .solo > .desk-meters {
+    position: absolute;
+    inset: auto 0 0 var(--art-w);
+    width: auto;
+    padding: 0 16px 12px 4px;
+    gap: 6px;
+    background: none;
+    box-shadow: none;
+    pointer-events: none;
+  }
+  .solo .desk-ails > * {
+    pointer-events: auto;
+  }
+
   /* 行动：上排小灯和免费动作，下排四个大键，最右结束。 */
   .desk-body.act {
     --chip-h: 26px;
@@ -392,11 +468,13 @@
     min-width: 0;
   }
   .desk-pips,
+  .desk-steps,
   .desk-stuck {
     margin-right: auto;
   }
-  .desk-pips:has(+ .desk-stuck) {
-    margin-right: 4px;
+  .desk-pips:has(+ :is(.desk-steps, .desk-stuck)),
+  .desk-steps:has(+ .desk-stuck) {
+    margin-right: 6px;
   }
   .desk-pips {
     flex: none;
@@ -405,6 +483,32 @@
     gap: 8px;
     font-size: 13px;
     font-weight: 500;
+  }
+  .desk-pips b {
+    font: 700 20px/1 var(--font-num);
+  }
+  /* 付过还没走的移动点：和图上能走的格子一个颜色，走不动了就暗。 */
+  .desk-steps {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 9px 0 6px;
+    border-radius: 4px;
+    background: var(--cut);
+    color: #87969a;
+  }
+  .desk-steps.on {
+    color: var(--sky);
+    box-shadow: 0 0 10px rgba(165, 216, 238, 0.7);
+  }
+  .desk-steps b {
+    font: 700 20px/1 var(--font-num);
+  }
+  .desk-steps .desk-glyph {
+    width: 16px;
+    height: 16px;
   }
   .desk-pips i,
   .desk-pips button {
@@ -502,6 +606,7 @@
   /* 能完成目标的那件事排在最前、占得最宽；能赢的再重一档，一闪一闪。 */
   .desk-keys:has(> .desk-deed) {
     grid-template-columns: minmax(0, 2fr) repeat(var(--n), minmax(0, 1fr));
+    gap: 10px;
   }
   .desk-deed {
     display: grid;
@@ -547,7 +652,7 @@
     align-content: center;
     justify-items: center;
     gap: 1px;
-    padding: 4px 6px 7px;
+    padding: 4px 4px 7px;
     border: 0;
     border-radius: var(--radius-l);
     background: var(--key-face);
@@ -556,13 +661,13 @@
     text-decoration: none;
     transition: transform 0.08s, filter 0.12s;
   }
-  /* 这一位没有的行动：留着空槽，别的键不挪位。 */
+  /* 这一位没有的行动：位置空着，别的键不挪。 */
   .desk-key.blank {
-    background: rgba(20, 24, 24, 0.1);
-    box-shadow: inset 0 2px 5px rgba(20, 24, 24, 0.35);
+    background: none;
+    box-shadow: none;
   }
   .desk-key b {
-    font-size: 18px;
+    font-size: 16px;
     line-height: 1.2;
     font-weight: 600;
   }
@@ -570,7 +675,7 @@
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
-    font-size: 12.5px;
+    font-size: 14px;
     line-height: 1.25;
     color: var(--ink-2);
   }
@@ -619,11 +724,21 @@
   .desk-key.attack:not(:disabled, [aria-disabled]) small {
     color: #ffe1da;
   }
-  /* 正在图上挑目标：这个键按下去没松，一圈亮边。 */
+  /* 正在图上挑目标：这个键按下去没松，一圈橙边；别的键这会儿都退成平的，红的也收。 */
   .desk-key.held {
     transform: translateY(2px);
-    outline: 3px solid var(--lit);
+    outline: 3px solid var(--amber);
     outline-offset: 3px;
+  }
+  .desk-keys:has(.held) .desk-key:not(.held, .blank, :disabled, [aria-disabled]) {
+    --key-face: var(--plain-key);
+    --key-rise: var(--bezel);
+    box-shadow: var(--bezel);
+    color: var(--ink);
+    animation: none;
+  }
+  .desk-keys:has(.held) .desk-key:not(.held) small {
+    color: var(--ink-2);
   }
   .desk-key.end,
   .desk-key:is(.next, .stay) {
@@ -706,6 +821,8 @@
 
   /* 挑人、挑组、入座、结束这一轮：一排键摆在正中。 */
   .desk-body.pick {
+    flex: 0 1 auto;
+    gap: 8px;
     justify-content: safe center;
     overflow-x: auto;
     overflow-y: hidden;
@@ -983,9 +1100,29 @@
     white-space: nowrap;
     color: #9aa8a6;
   }
+  /* 对方的目标收成一行：数留住，原文短了截。 */
+  .desk-goal:not(.open) .goal-side + .goal-side .goal-tell.main {
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .desk-goal:not(.open) .goal-side + .goal-side .goal-tell.main > b {
+    order: 1;
+    flex: none;
+    margin: 0;
+  }
+  .desk-goal:not(.open) .goal-side + .goal-side .goal-count.main > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .desk-goal .goals b {
     font-size: 20px;
     color: var(--lit);
+  }
+  .desk-goal .goals b.met {
+    color: var(--ok);
   }
   /* 对方的平时不占地方，做得了才露出来。 */
   .desk-goal:not(.open) .goal-side + .goal-side .goal-deed:not(.ready) {
@@ -1062,6 +1199,20 @@
     left: var(--edge);
     bottom: calc(var(--dock-h) + 14px);
     max-height: calc(100% - var(--dock-h) - var(--edge) - 286px);
+  }
+  /* 窗口够高，目标那块多给一行；不够高，上一手只写一行，不露半截字。 */
+  @media (min-width: 601px) and (min-height: 780px) {
+    .desk-goal:not(.open) {
+      max-height: 300px;
+    }
+    .desk-squad.near {
+      max-height: calc(100% - var(--dock-h) - var(--edge) - 314px);
+    }
+  }
+  @media (min-width: 601px) and (max-height: 779px) {
+    .desk-goal:not(.open) .desk-last > span {
+      -webkit-line-clamp: 1;
+    }
   }
   /* 带着盟友，五个人：目标那块让一点，最后一个不被切掉。再多就在队伍里滚。 */
   @media (min-width: 601px) {
@@ -1587,15 +1738,20 @@
       --dock-h: 190px;
     }
     .desk-plate {
-      gap: 12px;
+      --face-w: 158px;
+      --meters-w: 150px;
+      --gap: 12px;
       padding: 13px 26px 11px;
     }
-    .desk-face {
-      width: 158px;
-    }
     .desk-meters {
-      width: 150px;
       padding: 8px 12px;
+    }
+    .solo .desk-name {
+      padding-top: 6px;
+    }
+    .solo > .desk-meters {
+      gap: 3px;
+      padding-bottom: 8px;
     }
     .desk-meter > strong {
       font-size: 23px;
@@ -1606,9 +1762,6 @@
     }
     .desk-keys {
       gap: 11px;
-    }
-    .desk-key b {
-      font-size: 16px;
     }
     .desk-glyph {
       width: 26px;
@@ -1890,8 +2043,22 @@
     .desk-dock {
       width: 100%;
     }
-    .desk-dock::before {
+    .desk-dock::before,
+    .desk-plate::before {
       clip-path: none;
+    }
+    .desk-dock.pick .desk-plate::before {
+      border-radius: 9px 9px 0 0;
+    }
+    /* 等对方时手里没有能按的：只留头像和数值那一行，底下的地图露出来。 */
+    .table.desk:has(.desk-dock.wait) {
+      --dock-h: 62px;
+    }
+    .desk-dock.wait .desk-body {
+      display: none;
+    }
+    .desk-dock.wait .desk-plate:has(.desk-face) {
+      grid-template-rows: 44px;
     }
     .desk-plate {
       height: auto;
@@ -1900,15 +2067,20 @@
       flex-direction: column;
       gap: 7px;
     }
-    .desk-plate:has(> .desk-face) {
+    .desk-plate:has(.desk-face) {
       display: grid;
       grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
       grid-template-rows: 44px minmax(0, 1fr);
       column-gap: 11px;
     }
-    .desk-plate > .desk-face,
+    .desk-figure > .desk-face,
     .desk-meters {
       width: auto;
+    }
+    .desk-figure.solo {
+      grid-column: 1 / -1;
+      width: auto;
+      --art-w: 42px;
     }
     .desk-face .desk-art {
       inset: 0 auto 0 0;
@@ -1931,8 +2103,20 @@
       line-height: 1.2;
       white-space: nowrap;
     }
-    .desk-name > span ~ span {
+    .desk-name > span ~ span,
+    .desk-name.many > span {
       display: none;
+    }
+    .desk-name.many > .desk-arms {
+      display: block;
+    }
+    .solo .desk-name {
+      inset: 0 40% 0 var(--art-w);
+      padding: 0 8px;
+    }
+    .solo .desk-art {
+      -webkit-mask-image: none;
+      mask-image: none;
     }
     .desk-meters {
       padding: 3px 10px;
@@ -1940,6 +2124,10 @@
       grid-auto-columns: 1fr;
       align-content: center;
       gap: 12px;
+    }
+    .solo > .desk-meters {
+      inset: 0 0 0 60%;
+      padding: 3px 12px;
     }
     .desk-meter {
       font-size: 12px;
@@ -1980,6 +2168,16 @@
     .desk-top:has(.hud-effects > :nth-child(2)) .desk-pips {
       font-size: 0;
       gap: 6px;
+    }
+    /* 又多了剩几格：小灯只留一盏认得出是行动，数在旁边；不然能力要多换一行，压住上面的头像。 */
+    .desk-top:has(.desk-steps):has(.hud-effects > :nth-child(2)) .desk-pips i ~ i {
+      display: none;
+    }
+    .desk-top:has(.desk-steps):has(.hud-effects > :nth-child(2)) .desk-free button {
+      padding-inline: 7px;
+    }
+    :is(.desk-pips, .desk-steps) b {
+      font-size: 18px;
     }
     .table.desk:has(.desk-free .hud-effects > :nth-child(3), .desk-free .hud-prompt-group ~ .hud-prompt-group, .desk-free .hud-prompt-group > :nth-child(4)) {
       --dock-h: 228px;
@@ -2034,7 +2232,9 @@
     .desk-key {
       padding: 2px 2px 4px;
     }
-    .desk-key b,
+    .desk-key b {
+      font-size: 15px;
+    }
     .desk-key.end b,
     .desk-key:is(.next, .stay) b {
       font-size: 14px;
@@ -2196,9 +2396,11 @@
     box-shadow: var(--shell), 0 22px 50px rgba(0, 0, 0, 0.7);
     color: var(--lit);
   }
+  /* 压在顶上那句的位置上，说的是同一件事，不盖棋子。 */
   .desk-call {
     position: absolute;
-    top: 40%;
+    top: 12px;
+    translate: -50% 0;
     z-index: 5;
     padding: 14px 44px 15px;
     font-size: 28px;
@@ -2335,8 +2537,25 @@
     }
   }
   .desk-tally {
+    flex: none;
     font: 700 16px/1 var(--font-num);
     color: var(--amber);
+  }
+  .desk-tally small {
+    margin-left: 5px;
+    font: 500 13px/1 var(--font-ui);
+  }
+  .desk-tally-name {
+    flex: none;
+    font-size: 14px;
+    color: #c5cdc9;
+  }
+  .desk-tally-name.long {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   @media (max-width: 600px) {
@@ -2348,7 +2567,8 @@
       padding: 26px 22px 20px;
     }
     .desk-call {
-      padding: 12px 26px 13px;
+      top: 54px;
+      padding: 10px 26px 11px;
       font-size: 22px;
     }
     .round-banner {

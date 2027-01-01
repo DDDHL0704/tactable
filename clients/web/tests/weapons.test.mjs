@@ -15,7 +15,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { heldWeapons, surgeSets, weaponLabel, weaponOf } = await vite.ssrLoadModule("/src/table/weapons.ts");
+const { heldWeapons, surgeSets, weaponInUse, weaponLabel, weaponOf } = await vite.ssrLoadModule("/src/table/weapons.ts");
 const { figureFace } = await vite.ssrLoadModule("/src/table/activation.ts");
 const { surgeText } = await vite.ssrLoadModule("/src/table/labels.ts");
 const { UnitAbilities, UnitStats } = await vite.ssrLoadModule("/src/table/UnitStats.tsx");
@@ -160,4 +160,13 @@ test("掷骰记了用的武器，只列那一件的电", () => {
   // 没记，或者那件已经不在手上：都列出来。
   assert.deepEqual(list(undefined), [["新步枪", 2], ["短刀", 1]]);
   assert.deepEqual(list("不在手上"), list(null));
+});
+
+test("底座上亮哪一把：正在行动的那枚刚掷的那一枪；换了人、别人又掷过、换了轮都不算", () => {
+  const roll = { id: "r1", seq: 5, kind: "attack", attackerFigureId: hero.id, weaponCardId: "c-knife" };
+  const at = (more) => weaponInUse({ rolls: [roll], log: [], activation: { figureId: hero.id }, ...more });
+  assert.equal(at(), "c-knife");
+  assert.equal(at({ activation: { figureId: "别人" } }), null);
+  assert.equal(at({ rolls: [roll, { ...roll, id: "r2", attackerFigureId: "别人", weaponCardId: null }] }), null);
+  assert.equal(at({ log: [{ seq: 6, kind: "round.start", text: "进入第 2 回合" }] }), null);
 });

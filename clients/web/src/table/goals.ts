@@ -1,7 +1,7 @@
 // 离赢还差什么：从桌面上数得出来的几样，右栏的任务目标和任务结束时那句局面共用一套数法。
 
-import type { TableView, TokenDef, UnitDef } from "../api/types";
-import { storyZh } from "../campaign/story";
+import type { Seat, TableView, TokenDef, UnitDef } from "../api/types";
+import { storyZh, type Objective, type ObjectiveCount } from "../campaign/story";
 import { maxHealth } from "./activation";
 import { sayFigure, tokenName } from "./labels";
 
@@ -37,6 +37,41 @@ export function woundedHeroes(view: TableView, isHero: (unitDefId: string) => bo
   const heroes = view.mode === "campaign" && view.story?.hasAllHeroesWoundedEnding !== false ? view.figures.filter((f) => f.owner === "p2" && isHero(f.unitDefId)) : [];
   if (!heroes.length) return null;
   return { down: heroes.filter((f) => f.flags.wounded || f.flags.withdrawn || f.defeated).length, all: heroes.length };
+}
+
+type Progress = NonNullable<NonNullable<TableView["story"]>["progress"]>[number];
+const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
+/** 进度里已经写着的就是这一样：数的是同一个计数器，或者两个数都对得上、说的也是同一批标记。进度从不数一块地方里有几个人。 */
+const told = (c: ObjectiveCount, o: Objective, p: Progress) =>
+  p.seat === o.seat &&
+  (!p.objectiveId || p.objectiveId === o.id) &&
+  !c.regionLabel &&
+  (c.trackerId || p.trackerId ? c.trackerId === p.trackerId : p.done === c.current && p.total === c.target && (!p.tokenIds || (c.tokenIds !== undefined && sameIds(c.tokenIds, p.tokenIds))));
+
+/** 目标里数得出来、进度没写的几样。 */
+export const goalCounts = (o: Objective, progress: Progress[]): ObjectiveCount[] => (o.counts ?? []).filter((c) => !progress.some((p) => told(c, o, p)));
+
+/** 数的是什么：哪块地方、哪一方的，如“机库守军单位”“撤离区英雄”。unitOf 是这一方的单位怎么叫。 */
+export const countName = (c: ObjectiveCount, unitOf: (s: Seat) => string): string => {
+  const what = c.seat ? c.label.replace("单位", unitOf(c.seat)) : c.label;
+  // 有的区域是专为数人画的，名字就叫“某某人数”。
+  return c.regionLabel ? c.regionLabel.replace(/人数$/, "") + what.replace(/^区(域外|内)/, "") : what;
+};
+
+/** 现在几个、要到几个。要多的写成分数；要少的上限写在后面，清空的只写还剩几个。 */
+export const countLimit = (c: ObjectiveCount): string => (c.direction === "up" ? `/${c.target}` : c.target === 0 ? "" : c.op === "eq" ? `要 ${c.target}` : `最多 ${c.target}`);
+
+/** 目标收成一行时写哪个数：自己这边头一样。name 是这个数叫什么；和任务名一起放不下的 long 是 true，由它占任务名的位置。 */
+export function tallyOf(view: TableView, seat: Seat): { name: string; long: boolean; now: number; limit: string } | null {
+  const progress = (view.story?.progress ?? []).filter((p) => p.seat === seat);
+  const goals = (view.story?.objectives ?? []).filter((o) => o.seat === seat);
+  const [p] = progress;
+  const counted = goals.flatMap((o) => (o.counts ?? []).map((c) => ({ o, c })));
+  // 进度的名字可能就是整句目标；同一样在 counts 里另有短名，用短的。
+  const c = p ? counted.find((x) => told(x.c, x.o, p))?.c : counted[0]?.c;
+  if (!p && !c) return null;
+  const name = (c ? countName(c, (s) => (s === seat ? "己方单位" : "敌人")) : storyZh(p!.label).replace(/[。.]$/, "")).replace(/^英雄(?=负伤$)/, "");
+  return { name, long: name.length > 3, now: p?.done ?? c!.current, limit: p ? `/${p.total}` : countLimit(c!) };
 }
 
 /** 倒下就输的那枚棋子还有几点生命。 */

@@ -3,6 +3,7 @@
 
 import type { CardDef, CardInstance, ContentPackage, Figure, Roll, SurgeOption, TableView, UnitDef, Zone } from "../api/types";
 import { surgeText, zhName } from "./labels";
+import { roundTurned } from "./logKind";
 
 /** 英雄手上一件能用的武器。id 是房间里的牌编号，name 带上装着的改装。 */
 export type HeldWeapon = { id: string; name: string; attack: UnitDef["attack"]; surges: SurgeOption[] };
@@ -61,6 +62,12 @@ export function attackWith(r: Roll, view: TableView, pkg: ContentPackage, face?:
   const def = card?.defId ? pkg.cards.find((d) => d.id === card.defId) : undefined;
   const type = r.measure ? (r.measure.ranged ? "ranged" : "melee") : (def?.weapon?.attack.type ?? face?.attack.type);
   return { name: def ? zhName(def) : null, kind: type ? (type === "melee" ? "近战" : "远程") : null };
+}
+
+/** 正在行动的那枚这次最近一枪用的武器牌，两席都看得到；之后别人掷过骰、换过轮就不算。 */
+export function weaponInUse(view: TableView): string | null {
+  const r = view.rolls.at(-1);
+  return r?.kind === "attack" && r.weaponCardId && r.attackerFigureId === view.activation?.figureId && !roundTurned(r, view.log) ? r.weaponCardId : null;
 }
 
 /** 选武器时按钮上的字：武器名后面带上它装着的改装，没装就只有武器名。weaponCardId 是房间里的武器牌编号。 */
