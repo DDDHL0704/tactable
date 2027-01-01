@@ -101,7 +101,14 @@ internal static class StoryVisibility
     public static IReadOnlyList<LogEntry> Log(RoomState room, string? seat, HashSet<string> visibleRolls)
     {
         var reported = new HashSet<(string?, int)>();
-        var visible = room.Log.Where(entry => Allows(entry.Audience, seat)).Select(entry =>
+        var log = room.Log;
+        // 开箱席先看到触发待选的牌。只改本次投影，真实去向仍等响应结束再写回原条目。
+        if (seat == "p2" && room.PendingBatch is { PendingSupplies.Count: > 0 } pending)
+        {
+            log = [.. room.Log];
+            CampaignSupply.AttachClaims(log, pending.Id, pending.PendingSupplies);
+        }
+        var visible = log.Where(entry => Allows(entry.Audience, seat)).Select(entry =>
         {
             var roll = entry.RollId is { } id && visibleRolls.Contains(id) ? id : null;
             var movement = entry.Movement is { } move && CanSeeFigure(room.Board, move.FigureId, seat) ? move : null;
