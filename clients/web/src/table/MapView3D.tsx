@@ -927,6 +927,7 @@ class Board3D {
   private hintLayer = new THREE.Group();
   /** 拖着正在行动的棋子时走过的路线。 */
   private trailLayer = new THREE.Group();
+  private walkLayer = new THREE.Group();
   /** 大型棋子的转向落点：每个一圈底座框、一块指着时才亮的底色和一个转向钮（#252）。 */
   private rotateLayer = new THREE.Group();
   private rotateFill = new Map<string, THREE.Mesh>();
@@ -1025,7 +1026,7 @@ class Board3D {
     this.mapLayer.add(this.doorLayer);
     if (ink.skin) this.bodies = new BodyMarks(box);
     if (ink.skin && moving()) this.scene.add((this.fx = new MapFx(box)).root);
-    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.foeLayer, this.noteLayer, this.strikeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer);
+    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.foeLayer, this.noteLayer, this.strikeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer, this.walkLayer);
 
     this.ghost = flatSquare(0, 0, 1, 1, ink.accent, 0.4, 0.06);
     this.ghost.visible = false;
@@ -1078,7 +1079,7 @@ class Board3D {
     this.box.removeEventListener("wheel", this.onZoom);
     this.box.removeEventListener("lostpointercapture", this.onLost);
     this.box.removeEventListener("contextmenu", this.onContext);
-    for (const layer of [this.deck, this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.foeLayer, this.noteLayer, this.strikeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer])
+    for (const layer of [this.deck, this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.foeLayer, this.noteLayer, this.strikeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer, this.walkLayer])
       clearGroup(layer);
     this.fx?.dispose();
     this.bodies?.dispose();
@@ -3005,6 +3006,9 @@ class Board3D {
       const at = this.groundAt(e);
       if (at && Math.hypot(at[0] - d.cell[0] - 0.5, at[1] - d.cell[1] - 0.5) < 0.33) d.firm.add(`${d.cell[0]},${d.cell[1]}`);
       const { map, movementLinks, bothRoutes } = this.latest.current;
+      // 拖着走画的是拖过的那条。
+      this.walkLayer.visible = false;
+      this.trailLayer.visible = true;
       this.showTrail(routeOpen(map, d.from, d.route, f, movementLinks, bothRoutes) ? [d.from, ...d.route] : null);
     }
   };
@@ -3044,6 +3048,30 @@ class Board3D {
       word.position.set(t.x1 + (t.x2 - t.x1) * (s.mid ?? 0.5), 0.1, t.y1 + (t.y2 - t.y1) * (s.mid ?? 0.5));
       this.strikeLayer.add(word);
     }
+  }
+
+  /** 要走的路，和 2D 一样：每步花几点，沿途会碰上什么。有它就不画只有线的那条。 */
+  setWalk(walk: MapViewProps["walk"]) {
+    clearGroup(this.walkLayer);
+    this.walkLayer.visible = true;
+    this.trailLayer.visible = !walk;
+    if (!walk) return;
+    const legsOf = (line: [number, number][], dash: number, gap: number) => {
+      for (let i = 1; i < line.length; i++) dashes(this.walkLayer, ...line[i - 1], ...line[i], 0.1, dash, gap, 0.07, false, ink.accent);
+    };
+    legsOf(walk.line, 99, 0);
+    legsOf(walk.rest, 0.14, 0.11);
+    // 字朝着镜头、大小不变。rise：往屏幕上方抬几个自己那么高，让开底下的花费和棋子。
+    const say = (x: number, y: number, text: string, pill: string, rise = 0) => {
+      const s = textSprite(text, pill);
+      s.position.set(x, 0.1, y);
+      s.center.set(0.5, 0.5 - rise);
+      this.walkLayer.add(s);
+      return s;
+    };
+    // 花费垫在棋子头顶的血条下面。
+    for (const c of walk.costs) say(c.x + (c.why ? 0.45 : 0.27), c.y, c.why ? `${c.why} ${c.cost}` : String(c.cost), c.why ? "rgba(176,104,20,0.96)" : "rgba(18,25,28,0.9)").renderOrder = 7;
+    for (const f of walk.flags) say(f.x, f.y, f.text, f.sure ? "rgba(200,50,31,0.96)" : "rgba(18,25,28,0.94)", 1.3);
   }
 
   /** 鼠标指着能走到的格子：画出会走的路线（和 2D 一样），换了一格才重画。 */
@@ -3339,6 +3367,10 @@ export function MapView3D(props: MapViewProps) {
   useEffect(() => {
     if (ready) boardRef.current?.setStrikes(latest.current.strikes);
   }, [ready, props.strikes]);
+
+  useEffect(() => {
+    if (ready) boardRef.current?.setWalk(latest.current.walk);
+  }, [ready, props.walk]);
 
   // 走了一步、换了要看的范围：原来那条路线不作数，按现在指着的格子重画。
   useEffect(() => {
