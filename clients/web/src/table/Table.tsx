@@ -541,7 +541,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
     setError(null);
     // 上一次操作指着的格子也作废，要接着用的由 runAimed 在提交后再记（ZS-135）。
     aimed.current = null;
-    if (op.type === "effect.activate") lastAbility.current = op.effectId;
+    if (op.type === "effect.activate") lastAbility.current = op.effectId as string;
     inFlight.current++;
     const walk = op.type === "figure.move" && strainAsk !== null;
     if (walk) setGoing(true);
