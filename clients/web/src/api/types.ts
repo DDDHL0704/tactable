@@ -640,6 +640,8 @@ export type MovementCost = { cost: number; difficultExtra: number; enemyExtra: n
 export type Movement = MovementCost & { figureId: string; mode: "move" | "push" | "place"; path: { x: number | null; y: number | null; w: number; h: number }[] };
 export type ChatEntry = { at: string; seat: Seat | null; nickname: string; text: string };
 
+/** 能部署或增援的一组和它的价钱：cost 是牌上原价，baseCost 是这次窗口的基础价，actualCost 是算完减费真要付的（0 是免费）；costPending 是怎么付还要玩家选，实付没法先算。 */
+export type DeploymentOption = { groupId: string; kind: "deploy" | "reinforce"; cost?: number; baseCost?: number; actualCost?: number; costPending?: true };
 export type TableView = {
   roomId: string;
   code: string;
@@ -687,8 +689,8 @@ export type TableView = {
    * 旧服务器不发（undefined），前端按先手和已用标记推算。
    */
   activationTurn?: Seat | null;
-  /** 战役状态阶段只发给 p1（#106）：能从备战区整组部署的组、能补回一枚棋子的组。余额在执行时校验。 */
-  statusDeployment?: { deployableGroupIds: string[]; reinforceableGroupIds: string[] } | null;
+  /** 战役状态阶段、剧本部署窗口只发给 p1：付得起、放得下的组，整组部署和补回一枚各算一项。 */
+  statusDeployment?: { candidates: DeploymentOption[] } | null;
   /** 现在该谁做什么（自动结算地基 P0a，按座位投影）。旧服务器没有，前端按原来的字段推算。 */
   action?: ActionContext;
   /** 伤害达到生命上限、等玩家确认击败的棋子（当前座位看得到的第一个）。 */
@@ -997,8 +999,6 @@ export type ActionOption = {
   rotationDetails?: MovementCost[] | null;
   /** 战役英雄攻击项按武器分的合法目标（#274），cardId 是房间里的武器牌实例；targetIds 是各武器的汇总。 */
   weapons?: { cardId: string; label: string; targetIds: string[] }[] | null;
-  /** 剧本部署窗口另定的基础费用（#1114），只在部署、增援两项上：对这一项的所有候选组都适用，0 是免费；没另定就不带，按各组卡上的费用。 */
-  baseCost?: number;
   /** effect.activate 的费用文字（“1 个行动、1 疲劳”）和任务效果的说明（#1203）。 */
   cost?: string | null;
   /** effect.activate 的来源牌实例；不是牌给的能力没有，旧服务器也不发。 */

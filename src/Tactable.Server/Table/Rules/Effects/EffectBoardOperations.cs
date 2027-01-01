@@ -322,13 +322,13 @@ internal sealed partial class EffectExecution
     }
 
     private void MoveAlongPath(FigureView figure, Cell[] path, bool push, bool mobileTransit = false,
-        MovementReach? regionExit = null, bool spendPoints = false)
+        MovementReach? regionExit = null, bool spendPoints = false, int? immediatePoints = null)
     {
         if (!push && Board.Activation?.FigureId == figure.Id && Board.ActionState.BlockedActions.Contains("move"))
             throw new OperationError("本次激活不能执行移动");
         FigureConditionHooks.MoveAlongPath(rules, figure, path, push, mobileTransit,
             (end, report) => LogFigureResult(figure, FigureConditionHooks.ArrivalText(rules, push, end, report), movement: report),
-            regionExit, spendPoints, Audience);
+            regionExit, spendPoints, Audience, immediatePoints);
         state.Changed = true;
     }
 
@@ -399,9 +399,12 @@ internal sealed partial class EffectExecution
         if (destination is not null)
         {
             var start = rules.AppendedHookIndex;
-            MoveAlongPath(figure, [.. reachable[destination].Path], push: false, spendPoints: true);
+            MoveAlongPath(figure, [.. reachable[destination].Path], push: false, immediatePoints: points);
             if (state.Steps.Count > 1)
                 WaitForAppendedHooks(start, EffectRuntime.MovementContinuationId);
+            else
+                // 即使能力到此结束，也要先走完即时移动，外层续走才能判断落点是否空出。
+                rules.PrioritizeAppendedHooks(start);
         }
         else if (!rules.IsPaused && FigureDamage.Audience(Board, figure.Id) is null)
             completionSummary = GroupDisplay.InSentence(rules.Room, Board, figure) + "未移动";

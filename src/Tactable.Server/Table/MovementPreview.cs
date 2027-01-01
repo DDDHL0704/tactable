@@ -128,11 +128,14 @@ internal static class MovementPreview
                 var window = new EffectWindow(actor.Owner, actor.Id, Values: EffectRuntime.Fields(
                     ("defeat.fromDamage", true), ("defeat.source", e.SourceId)));
                 certain = !EffectRuntime.RouteResponses(rules, timing, window).Any();
-                var result = DamageEngine.ResolveDefeat(actor, ActionEngine.Unit(rules.Room, actor), hero);
+                var result = DamageEngine.ResolveDefeat(actor, ActionEngine.Unit(rules.Room, actor), hero, board.Activation?.FigureId);
                 resolved.Add(e with { Amount = actual, Outcome = result.Kind.ToString().ToLowerInvariant(), Possible = !certain });
                 if (certain)
                 {
                     actor = board.Figures[index] = result.Figure;
+                    // 规则参考手册第 10 页。被号令的英雄首次负伤时，别人的激活仍在继续。
+                    if (result.Kind == FigureDefeatKind.Wounded && !result.EndActivation)
+                        continue;
                     resolved.Add(new(next.Cell, "stop", e.SourceId, e.SourceLabel));
                     break;
                 }

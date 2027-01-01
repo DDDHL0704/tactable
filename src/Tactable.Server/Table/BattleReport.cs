@@ -194,6 +194,8 @@ internal static class BattleReport
     internal static string? ForSeat(LogEntry entry, LogChange[]? changes, MovementView? movement,
         HashSet<(string?, int)> reported)
     {
+        if (entry.Summary == "" && entry.ResultOrder is null)
+            return "";
         if (entry.Changes?.Length != changes?.Length || entry.Movement is not null && movement is null)
             return null;
         if (entry.ResultOrder is not { } order)

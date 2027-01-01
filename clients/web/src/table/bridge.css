@@ -844,6 +844,10 @@
   .desk-ask .deploy-cost {
     color: #96560a;
   }
+  .desk-ask .deploy-cost s,
+  .desk-ask .deploy-cost small {
+    color: var(--ink-2);
+  }
   .desk-ask button.hud-prompt-cancel {
     margin-left: 0;
     --key-face: var(--plain-key);

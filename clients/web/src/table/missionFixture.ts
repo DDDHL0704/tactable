@@ -418,8 +418,8 @@ export function openGroupsView(): TableView {
     defense: ["def-armor"], attack: { type: i % 4 ? "ranged" : "melee", dice: i % 2 ? ["atk-heavy", "atk-precise"] : ["atk-precise"] }, surges: [], cost: 2 + (i % 11),
   }));
   for (const u of units) if (!missionPackage.units.some((x) => x.id === u.id)) missionPackage.units.push(u);
-  // 最前面两种本关用掉过：一种还剩一张，一种用完了。
-  const candidates = units.filter((_, i) => i !== 11).map((u, i) => ({ unitDefId: u.id, cost: u.cost, remaining: i === 1 ? 2 : 1, total: i < 2 ? 2 : 1, shared: i === 4 || i === 5 }));
+  // 最前面两种本关用掉过：一种还剩一张，一种用完了。第五、六种合占一个名额，前一种能带 3 份。
+  const candidates = units.filter((_, i) => i !== 11).map((u, i) => ({ unitDefId: u.id, cost: u.cost, remaining: i === 1 ? 2 : i === 4 ? 3 : 1, total: i < 2 ? 2 : i === 4 ? 3 : 1, shared: i === 4 || i === 5 }));
   const unavailable = [{ unitDefId: "og11", cost: units[11].cost, total: 2, reason: "本关已用完 2 张" }];
   return {
     ...v,

@@ -565,7 +565,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         return MinimumExtra(pending, remainingSurges - cost);
     }
 
-    private bool HasRequiredCandidate(EffectContinuation start, bool requireAttack = false) =>
+    internal bool HasRequiredCandidate(EffectContinuation start, bool requireAttack = false) =>
         MinimumExtra(start, null, requireAttack) is not null;
 
     // null 表示没有完整的合法选择。已有的候选过滤负责检查费用、落点及后续必选对象。

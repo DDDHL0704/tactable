@@ -417,9 +417,10 @@ public sealed class StrainTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CampaignHeroCanSpendOneSurgeToRecoverStrainWithoutAWeaponAbility(bool noStrain)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task CampaignHeroCanSpendOneSurgeToRecoverStrainWithoutAWeaponAbility(bool noStrain, bool blocked)
     {
         await using var app = new TactableApp();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -427,6 +428,11 @@ public sealed class StrainTests
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
         var unit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-3")!;
+        if (blocked)
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"pause-healing","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
+                  "mode":"passive","timing":["damage.recoverCheck"],"operations":[{"type":"blockDamageRecovery"}]}]
+                """);
         unit["strain"] = 4;
         unit["attack"] = JsonNode.Parse("""{"type":"ranged","dice":["strike"]}""");
         unit["surges"] = new JsonArray();
@@ -450,7 +456,7 @@ public sealed class StrainTests
         await hero.Apply(new { type = "figure.move", figureId = figure.Id, x = 1, y = 1, reason = "布置测试棋子" }, token);
         await opponent.Apply(new { type = "figure.move", figureId = target, x = 3, y = 1, reason = "补记剧本布置" }, token);
         if (noStrain)
-            await hero.Apply(new { type = "figure.adjust", figureId = figure.Id, damage = 2 }, token);
+            await hero.Apply(new { type = "figure.adjust", figureId = figure.Id, damage = 1 }, token);
         else
             await hero.Apply(new { type = "figure.strain", figureId = figure.Id, amount = 2, mode = "pay" }, token);
         await hero.Apply(new { type = "activation.start", groupId = figure.GroupId }, token);
@@ -462,6 +468,9 @@ public sealed class StrainTests
         var choice = attack.Action.Choice!;
         Assert.Equal("surge", choice.Kind);
         var recovery = Assert.Single(choice.Options!, option => option.Label.Contains("恢复 1 点疲劳"));
+        // 即使没有疲劳，剩余的恢复额度也会治伤。
+        Assert.Equal(blocked, recovery.NoEffect);
+        Assert.Equal(blocked ? "没有可恢复的疲劳" : null, recovery.NoEffectReason);
         var settled = await hero.Apply(new
         {
             type = "choice.resolve", choiceId = choice.Id, optionId = recovery.Id, attack.Seq,
@@ -476,7 +485,9 @@ public sealed class StrainTests
         foreach (var seat in new[] { settled, observed })
         {
             var after = seat.Figures.Single(item => item.Id == figure.Id);
-            Assert.Equal(noStrain ? (1, 0) : (0, 1), (after.Damage, after.Strain));
+            Assert.Equal((blocked ? 1 : 0, noStrain ? 0 : 1), (after.Damage, after.Strain));
+            if (blocked)
+                continue;
             var expected = noStrain ? "攻击者恢复 1 点伤害" : "攻击者恢复 1 点疲劳";
             Assert.Contains(seat.Log, line => line.Text.Contains(expected));
         }

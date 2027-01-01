@@ -7,10 +7,10 @@ using Tactable.Server.Table.Rules.Effects;
 namespace Tactable.Server.Table;
 
 internal sealed record SurgePreview(long ViewOrder, bool Ok, string? Preview = null, AttackTally? Estimate = null,
-    bool Possible = false, SurgePreviewOption[]? Options = null);
+    bool Possible = false, SurgePreviewOption[]? Options = null, string? PossibleReason = null);
 
 internal sealed record SurgePreviewOption(string Id, bool CanSelect, string? Reason = null,
-    string? Preview = null, AttackTally? Estimate = null, bool Possible = false);
+    string? Preview = null, AttackTally? Estimate = null, bool Possible = false, string? PossibleReason = null);
 
 internal sealed partial class RoomService
 {
@@ -53,13 +53,6 @@ internal sealed partial class BoardActions
         var actions = ResumeAttack(rules);
         var (total, scripts) = actions.ValidateSurgeOrder(rules, choice, ids, includeOptions: true);
         var available = total.Options.ToDictionary(o => o.Ability.Id);
-        // 只查公开定义，不能依照对方实际持有的手牌给提示。
-        var dodged = total.Outcome!.MissReason == AttackMissReason.Dodge;
-        var mayRespond = extraHooks || attack.DamageReplacement is not null
-            || EffectRuntime.MayChangeSurgeResult(rules, dodged, hasPierce: false, previewOrder: true);
-        var mayRespondToPierce = mayRespond || EffectRuntime.MayChangeSurgeResult(rules, dodged,
-            hasPierce: true, previewOrder: true);
-
         var prefix = new PlannedSurges(roll, attack);
         foreach (var id in ids)
             prefix = Append(prefix, id);
@@ -72,9 +65,9 @@ internal sealed partial class BoardActions
             if (candidate is null)
                 return new SurgePreviewOption(id, false, "这项电能力已没有合法目标或不能使用");
             var result = Forecast(Append(prefix, id), [.. attack.Purchases, .. ids, id]);
-            return new SurgePreviewOption(id, true, null, result.Preview, result.Estimate, result.Possible);
+            return new SurgePreviewOption(id, true, null, result.Preview, result.Estimate, result.Reason is not null, result.Reason);
         }).ToArray();
-        return new(order, true, group.Preview, group.Estimate, group.Possible, options);
+        return new(order, true, group.Preview, group.Estimate, group.Reason is not null, options, group.Reason);
 
         PlannedSurges Append(PlannedSurges current, string id)
         {
@@ -91,7 +84,7 @@ internal sealed partial class BoardActions
             return available[id].Ability.Effects.Cleave > 0 ? current with { Possible = true } : current;
         }
 
-        (string Preview, AttackTally Estimate, bool Possible) Forecast(PlannedSurges plan, string[] purchases)
+        (string Preview, AttackTally Estimate, string? Reason) Forecast(PlannedSurges plan, string[] purchases)
         {
             // 每个分支只替换骰卡和攻击，不复制整桌。先锁定电预算，再让防守方的减穿透等修正读到本组购买。
             var copy = rules.Board with
@@ -113,7 +106,10 @@ internal sealed partial class BoardActions
                 .Select(c => c.Condition);
             var summary = plan.Conditions.Length == 0 ? result.SummaryZh : AttackResolver.Describe(
                 outcome with { Conditions = outcome.Conditions.Union(conditions).ToArray() }, result.Surges);
-            return (summary, branch.CurrentAttackRoll.Tally!, plan.Possible || (pierce ? mayRespondToPierce : mayRespond));
+            var reason = plan.Possible ? "pendingChoice"
+                : extraHooks || attack.DamageReplacement is not null ? "response"
+                : EffectRuntime.SurgeResponse(context, branch.AttackWindow(), outcome, pierce, purchases.Length > attack.Purchases.Length);
+            return (summary, branch.CurrentAttackRoll.Tally!, reason);
         }
     }
 
@@ -128,10 +124,17 @@ internal sealed partial class BoardActions
             var next = this;
             foreach (var op in effect.Operations)
             {
+                if (EffectExecution.IsCardReadinessChoice(op))
+                    return uncertain;
                 var args = op.Arguments;
                 switch (op.Type)
                 {
-                    case "modifyRoll" or "pierce":
+                    case "modifyRoll" or "pierce" or "recover" or "changeMarker" or "recordAttackFlag"
+                        or "resource" or "exhaust" or "readyCard" or "redrawSourceCommand" or "extraMovement"
+                        when args?.GetValueOrDefault("target") is not { ValueKind: JsonValueKind.Object } t
+                            || !t.TryGetProperty("kind", out var k) || k.GetString() is not ("playerChoice" or "random"):
+                        break;
+                    case "removeCondition" when args?.ContainsKey("conditionId") == true:
                         break;
                     case "forceAttackMiss":
                         next = next with { Attack = next.Attack with { ForcedMiss = true } };
