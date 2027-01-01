@@ -54,7 +54,8 @@ export function layBursts(marks: Mark[], conditions: Map<string, ConditionDef>, 
     const by = known(ail);
     const n = nth.get(m.id) ?? 0;
     nth.set(m.id, n + 1);
-    const text = def ? (m.kind === "gain" ? zhName(def) : `${zhName(def)}解除`) : m.text!;
+    // 一下掉几次血时，光看两个“-1”分不清哪一下是状态扣的。
+    const text = def ? (m.kind === "gain" ? zhName(def) : `${zhName(def)}解除`) : by ? `${zhName(by)} ${m.text}` : m.text!;
     const body = m.kind === "gain" ? bodyOf(def) : undefined;
     return [{ ...m, ...(body && { fx: body }), ...(m.fx === "ail" && (by ? { ail: { color: by.color, text: zhName(by).slice(0, 1) } } : { fx: "tick" as const })), text, key: `${m.id}:${batch}:${n}`, color: m.kind === "gain" ? (def?.color ?? null) : null, start, delay: delay ?? after + n * NEXT, row: 0 }];
   });

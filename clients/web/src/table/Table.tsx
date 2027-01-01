@@ -4185,10 +4185,10 @@ function ChoicePanel({
                 aria-label={o.label}
                 disabled={sending}
                 onPointerDown={(e) => (touch.current = e.pointerType !== "mouse")}
-                onMouseEnter={(e) => setPeek({ def, rect: e.currentTarget.getBoundingClientRect() })}
-                onFocus={(e) => setPeek({ def, rect: e.currentTarget.getBoundingClientRect() })}
+                onMouseEnter={(e) => setPeek({ def, rect: clearOfAsk(e.currentTarget) })}
+                onFocus={(e) => setPeek({ def, rect: clearOfAsk(e.currentTarget) })}
                 onClick={(e) => {
-                  if (touch.current && armed?.id !== o.id) return setArmed({ id: o.id, card: { def, rect: e.currentTarget.getBoundingClientRect() } });
+                  if (touch.current && armed?.id !== o.id) return setArmed({ id: o.id, card: { def, rect: clearOfAsk(e.currentTarget) } });
                   closeBig();
                   onResolve(o.id);
                 }}
@@ -4196,7 +4196,7 @@ function ChoicePanel({
                 <span className={`mini-card ${view.you ?? ""}`}>
                   <CardFace def={def} />
                 </span>
-                <span className="choice-card-label">{o.label}</span>
+                <span className="choice-card-label">{armed?.id === o.id ? "再点确认" : o.label}</span>
               </button>
             ))}
           </div>
@@ -4223,6 +4223,13 @@ function ChoicePanel({
       {bigCard}
     </div>
   );
+}
+
+/** 牌面选项的大图从待选区上沿往上放，不盖住上面那句问话。 */
+function clearOfAsk(card: HTMLElement): DOMRect {
+  const { left, width, top, bottom } = card.getBoundingClientRect();
+  const from = Math.min(top, card.closest(".choice-panel")!.getBoundingClientRect().top);
+  return new DOMRect(left, from, width, bottom - from);
 }
 
 /** 待选来源的小牌：写来源名；来源是牌时指着放大牌面。 */
