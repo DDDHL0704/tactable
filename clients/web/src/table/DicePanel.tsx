@@ -123,7 +123,7 @@ export function isLight(color: string | undefined) {
  * 这次要播的动画：哪一次掷骰，里面哪几颗骰子（下标）在第几毫秒落定。token 每次不同，连着重掷同一颗也会重播。
  * own 是自己点＋加的骰子。只在骰子刚出来时认一次：播到一半又去加另一排，这一次的不跟着变。
  */
-export type RollAnim = { rollId: string; token: number; land: Map<number, number>; own: boolean };
+export type RollAnim = { rollId: string; token: number; land: Map<number, number>; own: boolean; /** 新的演法才有：头一把是地图上几时开的火（performance.now），重掷、加骰是 null。 */ shot?: number | null };
 
 /** 自己点＋往哪张卡的哪一排加过骰。 */
 type Picked = { id: string; pool: RollDie["pool"] };

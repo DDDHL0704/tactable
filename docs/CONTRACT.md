@@ -1575,6 +1575,7 @@ type Roll = {
   weaponCardId?: string; // 自动攻击选定或手动指定的武器牌实例。手动未指定时仅有一件可用武器才记录。
   automatic?: boolean; targetCell?: { x: number; y: number }; seed?: string;
   targetLabel?: string; targetMultiCell?: boolean;
+  // 自动攻击的 los 表示宣告时的视线。区域免查视线时，隔墙为 false，仍可攻击。旧快照缺记录按 true。
   measure: { distance: number | null; los: boolean; ranged: boolean } | null;
   dice: { dieId: string; pool: "attack" | "defense" | "free" | "test"; face: number; rerolled: boolean; rerollCount: 0 | 1 }[];
   modifiers: { damage: number; surge: number; accuracy: number; block: number; evade: number; pierce: number; surgeSpent: number; notes: string[]; dodge?: number };
@@ -2990,7 +2991,9 @@ type OwnedCard = {
 - 整备期间双方的 `story.waitingFor` 都是当前整备座位。英雄方 `p2` 先，指挥官方 `p1` 后。 `preparation.status` 为 `Record<Seat, "waiting" | "inProgress" | "finished">`。`shopOffers: {tier, cardDefIds}[]` 双方可见。`availableCardIds` 仅给出本席当前可选的候选，余额仍以 `sides.*.values` 为准。各方先买职业牌，再买卖物品或买议程。当前席的 `classUpgradePending` 为真时只可买职业牌，先处理强制待选。没有可买的职业牌或经验不足会自动跳过。旧存档已抽好的候选沿用，视为已完成职业升级。职业组可通过 `prerequisites` 为每张可购牌列出必须先持有的同组卡，英雄组按同一英雄检查。旧配置省略该字段时无前置。
 - 英雄方的 `preparation.shopModificationTargets?` 按在售改装的牌定义 ID 给出 `{heroId, weaponOwnedCardIds}[]`。只列同类型、有空槽且与目前已装改装的特性不重复的武器持有实例。改装可暂存，候选为空仍可购买。
 - 轮到 `p1` 时，议程候选进入该席的 `story.choice`，类别为 `campaign.agenda`。每个 `agenda:<cardDefId>` 选项买一张牌，同一候选只能买一次，按余额可买候选中的任意张。完成选项为 `finish`，未购牌洗回。英雄方只收到等待座位，议程候选、选项数和秘密牌流水仅向本人返回。双方都完成后照第 11 节开启下一任务。
-- 整备日志 `preparation.log[].changes?` 沿用战报的 `balance`，按每条日志内的 `order` 播。私有交易仅本席可读。旧记录可能没有此项。
+- 整备流水 `preparation.log[].changes?` 和结算战报 `log[].changes?` 共用 `balance` 和 `cardMove`。整备按每行内的 `order` 播，结算按同批战报的 `order` 播。两处都先按写入时的受众过滤再从 1 连号。旧记录没有变化项时照旧显示原文，重连不重播。
+- `cardMove` 的 `fromZoneId`、`toZoneId` 是起点和去向。物品、职业、议程分别从 `shopOffers`、`class`、`agendaOffers` 进入持有区 `owned`。领奖从 `reward` 进入 `owned`，售出或移出到 `removed`。翻开的支线或威胁任务从 `sideDeck` 或 `threatDeck` 进入 `revealed`，用完后移出。未购议程退回 `agendaPool`，私看后放回仍为 `agendaPool`。归还只给有权查看的本人，不表示牌堆顺序。
+- 旧式按数量结算的公开道具有牌定义时，按原明细给实际增减的绝对张数。每张已落定的可见牌给 `amount: 1`、定义号 `cardId`，有接收英雄时 `groupId` 用战役英雄编号。开任务确认装备时，在 `owned` 内按实际变化给 `event: detach | transfer | attach`，拆下写原持有人，转交和装上写新持有人。只改方案、预览、未定候选和开局铺牌不记。撤销交易时撤去原交易的过区项，保留收支流水。私有交易、暗牌和未公开的候选不向其他人发动作、张数或顺序。
 - `preparation.log` 保留交易流水。买、卖和撤销的 `transaction` 含 `kind, cardDefId, ownedCardId, resource, heroId, delta`。其中 `heroId` 是付款英雄，`delta` 是该笔记入余额的有符号增量。修正条目在本席日志中带 `reason`。
 - 任务型议程买下时公开并登记。议程支线留到支线选关节点，由 `p2` 和普通支线一起选择。选中便按该节点的结果推进，未选继续保留。强制任务成为必须先打的下一关，沿用上一场已结算任务的威胁等级。买入强制任务暂停当前整备，任务结算后用原候选和进度继续。存档的 `story.agendaSideMissionIds?` 列出本次可选的议程支线，已登记且对当前座位可见的持有实例列在 `story.resolvedAgendaCardIds?`。开对应房间时服务器在开局批次发 `mission.start`，把 `mission.id`、`agenda.ownedCardId`、`agenda.cardDefId` 交给效果执行器。用任务或故事书来源的效果读取这些值。依据《规则参考手册》第 4、17–19 页。
 

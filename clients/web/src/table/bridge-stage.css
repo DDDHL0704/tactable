@@ -259,19 +259,115 @@
     .bt-verdict {
       animation-duration: 0.2s;
     }
+    /* 打得越重震得越开：掉一点、掉两点以上、倒下。没当场演的不震，掉的几格也直接是暗的。 */
     .bt-card.hit {
-      animation: bt-hit 0.28s ease-out;
+      animation: bt-hit var(--jolt-ms) cubic-bezier(0.2, 0.8, 0.3, 1);
     }
-    .bt-card.hit::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      z-index: 1;
-      pointer-events: none;
-      background: var(--red);
-      opacity: 0;
-      animation: bt-flash 0.32s ease-out;
+    .bt-card.fell {
+      animation-name: bt-down;
     }
+    .bt-card.hit .bt-cells i.lost {
+      animation-duration: 0.24s;
+    }
+    .bt-card.fell .bt-cells i.lost {
+      animation-duration: 0.32s;
+    }
+    .bt-card:not(.hit) .bt-cells i.lost {
+      animation: none;
+    }
+  }
+
+  .bt-card.tap {
+    --jolt: 3px;
+    --jolt-ms: 0.095s;
+  }
+  .bt-card.hard {
+    --jolt: 6px;
+    --jolt-ms: 0.15s;
+  }
+  .bt-card.fell {
+    --jolt: 9px;
+    --jolt-ms: 0.25s;
+  }
+
+  /* ---- 牌边上的图形 ----
+     朝着对面那一边：右边这张牌在左沿，左边那张翻过来。底下垫着深色，压在什么图上都看得清；不挡字也不挡点。 */
+  .bt-impact {
+    position: absolute;
+    left: 0;
+    top: 4%;
+    height: 56%;
+    aspect-ratio: 3 / 4;
+    overflow: visible;
+    pointer-events: none;
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .bt-card:not(.foe) .bt-impact {
+    left: auto;
+    right: 0;
+    scale: -1 1;
+  }
+  .bt-impact .body {
+    fill-opacity: 0.32;
+  }
+  .bt-impact.still {
+    opacity: 0.6;
+  }
+  .bt-impact:not(.still) :is(.core, .ray, .plate, .chip, .cross, .up, .down, .near, .far, .ring) {
+    opacity: 0;
+    animation: 0.42s var(--wait) linear;
+  }
+  .bt-impact.spark:not(.still) :is(.core, .ray) {
+    animation-duration: 0.3s;
+  }
+  .bt-impact:not(.still) {
+    .core {
+      animation-name: bt-core;
+    }
+    .ray {
+      animation-name: bt-ray;
+    }
+    :is(.plate, .chip) {
+      transform-origin: 22px 32px;
+      animation-name: bt-plate;
+    }
+    .cross {
+      transform-origin: 22px 32px;
+      animation-name: bt-plate;
+    }
+    .up {
+      --away: -7px;
+      animation-name: bt-part;
+    }
+    .down {
+      --away: 7px;
+      animation-name: bt-part;
+    }
+    :is(.near, .ring) {
+      animation-name: bt-fade;
+    }
+    .far {
+      animation-name: bt-fade;
+      animation-duration: 0.24s;
+    }
+  }
+  /* 出手那一下，打人的牌朝对面的边上一闪。 */
+  .bt-muzzle {
+    position: absolute;
+    right: 0;
+    top: 22%;
+    width: 52%;
+    height: 20%;
+    pointer-events: none;
+    opacity: 0;
+    animation: bt-fade 0.2s linear;
+  }
+  .bt-muzzle.slash {
+    top: 8%;
+    width: 22%;
+    height: 48%;
   }
   .bt-cells.whole {
     position: relative;
@@ -536,6 +632,31 @@
     animation: bt-beat 1.2s ease-in-out infinite;
     cursor: pointer;
   }
+  /* 重掷、加骰的那几颗落定：框外左右各一笔，亮一下就没。 */
+  .bt-notch {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    opacity: 0;
+    animation: bt-fade 0.2s linear;
+  }
+  .bt-notch::before,
+  .bt-notch::after {
+    content: "";
+    position: absolute;
+    top: 20%;
+    bottom: 20%;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--fx-lit);
+    box-shadow: 0 0 0 1px var(--fx-ink);
+  }
+  .bt-notch::before {
+    left: -9px;
+  }
+  .bt-notch::after {
+    right: -9px;
+  }
   /* 手机上骰子只有三十几高：点得着的地方往外放到 44。 */
   .bt-spot.duel-reroll::after {
     content: "";
@@ -624,8 +745,17 @@
   }
   /* 用掉的格挡、抗电留个暗的：看得出那几点伤害、那几个电是被谁抵掉的。 */
   .bt-mark:is(.block, .evade).gone,
-  .bt-mark.spent {
+  .bt-mark:is(.spent, .due) {
     filter: grayscale(0.6) brightness(0.55);
+  }
+  /* 排进单子的只是暗着，真花掉了才缩下去。 */
+  .bt-mark.surge.spent {
+    scale: 0.84;
+    transition: filter 0.09s, scale 0.09s cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+  /* 检定过了：要的那几个底下亮起来。 */
+  .bt-mark.won {
+    box-shadow: 0 0 0 3px var(--fx-gain), 0 0 18px var(--amber);
   }
   /* 被穿透的盾划一道，和挡掉了伤害的分开。 */
   .bt-mark.block.spent {
@@ -667,6 +797,11 @@
   }
   .bt-chip b {
     font: 700 25px/1 var(--font-num);
+  }
+  /* 就差这么一点没够着：差几底下划一道。 */
+  .bt-gap.end {
+    background: linear-gradient(currentColor, currentColor) 0 100% / 100% 2px no-repeat;
+    animation: bt-gap 0.11s cubic-bezier(0.2, 0.8, 0.3, 1);
   }
   .bt-chip .glyph {
     width: 20px;
@@ -765,6 +900,20 @@
     font-size: 14px;
     color: var(--text-2);
   }
+  /* 爆炸波及的几行，比结论晚一点点一起亮一下。 */
+  .duel-after li.blast {
+    position: relative;
+  }
+  .duel-after li.blast::before {
+    content: "";
+    position: absolute;
+    inset: 2px auto 2px -8px;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--amber);
+    opacity: 0;
+    animation: bt-fade 0.24s 0.1s linear;
+  }
   .bt-say .duel-after {
     margin: 0;
     justify-content: center;
@@ -772,22 +921,22 @@
   }
   /* 花电排好的单子：和顶上的电一样金色，写着第几个，点一项拿掉。占的就是问话那两行，键不挪位。 */
   .bt-say:has(+ .bt-keys .surge) {
+    justify-self: stretch;
     min-height: 50px;
     align-content: center;
   }
   .bt .duel-order {
+    justify-self: stretch;
     justify-content: center;
     margin: 0;
-    gap: 6px 4px;
     text-shadow: none;
   }
   .bt .duel-order li {
-    gap: 4px;
     animation: bt-mark-in 0.2s cubic-bezier(0.2, 1.3, 0.4, 1);
   }
   .bt .duel-order .slot {
     min-height: 40px;
-    padding: 4px 10px 4px 5px;
+    padding: 4px 8px;
     border: 0;
     border-radius: 20px;
     font-size: 16px;
@@ -822,7 +971,6 @@
   }
   .bt .duel-order .swap {
     min-height: 40px;
-    width: 34px;
     border: 0;
     color: var(--sky);
     background: none;
@@ -940,6 +1088,10 @@
   }
   .bt .bt-key.idle small {
     color: #4a4a43;
+  }
+  .bt .bt-key.sent:disabled {
+    transform: translateY(2px);
+    box-shadow: 0 0 0 3px var(--cut), 0 0 0 4px var(--case-lo), inset 0 0 0 2px var(--amber);
   }
   .bt .bt-key:disabled {
     opacity: 1;
@@ -1072,12 +1224,8 @@
 
   /* 矮屏和手机：花电的单子三项排在一行里。花几点看顶上暗掉的电，这里只写第几个、是什么。 */
   @media (max-width: 640px), (max-height: 720px) {
-    .bt .duel-order,
-    .bt .duel-order li {
-      column-gap: 0;
-    }
-    .bt .duel-order .swap {
-      width: 28px;
+    .bt .duel-order {
+      --swap: 26px;
     }
     .bt .duel-order .slot i {
       display: none;
@@ -1116,6 +1264,29 @@
       position: relative;
       inset: auto;
       padding: 10px 10px 108px;
+    }
+    .bt-card.tap {
+      --jolt: 1px;
+    }
+    .bt-card.hard {
+      --jolt: 3px;
+    }
+    .bt-card.fell {
+      --jolt: 4px;
+    }
+    /* 往上让开状态小牌。 */
+    .bt-impact {
+      top: -6%;
+    }
+    .bt-muzzle {
+      top: 12%;
+    }
+    .bt-muzzle.slash {
+      top: 0;
+    }
+    .bt-muzzle .wide,
+    .bt-notch.more {
+      display: none;
     }
     .bt-initial {
       font-size: 60px;
@@ -1207,8 +1378,8 @@
       min-height: 44px;
     }
     .bt .duel-order .slot {
-      gap: 4px;
-      padding: 4px 7px 4px 4px;
+      gap: 3px;
+      padding: 4px 6px;
       font-size: 14px;
     }
     .bt .duel-order .slot b {
@@ -1219,6 +1390,20 @@
     .bt .duel-order .slot > svg {
       width: 12px;
       height: 12px;
+    }
+    /* 正好三项时最挤：叉叠到序号下面，字多出一截，两行写得下。 */
+    .bt .duel-order:has(> :nth-child(3):last-child) .slot {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      align-content: center;
+      gap: 1px 4px;
+    }
+    .bt .duel-order:has(> :nth-child(3):last-child) .slot > span {
+      grid-area: 1 / 2 / span 2;
+    }
+    .bt .duel-order:has(> :nth-child(3):last-child) .slot > svg {
+      grid-area: 2 / 1;
+      justify-self: center;
     }
     .bt-keys {
       width: 100%;
@@ -1278,6 +1463,12 @@
     .bt-pools {
       padding: 10px 14px;
     }
+  }
+  /* 直接摆结果的：标记、印、掉的几格、大数字都一下到位。等人拿主意的那几处照样一明一暗。 */
+  .bt.calm :is(.bt-above *, .bt-fell, .bt-cells i),
+  .bt.calm .bt-above *::after {
+    animation: none;
+    transition: none;
   }
   @media (prefers-reduced-motion: reduce) {
     .bt *,
@@ -1352,16 +1543,80 @@
   }
 }
 @keyframes bt-hit {
-  25% {
-    transform: translateX(9px);
+  20% {
+    transform: translateX(var(--jolt));
   }
-  55% {
-    transform: translateX(-6px);
+  60% {
+    transform: translateX(calc(var(--jolt) / -2));
   }
 }
-@keyframes bt-flash {
-  0% {
-    opacity: 0.55;
+/* 倒下：一下推到头，停一停再回来。 */
+@keyframes bt-down {
+  14%,
+  32% {
+    transform: translateX(var(--jolt));
+  }
+}
+/* 牌边上的图形：亮起来，停一停，淡掉。 */
+@keyframes bt-fade {
+  10%,
+  60% {
+    opacity: 0.9;
+  }
+}
+@keyframes bt-plate {
+  from {
+    opacity: 0.4;
+    transform: scale(0.84);
+  }
+  25% {
+    opacity: 0.9;
+    transform: none;
+  }
+  64% {
+    opacity: 0.9;
+  }
+}
+@keyframes bt-part {
+  from {
+    opacity: 0.9;
+  }
+  64% {
+    opacity: 0.9;
+  }
+  to {
+    transform: translateY(var(--away));
+  }
+}
+@keyframes bt-core {
+  from {
+    transform: scale(0.4);
+  }
+  12%,
+  45% {
+    opacity: 0.95;
+  }
+  to {
+    transform: scale(0.6);
+  }
+}
+@keyframes bt-ray {
+  from,
+  15% {
+    opacity: 0;
+    transform: translateX(5px) scaleX(0.5);
+  }
+  25%,
+  78% {
+    opacity: 0.95;
+  }
+  to {
+    transform: translateX(14px);
+  }
+}
+@keyframes bt-gap {
+  from {
+    background-size: 0 2px;
   }
 }
 @keyframes bt-beat {

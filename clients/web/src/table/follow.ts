@@ -7,7 +7,7 @@ import { isStaged } from "./battle";
 import type { LogBatch } from "./logBatches";
 import { carryOver, diffMoments, jumped, lastFoeStep, reducedMotion, stills } from "./moments";
 import { FAST_KEY } from "./StageShell";
-import { AGAIN_MS, BEAT_MS, endedIn, newLines, partsOf, PLAY_MAX, playOf, stepsIn, THROW_MS, thrownIn, type Play } from "./play";
+import { AGAIN_MS, BEAT_MS, endedIn, newLines, partsOf, PLAY_MAX, playOf, settled, stepsIn, THROW_MS, thrownIn, type Play } from "./play";
 
 type Cell = { x: number; y: number };
 /** 对方的一步：看清它要多久，地图上看哪几格。 */
@@ -137,6 +137,15 @@ export class Follower {
   /** 能点了没有：桌面就是最新的一份，结果也都看见了。 */
   clear(): boolean {
     return !this.motion || (!this.behind && this.now() >= this.clearAt);
+  }
+
+  /** 战斗画面说到这张骰卡的结论了。它自己也有一只钟，跳过、答完接着演时比这里快：说过的不再等，没说的照旧。 */
+  settle(rollId: string) {
+    if (!this.play) return;
+    settled(this.play, rollId);
+    const { at, clear, ms } = this.play;
+    this.clearAt = Math.min(this.clearAt, clear && at + clear);
+    this.until = Math.min(this.until, at + ms);
   }
 
   /** 我点了一下；没成就传 false，不留给后面别人的那一步。 */

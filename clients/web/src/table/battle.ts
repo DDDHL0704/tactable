@@ -141,13 +141,14 @@ export function fallOf(r: Roll, view: TableView): "负伤" | "退出" | "击败"
 /**
  * 目标生命从几到几。有逐步明细就按明细；没有时用开打前的生命（was）减掉这次实际扣的。
  * 翻开旧记录又没有明细，was 是 null，就不画生命条；没写实际扣了多少也不画。
+ * turned 是负伤翻过来那一面的上限：明细里的 after 已经是新一面的，max 还是原来那一面的。top 是打完以后的上限。
  */
-export function lifeChange(r: Roll, was: Pick<Combatant, "left" | "max"> | null): { before: number; after: number; max: number } | null {
+export function lifeChange(r: Roll, was: Pick<Combatant, "left" | "max"> | null, turned?: number): { before: number; after: number; max: number; top: number } | null {
   const t = r.steps?.target;
-  if (t) return { before: t.before, after: t.after, max: t.max };
+  if (t) return { before: t.before, after: t.after, max: t.max, top: turned || t.max };
   if (!was || was.max <= 0) return null;
   const lost = r.applied ? suffered(r) : 0;
-  return lost === null ? null : { before: was.left, after: Math.max(0, was.left - lost), max: was.max };
+  return lost === null ? null : { before: was.left, after: Math.max(0, was.left - lost), max: was.max, top: was.max };
 }
 
 /** 结论，一句话。没结算完是 null。 */

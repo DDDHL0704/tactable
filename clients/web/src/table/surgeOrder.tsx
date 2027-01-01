@@ -36,6 +36,9 @@ export function nextOf(answer: SurgePreview | null, id: string, affordable: bool
   return { off: !affordable || said?.canSelect === false, why: said?.reason ?? null, estimate: said?.estimate ?? null };
 }
 
+/** 排完还剩几点：有的项标着 1 点，实际还要按挑的那一组补交，所以服务器算过就照它的；没回来时先按标价。 */
+export const leftOf = (answer: SurgePreview | null, listed: number): number => Math.min(listed, answer?.estimate?.netSurge ?? listed);
+
 export type SurgeOrder = {
   /** 排好的几项，按先后；没排、或者不用排时是空的。 */
   picked: ChoiceOption[];
@@ -67,7 +70,7 @@ export function useSurgeOrder(choice: ChoiceView | null, left: number, query: (r
   const { answer, stale } = useAsked(query, options.length ? { choiceId, surgeIds: ids } : null, choiceId, version, "花电预计");
   return {
     picked: ids.map((id) => options.find((o) => o.id === id)!),
-    left: left - totalOf(options, ids),
+    left: ids.length ? leftOf(stale ? null : answer, left - totalOf(options, ids)) : left,
     add: stack ? (id) => set([...ids, id]) : null,
     drop: (at) => set(ids.filter((_, i) => i !== at)),
     swap: (at) => set(ids.map((id, i) => (i === at ? ids[at - 1] : i === at - 1 ? ids[at] : id))),
@@ -77,14 +80,14 @@ export function useSurgeOrder(choice: ChoiceView | null, left: number, query: (r
   };
 }
 
-/** 排好的单子：先后写着号，点一项就拿掉，两项中间的键把它们对调。 */
+/** 排好的单子：先后写着号，点一项就拿掉，两项中间的键把它们对调。按位置认，不按是哪一项认：对调只换里面的字，键还是原来那个，连着按不会丢。 */
 export function SurgeList({ order, sending }: { order: SurgeOrder; sending: boolean }) {
   return (
     <ol className="duel-order" aria-label="按这个先后花">
       {order.picked.map((o, i) => {
         const [cost, name] = [costOf(o), unquoted(optionParts(o, false)[1])];
         return (
-          <li key={`${o.id} ${order.picked.slice(0, i).filter((x) => x === o).length}`}>
+          <li key={i}>
             {i > 0 && (
               <button type="button" className="swap" disabled={sending} aria-label={`${name}换到前一项前面`} title="换个先后" onClick={() => order.swap(i)}>
                 <svg viewBox="0 0 20 20" aria-hidden>

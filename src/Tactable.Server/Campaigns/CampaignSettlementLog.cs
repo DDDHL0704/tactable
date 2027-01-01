@@ -6,12 +6,16 @@ namespace Tactable.Server.Campaigns;
 
 internal static class CampaignSettlementLog
 {
-    public static IEnumerable<StoryLog> Balances(CampaignSides before, CampaignSides after, RoomState room) =>
-        Side(before.P1, after.P1, room.Seats["p1"].Label)
-            .Concat(Side(before.P2, after.P2, room.Seats["p2"].Label));
-
-    private static IEnumerable<StoryLog> Side(CampaignSide before, CampaignSide after, string label)
+    public static IEnumerable<StoryLog> Balances(CampaignSides before, CampaignSides after, RoomState room, int lastOrder)
     {
+        foreach (var detail in Side(before.P1, after.P1, room, "p1").Concat(Side(before.P2, after.P2, room, "p2")))
+            yield return detail.Changes is [var move]
+                ? detail with { Changes = [move with { Order = ++lastOrder }] } : detail;
+    }
+
+    private static IEnumerable<StoryLog> Side(CampaignSide before, CampaignSide after, RoomState room, string seat)
+    {
+        var label = room.Seats[seat].Label;
         foreach (var group in before.Values.Concat(after.Values).GroupBy(ValueKey))
         {
             var name = group.Last();
@@ -31,7 +35,16 @@ internal static class CampaignSettlementLog
             if (previous != current)
             {
                 var owner = group.Key.Group is { Length: > 0 } ? $"{label}的{group.Key.Group}" : label;
-                yield return new("campaign.reward", $"{owner} · {group.Key.Name} 数量 {previous} → {current}。");
+                // 旧式道具按数量结算，没有实例。只有公开且能对应到牌定义的道具才带牌号。
+                LogChange[]? changes = null;
+                if (group.Key.CardDefId is { } id && Math.Abs(current - previous) <= int.MaxValue
+                    && room.Package.Cards.Any(card => card.Id == id && card.Preparation?.AgendaKind is null))
+                {
+                    var move = current > previous ? CampaignCardMoves.Move("reward", "owned", id)
+                        : CampaignCardMoves.Move("owned", "removed", id);
+                    changes = [move with { Amount = (int)Math.Abs(current - previous), Seat = seat }];
+                }
+                yield return new("campaign.reward", $"{owner} · {group.Key.Name} 数量 {previous} → {current}。", Changes: changes);
             }
         }
     }
@@ -39,19 +52,18 @@ internal static class CampaignSettlementLog
     private static (string Name, string? Owner, bool IsResource) ValueKey(CampaignValue row) =>
         row.Resource is { } resource ? (resource, row.HeroId, true) : (row.Name, row.Group, false);
 
-    public static IEnumerable<StoryLog> Cards(Campaign before, Campaign after, RoomState room)
+    public static IEnumerable<StoryLog> Cards(IEnumerable<LogChange> rewards, Campaign after, RoomState room)
     {
-        var existing = before.OwnedCards.Select(card => card.Id).ToHashSet();
         var story = after.Story!;
-        foreach (var reward in after.OwnedCards.Where(card => !existing.Contains(card.Id))
-            .GroupBy(card => (card.CardDefId, card.HeroId, card.Seat, card.Visibility)))
+        foreach (var reward in rewards.Where(change => change.Kind == "cardMove")
+            .GroupBy(change => (change.CardId, change.GroupId, change.Seat, change.Audience)))
         {
-            var (cardId, heroId, seat, visibility) = reward.Key;
+            var (cardId, heroId, seat, audience) = reward.Key;
             var card = story.Package.Cards.Single(item => item.Id == cardId);
             var recipient = story.Heroes.FirstOrDefault(hero => hero.Id == heroId);
-            var name = recipient is null ? room.Seats[seat].Label : ContentName.Display(recipient.Name, recipient.NameZh);
+            var name = recipient is null ? room.Seats[seat!].Label : ContentName.Display(recipient.Name, recipient.NameZh);
             yield return new("campaign.reward", $"{name} 获得「{ContentName.Display(card.Name, card.NameZh)}」×{reward.Count()}。",
-                visibility == "all" ? null : seat);
+                audience, Changes: [.. reward]);
         }
     }
 }

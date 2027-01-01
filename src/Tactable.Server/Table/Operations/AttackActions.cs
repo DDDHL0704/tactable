@@ -30,6 +30,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public AttackWeaponChoice[]? PreviousWeapons { get; init; }
     public AttackCandidate[]? PreviousTargets { get; init; }
     public AttackSight Sight { get; init; }
+    public bool DeclaredLos { get; init; } = true;
     public AttackActionCharge? ActionCharge { get; init; }
     public AttackPosition? Position { get; init; }
     public bool TargetReplaced { get; init; }
@@ -461,6 +462,15 @@ internal sealed partial class BoardActions
 
     private void EnqueueAttackDeclaration(RuleBatchContext rules)
     {
+        // 只补测免查视线的宣告格。后续响应可能改变遮挡，续答时沿用宣告时的结果。
+        var state = CurrentAttack;
+        if (state.Position is { SightWaived: true, Borrowed: null, Cell: { } cell } position
+            && board.Figures.Find(figure => figure.Id == state.AttackerId) is { } attacker)
+        {
+            var geometry = TableGeometry.For(board, room.Package, attacker);
+            var los = geometry.HasSight(MeasureTarget.ForFigure(attacker.Id), MeasureTarget.ForFigureCell(position.Target.Id, cell));
+            board.Attack = state with { DeclaredLos = los };
+        }
         if (CurrentAttack.Position?.Target is { Kind: "token" } target
             && board.Tokens.Find(item => item.Id == target.Id) is { } token)
             RevealObject(token, rules);
@@ -732,7 +742,7 @@ internal sealed partial class BoardActions
         var attackLabel = state.Weapon is { } used ? $"用「{used.Label}」攻击" : AttackLabel(attacker);
         var label = $"{GroupDisplay.InSentence(room, board, attacker)} {attackLabel} {assessed.Label}{currentPosition.PositionLabel}";
         var roll = new RollView(state.Id, state.Seq, seat, "attack", label, attacker.Id, defender?.Id,
-            new(currentPosition.Distance, true, attack.Type == "ranged"), dice, modifiers, null, false)
+            new(currentPosition.Distance, state.DeclaredLos, attack.Type == "ranged"), dice, modifiers, null, false)
         {
             RequiredAccuracy = attack.Type == "ranged" ? state.FixedAccuracy : null,
             Automatic = true, Target = target, TargetCell = currentPosition.Cell, TargetAudience = audience,

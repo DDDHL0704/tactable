@@ -5,7 +5,7 @@ import { CardFace } from "./CardArea";
 import { holdAt, passesOf, type Pass } from "./passes";
 import { instant } from "./follow";
 import { zhName } from "./labels";
-import type { Play } from "./play";
+import { BEAT_MS, type Cue, type Play } from "./play";
 import { cardImage } from "./UnitStats";
 
 /** 露面、收走各多久；停多久看是谁的牌。全程不锁键，也不让后面的等。 */
@@ -18,16 +18,34 @@ const BACKS = 3;
 
 type Shown = Pass & { key: string; step: number; start: number; slot: number };
 
-/** 牌换了地方，就在那一方的“牌”旁边露一下，再收进去、落掉或者淡掉。 */
-export function CardPasses({ play, view, pkg, units }: { play: Play | null; view: TableView; pkg: ContentPackage; units: Map<string, UnitDef> }) {
+/**
+ * 牌换了地方，就在那一方的“牌”旁边露一下，再收进去、落掉或者淡掉。
+ * covered 是战斗画面、剧情盖着：先攒着，收起来再演；clearAt 是那时地图上最后一笔伤害冒出来的时刻，排在它后面，不抢同一拍。
+ */
+export function CardPasses({ play, view, pkg, units, covered, clearAt }: { play: Play | null; view: TableView; pkg: ContentPackage; units: Map<string, UnitDef>; covered: boolean; clearAt: number }) {
   const [shown, setShown] = useState<Shown[]>([]);
-  useEffect(() => {
-    // 撤销、跳到最新：没有要演的，正演着的也收掉。
-    if (!play || instant()) return setShown([]);
+  // 攒的是原始的几笔，到时候一起并：盖着的时候打出去、后来又弃掉的，只露一次面。
+  const held = useRef(new Set<Cue>());
+  const put = (cues: Cue[], step: number) => {
     const slots = { p1: 0, p2: 0 };
-    const fresh = passesOf(play.cues, view.zones, view.you).map((p, i) => ({ ...p, key: `${play.at} ${i}`, step: play.at, start: play.at + p.at, slot: slots[p.seat]++ }));
+    const fresh = passesOf(cues, view.zones, view.you).map((p, i) => ({ ...p, key: `${step} ${i}`, step, start: step + p.at, slot: slots[p.seat]++ }));
     if (fresh.length) setShown((old) => [...old.filter((o) => !fresh.some((f) => f.key === o.key)), ...fresh]);
+  };
+  useEffect(() => {
+    // 撤销、跳到最新：没有要演的，正演着的、攒着的也收掉。
+    if (!play || instant()) {
+      held.current.clear();
+      return setShown([]);
+    }
+    if (!covered) return put(play.cues, play.at);
+    for (const c of play.cues) if (c.kind === "cards") held.current.add(c);
   }, [play]);
+  useEffect(() => {
+    if (covered || !held.current.size) return;
+    const now = performance.now();
+    put([...held.current].map((c) => ({ ...c, at: 0 })), clearAt > now ? clearAt + BEAT_MS : now);
+    held.current.clear();
+  }, [covered]);
   const last = (seat: Seat) => shown.filter((p) => p.seat === seat).at(-1)?.step;
   return shown.map((p) => <CardPass key={p.key} pass={p} late={last(p.seat) !== p.step} pkg={pkg} units={units} onDone={() => setShown((old) => old.filter((o) => o !== p))} />);
 }

@@ -133,16 +133,19 @@ export function Briefing(props: {
   seat: Seat | null;
   /** 本局已经有人激活过：重开简报时不再说“先激活一名英雄”，也不写“开始”，免得以为要重开一局。 */
   started?: boolean;
+  /** 开打前还有一方要先布置（摆英雄、放开场的单位）。 */
+  setup?: Seat | null;
   onStart: () => void;
 }) {
-  const { book, story, scenario, map, seat, started, onStart } = props;
+  const { book, story, scenario, map, seat, started, setup, onStart } = props;
   useEsc(onStart);
   const no = story?.missionNo;
   const { tale, rules } = story?.briefing ? splitBrief(storyZh(story.briefing)) : { tale: scenario?.notes?.trim(), rules: "" };
   const objectivesOf = (o: Seat) => story?.objectives.filter((x) => x.seat === o) ?? [];
   const objectives = sidesFor(seat).filter((o) => objectivesOf(o).length);
   // 底栏一句话说第一步：战役每轮英雄方先手（规则参考第 3 页）。只在本局还没人激活过时说，之后重开简报不再提。
-  const first = story && book && !started ? `${sideName(book, "p2")}先手，先激活一名英雄。` : null;
+  // 点了开始先轮到谁布置，就先写谁，不然看着是英雄方先动、接着却在等对面。
+  const first = story && book && !started ? (setup === "p2" ? `${sideName(book, "p2")}先布置，再激活一名英雄。` : `${setup ? `${sideName(book, setup)}先布置，之后` : ""}${sideName(book, "p2")}先手，先激活一名英雄。`) : null;
   const s = skin(book, seat, "story-veil brief-veil");
   return toBody(
     <div className={s.className} style={s.style}>

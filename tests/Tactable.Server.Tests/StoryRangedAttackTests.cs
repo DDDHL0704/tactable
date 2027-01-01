@@ -57,6 +57,7 @@ public sealed class StoryRangedAttackTests
         }, token);
         var roll = Assert.Single(done.Rolls);
         Assert.Equal(borrow ? 5 : 8, roll.Measure!.Distance);
+        Assert.True(roll.Measure.Los);
         Assert.Equal(borrow ? 2 : 0, roll.Modifiers.Accuracy);
         Assert.Equal(borrow, roll.Tally!.Hit);
     }
@@ -73,17 +74,19 @@ public sealed class StoryRangedAttackTests
     }
 
     [Theory]
-    [InlineData(5, true)]
-    [InlineData(6, false)]
-    public async Task InsertedShotSeesOnlyRegionThroughWallAndKeepsMeasuredDistance(int required, bool hit)
+    [InlineData(5, true, true)]
+    [InlineData(6, false, true)]
+    [InlineData(5, true, false)]
+    public async Task InsertedShotIgnoresSightForLegalityButReportsActualSight(int required, bool hit, bool wall)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await using var app = new TactableApp();
-        var (_, _, view) = await Attack(app, null, null, 0, false, timeout.Token, wall: true, required: required);
+        var (_, _, view) = await Attack(app, null, null, 0, false, timeout.Token, wall: wall, required: required);
         var roll = Assert.Single(view.Rolls);
         Assert.Equal(new Cell(9, 1), roll.TargetCell);
         // 绕过墙端要数 9 格，命中门槛单独取本次攻击配置。
-        Assert.Equal(9, roll.Measure!.Distance);
+        Assert.Equal(wall ? 9 : 8, roll.Measure!.Distance);
+        Assert.Equal(!wall, roll.Measure.Los);
         Assert.Equal(required, roll.RequiredAccuracy);
         // 距离 3 加 2 刚好达到 5，要求 6 时这项加成没有用，保留原骰面和余电。
         Assert.True(roll.Applied);
@@ -102,6 +105,7 @@ public sealed class StoryRangedAttackTests
         var (_, _, view) = await Attack(app, "west", null, 2, true, timeout.Token, hidden: true);
         var roll = Assert.Single(view.Rolls);
         Assert.Equal(8, roll.Measure!.Distance);
+        Assert.True(roll.Measure.Los);
         Assert.Equal(0, roll.Modifiers.Accuracy);
         Assert.DoesNotContain("借位", roll.Label);
     }
@@ -191,7 +195,8 @@ public sealed class StoryRangedAttackTests
         if (required.HasValue)
         {
             script.AsObject().Remove("rangedAttackLinks");
-            map["edges"]!.AsArray().Add(JsonNode.Parse("""{"id":"v:3,3","kind":"wall"}"""));
+            if (wall)
+                map["edges"]!.AsArray().Add(JsonNode.Parse("""{"id":"v:3,3","kind":"wall"}"""));
             package["effects"] = JsonNode.Parse($$$"""
                 [{"id":"platform-shot","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
                   "mode":"activated","timing":["effect.activate"],
@@ -245,6 +250,14 @@ public sealed class StoryRangedAttackTests
                 type = "choice.resolve", choiceId = choice.Id, optionId = "attack", inserted.Seq,
                 requestId = Guid.NewGuid().ToString()
             }, token);
+            // 没有墙时另一个目标也可选，仍向同一格开火。
+            if (shot.Action.Choice is { Kind: "attack.target" } target)
+                shot = await guard.Apply(new
+                {
+                    type = "choice.resolve", choiceId = target.Id,
+                    optionId = target.Options!.Single(option => option.Target?.Id == defender.Id).Id, shot.Seq,
+                    requestId = Guid.NewGuid().ToString()
+                }, token);
             var surge = shot.Action.Choice;
             if (surge is null)
                 return (room, guard.PlayerId, shot);

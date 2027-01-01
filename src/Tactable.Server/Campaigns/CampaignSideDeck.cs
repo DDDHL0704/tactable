@@ -70,8 +70,16 @@ internal sealed record CampaignSideDeck(StorySideCard[] Undrawn, StorySideCard[]
         if (first || deck.Revealed.Any(card => card.MissionId == task.MissionId))
         {
             var drawn = deck.Undrawn.Take(first ? config.DrawAfterFirst : agendaSide ? 0 : config.DrawAfterSide).ToArray();
+            foreach (var card in deck.Revealed.Where(card => card.MissionId == task.MissionId))
+                prep.Log.Add(new(task.EndedAt, seat!, $"完成支线「{Name(card.CardDefId)}」")
+                {
+                    Changes = [CampaignCardMoves.Move("revealed", "removed", card.CardDefId)]
+                });
             foreach (var card in drawn)
-                prep.Log.Add(new(task.EndedAt, seat!, $"翻开支线「{Name(card.CardDefId)}」"));
+                prep.Log.Add(new(task.EndedAt, seat!, $"翻开支线「{Name(card.CardDefId)}」")
+                {
+                    Changes = [CampaignCardMoves.Move("sideDeck", "revealed", card.CardDefId)]
+                });
             deck = deck with
             {
                 Undrawn = deck.Undrawn[drawn.Length..],
@@ -84,18 +92,33 @@ internal sealed record CampaignSideDeck(StorySideCard[] Undrawn, StorySideCard[]
         {
             // 威胁任务打完就离场，它带来的奖励牌一起收走。任务自己的结算可能已经收过。
             foreach (var card in threat.Revealed.Where(card => card.MissionId == task.MissionId))
+            {
+                var changes = new List<Table.LogChange> { CampaignCardMoves.Move("revealed", "removed", card.CardDefId) };
+                var text = $"威胁任务「{Name(card.CardDefId)}」结束";
                 if (owned.Find(item => item.Seat == "p1" && item.CardDefId == card.RewardCardDefId) is { } reward)
                 {
                     owned.Remove(reward);
-                    prep.Log.Add(new(task.EndedAt, seat!, $"威胁任务「{Name(card.CardDefId)}」结束，收回「{Name(card.RewardCardDefId)}」"));
+                    changes.Add(CampaignCardMoves.Move("owned", "removed", reward, 2));
+                    if (reward.Visibility == "all")
+                        text += $"，收回「{Name(card.RewardCardDefId)}」";
                 }
+                prep.Log.Add(new(task.EndedAt, seat!, text) { Changes = [.. changes] });
+            }
             // 威胁任务打完不补牌，只在首关和指定的几场之后翻。
             var drawn = threat.Undrawn.Take((first ? rules.DrawAfterFirst : 0)
                 + (rules.DrawAfterMissions ?? []).GetValueOrDefault(task.MissionId ?? "")).ToArray();
             foreach (var card in drawn)
             {
-                owned.Add(PreparationRules.NewCard(story, card.RewardCardDefId, "p1", null, "reward"));
-                prep.Log.Add(new(task.EndedAt, seat!, $"翻开威胁任务「{Name(card.CardDefId)}」，指挥官方领取「{Name(card.RewardCardDefId)}」"));
+                var reward = PreparationRules.NewCard(story, card.RewardCardDefId, "p1", null, "reward");
+                owned.Add(reward);
+                var text = $"翻开威胁任务「{Name(card.CardDefId)}」";
+                if (reward.Visibility == "all")
+                    text += $"，指挥官方领取「{Name(card.RewardCardDefId)}」";
+                prep.Log.Add(new(task.EndedAt, seat!, text)
+                {
+                    Changes = [CampaignCardMoves.Move("threatDeck", "revealed", card.CardDefId),
+                        CampaignCardMoves.Move("reward", "owned", reward, 2)]
+                });
             }
             deck = deck with
             {

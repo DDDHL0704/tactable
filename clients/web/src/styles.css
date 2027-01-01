@@ -3182,6 +3182,9 @@ button.initiative:hover {
 .crate-got > p.used {
   color: var(--accent);
 }
+.crate-got > p.open {
+  color: inherit;
+}
 .crate-got > .peek-zh {
   padding: 0;
   border: 0;
@@ -3315,6 +3318,10 @@ body:has(.desk-drawer.early) .peek-tools button {
   /* 底座上面正说着对方那一步，停高一点，不压它。 */
   .board:has(.foe-beat) > .crate-reveal.at-low {
     bottom: calc(var(--dock-h, 0px) + var(--squad-h, 0px) + 72px);
+  }
+  /* 那一步说了不止一句，再高一点。 */
+  .board:has(.foe-beat-now p > span) > .crate-reveal.at-low {
+    bottom: calc(var(--dock-h, 0px) + var(--squad-h, 0px) + 142px);
   }
   .crate-reveal:is(.at-top, .at-low) > .crate-got {
     width: auto;
@@ -7086,12 +7093,21 @@ a.button.primary {
 }
 .goal-count {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 2px 8px;
   color: var(--text-2);
 }
 .goal-count.main {
   color: inherit;
+}
+/* 数贴在目标头一行的右边，长句子从它底下绕过去，不另占一栏。 */
+.goal-tell,
+.goal-seek.goal-count.goal-tell {
+  display: flow-root;
+}
+.goal-tell > b {
+  float: right;
+  margin-left: 8px;
 }
 .goals b {
   font: 700 16px/1.2 var(--font-num);
@@ -7099,6 +7115,9 @@ a.button.primary {
 }
 .goals b.hurt {
   color: var(--accent);
+}
+.goals b.met {
+  color: var(--ok);
 }
 .goals b small {
   margin-left: 2px;

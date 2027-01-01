@@ -537,16 +537,11 @@ internal sealed partial class CampaignStore(Database database, PackageStore pack
             var confirmed = CampaignRewards.Confirm(campaign, settlement, resolution.RewardPreview, ledger);
             if (resolution is { NextStepId: null, Forced.Length: 0 })
                 confirmed = CampaignRewards.ClaimFinalRewards(confirmed, ledger: ledger);
-            if (ledger.Count > 0)
-            {
-                // 原结算行也容纳净额为零的逐笔奖励。排在结算钩子之后，不再逐行重算。
-                var entry = room.Log.Last();
-                room.Log[^1] = entry with
-                {
-                    Changes = [.. entry.Changes ?? [], .. ledger.Select(change => change with { Order = lastOrder + change.Order })]
-                };
-            }
-            logs = [.. logs, .. CampaignSettlementLog.Cards(campaign, confirmed, room)];
+            // 领牌挂在原有的获得明细。收支和没有单独明细的移出留在结算行。
+            var rewards = ledger.Select(change => change with { Order = lastOrder + change.Order }).ToArray();
+            lastOrder += rewards.Length;
+            logs = [.. logs, .. CampaignSettlementLog.Cards(rewards, confirmed, room)];
+            var summary = rewards.Where(change => change.Kind != "cardMove").ToList();
             campaign = CampaignCards.SaveHeroChoices(room.Board, confirmed);
             campaign = CampaignCards.SaveHeroMarkers(room.Board, campaign);
             after = campaign.Sides;
@@ -563,6 +558,8 @@ internal sealed partial class CampaignStore(Database database, PackageStore pack
                 spent.Add(used);
             if (spent.Count > 0)
             {
+                foreach (var card in campaign.OwnedCards.Where(card => spent.Contains(card.Id)))
+                    summary.Add(CampaignCardMoves.Move("owned", "removed", card, ++lastOrder));
                 preparation.ResolvedAgendaCards.ExceptWith(spent);
                 campaign = campaign with
                 {
@@ -572,6 +569,11 @@ internal sealed partial class CampaignStore(Database database, PackageStore pack
                         AgendaSides = campaign.Story.AgendaSides.Where(task => !spent.Contains(task.OwnedCardId)).ToArray()
                     }
                 };
+            }
+            if (summary.Count > 0)
+            {
+                var entry = room.Log.Last();
+                room.Log[^1] = entry with { Changes = [.. entry.Changes ?? [], .. summary] };
             }
             campaign = campaign with
             {
@@ -586,7 +588,7 @@ internal sealed partial class CampaignStore(Database database, PackageStore pack
             };
         }
         if (settlement is not null)
-            logs = [.. logs, .. CampaignSettlementLog.Balances(before, after, room)];
+            logs = [.. logs, .. CampaignSettlementLog.Balances(before, after, room, lastOrder)];
         var task = new CampaignTask(room.RoomId, room.ScenarioId, settlement is null ? "abandoned" : "settled",
             room.UpdatedAt, settlement?.Notes, before, after)
         {

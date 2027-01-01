@@ -41,6 +41,11 @@ test("键上写打出去会怎样：打得中写总伤害，够不到写还差�
   assert.equal(b.foretold(r, { hit: false, netDamage: 0, accuracy: 3, dodge: 1 }), "打不中");
 });
 
+test("余下几点电：标价 1 点、实际还要补交的照服务器算的，没回来先按标价", () => {
+  const answer = (netSurge) => ({ viewOrder: 5, ok: true, estimate: { hit: true, netDamage: 1, netSurge }, possible: false, options: [] });
+  assert.deepEqual([s.leftOf(answer(1), 2), s.leftOf(answer(2), 2), s.leftOf(null, 2), s.leftOf({ ...answer(1), ok: false, estimate: null }, 2)], [1, 2, 2, 2]);
+});
+
 test("还没问到时照样能排、能交，键上不写数", () => {
   const choice = { id: "c", kind: "surge", options: [buy("0", 1), buy("1", 1), END], nextSurgeIds: ["1", "0"] };
   let order;
