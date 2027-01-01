@@ -4,6 +4,7 @@ import type { CampaignSides, CampaignTask, ContentPackage, Seat, TableView } fro
 import { useDeskPages } from "../table/skin";
 import type { TableActions } from "../table/Table";
 import { underway } from "../table/activation";
+import { setupSeat } from "../table/awaiting";
 import { endReason, guarded, standing } from "../table/goals";
 import { zhName } from "../table/labels";
 import { tokenDefMap, tokenIconKind } from "../table/tokenIcons";
@@ -258,6 +259,7 @@ export function StoryLayer({
           terminals={terminals}
           seat={seat}
           started={begun}
+          setup={setupSeat(view)}
           onStart={closeBrief}
         />
       )}

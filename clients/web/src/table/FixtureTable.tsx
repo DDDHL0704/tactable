@@ -8,7 +8,7 @@ import { answerBattle, beginBattle, surgePreview } from "./battleFixture";
 import { answerCheck, beginCheck, checkPreview, checkView, forcedChecks } from "./checkFixture";
 import { foePackage, foeTurn, foeView } from "./foeFixture";
 import { applyFixtureOp, fixtureCampaignView, fixtureDeployView, fixtureInsertedView, fixturePackage, fixtureView } from "./fixture";
-import { bigView, goalOp, type GoalStage, goalView, costsView, crowdView, landingOf, landView, missionPackage, missionPurse, missionView, openCrate, openGroupsView, payStrain, pickHero, stepsView, swapView, undoOp, undoView, walkReach, walkView, withRoute } from "./missionFixture";
+import { armsView, bigView, goalOp, type GoalStage, goalView, costsView, crowdView, landingOf, landView, missionPackage, missionPurse, missionView, openCrate, openGroupsView, payStrain, pickHero, stepsView, swapView, undoOp, undoView, walkReach, walkView, withRoute } from "./missionFixture";
 import { caughtUp, useFollow } from "./useFollow";
 
 /** 以前的服务器：不给逐步明细，等人重掷时合计也还没算出来，待选里只有文字，没写是哪颗骰、花几点；战报也只有文字，没写是哪张骰卡。 */
@@ -49,6 +49,7 @@ function asSeen(v: TableView): TableView {
  * #/fixture/mission/steps 是走了六步，看对局记录里撤到哪一步；/steps/ask 是对方要一次撤四步。
  * #/fixture/mission/crate 是英雄方开出一张当场用掉、亮出对方手牌的情报；/crate/keep 是收进手里的。加 /p2 是开箱的那一席。
  * #/fixture/mission/swap 是刚选了人还没动，点别的英雄直接换。
+ * #/fixture/mission/arms 是手里两把武器、还没开火；/arms/used 是刚用第二把打过，加 /p2 是他自己那一席。
  * #/fixture/mission/goal/win 是再做一步就赢；/goal/near 是能完成目标但不马上赢，/goal/far 是还差人数和距离。加 /p1 看对方那一席。
  * #/fixture/mission/big 是占四格的单位正要走，看落地占哪四格、从那里打得到谁；big/turn 是占两格、原地能转向的，过几秒斥候走一段。
  * #/fixture/mission/gift、/dash 是两问并成一问：给谁移动点、付费后走到哪；/strike 是插进来走一步再打；/why 是点了打不了、互动不了的几种原因，/why/slow 每走一步都要等一会儿。
@@ -73,6 +74,7 @@ export function FixtureTable() {
     if (crowd) return crowdView(hash.endsWith("/p2") ? "p2" : "p1", Number(crowd[1]));
     if (hash.includes("/steps")) return stepsView(hash.endsWith("/p2") ? "p2" : "p1", hash.includes("/steps/ask"));
     if (hash.includes("/swap")) return swapView();
+    if (hash.includes("/arms")) return armsView(hash.endsWith("/p2") ? "p2" : "p1", hash.includes("/arms/used"));
     if (hash.includes("/big")) return bigView(hash.endsWith("/turn"));
     const ask = /\/mission\/(gift|dash|strike|why)/.exec(hash);
     if (ask) return askView(ask[1] as AskScene);

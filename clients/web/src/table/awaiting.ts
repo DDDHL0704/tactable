@@ -38,6 +38,9 @@ export function awaitingMe(view: TableView): string | null {
   return view.mode === "campaign" && me === "p1" ? "等你结束回合" : null;
 }
 
+/** 还没轮到谁行动，正等哪一方布置：摆英雄、放开场单位、剧本部署窗口。 */
+export const setupSeat = (view: TableView): Seat | null => (view.activation ? null : view.action?.choice ? (view.action.waitingFor ?? view.action.activeSeat ?? null) : storyDeploySeat(view));
+
 /**
  * 状态条打头的一句：现在等谁、等他做什么。开场状态条自己写，轮末结算时谁都不用动，返回 null。
  * mine 是等我。旁观者两边都按“等某方”写。

@@ -376,7 +376,7 @@ export function StoryGallery() {
       )}
 
       {!page && board && createPortal(inBoard, board)}
-      {screen === "brief" && <Briefing book={book} story={sampleStory} scenario={scenario} map={view.map} seat={seat} onStart={() => go({ s: "round" })} />}
+      {screen === "brief" && <Briefing book={book} story={sampleStory} scenario={scenario} map={view.map} seat={seat} setup={q.get("setup") as Seat | null} onStart={() => go({ s: "round" })} />}
       {screen === "end" && bridge && <SampleEnd kind={(q.get("pay") ?? "full") as SamplePay} tale={q.get("tale")} view={over} pkg={pkg} book={book} seat={seat} cards={list("card")} onSettle={() => setSettling(true)} onClose={() => go({ s: "play" })} onPicked={() => go({ pay: "full" })} />}
       {screen === "end" && !bridge && (
         <MissionEnd
