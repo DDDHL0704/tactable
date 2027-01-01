@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { assetUrl } from "../api/rest";
-import { otherSeat, type CardDef, type Seat, type UnitDef } from "../api/types";
+import { otherSeat, type CardDef, type LogEntry, type Seat, type UnitDef } from "../api/types";
 import { Key } from "../table/BridgeStage";
 import { zhName } from "../table/labels";
 import { reducedMotion } from "../table/moments";
 import { useCardLook } from "./cardLook";
+import { CardTrips } from "./CardTrips";
 import { extraNotes, summed, tellsMore, type PayPart, type PayRow, type Prize } from "./payout";
 import { sideName, storyZh, type MissionResult, type RewardCalculation, type Storybook } from "./story";
 import { Emblem, Paras, sidesFor, toBody, useConfirm, useEsc, type RewardLines } from "./StoryParts";
@@ -55,7 +56,7 @@ function To({ ids, heroes }: { ids: string[]; heroes: HeroEnd[] }) {
   return (
     <span className="fin-to">
       {who.map((h) => (
-        <i key={h.id}>
+        <i key={h.id} data-at={`who:${h.id}`}>
           <Portrait name={h.name} image={h.image} />
         </i>
       ))}
@@ -73,7 +74,7 @@ function Card({ card, id }: { card?: CardDef; id: string }) {
 function Seen({ id, at, look }: { id: string; at: string; look: Look }) {
   const card = look.cards.get(id);
   return card ? (
-    <button type="button" className="fin-card" {...look.peek(at, card)}>
+    <button type="button" className="fin-card" data-at={`shelf:${id}`} {...look.peek(at, card)}>
       <Card id={id} card={card} />
     </button>
   ) : (
@@ -302,6 +303,8 @@ export function BridgeEnd(props: {
   heroes: HeroEnd[];
   cards: Map<string, CardDef>;
   units: Map<string, UnitDef>;
+  /** 房间战报：结算那一下写着谁领了哪张牌，照它演，不照预计的演。 */
+  log?: LogEntry[];
   pick: RewardPick | null;
   /** 手动宣布的结局：选过的还没交，可以从头再分。 */
   onRedo?: () => void;
@@ -475,7 +478,7 @@ export function BridgeEnd(props: {
               <div className="fin-sides" ref={tighten} style={{ "--near": share(pay, near), "--far": share(pay, far) } as CSSProperties}>
                 {[near, far].map((s) => (
                   <section key={s} className={`bt-screen fin-side ${s}`}>
-                    <h2>
+                    <h2 data-at={`who:${s}`}>
                       {sideName(book, s)}
                       {settled ? "所得" : "预计所得"}
                     </h2>
@@ -511,6 +514,7 @@ export function BridgeEnd(props: {
         </div>
       </section>
       {layer}
+      <CardTrips log={props.log} cards={cards} />
     </div>,
   );
 }

@@ -595,7 +595,7 @@ export type AttackSteps = {
  */
 export type LogChange = {
   kind: "damage" | "heal" | "strain" | "condition.add" | "condition.remove" | "defeat" | "wound" | "deploy" | "reinforce" | "token.remove" | "token.destroy" | "door.open" | "door.destroy" | "interact"
-    | "supply" | "balance" | "reveal" | "actionTurn" | "ruling";
+    | "supply" | "cardMove" | "balance" | "reveal" | "actionTurn" | "ruling";
   figureId?: string;
   tokenId?: string;
   doorId?: string;
@@ -604,10 +604,19 @@ export type LogChange = {
   sourceFigureId?: string;
   pathIndex?: number;
   order?: number;
+  /** 战役里换手的牌归哪一席；归某名英雄时 groupId 是他的战役编号。 */
+  seat?: Seat;
+  groupId?: string;
   /** supply（开箱）：开出哪张牌（定义编号），当场用掉还是进了手里；让对方亮了部署牌的带上亮出来的单位，亮了但没有就是空的。 */
   cardId?: string;
   used?: boolean;
   revealed?: string[];
+  /** cardMove（换区）、reveal（亮牌）从哪个牌区到哪个牌区。owned 是不知道在哪一区，removed 是移出。没有 cardId 就只有 amount 张牌背。 */
+  fromZoneId?: string;
+  toZoneId?: string;
+  event?: "attach" | "detach" | "flipUp" | "flipDown" | "shuffle";
+  /** 亮牌以后去哪，还在等人选时没有。 */
+  destination?: "top" | "bottom" | "shuffle" | "discard" | "hand" | "stay";
 };
 /** batchId：一次操作和它引出的剧本连锁共用（契约第 7 节），日志按它折叠成一批。旧日志没有。 */
 export type LogEntry = {

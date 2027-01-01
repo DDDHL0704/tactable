@@ -245,6 +245,7 @@ export function StoryLayer({
           heroes={heroEnds(view, pkg.units)}
           cards={cards}
           units={units}
+          log={view.log}
           pick={pick}
           onRedo={hand.onRedo}
         />
