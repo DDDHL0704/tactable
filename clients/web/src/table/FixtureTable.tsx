@@ -51,7 +51,7 @@ function asSeen(v: TableView): TableView {
  * #/fixture/mission/swap 是刚选了人还没动，点别的英雄直接换。
  * #/fixture/mission/arms 是手里两把武器、还没开火；/arms/used 是刚用第二把打过，加 /p2 是他自己那一席。
  * #/fixture/mission/goal/win 是再做一步就赢；/goal/near 是能完成目标但不马上赢，/goal/far 是还差人数和距离。加 /p1 看对方那一席。
- * #/fixture/mission/big 是占四格的单位正要走，看落地占哪四格、从那里打得到谁。
+ * #/fixture/mission/big 是占四格的单位正要走，看落地占哪四格、从那里打得到谁；big/turn 是占两格、原地能转向的，过几秒对方开一箱。
  * #/fixture/mission/gift、/dash 是两问并成一问：给谁移动点、付费后走到哪；/strike 是插进来走一步再打；/why 是点了打不了、互动不了的几种原因，/why/slow 每走一步都要等一会儿。
  * #/fixture/mission/land 是指挥官方正要放一架占两格的机枪，看整个底座的预览和换朝向；加 /p2 看另一方写着在等什么。
  */
@@ -75,7 +75,7 @@ export function FixtureTable() {
     if (hash.includes("/steps")) return stepsView(hash.endsWith("/p2") ? "p2" : "p1", hash.includes("/steps/ask"));
     if (hash.includes("/swap")) return swapView();
     if (hash.includes("/arms")) return armsView(hash.endsWith("/p2") ? "p2" : "p1", hash.includes("/arms/used"));
-    if (hash.includes("/big")) return bigView();
+    if (hash.includes("/big")) return bigView(hash.endsWith("/turn"));
     const ask = /\/mission\/(gift|dash|strike|why)/.exec(hash);
     if (ask) return askView(ask[1] as AskScene);
     const goal = /\/goal\/(far|near|win)/.exec(hash);
@@ -122,8 +122,9 @@ export function FixtureTable() {
     return () => clearTimeout(t);
   }, []);
   useEffect(() => {
-    if (!location.hash.includes("/mission/crate")) return;
-    const t = setTimeout(() => put(openCrate(latest.current, !location.hash.includes("/keep"))), 1200);
+    const turn = location.hash.endsWith("/big/turn");
+    if (!turn && !location.hash.includes("/mission/crate")) return;
+    const t = setTimeout(() => put(openCrate(latest.current, !location.hash.includes("/keep"))), turn ? 8000 : 1200);
     return () => clearTimeout(t);
   }, []);
   useEffect(() => {

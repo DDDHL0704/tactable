@@ -295,11 +295,11 @@ export function pickHero(v: TableView, groupId: string): TableView {
   };
 }
 
-/** 指挥官方占四格的机甲正要走：看落地后占哪四格、从那里打得到谁、扑得到谁。 */
-export function bigView(): TableView {
+/** 指挥官方占四格的机甲正要走：看落地后占哪四格、从那里打得到谁、扑得到谁。turn 换成横着占两格的，原地能转向。 */
+export function bigView(turn = false): TableView {
   const v = missionView("p1");
   const g: Group = { id: "bg0", owner: "p1", unitDefId: "u-walker", label: "步行机甲", activated: false, activationTokens: 1, activationsUsed: 0, figureIds: ["bf0"] };
-  const f: Figure = { id: "bf0", groupId: "bg0", owner: "p1", unitDefId: "u-walker", label: "步行机甲", x: 9, y: 4, w: 2, h: 2, damage: 0, strain: 0, conditions: [], flags: {}, defeated: false };
+  const f: Figure = { id: "bf0", groupId: "bg0", owner: "p1", unitDefId: "u-walker", label: "步行机甲", x: 9, y: 4, w: 2, h: turn ? 1 : 2, damage: 0, strain: 0, conditions: [], flags: {}, defeated: false };
   const full = new Set(v.figures.filter((x) => x.x !== null).map((x) => `${x.x},${x.y}`));
   const spots = Array.from({ length: 30 }, (_, i): [number, number] => [6 + (i % 6), 2 + Math.floor(i / 6)])
     .filter(([x, y]) => (x !== 9 || y !== 4) && [[0, 0], [1, 0], [0, 1], [1, 1]].every(([a, b]) => !full.has(`${x + a},${y + b}`)));
@@ -312,7 +312,7 @@ export function bigView(): TableView {
     activation: { groupId: "bg0", figureId: "bf0", seat: "p1", actionsLeft: 1 } as TableView["activation"],
     action: {
       ...v.action!, activeSeat: "p1", groupId: "bg0", figureId: "bf0", actionsLeft: 1, movementPoints: 4, waitingFor: null,
-      available: [{ id: "walk", type: "figure.move", label: "花费移动点", enabled: true, cellOptions: spots, moveCosts: spots.map((s) => ({ cost: cost(s), difficultExtra: 0, enemyExtra: 0 })) }],
+      available: [{ id: "walk", type: "figure.move", label: "花费移动点", enabled: true, cellOptions: spots, moveCosts: spots.map((s) => ({ cost: cost(s), difficultExtra: 0, enemyExtra: 0 })), ...(turn ? { rotationOptions: [[9, 4]] as [number, number][], rotationCosts: [1] } : {}) }],
     },
   };
 }
