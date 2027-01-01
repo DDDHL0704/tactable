@@ -1071,7 +1071,7 @@
   .bt .bt-key em {
     font-style: normal;
     font-size: 14px;
-    opacity: 0.75;
+    color: inherit;
   }
   .bt .bt-key:hover:not(:disabled),
   .bt .duel-ask .choice-options button:hover:not(:disabled) {

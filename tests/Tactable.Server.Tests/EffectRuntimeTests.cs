@@ -43,10 +43,23 @@ public sealed partial class EffectRuntimeTests
                 choiceId = view.Action.Choice!.Id, target = new { kind = "figure", id }
             }], token);
 
+        Task<TargetReasonView> WithoutButton(TableSession player, TableView view, string id) =>
+            player.Invoke<TargetReasonView>("QueryTargetReason", [new
+            {
+                figureId = actor.FigureIds[0], action = "effect.activate",
+                choiceId = view.Action.Choice!.Id, target = new { kind = "figure", id }
+            }], token);
+
+        await using var blue = new TableSession(app);
+        await blue.Join(room, "蓝方", "p2", token);
         var ask = await red.Apply(new { type = "effect.activate", effectId = button.Id }, token);
         Assert.True((await Query(ask, first)).Ok);
+        Assert.Equal(await Query(ask, first), await WithoutButton(red, ask, first));
+        Assert.Equal("unavailable", (await WithoutButton(blue, ask, first)).Reason?.Code);
         var next = await red.Apply(Choose(ask, first), token);
         Assert.False((await Query(next, first)).Ok);
+        Assert.Equal(await Query(next, first), await WithoutButton(red, next, first));
+        Assert.Equal("waiting", (await WithoutButton(red, ask, second)).Reason?.Code);
         Assert.True((await Query(next, second)).Ok);
         Assert.Null((await red.Apply(Choose(next, second), token)).Action.Choice);
     }
@@ -75,6 +88,12 @@ public sealed partial class EffectRuntimeTests
         var enemy = await Place(blue, "p2", 3, 1, token);
         var ask = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
         Assert.True(ask.Action.Choice!.AttackAfterMove);
+        var unrelated = await red.Invoke<TargetReasonView>("QueryTargetReason", [new
+        {
+            figureId = actor.FigureIds[0], action = "effect.activate", choiceId = ask.Action.Choice.Id,
+            target = new { kind = "figure", id = enemy.FigureIds[0] }
+        }], token);
+        Assert.Equal("unavailable", unrelated.Reason?.Code);
         var landing = await red.Invoke<LandingView>("QueryLanding",
             [new { figureId = actor.FigureIds[0], x = 2, y = 1 }], token);
         Assert.Contains(enemy.FigureIds[0], landing.AttackTargetIds);

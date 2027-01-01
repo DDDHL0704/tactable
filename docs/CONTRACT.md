@@ -183,7 +183,7 @@ type SurgePreview = {
 - 只读查询不花电、不答题、不记战报、不存档、不增加步号或撤销点。
 - 其他席、过期待选、非法组合都回 `ok=false`，短句、小计和选项均为 null。按 `viewOrder`、待选编号和本地排单顺序丢弃旧回包。同一桌面编辑多次时只采用最后一次查询。实际购买仍交 `choice.resolve`，提交时重新校验。
 
-`QueryTargetReason({figureId, action, target:{kind,id}, weaponId?, effectId?, choiceId?, optionId?})` 只按本席已知局面预查，不扣费或推送。用 `attack`、`interact` 或 `effect.activate`，目标种类为 `figure/token/door/region`。武器用当前武器选项的牌编号，未指定时任一可用即成功。能力用 `action:"effect.activate"` 和按钮的 `effectId`（即 `action.available[].id`），`figureId` 是行动棋子，`target` 是点击的对象。发动前按本席候选和费用判断，能确定时才给建议落点。发动后选目标还要带本次 `choiceId`，只认该能力本席本次的选项，此时不再扣算行动或建议走动。逐个选人时每轮都用最新的 `choiceId`，已经选过的目标不能再选。页面按 `viewOrder`、棋子、操作和目标丢弃过期回复。
+`QueryTargetReason({figureId, action, target:{kind,id}, weaponId?, effectId?, choiceId?, optionId?})` 只按本席已知局面预查，不扣费或推送。用 `attack`、`interact` 或 `effect.activate`，目标种类为 `figure/token/door/region`。武器用当前武器选项的牌编号，未指定时任一可用即成功。能力用 `action:"effect.activate"` 和按钮的 `effectId`（即 `action.available[].id`），`figureId` 是行动棋子，`target` 是点击的对象。发动前按本席候选和费用判断，能确定时才给建议落点。发动后选目标还要带本次 `choiceId`，只认该能力本席本次的选项，此时不再扣算行动或建议走动。带本次 `choiceId` 时可省略 `effectId`，仅在本席可见且能从该问认出已发动能力的选目标步骤时才可查询，否则返回 `unavailable`。逐个选人时每轮都用最新的 `choiceId`，已经选过的目标不能再选。页面按 `viewOrder`、棋子、操作和目标丢弃过期回复。
 
 - 成功省略 `reason`。目标不可见（包括本席看不见的私有区域）、编号不存在、空地或越权同回 `ok=false` 和 `reason.code=unavailable`，不回显目标。其他失败只给一个结构化原因。页面自己写句子，`sourceLabel` 仅用于本席可见的规则名称。
 - 先处理待选 `waiting`、次数用尽 `used`、不可选 `ineligible`、检定资格 `check`（`attribute`），再看 `protected`（`protectorId`）、行动 `action` 和移动点 `movement`，最后看关门 `doorClosed`、距离 `distance`、视线 `sight`。费用和格距给 `current/limit/missing`，无法数格时不报差值。远程精度在掷骰后比较。可确认的遮挡给 `blocker{kind,id?,x?,y?,edgeId?}`，棋子或地形标格，墙和门标边。

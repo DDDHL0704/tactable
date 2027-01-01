@@ -60,6 +60,7 @@ import { canActivate, doorActor, faceOf, figureFace, fillable, firstFigures, has
 import { awaitingMe, leadOf } from "./awaiting";
 import { SkirmishEnd } from "./SkirmishEnd";
 import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
+import { CardPasses } from "./CardPass";
 import { CrateList, CrateReveal, useOpened } from "./CrateReveal";
 import { OpenGroups } from "./OpenGroups";
 import { CheckConfirm } from "./CheckConfirm";
@@ -2603,6 +2604,8 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
           <Log view={live} online={connection === "online"} onChat={actions.chat} undo={undo} />
         </aside>
       )}
+      {/* 结算时领的牌在结算那一屏上说，桌边不再演。 */}
+      {bridge && follow?.motion && !settled && <CardPasses play={follow.play} rushed={follow.rushed === view.seq} view={view} pkg={pkg} units={units} covered={veiled} clearAt={Math.max(0, ...hits.list.map((b) => b.start + b.delay))} />}
       {live.you && undoAsk && <UndoAsk talk={undoAsk} seat={otherSeat(live.you)} name={seatName(otherSeat(live.you))} send={run} onRead={() => setUndoRead(undoKey(undoAsk))} />}
       {armiesShown && <ArmyReveal view={live} pkg={pkg} units={units} onClose={closeArmies} />}
       {cratesShown && <CrateList opened={cratesOpened} count={crates?.count ?? 0} each={storyBook?.preparation?.supply?.creditsPerCrate ?? null} view={live} pkg={pkg} units={units} onClose={() => setCratesShown(false)} />}

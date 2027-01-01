@@ -534,7 +534,6 @@ function drawLock(g: CanvasRenderingContext2D, x: number, y: number) {
   g.fill();
 }
 
-/** 写着标记总枚数的菱形，x、y 是正中，r 是半宽。 */
 /** 负伤：红底一个“伤”字，和平面图上写的一样。 */
 function drawWound(g: CanvasRenderingContext2D, x: number, y: number) {
   g.fillStyle = ink.wound;
@@ -548,6 +547,7 @@ function drawWound(g: CanvasRenderingContext2D, x: number, y: number) {
   g.fillText("伤", x, y + 1);
 }
 
+/** 写着标记总枚数的菱形，x、y 是正中，r 是半宽。 */
 function drawMarkers(g: CanvasRenderingContext2D, x: number, y: number, r: number, n: number) {
   g.beginPath();
   g.moveTo(x, y - r);
