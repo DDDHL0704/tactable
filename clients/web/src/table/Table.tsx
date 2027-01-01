@@ -2580,6 +2580,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
           hold={armiesShown}
           news={news}
           busy={stageOn || playing}
+          behind={follow?.behind}
           onStart={openRound}
           onBrief={setBriefOpen}
           onSettle={() => setSettling(true)}

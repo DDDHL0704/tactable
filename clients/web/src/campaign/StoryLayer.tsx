@@ -37,6 +37,7 @@ export function StoryLayer({
   hold,
   news,
   busy,
+  behind,
   onStart,
   onBrief,
   onSettle,
@@ -52,6 +53,8 @@ export function StoryLayer({
   news: StoryNews;
   /** 攻击、检定的过程面板还开着：看完结果、点了“继续”再说剧情和结局。 */
   busy?: boolean;
+  /** 后面还排着几步没演。剧情通讯不看它：念剧情时那几步正停着等。 */
+  behind?: boolean;
   /** 第一次关了简报，开局。 */
   onStart: () => void;
   /** 简报开着没有：要对着任务挑的东西等它关了再问。 */
@@ -206,12 +209,13 @@ export function StoryLayer({
   // 进来时就有的结果算看过；眼前打完的，结局页头一次摆出来时算新的。
   const seenEnd = useRef(result?.id);
   // 整屏的一次只盖一层：简报 → 结局。剧情通讯在地图角上，简报关掉后才弹。
-  // 头一次打开要等这一席把最后那一下看完，对方先确认了也一样。已经打开着的，结算以后不收：领到的牌就在这一屏上飞。
-  const veil = brief ? "brief" : result && endOpen && !fresh.length && (!busy || (settled && seenEnd.current === result.id)) ? "end" : null;
+  // 头一次打开要等这一席把最后那一下看完，对方先确认了也一样。打开以后不再让位：领到的牌就在这一屏上飞。
+  const veil = brief ? "brief" : result && endOpen && !fresh.length && ((!busy && !behind) || seenEnd.current === result.id) ? "end" : null;
   const tale = useEndTale(result ? `story-end:${key}:${result.id}` : null, settled, bridge && veil === "end");
 
   useEffect(() => {
-    if (veil === "end") seenEnd.current = result?.id;
+    // 撤销了重新打完的，又算新的。
+    if (veil === "end" || !result) seenEnd.current = result?.id;
   }, [veil, result?.id]);
 
   if (view.mode !== "campaign") return brief && !hold && scenario?.notes?.trim() ? <Briefing scenario={scenario} map={view.map} seat={seat} started={begun} onStart={closeBrief} /> : null;
