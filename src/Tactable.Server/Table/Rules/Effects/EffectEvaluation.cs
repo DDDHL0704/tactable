@@ -672,6 +672,9 @@ internal sealed partial class EffectExecution
             ?? SpatialObject(id);
         if (target is not null)
             return target;
+        if (Board.Story?.StartAfterHeroPlacement is not null && state.Trigger.Timing == RuleTiming.MissionEvent
+            && BoardTargets("hero").FirstOrDefault(item => item.Id == id) is { } openingHero)
+            return openingHero;
         // 仅明置开场常驻牌绑定的持有人可作为自身目标，仍不向其他效果枚举离图棋子。
         if (state.Trigger.Timing == RuleTiming.MissionStart && Definition is { Mode: "passive", Source.Kind: "card" }
             && id == Source.FigureId && Board.Figures.Find(f => f.Id == id && f.X is null && !f.Defeated
@@ -696,6 +699,13 @@ internal sealed partial class EffectExecution
         }
         return null;
     }
+
+    // 开场事件能在摆位前分配标记。只允许点名本次出场的英雄，不把他们当作地图上的目标。
+    private bool OpeningHero(FigureView figure) =>
+        state.Trigger.Timing == RuleTiming.MissionEvent && Definition.Source.Kind is "scenario" or "mission"
+        && Board.Story is { StartAfterHeroPlacement: { } opening } story
+        && !figure.Defeated && !figure.IsWithdrawn && figure.X is null
+        && (opening.DeployingHeroes?.Contains(figure.GroupId) ?? story.HeroGroups.Contains(figure.GroupId));
 
     private IEnumerable<EffectTarget> BoardTargets(string? kind, bool includeWithdrawn = false)
     {
@@ -723,13 +733,14 @@ internal sealed partial class EffectExecution
         }
 
         foreach (var figure in Board.Figures.Where(item =>
-            (state.Window.Participates(item) || includeWithdrawn && item.IsWithdrawn && FigureDamage.IsHero(rules.Room, Board, item))
+            (state.Window.Participates(item) || kind == "hero" && OpeningHero(item)
+                || includeWithdrawn && item.IsWithdrawn && FigureDamage.IsHero(rules.Room, Board, item))
             && StoryVisibility.CanSeeGroup(Board, item.GroupId, Seat)))
         {
             var hero = Board.Story?.HeroGroups.Contains(figure.GroupId) == true ||
                 rules.Room.Mode == "campaign" && Board.Story is null && figure.Owner == "p2";
             yield return new(figure.Id, GroupDisplay.InSentence(rules.Room, Board, figure), hero ? "hero" : "figure", figure.Owner,
-                figure.IsWithdrawn ? default : MeasureTarget.ForFigure(figure.Id),
+                figure.IsWithdrawn || figure.X is null ? default : MeasureTarget.ForFigure(figure.Id),
                 EffectRuntime.FigureTags(rules.Room, Board, figure), figure, UnitDefId: figure.UnitDefId);
         }
         if (kind != "damageable")

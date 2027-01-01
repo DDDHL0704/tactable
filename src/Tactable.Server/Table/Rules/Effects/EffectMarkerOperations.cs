@@ -54,7 +54,7 @@ internal sealed partial class EffectExecution
     private MarkerHolder? FindMarkerFigure(string? id, bool includeWithdrawn = false)
     {
         var index = Board.Figures.FindIndex(figure => figure.Id == id
-            && (state.Window.Participates(figure) || includeWithdrawn && figure.IsWithdrawn)
+            && (state.Window.Participates(figure) || OpeningHero(figure) || includeWithdrawn && figure.IsWithdrawn)
             && StoryVisibility.CanSeeGroup(Board, figure.GroupId, Seat));
         if (index < 0)
             return null;

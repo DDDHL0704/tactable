@@ -12,6 +12,44 @@ namespace Tactable.Server.Tests;
 public sealed class OpeningHeroPlacementTests
 {
     [Fact]
+    public async Task SetupDistributesMarkersBeforeChoosingHeroPositions()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            var script = package["scenarios"]!.AsArray().Single(item => (string?)item!["id"] == "supplies")!["script"]!;
+            script["chooseOpeningHeroPlacement"] = true;
+            script["setup"]!["beforeHeroPlacementCount"] = 1;
+            script["setup"]!["actions"] = JsonNode.Parse("""[{"type":"event.run","eventId":"deal"}]""");
+            script["events"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"deal","name":"分配工具","audience":"p2","when":{"type":"manual"},"actions":[]}
+                """));
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"tools","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+                 "mode":"script","timing":["mission.event"],
+                 "conditions":{"type":"compare","ref":"mission.eventId","operator":"eq","value":"deal"},
+                 "operations":[
+                    {"type":"choose","choiceId":"tool","required":true,"prompt":"谁拿工具",
+                     "source":{"kind":"playerChoice","seat":"p2","objectKind":"hero"}},
+                    {"type":"changeMarker","markerId":"tools","label":"工具","delta":1,
+                     "target":{"kind":"context","selector":"choice.tool","objectKind":"figure"}}]}
+                """));
+        });
+        await game.JoinHero();
+        var room = await game.Open("first");
+        await using var hero = new TableSession(app, game.HeroId);
+        var table = await hero.Connect(room, "运输队", game.Token);
+        Assert.Equal("谁拿工具", table.Action.Choice?.Prompt);
+        Assert.All(table.Figures.Where(f => f.Owner == "p2"), f => Assert.Null(f.X));
+        var choice = table.Action.Choice!.Options![0];
+        var next = await Pick(hero, table, choice.Id, game.Token);
+        Assert.Equal("story.chooseOpeningHero", next.Action.Choice?.Kind);
+        var holder = Assert.Single(next.Figures, f => f.Markers?.Any(m => m.Id == "tools" && m.Count == 1) == true);
+        Assert.Equal(choice.Id, holder.Id);
+    }
+
+    [Fact]
     public async Task SavedOrderAndPartlyPlacedOpeningUseOnlyTheHeroesRequiredByTheMission()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
