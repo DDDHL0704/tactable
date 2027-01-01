@@ -152,6 +152,11 @@ export function slideOf(id: string, was: Base, now: Base, movements: Movement[] 
   return { id, trail, ms: Math.round(Math.min(pace.walk, Math.max(TRAVEL_MIN, cells * pace.step))) };
 }
 
+/** 每走进一格是第几毫秒。没排时间的（直接滑过去）只有停下那一下。 */
+export function footfalls({ trail, times, ms }: Slide): number[] {
+  return times ? times.filter((_, i) => i > 0 && (trail[i][0] !== trail[i - 1][0] || trail[i][1] !== trail[i - 1][1])) : [ms];
+}
+
 /** 上一段还没走完又挪了：从现在看到的位置（offset，相对上一段的终点）接着走，不跳一下。 */
 export function resumed(s: Slide, offset: Offset | null): Slide {
   if (!offset || (Math.abs(offset[0]) < 0.01 && Math.abs(offset[1]) < 0.01)) return s;

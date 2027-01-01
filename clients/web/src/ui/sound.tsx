@@ -6,7 +6,7 @@ import { IconSound } from "./icons";
  */
 export type Cue = "turn" | "roll" | "hit" | "pass" | "defeat" | "door" | "round" | "won" | "lost" | Beat;
 /** 战斗画面里和图形同一拍响的短音：开枪、挥刀、花电、抗电、盾挡、大防御、差一点够不到、被效果弄空、掉一点、掉两点以上、负伤换面、爆炸；ail、spike、spill 是状态、地形、疲劳溢出让人掉的血，比命中轻得多；toll 是新轮号落定，轮到自己时尾巴上叠 mine；slide 是门滑开，latch 是箱子的锁舌弹开。 */
-type Beat = "shot" | "slash" | "spend" | "evade" | "block" | "dodge" | "short" | "break" | "tap" | "blow" | "wound" | "blast" | "toll" | "mine" | "slide" | "latch" | "ail" | "spike" | "spill" | Body;
+type Beat = "shot" | "slash" | "spend" | "evade" | "block" | "dodge" | "short" | "break" | "tap" | "blow" | "wound" | "blast" | "toll" | "mine" | "slide" | "latch" | "step" | "plant" | "ail" | "spike" | "spill" | Body;
 /** 棋子得到专注、隐匿，和脚下的形状同一拍。负伤用 wound 那一声。 */
 type Body = "focused" | "hidden";
 
@@ -59,6 +59,9 @@ const CUES: Record<Cue, Sound> = {
   // 滑过去，碰到止挡，收干净：220 毫秒里完，不拖到接着登场的那几个。
   slide: { len: 0.22, snap: true, hiss: [{ at: 0, len: 0.15, from: 420, to: 1700, gain: 0.16 }], tones: [{ at: 0.15, len: 0.07, wave: "triangle", from: 150, to: 92, gain: 0.24 }] },
   latch: { len: 0.14, snap: true, hiss: [{ at: 0, len: 0.03, from: 3600, to: 2000, gain: 0.1 }, { at: 0.075, len: 0.035, from: 2600, to: 1300, gain: 0.12 }], tones: [{ at: 0.075, len: 0.065, wave: "triangle", from: 880, to: 420, gain: 0.08 }] },
+  // 走路只响两下：抬脚轻轻一叩，落定沉一点。
+  step: beat([t(260, 170, 34, 0.06)], [n(1900, 900, 18, 0.03)]),
+  plant: beat([t(165, 84, 78, 0.13)], [n(900, 380, 30, 0.05)]),
   shot: beat([t(940, 130, 88, 0.08)], [n(4800, 760, 64, 0.1)]),
   slash: beat([], [n(450, 2450, 80, 0.08)]),
   spend: beat([t(880, 440, 74, 0.08)], []),
