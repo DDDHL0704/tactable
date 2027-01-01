@@ -7,7 +7,7 @@ import type { Figure, MapDef, MapImage, Owner, Token, TokenDef, UnitDef } from "
 import { maxHealth } from "./activation";
 import { barSpots, lifeZoom, pickSpots, plateRow, roomFor, type BarSpot, type Box } from "./hudSpots";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
-import { loadModel, placeModel, placeTokenModel } from "./model3d";
+import { cloneModel, loadModel, placeModel, placeTokenModel } from "./model3d";
 import { clearShift, cornerBars, cornerMark, doorBrackets, doorFrame, doorSpan, edgeSegment, extendRoute, fitTop, FOLLOW_CELL, followShift, hpBarColor, inHexagon, isVoid, landOf, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, strayed, tokenLayout, ZONE_INSET, zoneShape, type Cover, type Frame, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import { BELOW, lifeOf, LINE, linesAbove, linesOver, rowAt } from "./bursts";
 import { around, clears, closeUp, frameMap, type Head, type Placed, READ_CELL, roomAt, shortTop, spreads, spreadTop, TILT, TINY_CELL, within } from "./frameMap";
@@ -108,6 +108,8 @@ const imgLoader = new THREE.ImageLoader();
 // 图都在本站。three 默认按跨域取图，会多带一个请求头，浏览器就不认平面地图刚下好的那份，每张板块都要再下一遍。
 delete (imgLoader as { crossOrigin?: string }).crossOrigin;
 const texCache = new Map<string, THREE.Texture>();
+/** 开着的桌面：图到了让它们补画。 */
+const boards = new Set<Board3D>();
 /** 图下载完要做的事：换掉先顶着的地板、顶面。 */
 const texWaiters = new Map<THREE.Texture, (() => void)[]>();
 function whenLoaded(tex: THREE.Texture, then: () => void) {
@@ -128,6 +130,7 @@ function texture(url: string) {
           const waiters = texWaiters.get(tex) ?? [];
           texWaiters.delete(tex);
           for (const then of waiters) then();
+          for (const b of boards) b.wake();
         },
         undefined,
         () => retryLater(attempt, () => load(attempt + 1)),
@@ -880,6 +883,15 @@ function clearGroup(group: THREE.Object3D) {
     group.remove(child);
   }
 }
+/** 收桌时放掉各样共用的材质：three 在材质上记着画过它的渲染器，不放的话，退了桌渲染器还被它拽着。下次进来照样现画。 */
+function dropPaints() {
+  for (const cache of [hudCache, noteMats, frameMats]) {
+    for (const m of cache.values()) m.dispose();
+    cache.clear();
+  }
+  hatch?.dispose();
+  hatch = undefined;
+}
 function isShared(o: THREE.Object3D) {
   for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p.userData.shared) return true;
   return false;
@@ -964,6 +976,17 @@ class Board3D {
   private barsStale = true;
   private cameraMovedAt = 0;
   private lastFrame = 0;
+  /** 排着的那一帧；more 是画完它还要再画几帧，歇着时是 -1。 */
+  private raf = 0;
+  private more = 0;
+  /** 什么时候歇醒的，这一回还能让几次停顿。 */
+  private wokeAt = 0;
+  private spare = 0;
+  private gone = false;
+  /** 生命条还在滑。 */
+  private barsSliding = false;
+  /** 棋子和物件的模型在这张桌上用的材质（cloneModel）。 */
+  private paints = new Map<THREE.Material, THREE.Material>();
   /** 状态条本身的下沿（像素，见 MapViewProps.hudSpace），默认镜头把整图放在它下面。 */
   private hudSpace = 0;
   /** 状态条连同展开的待选区的下沿（像素，见 MapViewProps.topInset）。 */
@@ -1022,6 +1045,7 @@ class Board3D {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
     box.appendChild(this.renderer.domElement);
 
     ink = readInk(box);
@@ -1062,6 +1086,7 @@ class Board3D {
       this.barsStale = true;
       this.cameraMovedAt = performance.now();
       this.keepNear();
+      this.wake();
     });
 
     // 捕获阶段先于 OrbitControls 拿到按下事件：点在棋子或门上就暂停镜头，改成拖棋子或点门。
@@ -1076,12 +1101,18 @@ class Board3D {
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(box);
     this.resize();
-    this.renderer.setAnimationLoop(this.frame);
+    // 切到后台、显卡环境重建以后，画布可能是空的。
+    document.addEventListener("visibilitychange", this.repaint);
+    this.renderer.domElement.addEventListener("webglcontextrestored", this.repaint);
+    boards.add(this);
   }
 
   dispose() {
     clearTimeout(this.holding);
-    this.renderer.setAnimationLoop(null);
+    this.gone = true;
+    cancelAnimationFrame(this.raf);
+    document.removeEventListener("visibilitychange", this.repaint);
+    boards.delete(this);
     this.ro.disconnect();
     this.controls.dispose();
     this.box.removeEventListener("pointerdown", this.onDown, { capture: true });
@@ -1095,6 +1126,8 @@ class Board3D {
       clearGroup(layer);
     this.fx?.dispose();
     this.bodies?.dispose();
+    for (const m of this.paints.values()) m.dispose();
+    dropPaints();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -1115,6 +1148,7 @@ class Board3D {
 
   /** 先让 move 把镜头摆到位，再退回原处慢慢滑过去；玩家一动镜头就停在半路。 */
   private glide(move: () => void) {
+    this.wake();
     const spot = (): [THREE.Vector3, THREE.Vector3] => [this.camera.position.clone(), this.controls.target.clone()];
     const from = spot();
     move();
@@ -1211,22 +1245,66 @@ class Board3D {
     if (p === 1) this.gliding = null;
   }
 
+  /**
+   * 没有东西在变就一帧也不画：读牌、等对方的时候显卡歇着。改了画面的地方都要叫一声，还在动的由 frame 自己接着要。
+   * React 每更新一次会叫一声（见外壳最后那条），别处叫的是不经过它的：指针、镜头、窗口变大小、晚到的图和模型。
+   * 一声画两帧：小牌多大、地上的字让不让开，要照上一帧摆好的算。
+   */
+  wake() {
+    // 歇着的那段不算时间，生命条才照旧慢慢滑过去，不会一下跳到位。
+    if (this.more < 0) {
+      this.lastFrame = this.wokeAt = performance.now();
+      this.spare = 3;
+    }
+    this.more = 1;
+    if (!this.gone) this.raf ||= requestAnimationFrame(this.frame);
+  }
+
+  /** 投影子的东西挪了、换了：影子也重算。只转镜头、换颜色用不着。 */
+  private recast() {
+    this.renderer.shadowMap.needsUpdate = true;
+    this.wake();
+  }
+  private repaint = () => this.recast();
+
+  /**
+   * 显卡歇上两三秒就降到最省电那档，醒来要等它提速，独立显卡上量到一两下 100～500 毫秒的停顿，比走一格还久。
+   * 这几下不算进动画，大家一起往后顺，棋子才不会直接跳到位。一秒以后、停了三次以后就不让了：本来就慢的机器照实演。
+   * 停得更久的是切走了，照旧直接到位。返回这一帧该算多久。
+   */
+  private hold(gap: number, now: number) {
+    if (!this.spare || gap <= 50 || gap > 1000 || now - gap - this.wokeAt > 1000) return gap;
+    this.spare--;
+    const late = gap - 17;
+    for (const s of this.slides.values()) s.start += late;
+    for (const o of this.burstLayer.children) o.userData.burst.start += late;
+    for (const [id, at] of this.pingStart) this.pingStart.set(id, at + late);
+    if (this.gliding) this.gliding.start += late;
+    this.fx?.hold(late);
+    return 17;
+  }
+
   private frame = (now: number) => {
+    this.raf = 0;
+    const gap = this.hold(Math.max(0, now - this.lastFrame), now);
+    this.lastFrame = now;
     this.stepGlide(now);
     this.animatePings(now);
     this.animateMoments(now);
     this.fx?.step(now, this.controls.getAzimuthalAngle());
     this.controls.update();
-    this.fitHuds(now - this.lastFrame);
-    this.lastFrame = now;
+    this.fitHuds(gap);
     if (this.barsStale && performance.now() - this.cameraMovedAt > BAR_REST_MS) this.placeBars();
     this.renderer.render(this.scene, this.camera);
+    if (this.gliding || this.barsStale || this.barsSliding || this.slides.size || this.burstLayer.children.length || this.pingLayer.children.length || this.fx?.busy) this.more = 1;
+    if (this.more-- > 0) this.raf ||= requestAnimationFrame(this.frame);
   };
 
   private resize() {
     const { width, height } = this.box.getBoundingClientRect();
     if (width === 0 || height === 0) return;
     this.renderer.setSize(width, height, false);
+    this.wake();
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     // 不随远近缩放的精灵：屏幕上的像素 = 缩放 × 投影矩阵 [1][1] × 画布高 / 2。
@@ -1264,6 +1342,7 @@ class Board3D {
     // 地上的字转到正对镜头的那一边，按直角转，不斜出格子。
     const side = Math.round(turn / (Math.PI / 2)) * (Math.PI / 2);
     const words = this.lifeWords();
+    this.barsSliding = false;
     for (const layer of [this.markLayer, this.hintLayer])
       for (const o of layer.children) {
         if (!o.userData.note) continue;
@@ -1309,7 +1388,10 @@ class Board3D {
       const hud = g.userData.hud as Hud | undefined;
       if (!hud) continue;
       const { at: now, to } = hud.bar.userData.move as BarMove;
-      for (const i of [0, 1, 2]) now[i] += (to[i] - now[i]) * step;
+      // 差得看不出来就算滑到了。
+      const near = [0, 1, 2].every((i) => Math.abs(to[i] - now[i]) < 0.004);
+      for (const i of [0, 1, 2]) now[i] = near ? to[i] : now[i] + (to[i] - now[i]) * step;
+      if (!near) this.barsSliding = true;
       hud.bar.center.set(now[0], now[1]);
       const [rx, ry, rz] = rimOf(g, turn);
       hud.bar.position.set(rx * now[2], (ry - hud.bar.parent!.position.y) * now[2], rz * now[2]);
@@ -1360,6 +1442,7 @@ class Board3D {
 
   /** 换了皮：指到、选中、打得到的，头顶的小牌写出还剩几点。 */
   private warm() {
+    this.wake();
     if (!ink.skin) return;
     const { selectedId, inRange, marks } = this.latest.current;
     const aim = (marks ?? []).filter((m) => m.target);
@@ -1433,6 +1516,7 @@ class Board3D {
       move.to = [spots[n].cx, spots[n].cy, spots[n].rim];
       if (still) move.at = [...move.to];
     });
+    this.barsSliding = true;
   }
 
   /** 回到默认镜头；还有要露出来的格子就接着让开（顶栏的复位视角、窗口变化时的自动复位都走这里，和 2D 一样）。 */
@@ -1461,6 +1545,7 @@ class Board3D {
     const grown = !first && JSON.stringify(mapBounds(this.map!)) !== JSON.stringify(mapBounds(map));
     this.mapKey = key;
     this.map = map;
+    this.recast();
     clearGroup(this.doorLayer);
     for (const child of [...this.mapLayer.children]) if (child !== this.doorLayer) clearGroup(wrapOne(this.mapLayer, child));
     const art = Boolean(map.background || map.images?.length);
@@ -1800,6 +1885,7 @@ class Board3D {
     const map = this.map;
     // 还没量到地图区多大时不摆，量到了 resize 会来摆。
     if (!map || this.viewHeight <= 1) return;
+    this.wake();
     const { b, top, tiny, close } = this.shot();
     this.framed = { b, tiny, close };
     this.fitted = top;
@@ -2081,6 +2167,7 @@ class Board3D {
         this.pieceKeys.delete(id);
       }
     this.barsStale = true;
+    this.recast();
     this.warm();
     this.updateZones();
     this.makeRoom(first);
@@ -2149,8 +2236,11 @@ class Board3D {
     if (unit?.model) {
       g.userData.head = HEAD_GUESS;
       void loadModel(unit.model).then((proto) => {
+        // 到得晚，棋子已经换掉或者桌子已经收了。
+        if (!g.parent) return;
+        this.recast();
         if (proto) {
-          const m = proto.clone();
+          const m = cloneModel(proto, this.paints);
           placeModel(m, f.w, f.h);
           body.add(m);
           tag((m.userData.size as THREE.Vector3).y * m.scale.y + m.position.y);
@@ -2233,8 +2323,10 @@ class Board3D {
     };
     if (def?.model && t.faceUp)
       void loadModel(def.model).then((proto) => {
+        if (!g.parent) return;
+        this.recast();
         if (!proto) return disc();
-        const m = proto.clone();
+        const m = cloneModel(proto, this.paints);
         placeTokenModel(m);
         g.add(m);
         hit.scale.y = Math.max(0.2, (m.userData.size as THREE.Vector3).y * m.scale.y);
@@ -2440,6 +2532,7 @@ class Board3D {
       const piece = b.kind === "hurt" && b.text && !still ? this.pieces.get(b.id) : undefined;
       if (piece)
         add(new THREE.Group(), 360, (k) => {
+          this.recast();
           if (!this.slides.has(b.id) && this.down?.pick?.id !== b.id) piece.position.x = (piece.userData.at as THREE.Vector3).x + Math.sin(k * Math.PI * 5) * (1 - k) * 0.09;
         });
       if (b.kind === "down") {
@@ -2648,6 +2741,7 @@ class Board3D {
   private hoverSlot(id: string | null) {
     if (id === this.slotHot) return;
     this.slotHot = id;
+    this.wake();
     clearGroup(this.slotPreview);
     const s = id ? doorSpan(id, this.slotSpan) : null;
     if (!s) return;
@@ -2665,6 +2759,7 @@ class Board3D {
   private hoverRotate(key: string | null) {
     if (key === this.rotateHot) return;
     this.rotateHot = key;
+    this.wake();
     for (const [k, fill] of this.rotateFill) (fill.material as THREE.MeshBasicMaterial).opacity = k === key ? 0.22 : 0;
     for (const o of this.rotateLayer.children) {
       const pick = o.userData.pick as Pick | undefined;
@@ -2683,6 +2778,7 @@ class Board3D {
     const key = show ? JSON.stringify(p.deployZones) : "";
     if (this.zoneLayer.userData.key === key) return;
     this.zoneLayer.userData.key = key;
+    this.wake();
     clearGroup(this.zoneLayer);
     if (!show) return;
     const colors = seatColors(this.box);
@@ -2753,6 +2849,7 @@ class Board3D {
 
   /** 拖动路线：从起点沿格子中心连成一串虚线，松手就清掉。 */
   private showTrail(cells: [number, number][] | null) {
+    this.wake();
     clearGroup(this.trailLayer);
     if (!cells || cells.length < 2) return;
     for (let i = 1; i < cells.length; i++) {
@@ -2855,6 +2952,7 @@ class Board3D {
   }
 
   private animateMoments(now: number) {
+    if (this.slides.size) this.recast();
     for (const [id, s] of this.slides) {
       const g = this.pieces.get(id);
       const k = Math.min(1, Math.max(0, (now - s.start) / s.ms));
@@ -2997,6 +3095,7 @@ class Board3D {
   }
 
   showGhost(cell: [number, number] | null, w = 1, h = 1) {
+    this.wake();
     this.ghost.visible = cell !== null;
     if (!cell) return;
     this.ghost.scale.set(w, h, 1);
@@ -3007,6 +3106,7 @@ class Board3D {
   private settle(id: string) {
     const g = this.pieces.get(id);
     if (g && this.down?.pick?.id !== id) g.position.copy(g.userData.at as THREE.Vector3);
+    this.recast();
   }
 
   /** 这次按下不算数：拖起来的放回去，不交落点，也不当点击。 */
@@ -3070,6 +3170,7 @@ class Board3D {
     this.showGhost(at, w, h);
     const g = this.pieces.get(d.pick.id);
     if (g && at) g.position.set(at[0] + w / 2, 0.25, at[1] + h / 2);
+    this.recast();
     if (d.from && d.route && d.firm && d.cell) {
       d.route = extendRoute(this.latest.current.map, d.from, d.route, d.cell, d.firm, this.latest.current.movementLinks, f?.owner);
       // 鼠标离格子中心不到三分之一格，算真的走进了这格，拉直时不去掉它。
@@ -3460,6 +3561,9 @@ export function MapView3D(props: MapViewProps) {
   useEffect(() => {
     if (ready) boardRef.current?.setHints(latest.current);
   }, [ready, hintKey, !props.reach]);
+
+  // 交进来的东西变了就补画，不挑是哪一样。
+  useEffect(() => boardRef.current?.wake());
 
   const setExternalDrag = (on: boolean) => {
     const b = boardRef.current;

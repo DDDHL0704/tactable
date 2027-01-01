@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { loadModel, placeModel, placeTokenModel } from "../table/model3d";
+import { cloneModel, loadModel, placeModel, placeTokenModel } from "../table/model3d";
 
 /**
  * 编辑器里的模型预览：按桌面上同样的规则摆好（单位站在本方颜色底座上），慢慢转。
@@ -73,10 +73,11 @@ export default function ModelPreview(p: { assetId: string; w: number; h: number;
     ro.observe(el);
     resize();
 
+    const own = new Map<THREE.Material, THREE.Material>();
     void loadModel(p.assetId).then((proto) => {
       if (!alive) return;
       if (!proto) return setFailed(true);
-      const m = proto.clone();
+      const m = cloneModel(proto, own);
       if (p.token) placeTokenModel(m);
       else placeModel(m, p.w, p.h);
       body.add(m);
@@ -92,7 +93,7 @@ export default function ModelPreview(p: { assetId: string; w: number; h: number;
       renderer.setAnimationLoop(null);
       ro.disconnect();
       controls.dispose();
-      for (const d of disposables) d.dispose();
+      for (const d of [...disposables, ...own.values()]) d.dispose();
       renderer.dispose();
       renderer.domElement.remove();
     };
