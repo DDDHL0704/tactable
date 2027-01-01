@@ -180,7 +180,13 @@ test("剧本部署窗口开着时，等的一方和旁观者只看到在选，�
   // 激活途中开的也一样；旧服务器不发窗口字段，靠推断认出来的也不提部署。
   assert.equal(leadOf({ ...open("p2", { deploymentWindowSeat: "p1" }), activation: v.activation }, name).text, "等指挥官方选择");
   assert.equal(leadOf(open("p2", {}), name).text, "等指挥官方选择");
-  assert.equal(leadOf(open("p1", { deploymentWindowSeat: "p1" }), name).text, "轮到你处理部署窗口，选一项");
+  // 自己这边按能选的写，没有候选时也说得通。
+  const mine = (...kinds) => leadOf({ ...open("p1", { deploymentWindowSeat: "p1" }), statusDeployment: { candidates: kinds.map((kind) => ({ kind, groupId: "g" })) } }, name).text;
+  assert.equal(mine("deploy"), "轮到你部署");
+  assert.equal(mine("reinforce"), "轮到你增援");
+  assert.equal(mine("deploy", "reinforce"), "轮到你部署和增援");
+  assert.equal(mine(), "轮到你部署");
+  assert.equal(leadOf(open("p1", { deploymentWindowSeat: "p1" }), name).text, "轮到你部署");
 });
 
 test("还没轮到激活、任务已有结局时不写", () => {
