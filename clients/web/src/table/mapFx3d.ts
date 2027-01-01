@@ -2,7 +2,7 @@
 
 import * as THREE from "three";
 import type { Burst } from "./bursts";
-import { boltLong, FX, fxOf, LAND, phoneWide, roomFor, SWING, type Body, type FxKind } from "./fx";
+import { boltLong, FX, fxOf, LAND, phoneWide, roomFor, SWING, type Body, type FxKind, type Landed, type Opened } from "./fx";
 import type { Light } from "./moments";
 
 /** 画在多高：棋子的底座占满一格，要压在它上面。 */
@@ -100,7 +100,8 @@ export class MapFx {
   }
 
   /** 出手：短尾从打人的那边飞到目标跟前就停，刀弧在两个人中间横着划过去。line 的两头已经让开了底座。 */
-  shoot({ line, fx, at, ms }: Light) {
+  shoot({ line, box, fx, at, ms }: Light) {
+    if (fx === "lid") return void this.tasks.push(this.stamp(box!, fx, at, ms));
     const [[x1, y1], [x2, y2]] = line!;
     const [dx, dy] = [x2 - x1, y2 - y1];
     const far = Math.hypot(dx, dy);
@@ -134,15 +135,20 @@ export class MapFx {
     this.drop((t) => t.key !== undefined && !keep.has(t.key));
     for (const b of fxOf(bursts, roomFor(this.phone))) {
       if (done.has(b.key)) continue;
-      const { ms, from, to } = LAND[b.fx];
-      this.tasks.push({ key: b.key, start: b.start + b.delay, ms, kind: b.fx, step: (m, k) => {
-        const body = BODIES.some((x) => x === b.fx);
-        m.position.set(b.x + b.w / 2, body ? LOW : HIGH, b.y + b.h / 2);
-        m.rotation.y = body ? facing(b.w, b.h, this.turn) : 0;
-        m.scale.set(b.w, 1, b.h).multiplyScalar(from + (to - from) * Math.min(1, k / 0.65));
-        return glow(k, 0.15, 0.5);
-      } });
+      this.tasks.push({ ...this.stamp(b, b.fx, b.start + b.delay, LAND[b.fx].ms), key: b.key });
     }
+  }
+
+  /** 盖在一块底座上的一下。 */
+  private stamp({ x, y, w, h }: NonNullable<Light["box"]>, kind: Landed | Body | Opened, start: number, ms: number): Task {
+    const { from, to } = LAND[kind];
+    const body = BODIES.some((b) => b === kind);
+    return { start, ms, kind, step: (m, k) => {
+      m.position.set(x + w / 2, body ? LOW : HIGH, y + h / 2);
+      m.rotation.y = body ? facing(w, h, this.turn) : 0;
+      m.scale.set(w, 1, h).multiplyScalar(from + (to - from) * Math.min(1, k / 0.65));
+      return glow(k, 0.15, 0.5);
+    } };
   }
 
   /** 每帧一次；没有要演的立刻返回。来晚了的（页面刚切回来）不补。turn 是镜头绕桌子转了多少。 */

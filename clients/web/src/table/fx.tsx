@@ -6,9 +6,11 @@ import type { Burst } from "./bursts";
 export type Landed = "arc" | "hook" | "tick" | "chips";
 /** 身上带着就一直画在脚下的：专注是四角的准星，隐匿是两段错开的断弧，负伤是底座左下角的缺口。得到的那一下从外面扣进来。 */
 export type Body = "focused" | "hidden" | "wounded";
+/** 箱子打开：框的上沿向两边弹开，中间一颗锁扣。 */
+export type Opened = "lid";
 /** 出手的：远程是一截短尾，近战是一道刀弧。都朝右画，用的时候转过去。 */
 export type Swing = "bolt" | "slash";
-export type FxKind = Landed | Body | Swing;
+export type FxKind = Landed | Body | Opened | Swing;
 
 /** ink 是 bridge.css 里的颜色名。wide 的手机上不画。fill 是涂满，不描边。 */
 export type Line = { d: string; ink: string; w: number; opacity?: number; wide?: true; fill?: true };
@@ -37,6 +39,10 @@ export const FX: Record<FxKind, Line[]> = {
     { d: "M37 61A29.5 29.5 0 0 0 57 16", ink: "--fx-hidden", w: 5, wide: true },
   ],
   wounded: [{ d: "M1 35 19 38 17 44 28 47 20 52 23 63Q7 57 1 35Z", ink: "--fx-wound", w: 2, fill: true }],
+  lid: [
+    { d: "M11 20V58H53V20M11 20 3 7M53 20 61 7", ink: "--fx-lid", w: 5, wide: true },
+    { d: "M26 22H38V33H26Z", ink: "--fx-lid", w: 3, fill: true },
+  ],
   bolt: [
     { d: "M22 32H106", ink: "--fx-hot", w: 40, opacity: 0.35, wide: true },
     { d: "M15 32H113", ink: "--fx-hot", w: 22 },
@@ -54,11 +60,12 @@ export const SWING: Record<Swing, { long: number; wide: number }> = { bolt: { lo
 export const boltLong = (far: number) => (far < 0.24 ? 0.2 : Math.min(SWING.bolt.long, far * 0.6));
 
 /** 落在格子上多久、从多大到多大（几格）。 */
-export const LAND: Record<Landed | Body, { ms: number; from: number; to: number }> = {
+export const LAND: Record<Landed | Body | Opened, { ms: number; from: number; to: number }> = {
   arc: { ms: 420, from: 0.84, to: 1.16 },
   hook: { ms: 420, from: 1.05, to: 0.94 },
   tick: { ms: 340, from: 1.1, to: 1.1 },
   chips: { ms: 460, from: 0.9, to: 1.12 },
+  lid: { ms: 240, from: 0.88, to: 1.06 },
   // 前六成半扣到位，后面化进一直画着的那个。
   focused: { ms: 250, from: 1.35, to: 1 },
   hidden: { ms: 280, from: 1.25, to: 1 },

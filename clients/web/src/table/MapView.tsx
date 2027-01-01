@@ -6,7 +6,7 @@ import { figureNo, markersText, markerTotal, tokenLook, tokenName, zhName } from
 import { MapDefs } from "./mapDefs";
 import { BELOW, LINE, linesAbove, linesOver, rowAt, type Burst } from "./bursts";
 import { bodiesOf } from "./conditionHints";
-import { boltLong, fxOf, FxShape, LAND, phoneWide, roomFor, SWING, type Body, type Landed, type Swing } from "./fx";
+import { boltLong, fxOf, FxShape, LAND, phoneWide, roomFor, SWING, type Body, type Landed, type Opened, type Swing } from "./fx";
 import { BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Light, type Moments } from "./moments";
 import { around, closeUp, READ_CELL, shortTop, spreads, spreadTop, TINY_CELL, within } from "./frameMap";
 import type { Base } from "./landing";
@@ -1065,7 +1065,7 @@ export function MapView(props: MapViewProps) {
           {props.reach && <Reach cells={props.reach} />}
           {props.hints && <CellHints hints={props.hints} tags={!props.reach} />}
           {showMarks && <Edges map={map} subtle={artMode} />}
-          {props.moments?.doors.map((d) => <DoorParting key={d.key} edgeId={d.edgeId} at={d.at} />)}
+          {props.moments?.doors.map((d) => <DoorParting key={d.key} edgeId={d.edgeId} at={d.at} quick={Boolean(props.moments!.lights)} />)}
           {props.hints && <EdgeHints hints={props.hints} />}
           {props.foeTrail && <FoeTrailMarks trail={props.foeTrail} />}
           {props.onDoorClick && <DoorHits map={map} />}
@@ -1107,7 +1107,7 @@ export function MapView(props: MapViewProps) {
           {props.doorPick && <DoorPick pick={props.doorPick} />}
           {props.moments?.lights?.map((l) => <LightMark key={l.key} light={l} />)}
           {fxOf(props.bursts, roomFor(phoneWide())).map((b) => (
-            <LandMark key={`fx ${b.key}`} b={b} />
+            <StampMark key={`fx ${b.key}`} on={b} fx={b.fx} at={b.start + b.delay} />
           ))}
           {props.bursts?.map((b) => (
             <BurstMark key={b.key} b={b} row={rowAt(b.row, linesAbove(rest.ty + b.y * CELL * rest.k, topInset, LINE * rest.k))} />
@@ -1341,14 +1341,14 @@ function FallenMark({ b: m }: { b: NonNullable<MapViewProps["bursts"]>[number] }
   );
 }
 
-/** 落在格子上的形状，和立体图里的一样大、一样快（mapFx3d.ts）。 */
-function LandMark({ b }: { b: Burst & { fx: Landed | Body } }) {
-  const { ms, from, to } = LAND[b.fx];
-  const late = useStart(b.start + b.delay);
+/** 盖在一块底座上的形状，和立体图里的一样大、一样快（mapFx3d.ts）。at 是从哪一刻起。 */
+function StampMark({ on, fx, at, ms = LAND[fx].ms }: { on: NonNullable<Light["box"]>; fx: Landed | Body | Opened; at: number; ms?: number }) {
+  const { from, to } = LAND[fx];
+  const late = useStart(at);
   return (
-    <svg className="map-fx" x={b.x * CELL} y={b.y * CELL} width={b.w * CELL} height={b.h * CELL} viewBox="0 0 64 64" preserveAspectRatio="none" pointerEvents="none">
+    <svg className={`map-fx ${fx}`} x={on.x * CELL} y={on.y * CELL} width={on.w * CELL} height={on.h * CELL} viewBox="0 0 64 64" preserveAspectRatio="none" pointerEvents="none">
       <g style={{ ...late, animationDuration: `${ms}ms`, ["--from" as string]: from, ["--to" as string]: to }}>
-        <FxShape kind={b.fx} />
+        <FxShape kind={fx} />
       </g>
     </svg>
   );
@@ -1375,12 +1375,12 @@ function SwingMark({ line: [[x1, y1], [x2, y2]], fx, style }: { line: NonNullabl
 /** 闪一下：从谁指向谁的一道线，或者框住一件东西。 */
 function LightMark({ light: { line, box, ms, at, fx } }: { light: Light }) {
   const style = { ...useStart(at), animationDuration: `${ms}ms` };
-  // 短尾和刀弧是新画面的，旧画面照旧是一道线：两样都摆上，样式表里各藏一样。
-  if (line && fx)
+  // 有自己形状的是新画面的，旧画面照旧是一道线、一个框：两样都摆上，样式表里各藏一样。
+  if (fx)
     return (
       <>
-        <SwingMark line={line} fx={fx} style={style} />
-        <LightMark light={{ key: "", at, ms, line }} />
+        {fx === "lid" ? <StampMark on={box!} fx={fx} at={at} ms={ms} /> : <SwingMark line={line!} fx={fx} style={style} />}
+        <LightMark light={{ key: "", at, ms, line, box }} />
       </>
     );
   if (line) return <line className="map-light" pointerEvents="none" x1={line[0][0] * CELL} y1={line[0][1] * CELL} x2={line[1][0] * CELL} y2={line[1][1] * CELL} style={style} />;
@@ -1525,7 +1525,7 @@ function DoorBadges({ doors, zoom, fine }: { doors: DoorObject[]; zoom: number; 
 }
 
 /** 门打开的那一下：两扇门板从中间往两边缩进立柱，缩完就只剩 Edges 画的虚线。 */
-function DoorParting({ edgeId, at }: { edgeId: string; at: number }) {
+function DoorParting({ edgeId, at, quick }: { edgeId: string; at: number; quick: boolean }) {
   const [delay] = useState(() => at - performance.now());
   const s = edgeSegment(edgeId);
   if (!s) return null;
@@ -1533,7 +1533,7 @@ function DoorParting({ edgeId, at }: { edgeId: string; at: number }) {
   const mid = { x2: (x1 + x2) / 2, y2: (y1 + y2) / 2 };
   const late = delay > 0 ? { animationDelay: `${delay}ms` } : undefined;
   return (
-    <g className="door-parting" pointerEvents="none">
+    <g className={quick ? "door-parting quick" : "door-parting"} pointerEvents="none">
       <line pathLength={1} x1={x1} y1={y1} {...mid} style={late} />
       <line pathLength={1} x1={x2} y1={y2} {...mid} style={late} />
     </g>

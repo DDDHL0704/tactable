@@ -5,8 +5,8 @@ import { IconSound } from "./icons";
  * 提示音：全部用 WebAudio 现场合成，不带音频文件。静音记在本机，大厅、战役页、桌面共用一个开关。
  */
 export type Cue = "turn" | "roll" | "hit" | "pass" | "defeat" | "door" | "round" | "won" | "lost" | Beat;
-/** 战斗画面里和图形同一拍响的短音：开枪、挥刀、花电、抗电、盾挡、大防御、差一点够不到、被效果弄空、掉一点、掉两点以上、负伤换面、爆炸。 */
-type Beat = "shot" | "slash" | "spend" | "evade" | "block" | "dodge" | "short" | "break" | "tap" | "blow" | "wound" | "blast" | Body;
+/** 战斗画面里和图形同一拍响的短音：开枪、挥刀、花电、抗电、盾挡、大防御、差一点够不到、被效果弄空、掉一点、掉两点以上、负伤换面、爆炸；toll 是新轮号落定，轮到自己时尾巴上叠 mine；slide 是门滑开，latch 是箱子的锁舌弹开。 */
+type Beat = "shot" | "slash" | "spend" | "evade" | "block" | "dodge" | "short" | "break" | "tap" | "blow" | "wound" | "blast" | "toll" | "mine" | "slide" | "latch" | Body;
 /** 棋子得到专注、隐匿，和脚下的形状同一拍。负伤用 wound 那一声。 */
 type Body = "focused" | "hidden";
 
@@ -54,6 +54,11 @@ const CUES: Record<Cue, Sound> = {
   // 任务打完，和标题两端扣住同一下：赢了是低沉的金属合扣带一点亮尾，输了只有一声闷响。
   won: { len: 0.3, tones: [{ at: 0, len: 0.16, wave: "triangle", from: 150, to: 98, gain: 0.3 }, { at: 0.05, len: 0.25, wave: "sine", from: 784, to: 784, gain: 0.08 }], hiss: [{ at: 0, len: 0.05, from: 2600, to: 1200, gain: 0.12 }] },
   lost: { len: 0.22, tones: [{ at: 0, len: 0.22, wave: "triangle", from: 104, to: 82, gain: 0.16 }] },
+  toll: beat([t(147, 92, 240, 0.28)], [n(700, 260, 60, 0.1)]),
+  mine: beat([t(1180, 1180, 160, 0.09)], []),
+  // 滑过去，碰到止挡，收干净：220 毫秒里完，不拖到接着登场的那几个。
+  slide: { len: 0.22, snap: true, hiss: [{ at: 0, len: 0.15, from: 420, to: 1700, gain: 0.16 }], tones: [{ at: 0.15, len: 0.07, wave: "triangle", from: 150, to: 92, gain: 0.24 }] },
+  latch: { len: 0.14, snap: true, hiss: [{ at: 0, len: 0.03, from: 3600, to: 2000, gain: 0.1 }, { at: 0.075, len: 0.035, from: 2600, to: 1300, gain: 0.12 }], tones: [{ at: 0.075, len: 0.065, wave: "triangle", from: 880, to: 420, gain: 0.08 }] },
   shot: beat([t(940, 130, 88, 0.08)], [n(4800, 760, 64, 0.1)]),
   slash: beat([], [n(450, 2450, 80, 0.08)]),
   spend: beat([t(880, 440, 74, 0.08)], []),
@@ -81,6 +86,10 @@ let noise: AudioBuffer | null = null;
 let out: GainNode | null = null;
 /** 上一声到什么时候完：挨着来的几声排开，不叠成一团。 */
 let busyUntil = 0;
+/** 换轮那一声是什么时候起的。 */
+let tolled = -1;
+/** 换轮正好轮到自己：不另起一声，在它的尾巴上叠一个亮音，合起来不到 0.4 秒。 */
+const TAIL = 0.2;
 
 // 浏览器要等人点过页面才让出声：点一下或按一下键就打开。在那之前的提示音直接丢掉，不攒着一起响。
 const unlock = () => {
@@ -121,6 +130,9 @@ document.addEventListener("visibilitychange", () => document.hidden && cut());
 /** 响一声；delay 是晚多少毫秒响（命中要等骰子落定），loud 是几成响。 */
 export function playCue(cue: Cue, delay = 0, loud = 1) {
   if (muted || !voice || audio?.state !== "running") return;
+  const tail = tolled + TAIL - audio.currentTime;
+  if (cue === "turn" && tail > 0) return playCue("mine", tail * 1000);
+  if (cue === "toll") tolled = audio.currentTime;
   const { len, tones = [], hiss = [], snap } = CUES[cue];
   const due = audio.currentTime + delay / 1000;
   const start = snap ? due : Math.max(due, busyUntil);

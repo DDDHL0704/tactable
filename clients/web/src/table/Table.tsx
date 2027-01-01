@@ -229,11 +229,17 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
     const staged = ended !== null && ended !== cuedBattle.current;
     cuedBattle.current = ended;
     if (moments.roll) playCue("roll");
-    if (moments.doors.some((d) => d.at >= moments.at)) playCue("door", after);
+    // 几扇门同开只响一声。新的演法里门和箱子各跟着自己那一下响。
+    const cued = (x: { at: number }) => (reducedMotion() ? 0 : x.at - moments.at);
+    const door = moments.doors.find((d) => d.at >= moments.at);
+    if (door && moments.lights) playCue("slide", cued(door));
+    else if (door) playCue("door", after);
+    for (const l of moments.lights ?? []) if (l.fx === "lid") playCue("latch", cued(l));
     if (moments.defeat && !staged) playCue("defeat", after);
     else if (!staged && moments.marks.some((k) => k.kind === "hurt")) playCue("hit", after);
     if (!staged) for (const { body, delay } of bodiesGained(moments.marks, conditions)) playCue(body === "wounded" ? "wound" : body, reducedMotion() ? 0 : (delay ?? after));
-    if (moments.round) playCue("round");
+    // 新的演法里轮号落定那一下自己响（RoundRecap）。
+    if (moments.round && !follow?.motion) playCue("round");
   }, [moments]);
   // 轮到自己（激活、待选、部署、换轮）时提醒：标签页标题、图标加点、响一声。排在上面的音效后面，不和它们叠在一起。
   // 对方连着走了几步、还在一步步放时，等放到那里再提醒；人不在这一页就按最新的来。
