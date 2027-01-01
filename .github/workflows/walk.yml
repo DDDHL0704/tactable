@@ -19,10 +19,6 @@ permissions:
 
 jobs:
   walk:
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [6b1e40b8b562cee064d3ae8377a8c029251133ce, web/v13-idle]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -32,7 +28,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.target }}
+          ref: refs/heads/${{ inputs.branch || 'main' }}
           path: app
           persist-credentials: false
       - uses: actions/setup-dotnet@v4
@@ -67,7 +63,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: walk-${{ strategy.job-index }}
+          name: walk
           path: |
             out/*.png
             out/result.txt
