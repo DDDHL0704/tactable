@@ -2,7 +2,7 @@
 
 import * as THREE from "three";
 import type { Burst } from "./bursts";
-import { boltLong, FX, fxOf, LAND, phoneWide, roomFor, SWING, type Body, type FxKind, type Landed, type Opened } from "./fx";
+import { AIL, boltLong, FX, fxOf, LAND, phoneWide, roomFor, SWING, type Ail, type Body, type FxKind, type Landed, type Opened } from "./fx";
 import type { Light } from "./moments";
 
 /** 画在多高：棋子的底座占满一格，要压在它上面。 */
@@ -14,15 +14,25 @@ const BODIES: Body[] = ["focused", "hidden", "wounded"];
 const FLAT = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 
 /** key 是落点的，和冒字的是同一件；出手的没有。 */
-type Task = { key?: string; start: number; ms: number; kind: FxKind; mesh?: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; step: (m: THREE.Mesh, k: number) => number };
+type Task = { key?: string; start: number; ms: number; face: THREE.Texture; mesh?: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; step: (m: THREE.Mesh, k: number) => number };
 
 /** 前一段亮起来，后一段暗下去，中间亮着。 */
 const glow = (k: number, up: number, down: number) => PEAK * Math.min(1, k / up, (1 - k) / down);
 
-function draw(kind: FxKind, box: Element, phone: boolean): THREE.CanvasTexture {
+function sheet(width: number) {
   const c = document.createElement("canvas");
-  c.width = kind === "bolt" || kind === "slash" ? 128 : 64;
+  c.width = width;
   c.height = 64;
+  return c;
+}
+function texture(c: HTMLCanvasElement) {
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function draw(kind: FxKind, box: Element, phone: boolean): THREE.CanvasTexture {
+  const c = sheet(kind === "bolt" || kind === "slash" ? 128 : 64);
   const g = c.getContext("2d")!;
   g.lineCap = g.lineJoin = "round";
   const cs = getComputedStyle(box);
@@ -39,9 +49,27 @@ function draw(kind: FxKind, box: Element, phone: boolean): THREE.CanvasTexture {
     if (!l.opacity) stroke("--fx-ink", l.w + 4);
     stroke(l.ink, l.w, l.opacity);
   }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  return texture(c);
+}
+
+/** 状态的小牌，和平面图的 AilShape 一个样子。 */
+function drawAil({ color, text }: Ail, box: Element): THREE.CanvasTexture {
+  const c = sheet(64);
+  const g = c.getContext("2d")!;
+  const cs = getComputedStyle(box);
+  g.beginPath();
+  g.roundRect(AIL.x, AIL.y, AIL.size, AIL.size, 5);
+  g.fillStyle = color;
+  g.strokeStyle = cs.getPropertyValue("--fx-ink").trim();
+  g.lineWidth = 4;
+  g.fill();
+  g.stroke();
+  g.fillStyle = "#0d0f11";
+  g.font = `800 ${AIL.font}px ${cs.fontFamily}`;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText(text, AIL.x + AIL.size / 2, AIL.y + AIL.size / 2 + 1);
+  return texture(c);
 }
 
 /** 棋子脚下一直画着的专注、隐匿、负伤（fx.tsx）。减少动态效果时也有，所以不放在 MapFx 里。 */
@@ -84,11 +112,13 @@ export class MapFx {
   readonly root = new THREE.Group();
   private phone = phoneWide();
   private faces: Record<FxKind, THREE.CanvasTexture>;
+  /** 掉过血的状态才画一张，留着下次用。 */
+  private ails = new Map<string, THREE.CanvasTexture>();
   private shape = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   private tasks: Task[] = [];
   private turn = 0;
 
-  constructor(box: Element) {
+  constructor(private box: Element) {
     this.faces = Object.fromEntries((Object.keys(FX) as FxKind[]).map((k) => [k, draw(k, box, this.phone)])) as Record<FxKind, THREE.CanvasTexture>;
     // 出手的一两处加上落点的几处，够同时亮着的用。
     for (let i = 0; i < roomFor(this.phone) + (this.phone ? 1 : 2); i++) {
@@ -101,13 +131,13 @@ export class MapFx {
 
   /** 出手：短尾从打人的那边飞到目标跟前就停，刀弧在两个人中间横着划过去。line 的两头已经让开了底座。 */
   shoot({ line, box, fx, at, ms }: Light) {
-    if (fx === "lid") return void this.tasks.push(this.stamp(box!, fx, at, ms));
+    if (fx === "lid") return void this.tasks.push(this.stamp(box!, fx, at, ms, this.faces.lid));
     const [[x1, y1], [x2, y2]] = line!;
     const [dx, dy] = [x2 - x1, y2 - y1];
     const far = Math.hypot(dx, dy);
     const [ux, uy] = [dx / far, dy / far];
     const add = (step: Task["step"], long: number, wide: number) =>
-      this.tasks.push({ start: at, ms, kind: fx!, step: (m, k) => {
+      this.tasks.push({ start: at, ms, face: this.faces[fx!], step: (m, k) => {
         m.rotation.y = -Math.atan2(uy, ux);
         m.scale.set(long, 1, wide);
         return step(m, k);
@@ -135,18 +165,29 @@ export class MapFx {
     this.drop((t) => t.key !== undefined && !keep.has(t.key));
     for (const b of fxOf(bursts, roomFor(this.phone))) {
       if (done.has(b.key)) continue;
-      this.tasks.push({ ...this.stamp(b, b.fx, b.start + b.delay, LAND[b.fx].ms), key: b.key });
+      this.tasks.push({ ...this.stamp(b, b.fx, b.start + b.delay, LAND[b.fx].ms, b.fx === "ail" ? this.ail(b.ail!) : this.faces[b.fx]), key: b.key });
     }
   }
 
+  private ail(ail: Ail) {
+    const key = `${ail.color} ${ail.text}`;
+    if (!this.ails.has(key)) this.ails.set(key, drawAil(ail, this.box));
+    return this.ails.get(key)!;
+  }
+
   /** 盖在一块底座上的一下。 */
-  private stamp({ x, y, w, h }: NonNullable<Light["box"]>, kind: Landed | Body | Opened, start: number, ms: number): Task {
-    const { from, to } = LAND[kind];
+  private stamp({ x, y, w, h }: NonNullable<Light["box"]>, kind: Landed | Body | Opened, start: number, ms: number, face: THREE.Texture): Task {
+    const { from, to, up = 0 } = LAND[kind];
     const body = BODIES.some((b) => b === kind);
-    return { start, ms, kind, step: (m, k) => {
-      m.position.set(x + w / 2, body ? LOW : HIGH, y + h / 2);
-      m.rotation.y = body ? facing(w, h, this.turn) : 0;
-      m.scale.set(w, 1, h).multiplyScalar(from + (to - from) * Math.min(1, k / 0.65));
+    // 分得出上下的几样也朝着镜头摆。
+    const faces = body || kind === "ail" || kind === "spike" || kind === "spill";
+    return { start, ms, face, step: (m, k) => {
+      const on = Math.min(1, k / 0.65);
+      const turn = faces ? facing(w, h, this.turn) : 0;
+      const low = up * (1 - on);
+      m.position.set(x + w / 2 + Math.sin(turn) * low, body ? LOW : HIGH, y + h / 2 + Math.cos(turn) * low);
+      m.rotation.y = turn;
+      m.scale.set(w, 1, h).multiplyScalar(from + (to - from) * on);
       return glow(k, 0.15, 0.5);
     } };
   }
@@ -160,7 +201,7 @@ export class MapFx {
       if (k < 0) return true;
       if (k < 1 && !t.mesh) {
         t.mesh = (this.root.children as NonNullable<Task["mesh"]>[]).find((m) => !m.visible);
-        if (t.mesh) Object.assign(t.mesh.material, { map: this.faces[t.kind] }), (t.mesh.visible = true);
+        if (t.mesh) Object.assign(t.mesh.material, { map: t.face }), (t.mesh.visible = true);
       }
       if (t.mesh && k < 1) t.mesh.material.opacity = t.step(t.mesh, k);
       else if (t.mesh) t.mesh.visible = false;
@@ -182,6 +223,6 @@ export class MapFx {
     this.drop(() => true);
     for (const m of this.root.children as NonNullable<Task["mesh"]>[]) m.material.dispose();
     this.shape.dispose();
-    for (const t of Object.values(this.faces)) t.dispose();
+    for (const t of [...Object.values(this.faces), ...this.ails.values()]) t.dispose();
   }
 }

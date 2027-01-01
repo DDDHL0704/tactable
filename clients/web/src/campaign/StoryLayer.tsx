@@ -9,6 +9,7 @@ import { endReason, guarded, standing } from "../table/goals";
 import { zhName } from "../table/labels";
 import { tokenDefMap, tokenIconKind } from "../table/tokenIcons";
 import { BridgeEnd } from "./BridgeEnd";
+import { flyMs } from "./CardTrips";
 import { useHandOut } from "./handOut";
 import { askedGrant, heroEnds, payout } from "./payout";
 import { cardIndex, GrantList, needsHero } from "./Preparation";
@@ -203,7 +204,8 @@ export function StoryLayer({
   }, [ask]);
 
   // 整屏的一次只盖一层：简报 → 结局。剧情通讯在地图角上，简报关掉后才弹。
-  const veil = brief ? "brief" : result && endOpen && !fresh.length && !busy ? "end" : null;
+  // 已经结算的不用再等桌面演完：领到的牌就在这一屏上飞，收起来再打开就看不到了。
+  const veil = brief ? "brief" : result && endOpen && !fresh.length && (!busy || settled) ? "end" : null;
   const tale = useEndTale(result ? `story-end:${key}:${result.id}` : null, settled, bridge && veil === "end");
 
   // 进来时就有的结果算看过；眼前打完的，结局页头一次摆出来时算新的。
@@ -241,8 +243,13 @@ export function StoryLayer({
       preview && recipients && seat !== null && onConfirm
         ? async () => {
             const failure = await onConfirm(recipients);
-            if (!failure && campaignHref) location.hash = campaignHref;
-            return failure;
+            if (failure || !campaignHref) return failure;
+            // 有牌要领的，看它飞到各人手里再走。等不及的，这时键上已经是“回到战役”，点它、按回车都马上走。
+            const here = location.hash;
+            const wait = bridge ? flyMs(preview.cardGrants?.length ?? 0) : 0;
+            if (wait) await new Promise((done) => setTimeout(done, wait));
+            if (location.hash === here) location.hash = campaignHref;
+            return null;
           }
         : undefined,
     onward: book?.preparation && !last ? "去整备" : "回战役",
@@ -272,6 +279,7 @@ export function StoryLayer({
           heroes={heroEnds(view, pkg.units)}
           cards={cards}
           units={units}
+          log={view.log}
           pick={pick}
           onRedo={hand.onRedo}
         />

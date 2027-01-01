@@ -7,6 +7,7 @@ import type { CardDef, ContentPackage, Seat } from "../api/types";
 import { surgeText, zhName } from "../table/labels";
 import { SurgeIcon } from "../table/UnitStats";
 import { BigCard, CardRack, Specs } from "./CardRack";
+import { CardTrips } from "./CardTrips";
 import { PageKey, PageShell } from "./PageShell";
 import { OwnCards, WhoPanel, type Who } from "./PrepParts";
 import { balance, CATEGORY_NAME, deckTitle, EffectChoice, heroName, sellPrice, type PrepRound } from "./Preparation";
@@ -206,6 +207,7 @@ export function Shop({ book, prep, side, owned, heroes, cards, units, you, busy,
           </div>
         )
       )}
+      <CardTrips log={prep.log} cards={cards} />
     </PageShell>
   );
 

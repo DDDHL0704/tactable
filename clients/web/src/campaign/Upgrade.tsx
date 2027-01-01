@@ -5,6 +5,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "
 import type { Seat, UnitDef } from "../api/types";
 import { zhName } from "../table/labels";
 import { BigCard, CardRack } from "./CardRack";
+import { CardTrips } from "./CardTrips";
 import { classCards, type ClassCard, type Lack } from "./classCards";
 import { PageKey, PageShell } from "./PageShell";
 import { OwnCards, WhoPanel, type Who } from "./PrepParts";
@@ -113,6 +114,7 @@ export function Upgrade({ book, prep, side, owned, heroes, cards, units, you, bu
           </div>
         )
       )}
+      <CardTrips log={prep.log} cards={cards} />
     </PageShell>
   );
 

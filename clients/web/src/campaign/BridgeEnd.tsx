@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { assetUrl } from "../api/rest";
-import { otherSeat, type CardDef, type Seat, type UnitDef } from "../api/types";
+import { otherSeat, type CardDef, type LogEntry, type Seat, type UnitDef } from "../api/types";
 import { Key } from "../table/BridgeStage";
 import { zhName } from "../table/labels";
 import { playCue } from "../ui/sound";
 import { useCardLook } from "./cardLook";
+import { CardTrips } from "./CardTrips";
 import { extraNotes, summed, tellsMore, type PayPart, type PayRow, type Prize } from "./payout";
 import { sideName, storyZh, type MissionResult, type RewardCalculation, type Storybook } from "./story";
 import { Emblem, Paras, sidesFor, toBody, useConfirm, useEsc, type RewardLines } from "./StoryParts";
@@ -35,6 +36,9 @@ function Amount({ text }: { text: string }) {
 
 const Portrait = ({ name, image }: { name: string; image?: string | null }) => (image ? <img src={assetUrl(image)} alt="" draggable={false} /> : <b className="bt-initial">{name.slice(0, 1)}</b>);
 
+/** 结算的键换成了这一个，焦点也接过来：接着按回车照样走得了。 */
+const takeFocus = (e: HTMLElement | null) => e?.focus({ preventScroll: true });
+
 /** 发给谁：头像挨着名字；人人都有就写每名英雄。 */
 function To({ ids, heroes }: { ids: string[]; heroes: HeroEnd[] }) {
   if (!ids.length) return null;
@@ -43,7 +47,7 @@ function To({ ids, heroes }: { ids: string[]; heroes: HeroEnd[] }) {
   return (
     <span className="fin-to">
       {who.map((h) => (
-        <i key={h.id}>
+        <i key={h.id} data-at={`who:${h.id}`}>
           <Portrait name={h.name} image={h.image} />
         </i>
       ))}
@@ -61,7 +65,7 @@ function Card({ card, id }: { card?: CardDef; id: string }) {
 function Seen({ id, at, look }: { id: string; at: string; look: Look }) {
   const card = look.cards.get(id);
   return card ? (
-    <button type="button" className="fin-card" {...look.peek(at, card)}>
+    <button type="button" className="fin-card" data-at={`shelf:${id}`} {...look.peek(at, card)}>
       <Card id={id} card={card} />
     </button>
   ) : (
@@ -152,7 +156,7 @@ function Team({ rows, look }: { rows: PayRow[]; look: Look }) {
         const mine = summed(rows.filter((r) => r.heroIds.includes(h.id)).map((r) => ({ ...r, heroIds: [h.id] })));
         return (
           mine.length > 0 && (
-            <li key={h.id}>
+            <li key={h.id} data-at={`who:${h.id}`}>
               <div className="fin-unit">
                 <Portrait name={h.name} image={h.image} />
                 <strong>{h.name}</strong>
@@ -292,6 +296,8 @@ export function BridgeEnd(props: {
   heroes: HeroEnd[];
   cards: Map<string, CardDef>;
   units: Map<string, UnitDef>;
+  /** 房间战报：结算那一下写着谁领了哪张牌，照它演，不照预计的演。 */
+  log?: LogEntry[];
   pick: RewardPick | null;
   /** 手动宣布的结局：选过的还没交，可以从头再分。 */
   onRedo?: () => void;
@@ -360,7 +366,7 @@ export function BridgeEnd(props: {
     // 一席确认，两席就都结算了：没点的那一席也要看得出已经办完，不用再等谁。
     say = <p>两边都结算好了</p>;
     keys = campaignHref && (
-      <a className="bt-key go" href={campaignHref}>
+      <a className="bt-key go" href={campaignHref} ref={takeFocus}>
         <span>回到战役</span>
       </a>
     );
@@ -471,7 +477,7 @@ export function BridgeEnd(props: {
               <div className="fin-sides" ref={tighten} style={{ "--near": share(pay, near), "--far": share(pay, far) } as CSSProperties}>
                 {[near, far].map((s) => (
                   <section key={s} className={`bt-screen fin-side ${s}`}>
-                    <h2>
+                    <h2 data-at={`who:${s}`}>
                       {sideName(book, s)}
                       {settled ? "所得" : "预计所得"}
                     </h2>
@@ -507,6 +513,7 @@ export function BridgeEnd(props: {
         </div>
       </section>
       {layer}
+      <CardTrips log={props.log} cards={cards} />
     </div>,
   );
 }

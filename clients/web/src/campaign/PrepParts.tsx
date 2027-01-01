@@ -31,7 +31,7 @@ export function OwnCards({ who, own, cards, on, loose, onPick }: { who: Who; own
       {own.map((o) => {
         const card = cards.get(o.cardDefId);
         return (
-          <li key={o.id} className={fresh.includes(o.id) ? "fresh" : undefined} ref={fresh.includes(o.id) ? reveal : undefined}>
+          <li key={o.id} data-at={`own:${o.id} own:${o.cardDefId}`} className={fresh.includes(o.id) ? "fresh" : undefined} ref={fresh.includes(o.id) ? reveal : undefined}>
             <button type="button" aria-pressed={o.id === on} onClick={() => onPick(o)}>
               {who.heroId && <CardArt card={card} />}
               <span>{card ? zhName(card) : o.cardDefId}</span>
@@ -72,7 +72,7 @@ export function WhoPanel({ me, num, unit = "", team, own, onWho }: { me: Who; nu
       {team.length > 1 && (
         <nav className="up-team">
           {team.map(({ who, can, num, over }) => (
-            <button key={who.id} type="button" aria-pressed={who.id === me.id} aria-label={over ? `${who.name}，多带 ${over} 件` : num === undefined ? who.name : `${who.name}，${num} ${unit}`} className={can ? "can" : undefined} onClick={() => onWho(who.id)}>
+            <button key={who.id} type="button" data-at={`who:${who.id}`} aria-pressed={who.id === me.id} aria-label={over ? `${who.name}，多带 ${over} 件` : num === undefined ? who.name : `${who.name}，${num} ${unit}`} className={can ? "can" : undefined} onClick={() => onWho(who.id)}>
               <Face who={who} />
               {num !== undefined && <b>{num}</b>}
               {Boolean(over) && <b className="over">多 {over}</b>}

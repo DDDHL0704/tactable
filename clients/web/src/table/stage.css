@@ -1201,7 +1201,7 @@ button.duel-die.empty {
 }
 @keyframes map-land {
   from {
-    transform: scale(var(--from));
+    transform: translateY(var(--up)) scale(var(--from));
   }
   15%,
   50% {
@@ -1209,7 +1209,31 @@ button.duel-die.empty {
   }
   65%,
   to {
-    transform: scale(var(--to));
+    transform: translateY(0) scale(var(--to));
+  }
+}
+.map-fx.shut {
+  color: #dfe7e4;
+}
+/* 地形变了的几格，沿外沿描一圈，亮着和字一样久。 */
+.ground-mark {
+  opacity: 0;
+  animation: ground-mark 1.5s ease-out;
+}
+.ground-fill {
+  fill: #ffb340;
+  opacity: 0.16;
+}
+.ground-line {
+  fill: none;
+  stroke: #ffb340;
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+@keyframes ground-mark {
+  8%,
+  66% {
+    opacity: 1;
   }
 }
 @keyframes map-bolt {
@@ -1242,7 +1266,7 @@ button.duel-die.empty {
     opacity: 0.22;
   }
 }
-:root:not([data-skin]) :is(.body-mark, .map-fx, .map-swing),
+:root:not([data-skin]) :is(.body-mark, .map-fx:not(.shut), .map-swing),
 :root[data-skin] :is(.map-swing, .map-fx.lid) + .map-light {
   display: none;
 }
@@ -1281,6 +1305,19 @@ button.duel-die.empty {
       stroke-dashoffset: 0.7;
       opacity: 0;
     }
+  }
+}
+/* 换掉的目标：一道线从头划到尾，几行也接着划。 */
+.goal-out {
+  text-decoration: none;
+  opacity: 0.7;
+  background: linear-gradient(currentColor, currentColor) 0 54% / 100% 2px no-repeat;
+  animation: goal-out 0.24s ease-out;
+}
+@keyframes goal-out {
+  from {
+    opacity: 1;
+    background-size: 0% 2px;
   }
 }
 /* 波及那几行里的符号，代替冒号。 */

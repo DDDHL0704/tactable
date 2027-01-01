@@ -105,7 +105,7 @@ type TileProps = RackCard & { card: CardDef | undefined; on: boolean; dim: boole
 const RackTile = memo(function RackTile({ id, tag, was, card, on, dim, goods, onPick }: TileProps) {
   const name = nameOf(card, id), len = wide(name);
   return (
-    <li className={[on && "on", dim && "dim"].filter(Boolean).join(" ") || undefined}>
+    <li data-at={`shelf:${id}`} className={[on && "on", dim && "dim"].filter(Boolean).join(" ") || undefined}>
       <button type="button" className="rack-card" aria-pressed={on} title={card ? origName(card) : undefined} onClick={() => onPick(id)}>
         <span className={goods ? (card?.modification ? "rack-head art atop" : "rack-head art") : "rack-head"}>
           {goods && <CardArt card={card} />}

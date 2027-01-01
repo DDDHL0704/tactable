@@ -98,7 +98,7 @@ function readInk(el: Element): typeof PLAIN {
 /** 冒的字从中线到上沿有多高，连同往上飘的那一点。 */
 const HEAD_TOP = 20;
 /** 头上冒的字垫什么底色；得到状态用状态自己的颜色。 */
-const BURST_PILL = { hurt: "rgba(196,44,36,0.95)", heal: "rgba(38,128,76,0.95)", tired: "rgba(154,106,28,0.95)", rest: "rgba(38,128,76,0.95)", come: "rgba(31,111,140,0.95)", gain: "rgba(74,79,85,0.95)", lose: "rgba(74,79,85,0.95)", down: "rgba(150,24,18,0.98)" };
+const BURST_PILL: Partial<Record<NonNullable<MapViewProps["bursts"]>[number]["kind"], string>> = { hurt: "rgba(196,44,36,0.95)", heal: "rgba(38,128,76,0.95)", tired: "rgba(154,106,28,0.95)", rest: "rgba(38,128,76,0.95)", come: "rgba(31,111,140,0.95)", gain: "rgba(74,79,85,0.95)", lose: "rgba(74,79,85,0.95)", down: "rgba(150,24,18,0.98)" };
 /** 地块面的高度：板块贴图摆在这个高度，棋子底座从这里起。 */
 const FLOOR = 0.03;
 
@@ -2366,6 +2366,12 @@ class Board3D {
         o.userData.from = b.key;
         this.addBurst(o, start, lasts, step);
       };
+      if (b.cells) {
+        const edge = new THREE.Group();
+        for (const [x1, y1, x2, y2] of zoneShape(b.cells, ZONE_INSET).segs) dashes(edge, x1, y1, x2, y2, 0.08, 99, 0, 0.1, true, ink.accent);
+        const mats = edge.children.map((o) => (o as THREE.Mesh).material as THREE.MeshBasicMaterial);
+        add(edge, life, (k) => mats.forEach((x) => (x.opacity = Math.min(1, k * 12, (1 - k) * 3))));
+      }
       const text = textSprite(b.text, b.color ?? BURST_PILL[b.kind]);
       if (b.kind === "hurt" || b.kind === "heal" || b.kind === "down") {
         text.userData.px = (text.userData.px as [number, number]).map((n) => n * 1.5);
