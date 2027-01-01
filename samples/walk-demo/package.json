@@ -1291,6 +1291,28 @@
           "amount": 1
         }
       ]
+    },
+    {
+      "id": "borrow",
+      "nameZh": "借调",
+      "schemaVersion": 1,
+      "source": {
+        "kind": "card",
+        "ref": "p1-cmd0"
+      },
+      "mode": "triggered",
+      "timing": [
+        "card.commandPlay"
+      ],
+      "cost": {
+        "type": "action",
+        "amount": 1
+      },
+      "operations": [
+        {
+          "type": "borrowCommand"
+        }
+      ]
     }
   ]
 }

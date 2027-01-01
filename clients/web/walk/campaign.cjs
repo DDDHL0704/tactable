@@ -67,7 +67,7 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
     for (let n = 0; n < 6; n++) {
       await story(p);
       const c = p.view?.action.choice;
-      if (!c?.options?.length) break;
+      if (c?.kind==='campaign.reward' || !c?.options?.length) break;
       log(JSON.stringify(c.options.map(o => o.id)));
       log(JSON.stringify(c.options[0]));
       const before = c.id;
@@ -127,6 +127,33 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
     log(e.message.slice(0, 350));
     await record(phone, '检查摆位', '应完成摆位');
   }
+  async function undo(a,b) {
+    await press(a,a.locator('.undo-wrap > button'), '选撤销', '列出上一步');
+    await press(a,a.locator('.log-cut .danger'), '请求撤销','等另一席同意');
+    await press(b,b.locator('.undo-ask .primary'),'同意撤销','退回上一步',1400);
+    await record(a,'查看撤销','两席同一步');
+  }
+  async function activate(p) {
+    await story(p);
+    await press(p,p.locator('.desk-pick').filter({hasText:'侦察员'}),'激活侦察员','两次行动',1000);
+  }
+  async function attempt(p, name, work) {
+    try { await work(); }
+    catch(e) {
+      log(name+' 未完成 '+e.message.slice(0,240));
+      await record(p,name,'排查停点');
+    }
+  }
+  await attempt(phone, '撤销和切图',async()=>{
+    await activate(phone);
+    await undo(desktop,phone);
+    await activate(phone);
+    await undo(phone,desktop);
+    await switchMap(phone,true);
+    log('平面编号像素 '+await phone.locator('.figure-tag').evaluateAll(tags=>tags.map(t=>t.getBoundingClientRect().height)));
+    await switchMap(phone,false);
+    await switchMap(phone,true);
+  });
   const officer = await changeDevice(desktop, true);
   const hero = await changeDevice(phone, false);
   async function settle() {
@@ -137,16 +164,16 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
       let hit = false;
       for (const p of pages) {
         const candidates = [
-          '.me-pick button:not([aria-pressed=true])', '.me-foot .story-go', 'a.desk-key.go', 'a.bt-key.go',
-          '.pick-key', 'button.up-learn:not(.stop)', 'button.up-done', 'button.pick-go', 'button.story-go',
+          '.me-pick button:enabled:not([aria-pressed=true])', '.me-foot .story-go', 'a.desk-key.go', 'a.bt-key.go',
+          '.prep-row .prep-cards button:enabled:not(.prep-zoom)', '.prep-panel .primary,.prep-warn ~ button.primary', '.pick-key', 'button.up-learn:not(.stop)', 'button.up-done', 'button.pick-go', 'button.story-go',
         ];
         const candidatesOnPage = candidates.map(q => p.locator(q).filter({visible:true}).first());
-        candidatesOnPage.push(p.locator('button:visible:enabled,a:visible').filter({hasText:/^(看奖励|结算奖励|确认结算|去整备|开始升级|前往整备|前往升级|继续整备|开始任务|确认开始|进入任务|开始下一关|确认选择|再点一次|完成整备|去商店|进入商店|去升级|选择这关|选这一关|开始整备|确认购买|去选任务|下一步|进入房间|去任务|确认出发)/}).first());
+        candidatesOnPage.push(p.locator('button:visible:enabled,a:visible').filter({hasText:/^(看奖励|结算奖励|确认结算|去整备|开始升级|前往整备|前往升级|继续整备|开始任务|确认开始|进入任务|开始下一关|确认选择|再点一次|完成整备|完成职业升级|这次不能再|回到战役|返回战役|去商店|进入商店|去升级|选择这关|选这一关|开始整备|确认购买|去选任务|下一步|进入房间|去任务|确认出发)/}).first());
         for (const k of candidatesOnPage) {
           if (!await k.count() || !await k.isEnabled()) continue;
           const label = (await k.innerText()).replaceAll('\n',' ');
           const id = pages.indexOf(p) + ':' + label;
-          const limit = label.includes('买') ? 10 : 3;
+          const limit = label.startsWith('买') ? 10 : 3;
           if ((counts.get(id) || 0) >= limit) continue;
           counts.set(id, (counts.get(id) || 0) + 1);
           await press(p,k,label,'办理当前事项',230);
@@ -168,10 +195,11 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
   log(JSON.stringify(hero.view?.figures.map(f => [f.unitDefId,f.x,f.y])));
   await record(officer, '对照两席', '等待对方');
   await record(hero, '对照两席', '可以行动');
-  await press(hero, hero.locator('.desk-pick').filter({hasText:'侦察员'}), '激活', '两次行动');
+  if (await hero.locator('.desk-pick:visible').count()) await activate(hero);
   await press(hero, hero.locator('.desk-key.interact'), '互动', '选择信标');
   await cell(hero,{x:1,y:3},'取回信标',1700);
   await place(hero);
+  await story(officer);
   await settle();
   } catch (e) {
     log(e.message.slice(0,400));
