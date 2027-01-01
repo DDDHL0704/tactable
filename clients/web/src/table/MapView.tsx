@@ -1678,7 +1678,7 @@ function WalkCosts({ walk, zoom, figures }: { walk: RouteLook; zoom: number; fig
       {walk.costs.map((c, i) => {
         const r = c.why ? 9 : 7.5;
         // 下面一格站着人，他的生命写在这一格的下沿：往上让一点。
-        const up = figures.some((f) => f.x !== null && !f.defeated && f.y === Math.floor(c.y) + 1 && f.x <= c.x && c.x < f.x + f.w) ? Math.max(0, r * u + fineFont(zoom) * 0.75 - CELL / 2 + 8) : 0;
+        const up = figures.some((f) => f.x !== null && !f.defeated && f.y === Math.floor(c.y) + 1 && f.x <= c.x && c.x < f.x + f.w) ? Math.max(0, r * u + fineRise(zoom) + 1 - CELL / 2) : 0;
         return (
           <g key={i} className={c.why ? "walk-cost more" : "walk-cost"} transform={`translate(${c.x * CELL + 3} ${c.y * CELL - up}) scale(${u}) translate(${r} 0)`}>
             <circle r={r} />
@@ -1698,7 +1698,7 @@ function WalkCosts({ walk, zoom, figures }: { walk: RouteLook; zoom: number; fig
 /** 短牌要让开的：右边中间的步数，棋子和它头上写的生命。棋子要紧一些。 */
 const takenOn = (reach: MapCell[], figures: Figure[], zoom: number): Taken[] => [
   ...reach.filter((c) => c.cost >= 0).map((c) => ({ x: c.x + 0.68, y: c.y + 0.39, w: 0.2, h: 0.22, n: 1 })),
-  ...figures.flatMap((f) => (f.x === null || f.y === null || f.defeated ? [] : [{ x: f.x + f.w / 2 - 0.35, y: f.y - (fineFont(zoom) + 6) / CELL, w: 0.7, h: (fineFont(zoom) + 6) / CELL, n: 3 }, { x: f.x + 0.1, y: f.y + 0.1, w: f.w - 0.2, h: f.h - 0.2, n: 3 }])),
+  ...figures.flatMap((f) => (f.x === null || f.y === null || f.defeated ? [] : [{ x: f.x + f.w / 2 - 0.35, y: f.y - fineRise(zoom) / CELL, w: 0.7, h: fineRise(zoom) / CELL, n: 3 }, { x: f.x + 0.1, y: f.y + 0.1, w: f.w - 0.2, h: f.h - 0.2, n: 3 }])),
 ];
 
 /** 沿途会碰上的事，挂在那一格旁边。 */
@@ -2212,7 +2212,7 @@ function FineBar({ cx, y, w: all, hp, max, fine, thing, zoom, no, seat }: { cx: 
           return full > 0 && <rect key={i} x={left + 1.5 + i * step} y={y + 1.5} width={(step - 1) * full} height={3} />;
         })}
       </g>
-      <text className="fine-hp" x={Math.max(left + w / 2, tag && left + `${hp}/${max}`.length * size * 0.26)} y={y - 3} fontSize={size}>
+      <text className="fine-hp" x={Math.max(left + w / 2, tag && left + `${hp}/${max}`.length * size * 0.26)} y={y - 3 + fineDrop(zoom)} fontSize={size}>
         {hp}/{max}
       </text>
     </g>
@@ -2221,6 +2221,10 @@ function FineBar({ cx, y, w: all, hp, max, fine, thing, zoom, no, seat }: { cx: 
 
 /** 剩几点、编号：地图缩得再小，屏幕上也不小于 12 像素。 */
 const fineFont = (zoom: number) => Math.max(13, 12 / zoom);
+/** 字放大了就往下贴着血条，不往上压住那一格的步数。 */
+const fineDrop = (zoom: number) => Math.min(4, (fineFont(zoom) - 13) * 0.6);
+/** 棋子头上写的“3/7”伸进上一格多高。 */
+const fineRise = (zoom: number) => 7 - fineDrop(zoom) + fineFont(zoom) * 0.72;
 const tagHeight = (zoom: number) => Math.max(11, 12 / zoom) + 3;
 const tagWidth = (no: string, zoom: number) => tagHeight(zoom) + 1 + (no.length - 1) * 6;
 
