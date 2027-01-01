@@ -5,14 +5,14 @@ import { assetUrl } from "../api/rest";
 import { retryLater } from "../api/retry";
 import type { Figure, MapDef, MapImage, Owner, Token, TokenDef, UnitDef } from "../api/types";
 import { maxHealth } from "./activation";
-import { barSpots, pickSpots, type BarSpot, type Box } from "./hudSpots";
+import { barSpots, lifeZoom, pickSpots, plateRow, roomFor, type BarSpot, type Box } from "./hudSpots";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
 import { clearShift, cornerBars, cornerMark, doorBrackets, doorFrame, doorSpan, edgeSegment, extendRoute, fitTop, FOLLOW_CELL, followShift, hpBarColor, inHexagon, isVoid, landOf, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, strayed, tokenLayout, ZONE_INSET, zoneShape, type Cover, type Frame, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import { BELOW, lifeOf, LINE, linesAbove, linesOver, rowAt } from "./bursts";
 import { around, clears, closeUp, frameMap, type Head, type Placed, READ_CELL, roomAt, shortTop, spreads, spreadTop, TILT, TINY_CELL, within } from "./frameMap";
 import { cardsBottom, duelSpot, spanOf } from "./duelFrame";
-import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
+import { along, BURST_MS, footfalls, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
 import { bodiesOf } from "./conditionHints";
 import { BodyMarks, facing, MapFx } from "./mapFx3d";
 import { extraTags } from "./moveCost";
@@ -220,8 +220,6 @@ function hudMaterial(key: string, w: number, h: number, draw: (g: CanvasRenderin
 const HP_W = 100;
 const HP_H = 28;
 const TAG_H = 36;
-/** 生命条按所在的棋子（或格子）在屏幕上的宽度缩小：不宽过它；拉得很远时最小四成。 */
-const lifeZoom = (widthPx: number) => Math.min(1, Math.max(0.4, (widthPx * 0.95) / (HP_W / 2)));
 /** 生命条离编号圆的间隔（屏幕像素）。 */
 const HUD_GAP = 3;
 /** 编号圆连同上面的生命条一共多高（屏幕像素，没缩小时）。 */
@@ -318,45 +316,44 @@ type Hud = { tag: THREE.Sprite; bar: THREE.Sprite };
  * 剩余几点平时不写字，指到、选中、打得到的时候（hot）才写在上面。棋子放在 bar 里，tag 空着。
  */
 type Plate = { hp: number; max: number; thing?: boolean; no?: string; seat?: string; conds?: string[]; wounded?: boolean; markers?: number; locked?: boolean };
-/** 分段多到画不清时，一段顶几点。 */
-const PIPS = 16;
 /** 最高大约这么多（屏幕像素）：下面一行带编号，上面一行状态点。取景给它让位；写着点数的不跟着缩小，至少留 PLATE_HOT。 */
-const PLATE_H = 28;
-const PLATE_HOT = 24;
-function plateMaterial(p: Plate, hot: boolean) {
+const PLATE_H = 30;
+const PLATE_HOT = 28;
+function plateMaterial(p: Plate, hot: boolean, room: number) {
   const text = hot && p.max > 0 ? `${p.hp}/${p.max}` : "";
   const conds = p.conds ?? [];
-  const life = p.max > 0 ? HP_W : 0;
-  const low = p.no ? 26 : life ? 16 : 0;
+  const { font, box, tag, life } = plateRow(p.no ?? "", p.max > 0, room, hot);
+  const low = p.no ? box : life ? 16 : 0;
   const extras = conds.length * 18 + (p.markers ? 24 : 0) + (p.locked ? 24 : 0) + (p.wounded ? 24 : 0);
   const high = text ? 34 : extras ? 24 : 0;
-  const row = (p.no ? 30 : 0) + life;
+  const row = tag + life;
   const above = text.length * 17 + (text && extras ? 8 : 0) + extras;
   const [W, H] = [Math.max(row, above), low + high];
   if (!W) return null;
-  return hudMaterial(`plate:${JSON.stringify(p)}|${hot}`, W, H, (g) => {
+  return hudMaterial(`plate:${JSON.stringify(p)}|${hot}|${p.no ? room : 1}`, W, H, (g) => {
     g.textAlign = "center";
     g.textBaseline = "middle";
     let x = (W - row) / 2;
     if (p.no) {
       g.fillStyle = p.seat!;
       g.beginPath();
-      g.roundRect(x, high, 26, 26, 5);
+      g.roundRect(x, high, tag - 4, box, box / 5);
       g.fill();
       g.fillStyle = "#fff";
-      g.font = `bold 21px ${ink.num}`;
-      g.fillText(p.no, x + 13, high + 14);
-      x += 30;
+      g.font = `bold ${font}px ${ink.num}`;
+      g.fillText(p.no, x + (tag - 4) / 2, high + box / 2 + 1);
+      x += tag;
     }
     if (life) {
       const y = H - (low + 16) / 2;
       g.fillStyle = "rgba(8,14,16,0.86)";
       g.beginPath();
-      g.roundRect(x, y, HP_W, 16, 4);
+      g.roundRect(x, y, life, 16, 4);
       g.fill();
-      const each = Math.ceil(p.max / PIPS);
+      // 分段多到画不清时，一段顶几点。
+      const each = Math.ceil(p.max / Math.floor(life / 6));
       const n = Math.ceil(p.max / each);
-      const w = (HP_W - 6 + 2) / n;
+      const w = (life - 6 + 2) / n;
       const lit = p.thing ? ink.life : hpBarColor(p.hp / p.max, ink.hp);
       for (let i = 0; i < n; i++) {
         const full = Math.min(1, Math.max(0, p.hp / each - i));
@@ -405,7 +402,8 @@ function plateMaterial(p: Plate, hot: boolean) {
 /** 换上这块小牌平时或热着的样子；没什么可画就藏起来。 */
 function setPlate(s: THREE.Sprite, hot: boolean) {
   const plate = s.userData.plate as Plate;
-  const [m, rest] = [plateMaterial(plate, hot), plateMaterial(plate, false)];
+  const room = (s.userData.room as number | undefined) ?? 1;
+  const [m, rest] = [plateMaterial(plate, hot, room), plateMaterial(plate, false, room)];
   s.visible = m !== null;
   s.userData.hot = hot;
   // 平时多大：摆位置按它算，指一下不会把小牌挪走。
@@ -789,6 +787,15 @@ function tube(a: THREE.Vector3, b: THREE.Vector3, radius: number, color: number,
   return m;
 }
 
+/** 桌子伸到顶上那排仪表底下就暗下去，仪表上的字才压得住。按屏幕高低算，转了视角也一样；shade 见 Board3D。 */
+function dimUnderHud(m: THREE.Material, shade: { value: THREE.Vector2 }) {
+  m.onBeforeCompile = (s) => {
+    s.uniforms.shade = shade;
+    s.fragmentShader = `uniform vec2 shade;\n${s.fragmentShader.replace("#include <dithering_fragment>", "#include <dithering_fragment>\ngl_FragColor.rgb *= 1.0 - 0.72 * smoothstep(shade.x, shade.y, gl_FragCoord.y);")}`;
+  };
+  return m;
+}
+
 /** 断成四段的圈，平放之前是立着的。 */
 function broken(ring: THREE.Group, r: number, paint: THREE.Material) {
   for (let i = 0; i < 4; i++) ring.add(new THREE.Mesh(new THREE.RingGeometry(r * 1.1, r * 1.26, 16, 1, (i * Math.PI) / 2 - 0.5, 1), paint));
@@ -978,6 +985,8 @@ class Board3D {
   private homeKey = "";
   /** 最近一次要露出来的格子（见 reveal）：窗口一变镜头自动复位时，接着再让一次，免得复位把它们又挪回骰卡底下。 */
   private revealing: { cells: { x: number; y: number }[]; topInset: number; covers: () => Cover[] } | null = null;
+  /** 切过来时要留在画面里的格子（见 keep）：模型到了、状态条变高，镜头自己重摆时接着留着；换人行动、走动过就不管了。 */
+  private kept: { cells: { x: number; y: number }[]; covers: () => Cover[] } | null = null;
   private down: {
     x: number;
     y: number;
@@ -997,6 +1006,8 @@ class Board3D {
   /** 换皮时垫在地图底下的全息台，跟着地图露出来的范围长大。 */
   private deck = new THREE.Group();
   private deckKey = "";
+  /** 从画布底往上数到多高开始变暗、到多高最暗（设备像素）。仪表的大小是定死的，按离顶多少像素算。 */
+  private shade = { value: new THREE.Vector2() };
   /** 从侧栏备战区拖棋子进来时，React 外壳打开这个开关，部署区跟着显示。 */
   externalDrag = false;
   private stack = new Map<string, { dx: number; dy: number; s: number }>();
@@ -1220,6 +1231,7 @@ class Board3D {
     // 不随远近缩放的精灵：屏幕上的像素 = 缩放 × 投影矩阵 [1][1] × 画布高 / 2。
     badgeUnit = 2 / (this.camera.projectionMatrix.elements[5] * height);
     this.viewHeight = height;
+    this.shade.value.set(height - 400, height - 240).multiplyScalar(this.renderer.getPixelRatio());
     this.barsStale = true;
     for (const layer of [this.pieceLayer, this.doorBadgeLayer, this.rotateLayer])
       layer.traverse((o) => {
@@ -1259,6 +1271,15 @@ class Board3D {
         const p = words.length && o.localToWorld(at.set(0.33, -0.29, 0)).project(this.camera);
         o.visible = !p || !words.some((w) => p.x > w.left && p.x < w.right && p.y > w.bottom && p.y < w.top);
       }
+    // 路上的短牌伸出屏幕就往里挪，和 2D 一样；那一格自己都不在屏幕里的不管。
+    const wide = this.viewHeight * this.camera.aspect;
+    for (const o of this.walkLayer.children as THREE.Sprite[]) {
+      if (!o.userData.px) continue;
+      const [w] = o.userData.px as [number, number];
+      const x = ((o.getWorldPosition(at).project(this.camera).x + 1) / 2) * wide;
+      const edge = w / 2 + 6;
+      o.center.x = 0.5 - (x < 0 || x > wide ? 0 : Math.min(Math.max(x, edge), wide - edge) - x) / w;
+    }
     // 带生命条的小牌和棋子的生命条同一个倍数，远了一起变小，不会比旁边的棋子还大。
     const fitLife = (badge: THREE.Sprite | null | undefined, px: number) => {
       if (!badge?.userData.life) return;
@@ -1293,6 +1314,12 @@ class Board3D {
       hud.bar.position.set(rx * now[2], (ry - hud.bar.parent!.position.y) * now[2], rz * now[2]);
       // 乘上棋子占的格数和所在组的缩放。
       const widthPx = cellPx(hud.tag) * (g.userData.size as [number, number])[0] * g.scale.x;
+      const room = roomFor(widthPx);
+      if (hud.bar.userData.plate?.no && hud.bar.userData.room !== room) {
+        hud.bar.userData.room = room;
+        setPlate(hud.bar, Boolean(hud.bar.userData.hot));
+        this.barsStale = true;
+      }
       const zoom = plateZoom(hud.bar, widthPx);
       if (hud.tag.userData.zoom === zoom) continue;
       hud.tag.userData.zoom = zoom;
@@ -1410,7 +1437,17 @@ class Board3D {
   /** 回到默认镜头；还有要露出来的格子就接着让开（顶栏的复位视角、窗口变化时的自动复位都走这里，和 2D 一样）。 */
   recenter() {
     this.resetView();
-    if (this.revealing && !this.before) this.reveal(this.revealing.cells, this.revealing.topInset, this.revealing.covers, undefined, this.span);
+    if (this.before) return;
+    if (this.revealing) this.reveal(this.revealing.cells, this.revealing.topInset, this.revealing.covers, undefined, this.span);
+    else if (this.kept) this.expose(this.kept.cells, this.topInset, this.kept.covers);
+  }
+
+  /** 刚从平面图切过来：正盯着的那枚连同四周一圈要在画面里，和切回去时一样。有要点的格子要露、正推近看着打的，听它们的。 */
+  keep(cells: { x: number; y: number }[], covers: () => Cover[]) {
+    if (this.revealing || this.before) return;
+    this.kept = { cells, covers };
+    this.land();
+    this.expose(cells, this.topInset, covers);
   }
 
   // ---- 地图 ----
@@ -1497,10 +1534,10 @@ class Board3D {
       g.lineWidth = big ? 6 : 3;
       spoke((i / 180) * Math.PI * 2, 0.95, big ? 0.98 : 0.965);
     }
-    const face = new THREE.Mesh(new THREE.CircleGeometry(R, 96), new THREE.MeshBasicMaterial({ map: canvasTexture(c) }));
+    const face = new THREE.Mesh(new THREE.CircleGeometry(R, 96), dimUnderHud(new THREE.MeshBasicMaterial({ map: canvasTexture(c) }), this.shade));
     face.rotation.x = -Math.PI / 2;
     face.position.y = -0.4;
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(R * 1.022, R * 0.02, 14, 160), new THREE.MeshStandardMaterial({ color: 0xa9a69b, roughness: 0.6 }));
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(R * 1.022, R * 0.02, 14, 160), dimUnderHud(new THREE.MeshStandardMaterial({ color: 0xa9a69b, roughness: 0.6 }), this.shade));
     rim.rotation.x = Math.PI / 2;
     rim.position.y = -0.42;
     this.deck.add(face, rim);
@@ -1563,6 +1600,7 @@ class Board3D {
     // 只取了一块时，正在行动的棋子走出画面就跟过去。
     const walked = homeKey !== this.homeKey;
     this.homeKey = homeKey;
+    if (walked || turnKey !== this.turnKey) this.kept = null;
     if (turnKey !== this.turnKey) this.regrow = true;
     [this.hudSpace, this.topInset, this.turnKey] = [space, inset, turnKey];
     // 这里比 reveal 先跑：上一批（对方刚动过的地方）已经不用看了就先放下，不然镜头刚摆回来又被它拉走。新的一批随后由 reveal 接上。
@@ -1743,6 +1781,7 @@ class Board3D {
   /** 顶栏的复位按钮：先看整张图；已经是整张图了，大图就回到棋子跟前。 */
   home() {
     this.whole = this.viewTouched || !this.whole;
+    this.kept = null;
     this.recenter();
   }
 
@@ -2419,6 +2458,25 @@ class Board3D {
     }
   }
 
+  /** 落脚时底座前缘压出一小段亮弧，和 2D 一样：每走进一格一下，手机上只有停下那一下；减少动态时不滑，在终点亮一会儿。 */
+  private press(id: string, start: number, feet: number[], ms: number) {
+    if ((this.pieces.get(id)?.userData.pick as Pick | undefined)?.kind !== "figure") return;
+    for (const at of window.matchMedia("(pointer: coarse)").matches ? feet.slice(-1) : feet) {
+      const arc = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.6, 24, 1, -Math.PI / 2 - 0.7, 1.4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xa5d8ee, transparent: true, depthWrite: false }));
+      const foot = new THREE.Group().add(arc);
+      this.addBurst(foot, start + at, ms, (k) => {
+        const g = this.pieces.get(id);
+        foot.visible = Boolean(g);
+        if (!g) return;
+        const [w, h] = g.userData.size as [number, number];
+        foot.position.set(g.position.x, 0.075, g.position.z);
+        foot.scale.set(w * g.scale.x, 1, h * g.scale.x);
+        arc.rotation.y = this.controls.getAzimuthalAngle();
+        arc.material.opacity = reducedMotion() ? 1 : 1 - k;
+      });
+    }
+  }
+
   private addBurst(o: THREE.Object3D, start: number, life: number, step: (k: number) => void) {
     o.visible = false;
     o.userData.burst = { start, life, step };
@@ -2478,6 +2536,11 @@ class Board3D {
     else this.land();
     if (!beat) this.setSpread((this.span = span));
     this.revealing = { cells, topInset, covers };
+    this.expose(cells, topInset, covers, beat);
+  }
+
+  /** 平移镜头，挪最少的距离把这几格露出来。 */
+  private expose(cells: { x: number; y: number }[], topInset: number, covers: () => Cover[], beat?: { margin: number; lines: number[] }) {
     const { width, height } = this.box.getBoundingClientRect();
     if (!width || !height) return;
     const blocked = covers();
@@ -2743,7 +2806,11 @@ class Board3D {
       this.slides.clear();
       this.fx?.stop();
     }
-    if (!m || performance.now() - m.at > BURST_MS || reducedMotion()) return;
+    if (!m || performance.now() - m.at > BURST_MS) return;
+    if (reducedMotion()) {
+      for (const v of m.moved) this.press(v.id, performance.now(), [0], 600);
+      return;
+    }
     const slide = (s: Slide, drop: number, late = 0) => {
       const g = this.pieces.get(s.id);
       if (!g || this.down?.pick?.id === s.id) return;
@@ -2751,7 +2818,9 @@ class Board3D {
       const now = performance.now();
       const next = resumed(s, before ? along(before, Math.min(1, Math.max(0, now - before.start) / before.ms)) : null);
       // 新的演法里走路、开火、冒字都从同一刻数起。
-      this.slides.set(s.id, { ...next, start: (m.lights ? m.at : now) + late, drop });
+      const start = (m.lights ? m.at : now) + late;
+      this.slides.set(s.id, { ...next, start, drop });
+      if (!drop) this.press(s.id, start, footfalls(next), 90);
       const [x, z] = next.trail[0];
       g.position.copy(g.userData.at as THREE.Vector3).add(new THREE.Vector3(x, drop, z));
     };
@@ -3039,6 +3108,8 @@ class Board3D {
     for (const s of strikes ?? []) {
       const t = trimmed(s);
       if (t) dashes(this.strikeLayer, t.x1, t.y1, t.x2, t.y2, 0.08, s.by ? 0.2 : 99, s.by ? 0.13 : 0, 0.075, true, ink.target);
+      // 垫在这条路的花费下面，不从数字上穿过去。
+      for (const o of this.strikeLayer.children) if (o.renderOrder === 8) o.renderOrder = 6;
       const ring = new THREE.Mesh(new THREE.RingGeometry(s.r, s.r + 0.09, 40), new THREE.MeshBasicMaterial({ color: ink.target, transparent: true, opacity: 0.95, depthWrite: false }));
       ring.rotation.x = -Math.PI / 2;
       ring.position.set(s.to[0], 0.07, s.to[1]);
@@ -3069,8 +3140,8 @@ class Board3D {
       this.walkLayer.add(s);
       return s;
     };
-    // 花费垫在棋子头顶的血条下面。
-    for (const c of walk.costs) say(c.x + (c.why ? 0.45 : 0.27), c.y, c.why ? `${c.why} ${c.cost}` : String(c.cost), c.why ? "rgba(176,104,20,0.96)" : "rgba(18,25,28,0.9)").renderOrder = 7;
+    // 花费垫在棋子头顶的血条下面。写着原因的差不多和格子一样宽，往上让一点，不压右下角的步数。
+    for (const c of walk.costs) say(c.x + (c.why ? 0.45 : 0.27), c.y, c.why ? `${c.why} ${c.cost}` : String(c.cost), c.why ? "rgba(176,104,20,0.96)" : "rgba(18,25,28,0.9)", c.why ? 0.4 : 0).renderOrder = 7;
     for (const f of walk.flags) say(f.x, f.y, f.text, f.sure ? "rgba(200,50,31,0.96)" : "rgba(18,25,28,0.94)", 1.3);
   }
 
@@ -3313,6 +3384,12 @@ export function MapView3D(props: MapViewProps) {
     const wait = window.setTimeout(() => boardRef.current?.closeUp(null, () => (placeHud(), showFocus())), 150);
     return () => window.clearTimeout(wait);
   }, [ready, duelKey]);
+
+  // 刚切过来：排在露格子、推近后面，没有它们才轮到正盯着的那枚。
+  useEffect(() => {
+    const { keep } = latest.current;
+    if (ready && keep) boardRef.current?.keep([keep, { x: keep.x + keep.w - 1, y: keep.y + keep.h - 1 }], () => latest.current.dock?.measure() ?? []);
+  }, [ready]);
 
   // 复位视角（顶栏按钮）。
   useEffect(() => {

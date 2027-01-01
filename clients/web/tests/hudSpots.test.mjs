@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { barSpots, pickSpots } = await vite.ssrLoadModule("/src/table/hudSpots.ts");
+const { barSpots, lifeZoom, pickSpots, plateRow, roomFor } = await vite.ssrLoadModule("/src/table/hudSpots.ts");
 
 const TILT = 0.87;
 const TAG = [18, 18];
@@ -102,4 +102,17 @@ test("40 枚棋子全被挡、60 枚标记，算一次远不到一帧", (t) => {
   const ms = (performance.now() - start) / 200;
   t.diagnostic(`一次 ${ms.toFixed(3)} 毫秒`);
   assert.ok(ms < 5);
+});
+
+test("编号在屏幕上不小于 12 像素，连同血条不宽过棋子", () => {
+  for (let cell = 20; cell <= 120; cell++)
+    for (const hot of [false, true]) {
+      const zoom = hot ? Math.max(0.85, lifeZoom(cell)) : lifeZoom(cell);
+      const { font, tag, life } = plateRow("3", true, roomFor(cell), hot);
+      assert.ok((font * zoom) / 2 >= 12, `${cell} ${hot}：编号 ${(font * zoom) / 2}`);
+      assert.ok((life * zoom) / 2 >= 7, `${cell} ${hot}：血条 ${(life * zoom) / 2}`);
+      // 写着点数的是放大过的，允许宽出去；平时一格再小也小不过最低那档。
+      if (!hot && cell >= 30) assert.ok(((tag + life) * zoom) / 2 <= cell, `${cell}：一共 ${((tag + life) * zoom) / 2}`);
+    }
+  assert.deepEqual(plateRow("", true, 0.5, false), { font: 0, box: 0, tag: 0, life: 100 });
 });

@@ -43,3 +43,26 @@ export function pickSpots(bars: { tag: Box; spots: BarSpot[] }[], faces: Box[], 
     return n;
   });
 }
+
+/** 生命条平时在屏幕上宽这么多像素；画布按两倍画。 */
+const LIFE_PX = 50;
+/** 棋子（或格子）在屏幕上的宽度放得下几倍的生命条，两边各留一点。 */
+const fits = (widthPx: number) => Math.max(0.4, (widthPx * 0.95) / LIFE_PX);
+/** 生命条按所在的棋子（或格子）在屏幕上的宽度缩小：不宽过它；拉得很远时最小四成。 */
+export const lifeZoom = (widthPx: number) => Math.min(1, fits(widthPx));
+/** 带编号的小牌有多宽的地方，往小里取整成一档一档：镜头远近变一点不用重画。 */
+export const roomFor = (widthPx: number) => Math.floor(Math.min(1.3, fits(widthPx)) * 10) / 10;
+
+/**
+ * 带编号的小牌下面那一行怎么分（画布上的尺寸，屏幕像素的两倍，画出来还要乘 lifeZoom）：编号牌在左，剩下的给血条，
+ * 一共不宽过棋子，挨着站的才不互相压。编号在屏幕上不小于 12 像素，整块缩小了它就画得大些。
+ * tag 连着右边 4 的空；hot 是写着点数的，最小只缩到 0.85（见 plateZoom）。
+ */
+export function plateRow(no: string, alive: boolean, room: number, hot: boolean) {
+  const whole = LIFE_PX * 2;
+  if (!no) return { font: 0, box: 0, tag: 0, life: alive ? whole : 0 };
+  const font = Math.ceil(24 / Math.min(1, hot ? Math.max(0.85, room) : room));
+  const box = font + 5;
+  const tag = box + Math.round((no.length - 1) * font * 0.55) + 4;
+  return { font, box, tag, life: alive ? Math.max(whole * 0.4, Math.round(whole * Math.max(1, room)) - tag) : 0 };
+}
