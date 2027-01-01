@@ -1,0 +1,74 @@
+name: 演示桌走查
+on:
+  push:
+    branches: [tf/github-walk]
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 要走查的分支
+        required: true
+        default: main
+      script:
+        type: choice
+        description: 走查脚本
+        options: [all, idle]
+        default: all
+
+permissions:
+  contents: read
+
+jobs:
+  walk:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [main, web/v13-idle]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: clients/web/walk
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/heads/${{ matrix.target }}
+          path: app
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: app/global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 构建并准备无界面浏览器
+        run: |
+          dotnet publish app/src/Tactable.Server -c Release -o "$RUNNER_TEMP/server"
+          (cd app/clients/web && npm ci && npm run build)
+          npm install --prefix "$RUNNER_TEMP/tools" --no-save --package-lock=false playwright@1.56.1
+          "$RUNNER_TEMP/tools/node_modules/.bin/playwright" install --with-deps chromium
+          sudo apt-get install -y fonts-noto-cjk
+      - name: 只导入演示包并走查
+        env:
+          NODE_PATH: ${{ runner.temp }}/tools/node_modules
+          Tactable__DataPath: ${{ runner.temp }}/walk-data
+          SCRIPT: ${{ inputs.script || 'all' }}
+        run: |
+          mkdir out
+          git -C app rev-parse HEAD > out/result.txt
+          dotnet "$RUNNER_TEMP/server/Tactable.Server.dll" --urls http://127.0.0.1:5288 > "$RUNNER_TEMP/api.log" 2>&1 &
+          api=$!
+          node app/clients/web/node_modules/vite/bin/vite.js preview app/clients/web > "$RUNNER_TEMP/web.log" 2>&1 &
+          web=$!
+          trap 'kill "$api" "$web" 2>/dev/null || true' EXIT
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:5277/api/health
+          curl -fsS -X PUT -H 'Content-Type: application/json' --data-binary @app/samples/demo/package.json http://127.0.0.1:5288/api/packages/demo
+          node clients/web/walk/run.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: walk-${{ strategy.job-index }}
+          path: |
+            out/*.png
+            out/result.txt
+          retention-days: 3
