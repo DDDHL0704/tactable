@@ -29,17 +29,20 @@ async function run() {
   const phone = await open(browser, true);
   try {
     await desktop.goto('http://127.0.0.1:5277/');
+    await desktop.getByRole('button', { name: '自由桌面' }).click();
     await desktop.getByRole('button', { name: '开遭遇战' }).click();
     await desktop.waitForURL(/#\/room\//);
-    await desktop.getByRole('button', { name: /^坐/ }).first().click();
+    await desktop.getByRole('button', { name: /^(开始|继续)$/ }).first().click();
+    await desktop.locator('.seat-btn.p1').click();
     await desktop.locator('.map-3d canvas').waitFor();
     await phone.goto(desktop.url());
+    await phone.getByRole('button', { name: /^(开始|继续)$/ }).first().tap();
     await phone.locator('.seat-btn.p2').tap();
     await phone.locator('.seat-btn.p2').waitFor({ state: 'hidden' });
     await phone.locator('.map-3d canvas').waitFor();
     await shot(desktop, 'desktop');
     await shot(phone, 'phone');
-    for (const [name, walk] of Object.entries({ idle: require('./idle.cjs'), reenter: require('./reenter.cjs') })) {
+    for (const [name, walk] of Object.entries({ idle: require('./idle.cjs'), reenter: require('./reenter.cjs'), route: require('./route.cjs') })) {
       if (process.env.SCRIPT === 'all' || process.env.SCRIPT === name)
         await walk({ desktop, phone, log, shot });
     }

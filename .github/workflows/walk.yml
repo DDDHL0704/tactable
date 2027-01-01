@@ -11,7 +11,7 @@ on:
       script:
         type: choice
         description: 走查脚本
-        options: [all, idle, reenter]
+        options: [all, idle, reenter, route]
         default: all
 
 permissions:
