@@ -74,3 +74,14 @@ test("同一格几件事并成一块牌，挂在不挡路的那边；倒下了�
   assert.equal(flag.text, "受 3 伤害，倒下，突击兵 可能受 1 伤害");
   assert.equal(flag.side, "right");
 });
+
+test("同一格上好几份伤害加起来写，同名的响应写几份", () => {
+  const e = (more) => ({ at: { x: 1, y: 0 }, possible: false, ...more });
+  const flag = (...events) => routeLook(me, [step(1, 0, { events })], name).flags[0].text;
+  const hit = e({ kind: "damage", amount: 2, targetId: "me" });
+  assert.equal(flag(hit, hit, hit), "受 6 伤害");
+  assert.equal(flag(hit, { ...hit, outcome: "defeated" }, e({ kind: "stop" })), "受 4 伤害，倒下");
+  assert.equal(flag(hit, { ...hit, targetId: "foe" }), "受 2 伤害，突击兵 受 2 伤害");
+  const bell = e({ kind: "reaction", sourceLabel: "警铃", possible: true });
+  assert.equal(flag(bell, bell), "可能触发「警铃」 ×2");
+});

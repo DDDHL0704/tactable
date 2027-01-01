@@ -63,10 +63,25 @@ export function routeLook(mover: Base & { id: string }, steps: RouteStep[], name
   );
   const flags = [...spots.values()].map(({ at, step, events }): RouteFlag => {
     const gone = events.some((e) => !e.possible && e.outcome && e.targetId === mover.id);
-    const said = events.filter((e) => !(gone && e.kind === "stop")).map((e) => flagText(e, e.targetId && e.targetId !== mover.id ? name(e.targetId) : undefined));
-    return { x: at.x + 0.5, y: at.y + 0.5, text: [...new Set(said)].join("，"), sure: events.some((e) => !e.possible), side: freeSide(points, step) };
+    const said = new Map<string, number>();
+    for (const e of addUp(events.filter((e) => !(gone && e.kind === "stop")))) {
+      const text = flagText(e, e.targetId && e.targetId !== mover.id ? name(e.targetId) : undefined);
+      said.set(text, (said.get(text) ?? 0) + (e.kind === "reaction" ? 1 : 0));
+    }
+    return { x: at.x + 0.5, y: at.y + 0.5, text: [...said].map(([text, n]) => (n > 1 ? `${text} ×${n}` : text)).join("，"), sure: events.some((e) => !e.possible), side: freeSide(points, step) };
   });
   return { line: points.slice(0, end), rest: cut < 0 ? [] : points.slice(cut), costs, flags };
+}
+
+/** 好几个来源在同一格打同一枚棋，服务器一份一份报，这里加起来写：三份 2 是受 6，不是受 2。 */
+function addUp(events: RouteEvent[]): RouteEvent[] {
+  const out: RouteEvent[] = [];
+  for (const e of events) {
+    const i = out.findIndex((o) => o.kind === "damage" && e.kind === "damage" && o.amount && e.amount && o.possible === e.possible && o.targetId === e.targetId);
+    if (i < 0) out.push(e);
+    else out[i] = { ...e, amount: out[i].amount! + e.amount! };
+  }
+  return out;
 }
 
 /** 这一步进来和出去的两个方向都不占的那一边：牌子不压在线和花费上。 */
