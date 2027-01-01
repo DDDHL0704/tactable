@@ -24,6 +24,7 @@ const figure = (id, x, y, w = 1, h = 1) => ({ id, x, y, w, h });
 test("每种原因一句话，差多少写数", () => {
   assert.equal(say({ code: "distance", current: 5, limit: 2, missing: 3 }), "够不着，还差 3 格");
   assert.equal(say({ code: "distance" }), "够不着");
+  assert.equal(say({ code: "distance", current: 2, limit: 4 }), "太近了，至少要离 4 格");
   assert.equal(say({ code: "sight", blocker: { kind: "figure", id: "guard" } }), "被护卫挡住了");
   assert.equal(say({ code: "sight", blocker: { kind: "wall", edgeId: "v:1,1" } }), "隔着墙");
   assert.equal(say({ code: "sight" }), "看不到");
