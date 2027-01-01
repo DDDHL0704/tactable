@@ -63,10 +63,11 @@ export function counters(r: Roll, faceOf: (d: RollDie) => DieFace | undefined, s
 }
 
 /**
- * 花电的这一项为什么是白花：距离够了还加距离，没有格挡可穿还买穿透。用得上，或者还带着别的好处，就是 null。
+ * 花电的这一项为什么是白花：服务器标了没用的照它说；距离够了还加距离，没有格挡可穿还买穿透。用得上，或者还带着别的好处，就是 null。
  * 旧待选没写只有这两样好处，从文字里认，认不出写的什么都当用得上。
  */
-export function idleSurge(o: Pick<ChoiceOption, "label" | "surgeLabel" | "surgeOnly">, r: Roll): string | null {
+export function idleSurge(o: Pick<ChoiceOption, "label" | "surgeLabel" | "surgeOnly" | "noEffect" | "noEffectReason">, r: Roll): string | null {
+  if (o.noEffect && o.noEffectReason) return o.noEffectReason;
   const only = o.surgeLabel ? o.surgeOnly : onlyOf(o.label);
   const need = needOf(r);
   const enough = need === null || (r.steps?.accuracy.total ?? r.tally?.accuracy ?? 0) >= need;

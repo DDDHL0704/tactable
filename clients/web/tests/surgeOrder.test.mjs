@@ -29,6 +29,11 @@ test("再加一项会怎样照服务器说的：能加的给总结果，不能�
   assert.deepEqual(s.nextOf(answer, "1", true), { off: false, why: null, estimate: e(5) });
   // 上一份回话说能加，这会儿已经排上了：先按下不让点，旧数字等新的来换。
   assert.deepEqual(s.nextOf(answer, "1", false), { off: true, why: null, estimate: e(5) });
+  // 还要再选的才算说不准；排除不了暗牌的每次都有，不写。
+  for (const [possibleReason, open] of [["pendingChoice", true], ["response", undefined], ["hidden", undefined]]) {
+    const said = { ...answer, options: [{ ...answer.options[1], possible: true, possibleReason }] };
+    assert.equal(s.nextOf(said, "1", true).estimate.open, open);
+  }
   // 没问到、待选过期：不写数，买得起的照样能点。
   for (const none of [null, { ...answer, ok: false, estimate: null, options: null }]) assert.deepEqual(s.nextOf(none, "1", true), { off: false, why: null, estimate: null });
 });
@@ -39,6 +44,9 @@ test("键上写打出去会怎样：打得中写总伤害，够不到写还差�
   assert.equal(b.foretold(r, { hit: true, netDamage: 0, accuracy: 6, dodge: 0 }), "造成 0 点伤害");
   assert.equal(b.foretold(r, { hit: false, netDamage: 0, accuracy: 3, dodge: 0 }), "距离还差 2");
   assert.equal(b.foretold(r, { hit: false, netDamage: 0, accuracy: 3, dodge: 1 }), "打不中");
+  // 买了还要再选、再掷的，只说可能。
+  assert.equal(b.foretold(r, { hit: true, netDamage: 4, accuracy: 6, dodge: 0, open: true }), "可能造成 4 点伤害");
+  assert.equal(b.foretold(r, { hit: false, netDamage: 0, accuracy: 3, dodge: 0, open: true }), "距离可能还差 2");
 });
 
 test("还没问到时照样能排、能交，键上不写数", () => {

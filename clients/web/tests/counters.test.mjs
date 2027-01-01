@@ -96,6 +96,8 @@ test("用不上的花电：距离够了还加距离，没有格挡还穿透；�
   assert.equal(idle("花 2 点：+2【距离】，穿透 1（第 2 项）", bare), "距离已够，也没有格挡可穿");
   assert.equal(idle("花 1 点：+1 伤害，+2 距离", bare), null);
   assert.equal(idle("花 1 点：流血", bare), null);
+  // 服务器标了没用的照它说，不管是什么好处。
+  assert.equal(c.idleSurge({ label: "花 1 点：爆炸 1", surgeLabel: "爆炸 1", noEffect: true, noEffectReason: "无人会被波及" }, roll()), "无人会被波及");
   // 服务器写了只有哪样好处就照它，没写的就是还有别的，文字再像也不算白花。
   const now = (surgeOnly, at) => c.idleSurge({ label: "花 1 点：+2 距离", surgeLabel: "+2 距离", surgeOnly }, at);
   assert.deepEqual([now("accuracy", r), now("pierce", bare), now("accuracyPierce", bare), now("accuracyPierce", r), now(undefined, bare)], ["距离已够", "没有格挡可穿", "距离已够，也没有格挡可穿", null, null]);
