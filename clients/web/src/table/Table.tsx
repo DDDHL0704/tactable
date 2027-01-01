@@ -243,12 +243,14 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
     if (door && moments.lights) playCue("slide", cued(door));
     else if (door) playCue("door", after);
     for (const l of moments.lights ?? []) if (l.fx === "lid") playCue("latch", cued(l));
-    // 走路：起步轻、落定沉，只走一格的只响后一下。停在半路等人选的，还没落定。
-    const walk = moments.moved.find((s) => s.times);
+    // 走路：起步轻、落定沉，只走一格的只响后一下。停在半路等人选的只响起步，还没落定。
+    const going = live.action?.pendingMovement?.figureId;
+    const walk = moments.moved.find((s) => s.times || s.id === going);
     if (walk) {
       const feet = footfalls(walk);
-      if (feet.length > 1 && !reducedMotion()) playCue("step", walk.times![walk.times!.indexOf(feet[0]) - 1]);
-      if (live.action?.pendingMovement?.figureId !== walk.id) playCue("plant", reducedMotion() ? 0 : feet.at(-1));
+      const halfway = walk.id === going;
+      if (halfway || (feet.length > 1 && !reducedMotion())) playCue("step", reducedMotion() ? 0 : walk.times?.[walk.times.indexOf(feet[0]) - 1]);
+      if (!halfway) playCue("plant", reducedMotion() ? 0 : feet.at(-1));
     }
     if (moments.defeat && !staged) playCue("defeat", after);
     else if (!staged && moments.marks.some((k) => k.kind === "hurt" && !OWN_CUES.some((fx) => fx === k.fx))) playCue("hit", after);
