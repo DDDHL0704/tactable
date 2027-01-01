@@ -1,4 +1,4 @@
-import type { Figure, Movement, Roll, Seat, TableView } from "../api/types";
+import type { Figure, Movement, Roll, Seat, TableView, Token } from "../api/types";
 import type { Body, Landed, Opened, Swing } from "./fx";
 import { logBatches, type LogBatch } from "./logBatches";
 import { isKind, undoneSeq } from "./logKind";
@@ -43,8 +43,33 @@ export type Light = { key: string; at: number; ms: number; fx?: Swing | Opened; 
 /**
  * 一件变化：在谁身上、什么事。状态只记编号，名字和颜色由画的人查。框是变化前占的格子，新上场的是现在的。
  * come 是上场、摆出来、门开了：平时看得到它落下来，不用写字；被面板盖着错过了的，收起面板再指给人看（bursts.ts）。
+ * gone 是东西从桌上拿走了，ground 是地形变了：只有新的演法才有，不写字。
  */
-export type Mark = { id: string; kind: "hurt" | "heal" | "tired" | "rest" | "gain" | "lose" | "down" | "come"; text?: string; conditionId?: string; x: number; y: number; w: number; h: number; /** 新的演法排好的：几毫秒后冒。 */ delay?: number; /** 落在那一格上的形状。 */ fx?: Landed | Body; /** 这一笔以前他是什么样：字冒出来以前照它画。 */ was?: Figure; told?: Told };
+export type Mark = {
+  id: string;
+  kind: "hurt" | "heal" | "tired" | "rest" | "gain" | "lose" | "down" | "come" | "gone" | "ground";
+  text?: string;
+  /** 得到、去掉的是哪个状态。 */
+  conditionId?: string;
+  /** 是哪个状态让他掉的血。 */
+  ail?: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** 新的演法排好的：几毫秒后冒。 */
+  delay?: number;
+  /** 落在那一格上的形状。 */
+  fx?: Landed | Body;
+  /** 这一笔以前他是什么样：字冒出来以前照它画。 */
+  was?: Figure;
+  /** 这一下拿走的东西：到那一刻以前还留在原地。 */
+  token?: Token;
+  /** 变了地形的是哪几格，terrain 是变以前的整张图。 */
+  cells?: [number, number][];
+  terrain?: string[];
+  told?: Told;
+};
 
 /** 相对新位置的偏移，按底座中心，单位是格。 */
 type Offset = [number, number];

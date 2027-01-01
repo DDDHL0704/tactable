@@ -38,7 +38,7 @@ function asSeen(v: TableView): TableView {
  * #/fixture/attack 是攻击确认和战斗过程，加 /p2 是英雄方打人；/dice 自己挑骰子，/confirm 效果引出的攻击，/old 服务器没有攻击预览和逐步明细，
  * /watch 是坐着看对方打过来，/wound 是把英雄打到负伤。轮到对方选的，过两秒自己选第一项。
  * #/fixture/check/p2 是检定确认和检定过程，/old 没有互动预览，/watch 是效果逼自己的两枚棋子检定。
- * #/fixture/foe 是对方连着走五步，一口气推过来，看桌面一步步放；/hits 看棋子头上冒的字，/story 看触发剧情，/round 看战役换轮，/score 看遭遇战换轮。
+ * #/fixture/foe 是对方连着走五步，一口气推过来，看桌面一步步放；/hits 看棋子头上冒的字，/hurt 看掉血的几种来路、改地形、东西拿走和换目标，/story 看触发剧情，/round 看战役换轮，/score 看遭遇战换轮。
  * #/fixture/mission 是有剧本的任务：四名英雄带牌，看常驻状态和指挥官方的剧本。
  * #/fixture/mission/walk 是其中一名英雄正要移动，看每格的花费和沿路走的动画。
  * #/fixture/mission/groups 是开局前指挥官方选开放组。
@@ -61,7 +61,7 @@ export function FixtureTable() {
   const check = /^#\/fixture\/check(?:\/(old|watch))?/.exec(location.hash);
   const mission = location.hash.startsWith("#/fixture/mission");
   const asks = /\/mission\/(gift|dash|strike|why)/.test(location.hash);
-  const foe = /^#\/fixture\/foe(?:\/(hits|story|round|score))?/.exec(location.hash);
+  const foe = /^#\/fixture\/foe(?:\/(hits|hurt|story|round|score))?/.exec(location.hash);
   const [first] = useState(() => {
     const hash = location.hash;
     if (foe) return foeView(hash.endsWith("/p2") ? "p2" : "p1", foe[1]);
@@ -144,10 +144,11 @@ export function FixtureTable() {
   }, []);
   useEffect(() => {
     if (!foe) return;
-    // 轮到自己做的那几步（红方自己增援）要看完上一步才会去点，隔几秒再走。
+    // 轮到自己做的那几步（红方自己增援）要看完上一步才会去点，隔几秒再走。掉血那组一步步隔开，攒着来会直接跳到最新一步。
     let at = 2500;
     const timers = foeTurn(first, foe[1]).map((step) => {
       if (step.log.at(-1)!.seat === step.you) at += 6000;
+      if (foe[1] === "hurt") at += 1600;
       return setTimeout(() => put(step), at);
     });
     return () => timers.forEach(clearTimeout);

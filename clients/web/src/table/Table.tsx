@@ -67,7 +67,7 @@ import { CheckConfirm } from "./CheckConfirm";
 import { AttackConfirm, type AttackConfirmProps, type AttackOrder } from "./AttackConfirm";
 import { BattleStage, BattleStrip, useBattle } from "./BattleStage";
 import { warmTray } from "./BridgeStage";
-import { unseen, useBursts } from "./bursts";
+import { unseen, useBursts, type Burst } from "./bursts";
 import { RoundRecap } from "./RoundRecap";
 import { useRecap } from "./recap";
 import { useSkin } from "./skin";
@@ -115,7 +115,7 @@ import { Kit } from "./Kit";
 import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
 import { answersBoth, oneAsk } from "./oneAsk";
 import { PosePicker, type LandingControl } from "./PosePicker";
-import { GoalBoard } from "./GoalBoard";
+import { GoalBoard, useGoals } from "./GoalBoard";
 import { guarded, tallyOf } from "./goals";
 import { EndAsk, leftBehind, SpareNote, untouched, useSpare, WinAsk, winOther, type Spare } from "./Spare";
 import { spotAt, spread, strikesFrom, walkSpots, type Strike, type WalkSpot } from "./strikes";
@@ -238,7 +238,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
     else if (door) playCue("door", after);
     for (const l of moments.lights ?? []) if (l.fx === "lid") playCue("latch", cued(l));
     if (moments.defeat && !staged) playCue("defeat", after);
-    else if (!staged && moments.marks.some((k) => k.kind === "hurt")) playCue("hit", after);
+    else if (!staged && moments.marks.some((k) => k.kind === "hurt" && !OWN_CUES.some((fx) => fx === k.fx))) playCue("hit", after);
     if (!staged) for (const { body, delay } of bodiesGained(moments.marks, conditions)) playCue(body === "wounded" ? "wound" : body, reducedMotion() ? 0 : (delay ?? after));
     // 新的演法里轮号落定那一下自己响（RoundRecap）。
     if (moments.round && !follow?.motion) playCue("round");
@@ -380,7 +380,6 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   const mapTokens = useMemo(() => view.tokens.map((t) => withObjectHealth(view.tokens, t)), [view.tokens]);
   const seatName = (s: Seat) => (storyBook ? sideName(storyBook, s) : view.seats[s].label);
   const drawnMap = useMemo(() => terrainNow(view.map, view.trackers), [view.map, view.trackers]);
-  const rough = useMemo(() => roughHints(drawnMap), [drawnMap]);
   const bothRoutes = pkg.settings?.geometry?.diagonal === "bothRoutes";
   const hints = useMemo(
     () => mapHints(view.map, view.tokens, tokenDefs, { units, trackers: view.trackers, seatName }),
@@ -1294,8 +1293,13 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   const veiled = stageOn || storyOn || (recapOn && !follow?.motion);
   const hits = useBursts(live, moments, veiled, conditions);
   const drawn = useHeld(view, moments, hits);
+  // 地图画的是演到这一刻的：还没轮到拿走的东西、还没变的地形照旧。
+  const shownTokens = useMemo(() => (drawn.tokens === view.tokens ? mapTokens : drawn.tokens.map((t) => withObjectHealth(drawn.tokens, t))), [drawn.tokens, view.tokens]);
+  const shownMap = drawn.map === view.map ? drawnMap : drawn.map;
+  const rough = useMemo(() => roughHints(shownMap), [shownMap]);
+  useOwnCues(hits.list);
   const bursts = useMemo(
-    () => hits.list.map((b) => (b.kind === "down" ? { ...b, name: sayFigure(live.figures.find((f) => f.id === b.id), units, live).replace(/^\?$/, "") } : b)),
+    () => hits.list.filter((b) => !instant() || (b.kind !== "gone" && b.kind !== "ground")).map((b) => (b.kind === "down" ? { ...b, name: sayFigure(live.figures.find((f) => f.id === b.id), units, live).replace(/^\?$/, "") } : b)),
     [hits.list, units],
   );
   // 翻旧记录不算在看；对方走完的那一步一直写在左下角，只有还在放、后面还排着的才算。
@@ -1466,6 +1470,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
     const t = setTimeout(() => setSeek(null), seekLeft);
     return () => clearTimeout(t);
   }, [seek, seekLeft]);
+  const goals = useGoals(live, veiled || playing, Boolean(follow?.motion), (ids) => setSeek({ ids, hold: true, still: true }));
   /** 战斗画面里指着给格挡的守卫：地图上框出来。 */
   const pointGuard = (figureIds: string[] | null) => setSeek(figureIds && { ids: figureIds, hold: false });
   // 问号换成正面没有动静：把刚翻开的这几枚框出来，找得到是哪个变了。
@@ -1950,7 +1955,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
     const f = live.figures.find((x) => x.id === id);
     return f ? sayFigure(f, units, live) : "";
   };
-  const goalBoard = <GoalBoard lines={goalLines(live, seatName, nameFigure)} view={live} me={me} name={seatName} tokenDefs={tokenDefs} isHero={(id) => units.get(id)?.strain != null} guard={guarded(live, units)} onSeek={(ids, hold = false) => setSeek((was) => (ids ? { ids, hold } : was?.hold ? was : null))} />;
+  const goalBoard = <GoalBoard lines={goalLines(goals.view, seatName, nameFigure)} view={goals.view} crossed={goals.crossed} me={me} name={seatName} tokenDefs={tokenDefs} isHero={(id) => units.get(id)?.strain != null} guard={guarded(goals.view, units)} onSeek={(ids, hold = false) => setSeek((was) => (ids ? { ids, hold } : was?.hold ? was : null))} />;
   const { threatLevel, plain: numbers } = hudTrackers(view);
   const cardsOf = (seat: Seat) => {
     const held = view.zones.filter((z) => z.owner === seat && (z.kind === "hand" || z.kind === "play")).reduce((n, z) => n + z.count, 0);
@@ -2041,11 +2046,11 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
             setTokenId(id);
           };
           const mapProps: MapViewProps = {
-            map: drawnMap,
+            map: shownMap,
             movementLinks: view.movementLinks,
             bothRoutes,
             figures: drawn.figures,
-            tokens: mapTokens,
+            tokens: shownTokens,
             movingTokenId: view.action?.choice?.movingTokenId ?? null,
             units,
             tokenDefs,
@@ -2352,7 +2357,8 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
                 </div>
               }
               goals={goalBoard}
-              tally={tallyOf(live, me)}
+              tally={tallyOf(goals.view, me)}
+              crossed={goals.crossed.size > 0 && tallyOf(goals.view, me)?.name !== tallyOf(live, me)?.name}
               // 地图下沿正说着这一步：这里只留翻战报的入口，说完了再写回来。撤销那一句占着下沿时看不到，照写。
               last={lastStep ? [foeBeat && !beatRead && !undoAsk && foeStep?.key === lastStep.key ? "战报" : lastLine(lastStep, { view, units })] : []}
               log={<Log view={live} online={connection === "online"} onChat={actions.chat} undo={undo} only="log" onBottom={setLogLow} />}
@@ -2407,6 +2413,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
                   // 选目标时手里挑的那把只有自己看得到，掷了才是公开的。
                   weapon: (targeting && liveWeapon) || weaponInUse(live),
                   figures: drawn.figures,
+                  hits: follow?.motion ? hits.list : undefined,
                   told: recapOn || Boolean(follow?.motion && confirming),
                   // 新的演法里还有几步在演、在排队时也等着，不压在正在走的棋子上。
                   wait: stageOn || storyOn || briefOpen || Boolean(follow?.motion && (playing || follow.behind)),
@@ -2830,14 +2837,31 @@ function useMoments(view: TableView, online: boolean, follow: Follower | null): 
   return moments && performance.now() - moments.at < 2000 ? moments : null;
 }
 
-/** 画在地图、两侧头像和战斗画面上的棋子：挨的每一笔露面以前，血、疲劳、状态照那一笔以前的画，一笔一笔换。快速结算不等。 */
+/** 状态、地形、疲劳溢出让人掉的血各有一声轻的，别的照旧是命中那一声。 */
+const OWN_CUES = ["ail", "spike", "spill"] as const;
+/** 跟着地图上那一下响：战斗画面、剧情盖着的，等收起来冒出来了再响。几个人一起掉只响一声。 */
+function useOwnCues(list: Burst[]) {
+  const rung = useRef(new Set<string>());
+  useEffect(() => {
+    for (const cue of OWN_CUES) {
+      const due = list.filter((b) => b.fx === cue && !rung.current.has(b.key));
+      for (const b of due) rung.current.add(b.key);
+      if (due.length && !document.hidden) playCue(cue, reducedMotion() ? 0 : Math.max(0, Math.min(...due.map((b) => b.start + b.delay)) - performance.now()));
+    }
+  }, [list]);
+}
+
+/**
+ * 画在地图、两侧头像和战斗画面上的棋子：挨的每一笔露面以前，血、疲劳、状态照那一笔以前的画，一笔一笔换。
+ * 拿走的东西、变了的地形也一样，到那一刻才换。快速结算不等。
+ */
 function useHeld(view: TableView, moments: Moments | null, hits: ReturnType<typeof useBursts>): TableView {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const now = performance.now();
   const calm = instant();
-  const hurt = calm ? [] : [...hits.list.filter((b) => unseen(b, false, now)), ...hits.held.filter((b) => unseen(b, true, now))];
+  const waiting = calm ? [] : [...hits.list.filter((b) => unseen(b, false, now)), ...hits.held.filter((b) => unseen(b, true, now))];
   const leaving = calm ? [] : (moments?.held ?? []).filter((h) => moments!.at + h.until > now);
-  const due = Math.min(...leaving.map((h) => moments!.at + h.until), ...hurt.map((b) => b.start + b.delay).filter((t) => t > now));
+  const due = Math.min(...leaving.map((h) => moments!.at + h.until), ...waiting.map((b) => b.start + b.delay).filter((t) => t > now));
   useEffect(() => {
     if (due === Infinity) return;
     const t = window.setTimeout(redraw, due - performance.now() + 5);
@@ -2845,8 +2869,11 @@ function useHeld(view: TableView, moments: Moments | null, hits: ReturnType<type
   }, [due]);
   return useMemo(() => {
     // 同一个人挨了几笔，照最早还没露面的那一笔。
-    const old = new Map([...leaving.map((h) => h.figure), ...hurt.map((b) => b.was!).reverse()].map((f) => [f.id, f]));
-    if (!old.size) return view;
+    const old = new Map([...leaving.map((h) => h.figure), ...waiting.flatMap((b) => b.was ?? []).reverse()].map((f) => [f.id, f]));
+    const tokens = waiting.flatMap((b) => b.token ?? []);
+    const terrain = waiting.find((b) => b.terrain)?.terrain;
+    const table = tokens.length || terrain ? { ...view, ...(tokens.length && { tokens: [...view.tokens, ...tokens] }), ...(terrain && { map: { ...view.map, terrain } }) } : view;
+    if (!old.size) return table;
     const here = new Set(view.figures.map((f) => f.id));
     const figures = view.figures.map((f) => {
       const was = old.get(f.id);
@@ -2855,8 +2882,8 @@ function useHeld(view: TableView, moments: Moments | null, hits: ReturnType<type
       // 倒下的、走掉的还站在原地；别的人该在哪儿就在哪儿，只有身上的数照旧。
       return f.x === null || f.defeated ? was : { ...f, damage, health, strain, conditions, flags };
     });
-    return { ...view, figures: [...figures, ...[...old.values()].filter((f) => !here.has(f.id))] };
-  }, [view, [...leaving.map((h) => h.figure.id), ...hurt.map((b) => b.key)].join()]);
+    return { ...table, figures: [...figures, ...[...old.values()].filter((f) => !here.has(f.id))] };
+  }, [view, [...leaving.map((h) => h.figure.id), ...waiting.map((b) => b.key)].join()]);
 }
 
 /** 这一步还在演就是 true，演完重画一次。 */
@@ -3200,7 +3227,7 @@ function StatusHud({
   manual: boolean;
   onManual: (open: boolean) => void;
   /** 指挥舱：同一套判断，摆成顶上一句话加底下的底座。over 是打完以后底座上该按的那个键，beat 是对方刚做的一步。 */
-  desk?: { beat: ReactNode; /** 正在用的武器牌。 */ weapon: string | null; /** 演到这一刻的棋子（useHeld）。 */ figures: Figure[]; /** 换人的牌：回合横幅、确认面板说过了就不亮，战斗和剧情收了再亮。 */ told: boolean; wait: boolean; doing: Omit<Doing, "figure" | "actionsLeft">; over: ReactNode };
+  desk?: { beat: ReactNode; /** 正在用的武器牌。 */ weapon: string | null; /** 演到这一刻的棋子（useHeld）。 */ figures: Figure[]; hits?: Burst[]; /** 换人的牌：回合横幅、确认面板说过了就不亮，战斗和剧情收了再亮。 */ told: boolean; wait: boolean; doing: Omit<Doing, "figure" | "actionsLeft">; over: ReactNode };
 }) {
   const hudRef = useHudBottom(onHudBottom, onHudBase);
   const firstRound = useRef(view.round);
@@ -3434,7 +3461,7 @@ function StatusHud({
             {!view.action && <ActivationHints view={view} pkg={pkg} units={units} run={run} />}
           </div>
           <div className="desk-plate">
-            {onPlate && <DeskFigure figure={desk.figures.find((f) => f.id === onPlate.id) ?? onPlate} name={nameOf(onPlate)} view={view} pkg={pkg} units={units} using={onPlate.id === current?.id ? desk.weapon : null} onOpen={() => onKit(onPlate.id)} />}
+            {onPlate && <DeskFigure figure={desk.figures.find((f) => f.id === onPlate.id) ?? onPlate} name={nameOf(onPlate)} view={view} pkg={pkg} units={units} using={onPlate.id === current?.id ? desk.weapon : null} hits={desk.hits} onOpen={() => onKit(onPlate.id)} />}
             <div className={`desk-body ${kind}`}>{body}</div>
           </div>
         </div>

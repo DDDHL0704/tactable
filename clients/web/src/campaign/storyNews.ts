@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { TableView } from "../api/types";
 import { parseReadMark, readMark, unreadEvents } from "./readMark";
-import { storyZh, type Objective, type StoryEvent } from "./story";
+import { goalKey, storyZh, type Objective, type StoryEvent } from "./story";
 
 /**
  * 刚发生、还没读的剧情。told 是有正文、有新目标或只有英雄方看得到的情报，要停下来念；
@@ -35,14 +35,12 @@ export function useStoryNews(view: TableView): StoryNews {
   const fresh = unreadEvents(story?.events ?? [], seen);
   // 新公布的目标：没有待读通讯时一直跟着当前目标走（入座后才看得到自己的目标），
   // 有新通讯时和那之前比，多出来的跟着这一批通讯一起念。
-  // 剧本常沿用原编号换内容，所以连文字一起比。
-  const objectiveKey = (o: { id: string; text: string }) => `${o.id}\t${o.text}`;
-  const objectiveKeys = (story?.objectives ?? []).map(objectiveKey).join("\0");
-  const knownObjectives = useRef(new Set(story?.objectives.map(objectiveKey)));
+  const objectiveKeys = (story?.objectives ?? []).map(goalKey).join("\0");
+  const knownObjectives = useRef(new Set(story?.objectives.map(goalKey)));
   useEffect(() => {
     if (!fresh.length) knownObjectives.current = new Set(objectiveKeys.split("\0"));
   }, [fresh.length, objectiveKeys]);
-  const newObjectives = fresh.length ? (story?.objectives ?? []).filter((o) => !knownObjectives.current.has(objectiveKey(o))) : [];
+  const newObjectives = fresh.length ? (story?.objectives ?? []).filter((o) => !knownObjectives.current.has(goalKey(o))) : [];
   // 触发原因（#260）：服务器在同一批日志里写「原因，触发剧情「名字」。」，通讯头上照着说这条是怎么来的。
   const reasons: Record<string, string> = {};
   for (const e of fresh) {

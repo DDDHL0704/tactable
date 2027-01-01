@@ -1,9 +1,10 @@
 // 新的演法里地图那一半：把 play.ts 排好的时间线落到地图上，谁几时走到哪、几时冒什么字、哪里闪一下。
 
 import type { Figure, LogChange, TableView } from "../api/types";
-import type { Landed } from "./fx";
+import { LAND, type Landed } from "./fx";
 import { doorObjects, objectHost, objectParts } from "./objects";
 import type { Light, Mark, Moments, Slide, Told } from "./moments";
+import { terrainNow } from "./terrain";
 import type { Cue } from "./play";
 
 type Base = { x: number; y: number; w: number; h: number };
@@ -12,6 +13,10 @@ const TURN_MS = 260;
 const SHOT_MS = 200;
 /** 波及是怎么来的，落在格子上各是什么形状；战斗面板里那几行用的是同一套。 */
 export const SIGN = { blast: "arc", cleave: "hook", effect: "tick" } as const satisfies Record<string, Landed>;
+/** 掉的血是怎么来的，各是什么形状。能力、任务规则和没写来路的都是短刻。 */
+const HURT: { [K in NonNullable<LogChange["reason"]>]?: Landed } = { blast: SIGN.blast, cleave: SIGN.cleave, condition: "ail", terrain: "spike", overflow: "spill" };
+/** 没写明细的变化（拿走东西、改地形）排在最后，演这么久。 */
+export const LAST_MS = 240;
 
 const WORDS: Partial<Record<LogChange["kind"], (n: number) => Pick<Mark, "kind" | "text" | "fx">>> = {
   damage: (n) => ({ kind: "hurt", text: `-${n}` }),
@@ -51,8 +56,8 @@ export function changed(f: Figure, list: LogChange[], by: 1 | -1): Figure {
     if (kind === "damage") damage += by * amount;
     else if (kind === "heal") damage -= by * amount;
     else if (kind === "strain") strain += by * amount;
-    else if (conditionId && kind === (by > 0 ? "condition.add" : "condition.remove")) conditions = [...conditions, conditionId];
-    else if (conditionId) conditions = conditions.filter((c) => c !== conditionId);
+    else if (kind === (by > 0 ? "condition.add" : "condition.remove")) conditions = [...conditions, conditionId!];
+    else if (kind === "condition.add" || kind === "condition.remove") conditions = conditions.filter((c) => c !== conditionId);
   }
   return list.length ? { ...f, damage, strain, conditions } : f;
 }
@@ -66,14 +71,22 @@ function whole(view: TableView, id: string): Base | null {
   return { x, y, w: Math.max(...parts.map((p) => p.x)) + 1 - x, h: Math.max(...parts.map((p) => p.y)) + 1 - y };
 }
 
-/** moments 是前后两份桌面比出来的；战报写了明细的照明细和时间线改，没写到的（手动修正、旧记录）还照比出来的放。 */
-export function onMap(prev: TableView, next: TableView, cues: Cue[], told: Map<LogChange, Told>, moments: Moments | null): Moments | null {
+/** 哪几格的地形变了。新翻开的板块（原来是空的）不算，那是整块摆出来的。 */
+export function reshaped(was: string[], now: string[]): [number, number][] {
+  return now.flatMap((row, y) => [...row].flatMap((c, x): [number, number][] => ((was[y]?.[x] ?? "_") !== "_" && c !== "_" && c !== was[y][x] ? [[x, y]] : [])));
+}
+
+/**
+ * moments 是前后两份桌面比出来的；战报写了明细的照明细和时间线改，没写到的（手动修正、旧记录）还照比出来的放。
+ * 明细里从来没有的（改地形、没写的拿走东西）排在别的都演完以后，再晚不晚过 most。
+ */
+export function onMap(prev: TableView, next: TableView, cues: Cue[], told: Map<LogChange, Told>, moments: Moments | null, most: number): Moments | null {
   const doors = doorObjects(prev.map, prev.story?.doors ?? prev.doors, prev.you);
   // 这一步打完的攻击：打在目标身上的那一下，战斗画面里已经演过掉了几点，地图上只闪一下，不再写数。
   const ended = next.rolls.filter((r) => r.applied && !prev.rolls.find((x) => x.id === r.id)?.applied);
   const shown = [...ended];
   const main = (c: LogChange) => {
-    const i = c.kind === "damage" && told.get(c)?.said ? shown.findIndex((r) => (c.figureId ? c.figureId === r.targetFigureId : (c.tokenId ?? c.doorId) === r.target?.id) && (!c.sourceFigureId || c.sourceFigureId === r.attackerFigureId)) : -1;
+    const i = c.kind === "damage" && (c.reason ?? "attack") === "attack" && told.get(c)?.said ? shown.findIndex((r) => (c.figureId ? c.figureId === r.targetFigureId : (c.tokenId ?? c.doorId) === r.target?.id) && (!c.sourceFigureId || c.sourceFigureId === r.attackerFigureId)) : -1;
     return i >= 0 && shown.splice(i, 1).length > 0;
   };
   const base = moments ?? { ...EMPTY, at: 0 };
@@ -110,14 +123,14 @@ export function onMap(prev: TableView, next: TableView, cues: Cue[], told: Map<L
   let opened = 0;
   // 开了箱子才有翻牌。战报没说是哪个箱子的（旧存档）不猜。
   const crates = cues.some((c) => c.kind === "change" && c.changes.some((x) => x.kind === "supply"));
-  const lids = new Set<string>();
+  /** 各个箱子的盖子在第几毫秒弹开。 */
+  const lids = new Map<string, number>();
   const light = (at: number, ms: number, what: Pick<Light, "line" | "box" | "fx">) => lights.push({ key: `${next.seq}:${next.log.length}:${lights.length}`, at, ms, ...what });
-  /** 不是主目标掉的血，照结算明细认是爆炸还是顺劈；对不上的（路上的陷阱、旧记录）只画短刻，不猜。 */
-  const hurtBy = (c: LogChange): Landed => {
-    if (!c.figureId || c.pathIndex !== undefined || !told.get(c)?.said) return "tick";
-    const by = ended.flatMap((r) => (r.attackerFigureId === c.sourceFigureId ? (r.steps?.others ?? []).filter((o) => o.figureId === c.figureId && o.damage === c.amount) : []));
-    return by.length === 1 ? SIGN[by[0].reason] : "tick";
-  };
+  /** 这一步从桌上拿走的。原地换了一枚的不算，那是翻面。 */
+  const left = new Map(prev.tokens.filter((t) => !next.tokens.some((x) => x.id === t.id || (x.x === t.x && x.y === t.y))).map((t) => [t.id, t]));
+  /** 明细写了的各在第几毫秒拿走；lid 是箱子，盖子弹开就够了，不再收一下。 */
+  type Take = { at: number; told?: Told; lid?: true };
+  const takes = new Map<string, Take>();
   /** 同一下打坏了的东西，只画破角。 */
   const broken = new Set(cues.flatMap((c) => (c.kind === "change" ? c.changes.filter((x) => /destroy$/.test(x.kind)).map((x) => x.tokenId ?? x.doorId) : [])));
 
@@ -166,16 +179,18 @@ export function onMap(prev: TableView, next: TableView, cues: Cue[], told: Map<L
         if (!id || !at) continue;
         // 开门、摆弄、收走：框一下那个东西。
         const lid = crates && c.tokenId && /^(interact|token.remove)$/.test(c.kind) ? c.tokenId : null;
-        if (/^(interact|door|token)/.test(c.kind) && !(lid && lids.has(lid))) light(cue.at, cue.ms, { box: at, ...(lid && { fx: "lid" }) });
-        if (lid) lids.add(lid);
+        const taken = c.kind === "token.remove" && left.has(id);
+        if (/^(interact|door|token)/.test(c.kind) && !(lid ? lids.has(lid) : taken)) light(cue.at, cue.ms, { box: at, ...(lid && { fx: "lid" }) });
+        if (lid && !lids.has(lid)) lids.set(lid, cue.at);
+        if (taken) takes.set(id, { at: lid ? Math.max(cue.at, lids.get(lid)! + LAND.lid.ms) : cue.at, told: told.get(c), ...(lid && { lid: true }) });
         if (c.kind === "door.open" || c.kind === "door.destroy") opened = Math.max(opened, cue.at);
         if (c.kind === "deploy" || c.kind === "reinforce") late[id] = cue.at;
         const word = WORDS[c.kind]?.(c.amount ?? 0);
         if (!word) continue;
         marked.add(id);
         const seen = main(c);
-        const fx = /destroy$/.test(c.kind) ? "chips" : c.kind === "damage" && !seen && (c.amount ?? 0) > 0 && !broken.has(id) ? hurtBy(c) : undefined;
-        marks.push({ ...word, ...(seen ? { text: "" } : {}), ...(fx && { fx }), id, conditionId: c.conditionId, ...at, delay: cue.at, ...(was && was.x !== null && { was: { ...was, ...spot.get(was.id) } }), ...(told.has(c) && { told: told.get(c) }) });
+        const fx = /destroy$/.test(c.kind) ? "chips" : c.kind === "damage" && !seen && (c.amount ?? 0) > 0 && !broken.has(id) ? (HURT[c.reason!] ?? "tick") : undefined;
+        marks.push({ ...word, ...(seen ? { text: "" } : {}), ...(fx && { fx }), ...(fx === "ail" && { ail: c.conditionId }), id, ...(/^condition/.test(c.kind) && { conditionId: c.conditionId }), ...at, delay: cue.at, ...(was && was.x !== null && { was: { ...was, ...spot.get(was.id) } }), ...(told.has(c) && { told: told.get(c) }) });
       }
   }
   // 轮到另一枚棋子行动。换人回答待选时行动的还是原来那枚，不算。
@@ -203,6 +218,31 @@ export function onMap(prev: TableView, next: TableView, cues: Cue[], told: Map<L
     const until = held.get(was.id);
     return until && was.x !== null ? [{ until, figure: { ...was, ...spot.get(was.id) } }] : [];
   });
-  const all = { ...base, moved, placed, late, held: keep, marks: [...marks, ...others], lights, doors: base.doors.map((d) => ({ ...d, at: d.at + opened })) };
-  return moments || marks.length || lights.length ? all : null;
+  const all = [...marks, ...others];
+  const end = Math.max(0, ...moved.map((s) => s.ms), ...cues.filter((c) => c.kind !== "cards").map((c) => c.at + c.ms));
+  const last = Math.max(0, Math.min(end, most - LAST_MS));
+  // 拿走的东西留在原地，到它那一拍才收：打坏的跟着破角，占好几格的几格一起，只收一下。带着它的人走开了，原地早就没有它了。
+  for (const t of left.values()) {
+    const by = t.carrierFigureId;
+    if (by && (walks.has(by) || put.has(by) || off(by))) continue;
+    const host = objectHost(prev.tokens, t);
+    const lead = left.has(host.id) ? host : t;
+    const down = all.find((m) => m.id === lead.id && m.kind === "down");
+    if (down && lead === t) {
+      down.token = t;
+      continue;
+    }
+    const take: Take = down ? { at: down.delay!, told: down.told } : (takes.get(lead.id) ?? { at: last });
+    const shut = lead === t && !down && !take.lid;
+    all.push({ id: t.id, kind: "gone", text: "", ...(shut ? { ...whole(prev, t.id)!, fx: "shut" } : { x: t.x, y: t.y, w: 1, h: 1 }), delay: take.at, token: t, ...(take.told && { told: take.told }) });
+  }
+  const [terrain, after] = [prev, next].map((v) => terrainNow(v.map, v.trackers).terrain);
+  const cells = reshaped(terrain, after);
+  if (cells.length) {
+    const [xs, ys] = [cells.map(([x]) => x), cells.map(([, y]) => y)];
+    const [x, y] = [Math.min(...xs), Math.min(...ys)];
+    all.push({ id: "ground", kind: "ground", text: "", x, y, w: Math.max(...xs) + 1 - x, h: Math.max(...ys) + 1 - y, delay: last, cells, terrain });
+  }
+  if (!moments && !all.length && !lights.length) return null;
+  return { ...base, moved, placed, late, held: keep, marks: all, lights, doors: base.doors.map((d) => ({ ...d, at: d.at + opened })) };
 }

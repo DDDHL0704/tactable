@@ -5,7 +5,7 @@ import type { Figure, LogChange, LogEntry, Movement, Roll, Seat, TableView } fro
 import { isStaged } from "./battle";
 import { isKind } from "./logKind";
 import { diffMoments, jumped, type Moments, type Told } from "./moments";
-import { changed, onMap } from "./playMap";
+import { changed, LAST_MS, onMap } from "./playMap";
 import { cratesIn } from "./supply";
 
 /** 一份推送最多演这么久（毫秒）；停下来等人决定的时间另算。 */
@@ -98,6 +98,16 @@ export function landings(t: Thrown): Map<number, number> {
 
 type Item = { order?: number; line: LogEntry; change?: LogChange };
 
+/** 疲劳涨满了多出来的才掉血；服务器同一笔里先记掉血，调过来：先看它满，再看多出来的变成伤害。 */
+function fillFirst(items: Item[]): Item[] {
+  const out = [...items];
+  for (let i = 0; i + 1 < out.length; i++) {
+    const [a, b] = [out[i].change, out[i + 1].change];
+    if (a?.kind === "damage" && (a.reason === "overflow" || a.reason === "condition") && b?.kind === "strain" && b.figureId === a.figureId && (b.amount ?? 0) > 0) [out[i], out[i + 1]] = [out[i + 1], out[i]];
+  }
+  return out;
+}
+
 /** 按发生的先后：一批一批来，批里照 order 排；旧记录缺号就照战报的顺序。 */
 function inOrder(lines: LogEntry[]): Item[] {
   const batches = new Map<string, Item[]>();
@@ -108,7 +118,7 @@ function inOrder(lines: LogEntry[]): Item[] {
     if (line.movement || line.rollId) items.push({ order: line.order, line });
     for (const change of line.changes ?? []) if (CHANGE_MS[change.kind] || isCard(change)) items.push({ order: change.order, line, change });
   }
-  return [...batches.values()].flatMap((items) => (items.every((x) => x.order !== undefined) ? items.sort((a, b) => a.order! - b.order!) : items));
+  return [...batches.values()].flatMap((items) => fillFirst(items.every((x) => x.order !== undefined) ? items.sort((a, b) => a.order! - b.order!) : items));
 }
 
 const target = (c: LogChange) => c.figureId ?? c.tokenId ?? c.doorId;
@@ -127,8 +137,11 @@ function withPending({ action, seq }: TableView, lines: LogEntry[]): LogEntry[] 
   return movement ? [{ seq, batchId: lines.at(-1)?.batchId, at: "", seat: null, text: "", undone: false, order: 0, movement }, ...lines] : lines;
 }
 
+/** 这一步最多演多久。有骰子的按面板自己的快慢，不跟着往返多久压缩。 */
+const mostOf = (ended: number, thrown: number, room = PLAY_MAX) => (ended ? BATTLE_MAX : thrown ? PLAY_MAX : Math.min(PLAY_MAX, room));
+
 /** 排时间线。ended 是这一步打完的骰卡：面板里抗电、格挡、结论一拍一拍出，结果排在这三拍后面。路上触发的（pathIndex）先停下来演完再接着走；同一种变化落在不同的人身上就一起演。加起来超过上限时整条一起加快。 */
-export function cuesOf(lines: LogEntry[], thrown: Thrown[], prev: TableView, ended: ReadonlySet<string> = new Set(), room = PLAY_MAX): Cue[] {
+export function cuesOf(lines: LogEntry[], thrown: Thrown[], prev: TableView, ended: ReadonlySet<string> = new Set(), room?: number): Cue[] {
   const cues: Cue[] = [];
   let at = 0;
   let done = 0;
@@ -198,8 +211,7 @@ export function cuesOf(lines: LogEntry[], thrown: Thrown[], prev: TableView, end
     deal(item);
   }
   // 只挤结论以后的那一截：结论那一刻面板和地图一起掉血，挤早了地图就抢在前头。结论自己都排不进的（走了很远才打）才整条一起挤。
-  // 有骰子的按面板自己的快慢，不跟着往返多久压缩。
-  const most = ended.size ? BATTLE_MAX : thrown.length ? PLAY_MAX : Math.min(PLAY_MAX, room);
+  const most = mostOf(ended.size, thrown.length, room);
   const from = done < most ? done : 0;
   const k = Math.min(1, (most - from) / Math.max(1, at - from));
   const squeeze = (x: number) => (x <= from ? x : from + (x - from) * k);
@@ -335,9 +347,11 @@ export function playOf(prev: TableView, next: TableView, lines: LogEntry[] | nul
   const cues = cuesOf(withPending(next, [...lateCrates(prev.log, next.log), ...lines]), thrown, prev, new Set(ended.map((r) => r.id)), room);
   const told = toldIn(prev, lines, ended);
   const land = thrown.length ? (thrown.at(-1)!.again ? AGAIN_MS : THROW_MS) : 0;
-  const moments = onMap(prev, next, cues, told, diffMoments(prev, next, 0, { walk: WALK_MAX, step: WALK_STEP, after: land }));
+  const moments = onMap(prev, next, cues, told, diffMoments(prev, next, 0, { walk: WALK_MAX, step: WALK_STEP, after: land }), mostOf(ended.length, thrown.length, room));
   // 旧记录没有明细时，至少把看得出的走动演完。
   const walked = Math.max(0, ...(moments?.moved ?? []).map((m) => m.ms));
   const mine = lines.some((l) => l.seat === next.you);
-  return { at: 0, ms: Math.max(walked, next.round > prev.round ? ROUND_MS : 0, ...cues.map((c) => c.at + c.ms)), clear: clearOf(cues, mine), cues, thrown, moments, told, mine };
+  // 拿走的东西、变了的地形：露过一面就能点。
+  const last = (moments?.marks ?? []).flatMap((m) => (m.kind === "gone" || m.kind === "ground" ? [m.delay!] : []));
+  return { at: 0, ms: Math.max(walked, next.round > prev.round ? ROUND_MS : 0, ...cues.map((c) => c.at + c.ms), ...last.map((t) => t + LAST_MS)), clear: Math.max(clearOf(cues, mine), ...last.map((t) => t + FRAME_MS)), cues, thrown, moments, told, mine };
 }

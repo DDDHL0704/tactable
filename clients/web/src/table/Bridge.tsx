@@ -69,6 +69,9 @@ export function DeskBar({ kind, now, max, whole }: { kind: "hp" | "strain"; now:
   );
 }
 
+/** 疲劳早就满了、多出来的掉了血：满着的那一行跟着地图上那一下亮一亮。 */
+const Brim = ({ id, hits }: { id: string; hits?: Burst[] }) => hits?.filter((b) => b.id === id && b.fx === "spill").map((b) => <i key={b.key} className="desk-brim" style={{ animationDelay: `${b.delay}ms` }} />);
+
 const hpOf = (f: Figure, face: Face | undefined) => {
   const max = maxHealth(f, face);
   return { max, now: Math.max(0, max - f.damage) };
@@ -82,7 +85,7 @@ function Art({ face, className }: { face: Face | undefined; className: string })
  * 底座左边：正在行动的人和他拿的武器，点一下看卡牌和能力；旁边是生命、疲劳和身上的状态。
  * using 是正在用的那把武器牌，排最前面；没有时两把一样亮，手机上只写有几把。没有疲劳的（部署单位）只有一根血条，和头像合成一块。
  */
-export function DeskFigure({ figure: f, name, view, pkg, units, using, onOpen }: { figure: Figure; name: string; view: TableView; pkg: ContentPackage; units: Map<string, UnitDef>; using?: string | null; onOpen: () => void }) {
+export function DeskFigure({ figure: f, name, view, pkg, units, using, hits, onOpen }: { hits?: Burst[]; figure: Figure; name: string; view: TableView; pkg: ContentPackage; units: Map<string, UnitDef>; using?: string | null; onOpen: () => void }) {
   const face = figureFace(units.get(f.unitDefId), f, view, pkg);
   if (!face) return null;
   const hp = hpOf(f, face);
@@ -98,6 +101,7 @@ export function DeskFigure({ figure: f, name, view, pkg, units, using, onOpen }:
         <small>/{max}</small>
       </strong>
       <DeskBar kind={kind} now={now} max={max} />
+      {kind === "strain" && <Brim id={f.id} hits={hits} />}
     </div>
   );
   const meters = (
@@ -317,6 +321,7 @@ export function Squad({ seat, view, pkg, units, selectedId, hits, onSelect, pick
                 <span className="desk-mate-more">
                   {endurance !== null && (
                     <span className={hero.strain ? "tired" : undefined}>
+                      <Brim id={hero.id} hits={hits} />
                       疲劳 <b>{hero.strain}/{endurance}</b>
                     </span>
                   )}
@@ -357,7 +362,7 @@ function Tally({ now, limit }: { now: number; limit: string }) {
 }
 
 /** 左上：任务名、目标和进度，底下挂着最近一件事。点名字看简报和任务说明，点最近一件事看全部记录。窄屏先收成一行。 */
-export function GoalPanel({ name, tally, connection, narrow, files, goals, last, log, onLog }: { /** 战报摊开、收起时说一声。 */ onLog?: (open: boolean) => void; name: string; /** 自己这边做到哪儿：手机上目标收着，写在任务名后面。 */ tally?: ReturnType<typeof tallyOf>; connection: ConnectionState; narrow: boolean; files: ReactNode; goals: ReactNode; last: string[]; log: ReactNode }) {
+export function GoalPanel({ name, tally, crossed, connection, narrow, files, goals, last, log, onLog }: { /** 战报摊开、收起时说一声。 */ onLog?: (open: boolean) => void; name: string; /** 自己这边做到哪儿：手机上目标收着，写在任务名后面。 */ tally?: ReturnType<typeof tallyOf>; /** 那个目标正在划掉。 */ crossed?: boolean; connection: ConnectionState; narrow: boolean; files: ReactNode; goals: ReactNode; last: string[]; log: ReactNode }) {
   const [open, setOpen] = useState<"files" | "log" | "goals" | null>(null);
   const flip = (what: "files" | "log" | "goals") => setOpen((v) => (v === what ? null : what));
   const box = useDismiss<HTMLElement>(narrow && open !== null, () => setOpen(null));
@@ -380,7 +385,7 @@ export function GoalPanel({ name, tally, connection, narrow, files, goals, last,
         {!tight?.long && <strong>{name}</strong>}
         {tight && (
           <>
-            <span className={tight.long ? "desk-tally-name long" : "desk-tally-name"}>{tight.name}</span>
+            <span className={tight.long ? "desk-tally-name long" : "desk-tally-name"}>{crossed ? <s className="goal-out">{tight.name}</s> : tight.name}</span>
             <Tally now={tight.now} limit={tight.limit} />
           </>
         )}
