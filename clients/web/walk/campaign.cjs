@@ -60,9 +60,9 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
   async function answer(p, option) {
     const c = p.view.action.choice;
     if (option.cell) return cell(p, option.cell, c.kind);
-    const cards = p.locator('button.choice-card:visible');
+    const cards = p.locator('button.choice-card:visible, .choice-panel.mine .choice-options button:visible');
     const key = await cards.count() ? cards.nth(c.options.findIndex(o=>o.id===option.id))
-      : p.locator('button:visible').filter({ hasText: option.label });
+      : p.locator('.choice-panel.mine button:visible').nth(c.options.findIndex(o=>o.id===option.id));
     await press(p, key, c.kind + '/' + option.id, '进入下一问或完成操作');
   }
   async function place(p) {
@@ -172,7 +172,7 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
         const candidates = [
           '.prep-warn ~ button.primary', 'a.bt-key.go',
           '.fin .bt-keys button.go:enabled', '.bt-key.go:enabled', '.fin-who:not(.on), .fin-take:not(.on)', '.me-pick button:enabled:not([aria-pressed=true])', '.me-foot .story-go', 'a.bt-key.go', 'a.desk-key.go:not(.end)',
-          '.prep-cards li.open > button:enabled, .prep-cards li.asking > button:enabled', '.prep-panel .primary,.prep-warn ~ button.primary', '.pick-key', 'button.up-learn:enabled', 'li:not(.on):not(.dim) > .rack-card', 'button.can[aria-pressed=false]', 'button.up-done', 'button.pick-go', 'button.story-go',
+          '.prep-to.ask button.prep-hero', '.prep-cards li.open > button:enabled, .prep-cards li.asking > button:enabled', '.prep-panel .primary,.prep-warn ~ button.primary', '.pick-key', 'button.up-learn:enabled', 'li:not(.on):not(.dim) > .rack-card', 'button.can[aria-pressed=false]', 'button.up-done', 'button.pick-go', 'button.story-go',
         ];
         if (sell && await p.locator('.up-shelf').count() && await p.locator('.up-own button').count()) {
           candidates.unshift('.up-own button');
@@ -191,8 +191,18 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
           const limit = /买|购买|花费/.test(label) ? 10 : 3;
           if ((counts.get(id) || 0) >= limit) continue;
           counts.set(id, (counts.get(id) || 0) + 1);
-          await press(p,k,label,'选择生效或需再次确认',230);
+          await p.evaluate(() => {
+            window.tripCount = 0;
+            window.tripObserver = new MutationObserver(rows => {
+              for (const row of rows) for (const node of row.addedNodes)
+                if (node.matches?.('.card-trip')) window.tripCount++;
+            });
+            window.tripObserver.observe(document.body,{childList:true,subtree:true});
+          });
+          await press(p,k,label,'选择生效或需再次确认',180);
           await record(p,'核对结果','显示余额或后续操作',1000);
+          const trips = await p.evaluate(() => { window.tripObserver.disconnect(); return window.tripCount; });
+          log('飞牌节点 '+label+' '+trips);
           hit = true;
           break;
         }
@@ -214,6 +224,9 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
   await record(officer, '对照两席', '等待对方');
   await record(hero, '对照两席', '可以行动');
   if (await hero.locator('.desk-pick:visible').count()) await activate(hero);
+  await press(hero,hero.locator('.desk-key.interact'),'开箱','可领一张补给');
+  await cell(hero,{x:0,y:1},'领取物资箱');
+  await place(hero);
   await press(hero, hero.locator('.desk-key.interact'), '互动', '选择信标');
   await cell(hero,{x:1,y:3},'取回信标',1700);
   await place(hero);
@@ -275,7 +288,8 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
       }
       let acted = false;
       for (const q of [p,a]) {
-        const next = q.locator('button.desk-pick:enabled:visible,button.desk-key.end:enabled:visible:not([aria-disabled=true]):not(.dim)');
+        const soldier = q.getByRole('button',{name:'步兵 1',exact:true});
+        const next = await soldier.count() ? soldier : q.locator('button.desk-pick:enabled:visible,button.desk-key.end:enabled:visible:not([aria-disabled=true]):not(.dim)');
         if (!await next.count()) continue;
         await press(q,next,'推进激活','轮到下一个单位或新一轮',1150);
         acted = true;
@@ -286,6 +300,11 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
     await record(p,'查看轮次','进入下一轮');
     await record(a,'查看轮次','两席一致');
   });
+  await scene('困难路',async p=>{
+    await press(p,p.locator('.desk-key.move'),'移动','显示可达范围');
+    await cell(p,{x:1,y:4},'单点困难地形');
+    await record(p,'查看代价','说明困难地形额外费用');
+  });
   await scene('慢网改点', async p=>{
     await press(p,p.locator('.desk-key.move'),'移动','显示可达范围');
     const net = await p.context().newCDPSession(p);
@@ -293,7 +312,9 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
     await net.send('Network.emulateNetworkConditions', {
       offline:false,latency:750,downloadThroughput:90000,uploadThroughput:45000,connectionType:'cellular3g'
     });
+    const seq=p.view.seq;
     await cell(p,{x:2,y:2});
+    log('初次选路步号 '+seq+'，改点前步号 '+p.view.seq);
     await cell(p,{x:1,y:4},'紧接着改点困难地形');
     await record(p,'等待路线','只保留最后一次落点',3300);
   });
@@ -313,12 +334,17 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
       if (c.kind === 'surge') {
         const opts = t.locator('.duel-options.surge:visible button');
         await press(t,opts.nth(c.options.findIndex(o=>o.surgeCost===1)), '选电','加入结算顺序');
-        const remove = t.locator('button.slot:visible[title=拿掉]');
+        const remove = t.locator('.duel-order button.slot:visible');
         if (await remove.count()) {
           await press(t,remove,'撤选','恢复电');
-          await press(t,opts.first(),'重选','加入结算顺序');
+          await press(t,opts.nth(c.options.findIndex(o=>o.surgeCost===1)),'重选','加入结算顺序');
         }
-        await press(t,t.locator('.duel-options.surge .primary.pass:visible'),'结束花电','扣血和状态',300);
+        if (await remove.count()) {
+          await press(t,opts.nth(c.options.findIndex(o=>o.id==='1')),'加第二项','两项可以对调');
+          await press(t,t.locator('.duel-order .swap'),'对调','次序改变');
+          await press(t,remove,'撤去一项','保留状态效果');
+        }
+        await press(t,opts.nth(c.options.findIndex(o=>o.surgeCost==null)),'结束花电','扣血和状态',300);
         break;
       }
       await answer(t,c.options[0]);
