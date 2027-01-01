@@ -12,7 +12,10 @@ internal static partial class EffectRuntime
         PendingChoice choice, TargetReasonRequest request, AttackTarget target)
     {
         if (choice.Data?.Deserialize<EffectContinuation>(Database.Json) is not { } state
-            || state.Trigger.Timing != RuleTiming.EffectActivate || state.Source.Id != request.EffectId
+            || state.Trigger.Timing != RuleTiming.EffectActivate
+            // 刷新后只认本次续答保存的能力。来源不可见时不能靠候选反查。
+            || (request.EffectId is { } id ? state.Source.Id != id
+                : choice.Source?.For(seat) is null || string.IsNullOrEmpty(state.Source.Id))
             || state.Source.Seat != seat || state.Steps.FirstOrDefault()?.Operation is not { Arguments: { } args } op
             || state.Awaiting is not ("choose" or "target") && !(op.Type == "chooseTargets"
                 && state.Awaiting?.StartsWith("chooseTargets:", StringComparison.Ordinal) == true)
