@@ -8,6 +8,8 @@ import { onMap } from "./playMap";
 
 /** 一份推送最多演这么久（毫秒）；停下来等人决定的时间另算。 */
 export const PLAY_MAX = 1200;
+/** 变化一露面就算看见了，淡出、飘字不等：画出一帧的时间。 */
+const FRAME_MS = 20;
 /** 里面有打完的攻击或检定时放宽：抗电、格挡、结论一拍一拍来，看得清谁抵了谁。 */
 const BATTLE_MAX = 1700;
 /** 沿路走：每格这么久，再远也在 WALK_MAX 里走完。直接放置只在终点淡入。 */
@@ -25,7 +27,7 @@ const ROUND_MS = 500;
 const CHANGE_MS: Partial<Record<LogChange["kind"], number>> = {
   damage: 320, heal: 320, strain: 320, "condition.add": 320, "condition.remove": 320,
   wound: 300, defeat: 300, deploy: 300, reinforce: 300,
-  interact: 240, supply: 240, "door.open": 240, "door.destroy": 240, "token.remove": 240, "token.destroy": 240,
+  interact: 240, supply: 320, "door.open": 240, "door.destroy": 240, "token.remove": 240, "token.destroy": 240,
 };
 
 /** 哪张骰卡、哪几颗在滚（下标）；again 是重掷。 */
@@ -37,8 +39,8 @@ export type Cue = { at: number; ms: number } & (
   | { kind: "roll"; thrown: Thrown }
   | { kind: "change"; changes: LogChange[] }
 );
-/** 一份推送要演的。at 是从哪一刻开始演（performance.now），ms 是一共多久。 */
-export type Play = { at: number; ms: number; cues: Cue[]; thrown: Thrown[]; moments: Moments | null };
+/** 一份推送要演的。at 是从哪一刻开始演（performance.now），ms 是一共多久；clear 是演到第几毫秒，决定下一问的结果就都露面了，0 是没有要等的。 */
+export type Play = { at: number; ms: number; clear: number; cues: Cue[]; thrown: Thrown[]; moments: Moments | null };
 
 const sameLine = (a: LogEntry, b: LogEntry) =>
   a.seq === b.seq && a.batchId === b.batchId && a.at === b.at && a.kind === b.kind && a.text === b.text && a.rollId === b.rollId && a.movement?.figureId === b.movement?.figureId;
@@ -112,7 +114,7 @@ function withPending({ action, seq }: TableView, lines: LogEntry[]): LogEntry[] 
 }
 
 /** 排时间线。ended 是这一步打完的骰卡：面板里抗电、格挡、结论一拍一拍出，结果排在这三拍后面。路上触发的（pathIndex）先停下来演完再接着走；同一种变化落在不同的人身上就一起演。加起来超过上限时整条一起加快。 */
-export function cuesOf(lines: LogEntry[], thrown: Thrown[], prev: TableView, ended: ReadonlySet<string> = new Set()): Cue[] {
+export function cuesOf(lines: LogEntry[], thrown: Thrown[], prev: TableView, ended: ReadonlySet<string> = new Set(), room = PLAY_MAX): Cue[] {
   const cues: Cue[] = [];
   let at = 0;
   // 分开写每一种，不然联合类型去掉 at 以后只剩公共的几项。
@@ -127,7 +129,13 @@ export function cuesOf(lines: LogEntry[], thrown: Thrown[], prev: TableView, end
     if (change) {
       const last = cues.at(-1);
       if (last?.kind === "change" && last.changes[0].kind === change.kind && !last.changes.some((c) => target(c) === target(change))) last.changes.push(change);
-      else add({ kind: "change", changes: [change], ms: CHANGE_MS[change.kind]! });
+      else {
+        // 箱子收走和牌翻出来是一回事，一起演，不分两拍多等一会；服务器先记哪个都行。
+        const end = at;
+        if (last?.kind === "change" && [last.changes[0].kind, change.kind].sort().join() === "supply,token.remove") at = last.at;
+        add({ kind: "change", changes: [change], ms: CHANGE_MS[change.kind]! });
+        at = Math.max(at, end);
+      }
     } else if (line.rollId && !rolls.has(line.rollId)) {
       rolls.add(line.rollId);
       const t = thrown.find((x) => x.rollId === line.rollId);
@@ -159,7 +167,8 @@ export function cuesOf(lines: LogEntry[], thrown: Thrown[], prev: TableView, end
     }
     walk(end);
   }
-  const k = Math.min(1, (ended.size ? BATTLE_MAX : PLAY_MAX) / Math.max(1, at));
+  // 有骰子的按面板自己的快慢，不跟着往返多久压缩。
+  const k = Math.min(1, (ended.size ? BATTLE_MAX : thrown.length ? PLAY_MAX : Math.min(PLAY_MAX, room)) / Math.max(1, at));
   return k < 1 ? cues.map((c) => ({ ...c, at: Math.round(c.at * k), ms: Math.round(c.ms * k) })) : cues;
 }
 
@@ -241,15 +250,30 @@ export function partsOf(prev: TableView, next: TableView): TableView[] {
   return [...out, next];
 }
 
-/** prev 到 next 演什么；接不上时是 null，直接摆新的样子。 */
-export function playOf(prev: TableView, next: TableView, lines: LogEntry[] | null): Play | null {
+/** 牌、骰子、对方走到哪儿，要停稳了才看得清；别的变化一露面就看见了。自己走的路自己知道去哪儿，不等。 */
+function clearOf(cues: Cue[], mine: boolean): number {
+  const seen = cues.map((c) => {
+    if (c.kind === "change") return c.at + (c.changes[0].kind === "supply" ? c.ms : FRAME_MS);
+    return c.kind === "roll" || !mine ? c.at + c.ms : 0;
+  });
+  return Math.max(0, ...seen);
+}
+
+/** 这一箱从哪一刻起翻、翻多久（performance.now）；这一步里没有它就是 null。 */
+export function flipOf(play: Play | null | undefined, cardId: string): { at: number; ms: number } | null {
+  const cue = play?.cues.find((c) => c.kind === "change" && c.changes.some((x) => x.kind === "supply" && x.cardId === cardId));
+  return cue ? { at: play!.at + cue.at, ms: cue.ms } : null;
+}
+
+/** prev 到 next 演什么；接不上时是 null，直接摆新的样子。room 是还剩多久可以演，超了就按比例缩短。 */
+export function playOf(prev: TableView, next: TableView, lines: LogEntry[] | null, room?: number): Play | null {
   if (!lines) return null;
   const thrown = thrownIn(prev.rolls, next.rolls);
   const was = new Set(prev.rolls.filter((r) => r.applied).map((r) => r.id));
-  const cues = cuesOf(withPending(next, lines), thrown, prev, new Set(next.rolls.filter((r) => r.applied && !was.has(r.id)).map((r) => r.id)));
+  const cues = cuesOf(withPending(next, lines), thrown, prev, new Set(next.rolls.filter((r) => r.applied && !was.has(r.id)).map((r) => r.id)), room);
   const land = thrown.length ? (thrown.at(-1)!.again ? AGAIN_MS : THROW_MS) : 0;
   const moments = onMap(prev, next, cues, diffMoments(prev, next, 0, { walk: WALK_MAX, step: WALK_STEP, after: land }));
   // 旧记录没有明细时，至少把看得出的走动演完。
   const walked = Math.max(0, ...(moments?.moved ?? []).map((m) => m.ms));
-  return { at: 0, ms: Math.max(walked, next.round > prev.round ? ROUND_MS : 0, ...cues.map((c) => c.at + c.ms)), cues, thrown, moments };
+  return { at: 0, ms: Math.max(walked, next.round > prev.round ? ROUND_MS : 0, ...cues.map((c) => c.at + c.ms)), clear: clearOf(cues, lines.some((l) => l.seat === next.you)), cues, thrown, moments };
 }

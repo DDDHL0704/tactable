@@ -372,6 +372,7 @@ function applyOp(view: TableView, op: Op): { view: TableView; result: Result } {
       if (!f) break;
       f.x = op.x as number | null;
       f.y = op.y as number | null;
+      if ((op.path as { rotate?: boolean }[] | undefined)?.at(-1)?.rotate) [f.w, f.h] = [f.h, f.w];
       log(f.x === null ? `把 ${f.label} 放回备战区` : `移动 ${f.label} 到 (${f.x},${f.y})`);
       return { view: v, result: { ok: true, seq: v.seq } };
     }
