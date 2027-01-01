@@ -1382,6 +1382,8 @@ internal sealed partial class BoardActions
             changes: [new("interact", TokenId: crate.Id, SourceFigureId: figure.Id),
                 new("token.remove", TokenId: crate.Id, SourceFigureId: figure.Id)]);
         context.RecordSupply(crate.Id, figure.Id, card);
+        if (selectedCardId is not null)
+            context.ShuffleCards(board.Zones.Single(z => z.Id == CampaignSupply.ZoneId), Stories.StoryVisibility.Only(seat));
         var hookStart = context.AppendedHookIndex;
         var window = new EffectWindow(seat, figure.Id, card.Id, Values: EffectRuntime.Fields(("interact.figure", figure.Id)));
         if (!context.Enqueue(RuleTiming.SupplyDraw, claim.Key, JsonSerializer.SerializeToElement(window, Database.Json), FinishSupplyDraw))

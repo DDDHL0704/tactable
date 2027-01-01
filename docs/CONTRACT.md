@@ -526,7 +526,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 指令牌响应 `source.commandResponse: "effectUser"` 仅用于 `effect.after`，须配置 `commandUser`。单位主动能力全部结算后，按 `effect.figure` 检查本方原使用者。可用 `effect.id` 限定能力。通过 `completion.targetRef` 导出原目标时，首步追加攻击可用 `effect.target` 锁定目标，并设置 `requireCandidate: true`，目标失效时不询问。
 - 指令牌响应 `source.commandResponse: "exchange"` 仅用于 `effect.after`。原效果须为单项 `exchangeCommandDiscards` 并设置 `completion.targetRef: "exchange.payment"`。双方实际弃牌后，`effect.target` 指向本次支付的己方牌实例。用 `effect.figure` 核对使用者，并可按 `effect.id` 限定来源效果。跳过支付或该实例已不在本方公开弃牌区时不询问。
 - 持牌方私下选择打出或跳过。首项操作须为 `returnExchangePayment`。打出后沿用取消流程，取消或跳过不撤回原支付，整批撤销时一并恢复。
-- `searchCommandByFigureName` 是无参数操作。仅用于指定使用者的指令牌，在 `card.commandPlay` 以 `triggered` 触发，消耗一次行动且为唯一操作。没有相邻友方棋子时不能打出。先选相邻友方棋子，再按其 `printedName`（缺省用 `name`）精确匹配本方指令牌堆中的 `commandUser.unitName`。不按其他特性、牌名或说明文字匹配。两步各仅有一个候选时自动选中。
+- `searchCommandByFigureName` 是无参数操作。仅用于指定使用者的指令牌，在 `card.commandPlay` 以 `triggered` 触发，消耗一次行动且为唯一操作。没有相邻友方棋子时不能打出。先选相邻友方棋子，再按其 `printedName`（缺省用 `name`）精确匹配本方指令牌堆中的 `commandUser.unitName`。不按其他特性、牌名或说明文字匹配。只有一名相邻友军时自动选中该友军。检索到牌就由本人确认，只有一张也要确认，其他席看不到候选张数。
 - 选牌仅出牌方可见。抽取所选实例到本方手牌并触发 `card.draw`，在公开日志中展示该牌名称，手牌保持私有。检索完成后洗牌。没有匹配牌或本轮禁止抽牌时只洗牌。被取消时不检索也不洗牌。
 - `borrowCommand` 是无参数操作。仅用于指定使用者的指令牌，在 `card.commandPlay` 以 `triggered` 触发，消耗一次行动且为唯一操作。公开前对手弃牌区须有可用的公开指令牌。打出且未被取消后选择一个实例，只有一个时自动选中。牌仍在原弃牌区，不计入手牌，也不能作为手牌支付费用。
 - 本方手牌区快照可带 `borrowedCommandIds?: string[]`，仅本人可见。用编号在对手公开弃牌区查牌。主动打出仍提交 `card.playCommands`，阶段、响应和取消仍走原询问，按借用方校验时点、使用者和费用。只有仍在原弃牌区且公开可用的实例可打出。每次借用限本轮一次，公开即消耗，被取消也不退回。换轮清除未用许可。打出时原实例进入借用方场上区，`commandReturnSeat` 指明原属方，通常弃置、被取消或解除附属时回原属方弃牌区。显式移牌效果按指定去向处理。
@@ -620,7 +620,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `source.speed` 读取来源棋子经修正的当前速度，`source.attackType` 读取当前单位面的攻击类型。没有来源棋子时引用缺失。
 - `source.damage` 读取效果来源棋子当前累计承受的伤害。可用 `compare` 检查伤害阈值。没有来源棋子时引用缺失。
 - 遭遇战非附属升级牌可填 `skirmishUpgrade.commandDrawSearchTag`（非空特性）。己方有该特性的在场棋子且牌可横置时，从本方指令牌堆抽入手牌前可横置并少抽一张。起手、状态阶段、手动和效果抽牌共用，每批只问一次。禁抽或实际可抽数为零时跳过。
-- 先抽剩余张数，再从剩余牌堆按 `commandUser.tags` 或 `tagsAny` 私选一张匹配牌，公开牌名，盖面入手，洗混牌堆。检索入手不触发抽牌事件，也不进入仅限本批抽牌的弃置候选。检索无结果也洗牌。按检索牌费用由符合特性的己方棋子承受疲劳，零费用跳过。沿用 `effect` 待选，选棋子时带锚格 `cell`。
+- 先抽剩余张数，再从剩余牌堆按 `commandUser.tags` 或 `tagsAny` 私选一张匹配牌（只有一张也要确认，其他席看不到候选张数），公开牌名，盖面入手，洗混牌堆。检索入手不触发抽牌事件，也不进入仅限本批抽牌的弃置候选。检索无结果也洗牌。按检索牌费用由符合特性的己方棋子承受疲劳，零费用跳过。沿用 `effect` 待选，选棋子时带锚格 `cell`。
 - `source.hasCommandTop` 在遭遇战中检查己方指令牌堆顶是否有可处理的指令牌。只返回布尔值，禁止抽牌时仍能展示或弃置。
 - `source.deck` 指效果所属座位的牌堆编号，即 `p1-deck` 或 `p2-deck`。用 `source.drawableCards` 读取从牌堆顶连续可抽的张数。牌堆缺失或停用时是 0。主动抽牌效果可先用 `compare` 检查够不够抽。遭遇战中 `source.canDrawCommand` 为布尔值，按 `drawCommands` 的禁抽、牌区和顶牌条件判断能否抽一张指令牌。
 - `effect.activate` 在棋子激活期间提供 `activation.figure`、`activation.seat`、`activation.groupId`、`activation.hero`、`activation.damage` 和 `activation.tokens`。后两个分别读取棋子累计承受的伤害和组的激活标记总数。场景、任务和故事书的主动效果只能由当前激活棋子的所属方发动。以这些来源配置时，`target.kind: "self"` 指当前激活棋子。 棋子激活期间，单位来源的能力只列当前行动棋子自己的。
@@ -1624,9 +1624,13 @@ type Roll = {
 
 战报的 `changes` 列出本条的变化。有对应明细的挂在明细上，其余挂在操作摘要上。摘要仍排在明细前。对象用棋子、标记或门的实例编号。伤害、治疗的 `amount` 是实际点数（正数），疲劳增减带正负号。状态得失给 `conditionId`。先受伤后治疗分两项。仅在有公开来源棋子时给 `sourceFigureId`。途中触发的变化用 `pathIndex` 指明走到第几步，离开起点的第一步为 1。路径仍读 `movement`，骰卡仍读 `rollId`。
 
+对局内实际换区时，`changes[]` 可带 `{ kind: "cardMove", fromZoneId, toZoneId, amount?, cardId?, event?, groupId?, order }`。两端沿用牌区编号，区外持有用 `owned`，移出用 `removed`。`amount` 为张数。能看牌面时逐张给定义号 `cardId`，只看得到牌背时不发牌号，同条连续同向的暗牌合计张数。动作或任一端保密时对无权席和旁观整项省略，按写入时的可见范围过滤后连号。不给实例号、堆内下标和洗后顺序。
+
+同区翻面用 `event: flipUp / flipDown`，附上、拆下用 `attach / detach`，仅公开小组带 `groupId`。洗混只给 `event: shuffle` 和牌区。借牌按实际弃牌区到场上、再回原弃牌区分两项，只有许可或复制效果时不动原牌。顺序按同一 `batchId` 的 `order`。已有 `reveal`、`supply` 展示的同一次移动只补可选的 `fromZoneId`，不要再演一遍。撤销跟随快照，重连不补演，旧记录无这些字段照旧显示。
+
 开箱的 `{ kind: "supply", figureId, cardId, used, revealed?, order }` 中，`figureId` 是英雄棋子实例编号，`cardId` 是抽到的补给牌定义编号。留在英雄牌区时 `used: false`，当场用掉时 `used: true`。若展示部署手牌，`revealed` 按亮牌顺序给出 `unitDefId`，同一种两张就列两次，空手给 `[]`，未展示时省略。预备区仍按原规则写进文字战报。续答时同一步可能补上开箱结果，按 `order` 播放，先显示开箱再演出换轮。
 
-`reveal` 表示一次公开展示，`cardId` 是牌定义，部署牌用 `revealed` 按展示顺序列单位定义，可重复。按同一 `batchId` 和 `revealId` 更新原项，续答只补去向，不再翻一次。去向可为牌顶、牌底、弃置、洗回、手牌、留在原处。看不到去向或仍在待选时省略，不能猜。开场检索和按标签检索后展示入手只发选中牌的定义与 `hand`，不发实例号。附组或手动公开后留场的议程记 `stay`。私看不发公开项。开箱仍只播一次 `supply`。
+`reveal` 表示一次公开展示，`cardId` 是牌定义，部署牌用 `revealed` 按展示顺序列单位定义，可重复。按同一 `batchId` 和 `revealId` 更新原项，续答只补去向，不再翻一次。去向可为牌顶、牌底、弃置、洗回、手牌、留在原处。看不到去向或仍在待选时省略，不能猜。开场检索和按标签检索后展示入手只发选中牌的定义与 `hand`，不发实例号。展示后遇到替换抽牌，等选择结束才补去向。另取一张时原牌记 `shuffle`，另取的牌按实际去向单独记。附组或手动公开后留场的议程记 `stay`。附到公开组时原项带 `event: "attach"` 和 `groupId`，有权知道起点的席位见实际区号，其余只见 `owned`。私看不发公开项。开箱仍只播一次 `supply`。非开箱领取补给也等牌选定后才发一条 `cardMove`。未选的牌不发。洗混只向有权知道的席位发 `shuffle`，不发顺序。
 
 `actionTurn` 只在实际交接时记，`from/to` 是当时的行动者。临时接手用 `insert`，同一激活追加行动用 `additional`，换人用 `replace`，交还用 `resume`，没有接手者用 `end`。候选、放弃、无合法选项不算交接。重连按 `action.suspended` 从外到内画暂停者。单次移动或攻击可能保留原激活，这时当前临时行动者读 `action.insertedActor`，其余读 `activation`。宣告前出牌待选已经算接手，正式宣告不重复记。交还时 `from` 取内层结束时的余额。可见来源用 `sourceLabel`，缺失时不补。
 

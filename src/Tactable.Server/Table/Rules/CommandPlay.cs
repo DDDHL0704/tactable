@@ -314,6 +314,7 @@ internal static partial class CommandPlay
             revealed = revealed with { CommandReturnSeat = owner };
         }
         table.Cards.Add(revealed);
+        rules.MoveCard(revealed.CommandReturnSeat is { } lender ? Zone(rules, lender, "discard") : hand, table, physical, revealed);
         rules.Log(RuleTiming.CommandCardPlay, $"{rules.Room.Seats[seat].Label} 公开指令牌「{PlayLabel(rules, card, definition)}」");
         EffectRuntime.EnqueueCardMove(rules, hand, table, revealed, figureId, asAction);
         return revealed;
@@ -347,8 +348,11 @@ internal static partial class CommandPlay
             var definition = rules.Room.Package.Cards.Single(c => c.Id == played.DefId);
             if (definition.CommandAttachToUserGroup && rules.Board.Figures.Find(f =>
                 f.Id == batch.Plays[0].FigureId && EffectRuntime.InPlay(f)) is { } figure)
-                table.Cards[table.Cards.IndexOf(played)] = played with
-                    { AttachedToGroupId = figure.GroupId, CommandAttachment = true };
+            {
+                var attached = played with { AttachedToGroupId = figure.GroupId, CommandAttachment = true };
+                table.Cards[table.Cards.IndexOf(played)] = attached;
+                rules.MoveCard(table, table, played, attached, action: "attach");
+            }
             else if (!definition.CommandCancelNext && !definition.CommandStayInPlay)
                 DiscardPlayed(rules, batch.Seat, id);
         }
@@ -371,6 +375,7 @@ internal static partial class CommandPlay
                 FaceUp = true, AttachedToGroupId = null, CommandReturnSeat = null
             };
             Zone(rules, owner, "discard").Cards.Add(discarded);
+            rules.MoveCard(table, Zone(rules, owner, "discard"), card with { DefId = discarded.DefId }, discarded);
             EffectRuntime.EnqueueDiscard(rules, owner, discarded, table.Id);
         }
     }

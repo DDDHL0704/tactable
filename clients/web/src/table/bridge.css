@@ -1547,6 +1547,14 @@
     top: auto;
     bottom: calc(var(--dock-h) + var(--squad-h) + 16px);
   }
+  /* 战斗画面占着下半屏：这一句挪到地图上头，不压骰子和“继续”。手机上头两张牌占着，排在牌下面。 */
+  &:has(.bt-backdrop) .table.desk > .undo-ask {
+    top: calc(16px + env(safe-area-inset-top));
+    bottom: auto;
+    @media (max-width: 640px) {
+      top: calc(212px + env(safe-area-inset-top));
+    }
+  }
   /* 问撤不撤的时候那一摞先收着：先答这一句。 */
   .table.desk:has(> .undo-ask) .desk-strip {
     visibility: hidden;

@@ -25,6 +25,16 @@ export function diceUse(c: Choice): DiceUse | null {
   return null;
 }
 
+/** 攻击确认面板里挑好的骰子。seq 是问到它们时桌面该在第几步，next 是下一问该是第几颗，从 1 数。 */
+export type PickedDice = { seq: number; next: number; dice: string[] };
+const ASKED = /^第(\d+)\/\d+颗/;
+
+/** 问第几颗就答挑好的第几颗。不是这次攻击、中间隔了一问（同一席在别处答过）、认不出第几颗的是 null，由玩家自己点。 */
+export function pickedDie(picked: PickedDice | null, c: Choice, seq: number): string | null {
+  if (picked?.seq !== seq || Number(ASKED.exec(c.prompt ?? "")?.[1]) !== picked.next) return null;
+  return c.options?.find((o) => o.id === picked.dice[picked.next - 1])?.id ?? null;
+}
+
 /** 选项指着已经掷出的第几颗，从 0 数。付款、跳过、结束和还没掷的骰子是 null。 */
 export function dieIndexOf(c: Choice, o: ChoiceOption): number | null {
   if (o.dieIndex != null) return o.dieIndex;

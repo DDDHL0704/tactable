@@ -18244,10 +18244,14 @@ public sealed partial class EffectRuntimeTests
             Assert.Equal(new[] { ally.FigureIds[0], extra.FigureIds[0] }.Order(),
                 view.Action.Choice!.Options!.Select(o => o.Id).Order());
             view = await red.Apply(Choose(view, extra.FigureIds[0]), token);
-            var options = view.Action.Choice!.Options!;
-            Assert.Equal(2, options.Length);
-            var hidden = await blue.View(v => v.Seq == view.Seq, token);
+        }
+        if (mode is "single" or "multiple")
+        {
+            var options = Assert.IsType<ChoiceView>(view.Action.Choice).Options!;
+            Assert.Equal(mode == "single" ? 1 : 2, options.Length);
+            var hidden = await blue.View(v => v.Seq == view.Seq && v.Action.Choice?.OptionCount == 0, token);
             Assert.Null(hidden.Action.Choice!.Options);
+            Assert.Equal(0, hidden.Action.Choice.OptionCount);
             view = await red.Apply(Choose(view, options.Single(o => o.Label.Contains("演习甲")).Id), token);
         }
         var drew = mode is "single" or "multiple";
@@ -18367,6 +18371,10 @@ public sealed partial class EffectRuntimeTests
         }
         Assert.Equal(mode == "cancel" ? 0 : 1, view.Trackers.Single(t => t.Id == "vp-p1").Value);
         Assert.Null(Zone(view, discard).Cards.Single(c => c.Id == id).CommandReturnSeat);
+        var moves = view.Log.SelectMany(entry => entry.Changes ?? [])
+            .Where(c => c.Kind == "cardMove" && c.CardId == target && c.FromZoneId != "owned").ToArray();
+        Assert.Equal(new[] { discard, "p1-play" }, moves.Select(c => c.FromZoneId));
+        Assert.Equal(new[] { "p1-play", discard }, moves.Select(c => c.ToZoneId));
         Assert.False((await red.Do(Play(id), token)).Ok);
         var undo = await red.Apply(new { type = "undo" }, token);
         Assert.Equal(id, Assert.Single(Zone(undo, "p1-hand").BorrowedCommandIds!));
