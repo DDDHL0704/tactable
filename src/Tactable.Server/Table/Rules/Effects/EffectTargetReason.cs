@@ -26,14 +26,14 @@ internal static partial class EffectRuntime
         if (target.Id != state.SkipOption && choice.Options.Any(o => o.Id == target.Id
             && (request.OptionId is null || request.OptionId == o.Id)))
             return new(order, true, null);
-        return new(order, false, PositionFailure(room, seat, actor, target, spec) ?? TargetReason.Ineligible);
+        return new(order, false, PositionFailure(room, seat, actor, target, state.Source, spec) ?? TargetReason.Ineligible);
     }
 
     private static TargetReason? PositionFailure(RoomState room, string seat, FigureView actor, AttackTarget target,
-        TargetSpec spec)
+        ActiveEffect source, TargetSpec spec)
     {
         var board = room.Board;
-        if (target.Kind != "figure" || spec.Anchor is not (null or "source.figure") || spec.UseAttachmentRange
+        if (target.Kind != "figure" || spec.Anchor is not (null or "source.figure")
             || board.Figures.Find(f => f.Id == target.Id) is not { } figure || figure.Id == actor.Id
             || spec.Relation == "ally" && actor.Owner != figure.Owner
             || spec.Relation == "enemy" && actor.Owner == figure.Owner)
@@ -41,13 +41,34 @@ internal static partial class EffectRuntime
         var map = TableGeometry.For(board, room.Package, actor);
         var from = MeasureTarget.ForFigure(actor.Id);
         var to = MeasureTarget.ForFigure(target.Id);
+        spec = EffectExecution.WithAttachmentRange(room, board, source, spec);
+        var actions = new BoardActions(room, board, seat, default);
         var limit = spec.Kind == "adjacent" ? 1 : spec.Range;
-        if (limit is { } range && map.Distance(from, to) is { } distance && distance > range)
-            return new("distance", distance, range, distance - range);
-        if (spec.LineOfSight == true && spec.IgnoreFigures != true && !map.HasSight(from, to))
+        if (limit.HasValue || spec.MinRange.HasValue)
         {
-            var obstacle = new BoardActions(room, board, seat, default).DescribeBlock(map.SightBlocker(from, to));
-            return new(obstacle?.Kind == "door" ? "doorClosed" : "sight", Blocker: obstacle);
+            if (map.Distance(from, to) is not { } distance)
+                return actions.BlockingDoor(actor, from, to) is { } door
+                    ? new("doorClosed", Blocker: door) : new("distance");
+            if (limit is { } range && distance > range)
+                return new("distance", distance, range, distance - range);
+            if (spec.MinRange is { } minimum && distance < minimum)
+                return new("distance", distance, minimum);
+            // 瞭望格隔墙能数出一格，但不算相邻，也不能用一格范围选中。
+            if (spec.Kind == "adjacent" && !map.IsAdjacent(from, to)
+                || spec.Range == 1 && !map.IsWithin(from, to, 1))
+                return new("distance");
+        }
+        if (spec.LineOfSight == true)
+        {
+            if (BlocksFigureSight(room, board, map, actor, figure))
+                return new("sight");
+            var sight = ObserverSight(room, board, map, actor, new AttackSight(IgnoreFigures: spec.IgnoreFigures == true), figure);
+            if (!sight.CanSee(map, from, to))
+            {
+                var obstacle = actions.DescribeBlock(map.SightBlocker(from, to, sight.Origin, sight.IgnoreFigures,
+                    ignoredFigures: sight.IgnoredFigureIds?.ToHashSet()));
+                return new(obstacle?.Kind == "door" ? "doorClosed" : "sight", Blocker: obstacle);
+            }
         }
         return null;
     }
@@ -95,7 +116,7 @@ internal static partial class EffectRuntime
         if (ids is not null && def.Operations is [{ Type: "choose", Arguments: { } args }, ..]
             && args.GetValueOrDefault("source") is { ValueKind: JsonValueKind.Object } source
             && source.Deserialize<TargetSpec>(Database.Json) is { ObjectKind: "figure" } spec
-            && PositionFailure(room, seat, actor, target, spec) is { } position)
+            && PositionFailure(room, seat, actor, target, effect, spec) is { } position)
         {
             // 去掉位置要求后仍不可选（如满血、没有共同目标），不能把原因说成距离不足。
             var state = new EffectContinuation(effect, trigger, ReadWindow(rules, trigger))
@@ -119,6 +140,10 @@ internal static partial class EffectRuntime
 internal sealed partial class EffectExecution
 {
     internal bool EligibleWithoutPosition(TargetSpec spec, string id) =>
-        ChooseTargetOptions(spec with { Kind = "all", Range = null, LineOfSight = null }, _ => true, Seat)
+        ChooseTargetOptions(spec with
+        {
+            Kind = spec.Kind is "adjacent" or "range" ? "all" : spec.Kind,
+            UseAttachmentRange = false, Range = null, MinRange = null, LineOfSight = null
+        }, _ => true, Seat)
             .Any(option => option.Id == id);
 }

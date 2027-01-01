@@ -6057,6 +6057,106 @@ public sealed partial class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData("door", "range", false, "doorClosed")]
+    [InlineData("door", "adjacent", true, "doorClosed")]
+    [InlineData("wall", "range", true, "distance")]
+    [InlineData("twoDoors", "range", false, "distance")]
+    [InlineData("detour", "range", true, "sight")]
+    [InlineData("minimum", "range", false, "distance")]
+    [InlineData("healthy", "range", false, "ineligible")]
+    public async Task AbilityExplainsBlockedTargetsBeforePaymentAndAfterReconnect(
+        string layout, string kind, bool needsSight, string expected)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, customize: package =>
+        {
+            var map = package["maps"]![0]!;
+            var edges = map["edges"]!.AsArray();
+            // 相邻两格能从墙端看到对方。隔一格再把墙贴在目标近侧，才能绕行但不能直视。
+            if (layout == "detour")
+                edges.Add(new JsonObject { ["id"] = "v:4,1", ["kind"] = "wall" });
+            else if (layout != "minimum")
+            {
+                for (var x = 3; x <= (layout == "twoDoors" ? 4 : 3); x++)
+                for (var y = 0; y < map["height"]!.GetValue<int>(); y++)
+                {
+                    var door = y == 1 && layout != "wall";
+                    edges.Add(new JsonObject { ["id"] = $"v:{x},{y}", ["kind"] = door ? "door" : "wall" });
+                }
+            }
+            var effects = JsonNode.Parse("""
+                [{"id":"repair","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":1},
+                  "operations":[{"type":"choose","choiceId":"recipient","required":true,"prompt":"修复谁？",
+                     "source":{"relation":"ally","includeSelf":true,"objectKind":"figure"}},
+                    {"type":"recover","resource":"damage","amount":1,"target":{"kind":"context","selector":"choice.recipient"}}]}]
+                """)!;
+            var source = effects[0]!["operations"]![0]!["source"]!;
+            source["kind"] = kind;
+            if (kind == "range")
+                source["range"] = 4;
+            if (layout == "minimum")
+                source["minRange"] = 2;
+            if (needsSight)
+            {
+                source["lineOfSight"] = true;
+                source["ignoreFigures"] = true;
+            }
+            package["effects"] = effects;
+        });
+        await using var player = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        var actor = await Deploy(player, "p1-unit-1", "p1", 2, 1, token);
+        var ally = await Deploy(player, "p1-unit-2", "p1", layout == "minimum" ? 0 : 1, 1, token);
+        var target = await Deploy(player, "p1-unit-3", "p1", layout is "twoDoors" or "detour" ? 4 : 3, 1, token);
+        await player.Apply(new { type = "figure.adjust", figureId = ally.Id, damage = 1 }, token);
+        if (layout != "healthy")
+            await player.Apply(new { type = "figure.adjust", figureId = target.Id, damage = 1 }, token);
+        var active = await player.Apply(new { type = "activation.start", groupId = actor.GroupId }, token);
+        var button = Assert.Single(active.Action.Available, o => o.Type == "effect.activate");
+        Assert.Equal([ally.Id], button.TargetIds);
+        async Task Check(TableSession session, string? effectId, string? choiceId)
+        {
+            var result = await session.Invoke<TargetReasonView>("QueryTargetReason", [new
+            {
+                figureId = actor.Id, action = "effect.activate", effectId, choiceId,
+                target = new { kind = "figure", id = target.Id }
+            }], token);
+            Assert.False(result.Ok);
+            var reason = Assert.IsType<TargetReason>(result.Reason);
+            Assert.Equal(expected, reason.Code);
+            if (layout == "minimum")
+            {
+                Assert.Equal(1, reason.Current);
+                Assert.Equal(2, reason.Limit);
+            }
+            else
+                Assert.Null(reason.Current);
+            Assert.Null(reason.Missing);
+            if (expected == "doorClosed")
+            {
+                Assert.Equal("door", reason.Blocker?.Kind);
+                Assert.Equal("v:3,1", reason.Blocker?.EdgeId);
+            }
+            else if (expected == "distance")
+                Assert.Null(reason.Blocker);
+        }
+        await Check(player, button.Id, null);
+        if (layout == "healthy")
+            return; // 发动前不能把满血说成被门拦住。
+        await player.Apply(new { type = "effect.activate", effectId = button.Id }, token);
+        await using var refreshed = new TableSession(app, player.PlayerId);
+        var view = await refreshed.Connect(room, "红方", token);
+        var choice = view.Action.Choice!;
+        Assert.Equal([ally.Id], choice.Options!.Select(o => o.Id));
+        await Check(refreshed, null, choice.Id);
+        var done = await refreshed.Apply(Choose(view, ally.Id), token);
+        Assert.Equal(0, done.Figures.Single(f => f.Id == ally.Id).Damage);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
