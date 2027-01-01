@@ -30,12 +30,15 @@ export function cratesIn(log: LogEntry[]): Crate[] {
   return [...found.values()];
 }
 
+/** 头一箱没看过、也不是断线时错过的。 */
+export const nextCrate = (log: LogEntry[], seen: string[], missed: ReadonlySet<string>) => cratesIn(log).find((c) => !seen.includes(c.key) && !missed.has(c.key)) ?? null;
+
 /**
- * 还没看的那一箱。进房间、刷新时已经开过的不补放；几箱连着来就一箱一箱看。
+ * 还没看的那一箱。进房间、刷新时已经开过的和断线时错过的不补放；几箱连着来就一箱一箱看。
  * 抽到的牌要先答题的，结果补写在前面那条战报上，步号比现在小，所以记的是看过哪几箱，不比步号。
  */
-export function useCrate(view: TableView): [Crate | null, () => void] {
+export function useCrate(view: TableView, missed: ReadonlySet<string>): [Crate | null, () => void] {
   const [seen, setSeen] = useState(() => cratesIn(view.log).map((c) => c.key));
-  const crate = cratesIn(view.log).find((c) => !seen.includes(c.key)) ?? null;
+  const crate = nextCrate(view.log, seen, missed);
   return [crate, () => crate && setSeen((s) => [...s, crate.key])];
 }

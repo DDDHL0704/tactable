@@ -114,3 +114,16 @@ test("按钮前画哪颗骰：掷出的画现在这一面，选骰面画那一�
   const pick = { kind: "attack.dice", options: [{ id: "red", label: "重击骰", dieId: "red" }] };
   for (const c of [pick, strip(pick)]) assert.equal(d.optionDieKind(c, c.options[0], dice).id, "red");
 });
+
+test("挑好的攻击骰：问第几颗答第几颗；换了一次攻击、隔了一问、认不出第几颗的都不答", () => {
+  const ask = (n, ids = ["red", "blue"]) => ({ kind: "attack.dice", prompt: `第${n}/2颗攻击骰选哪种？`, options: ids.map((id) => ({ id, label: id })) });
+  const picked = { seq: 8, next: 1, dice: ["red", "blue"] };
+  assert.equal(d.pickedDie(picked, ask(1), 8), "red");
+  assert.equal(d.pickedDie({ ...picked, next: 2 }, ask(2), 8), "blue");
+  // 同一席在另一页答了第一颗：这一页只看到第二问，不能从头拿。
+  assert.equal(d.pickedDie(picked, ask(2), 8), null);
+  assert.equal(d.pickedDie(picked, ask(1), 9), null);
+  assert.equal(d.pickedDie(picked, ask(1, ["blue", "green"]), 8), null);
+  assert.equal(d.pickedDie(picked, { ...ask(1), prompt: "选一颗攻击骰" }, 8), null);
+  assert.equal(d.pickedDie(null, ask(1), 8), null);
+});

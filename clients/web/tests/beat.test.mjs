@@ -15,6 +15,9 @@ const vite = await createServer({
 after(() => vite.close());
 const { flipOf, PLAY_MAX, playOf } = await vite.ssrLoadModule("/src/table/play.ts");
 const { Follower } = await vite.ssrLoadModule("/src/table/follow.ts");
+const { caughtUp } = await vite.ssrLoadModule("/src/table/useFollow.ts");
+const { cratesIn, nextCrate } = await vite.ssrLoadModule("/src/table/supply.ts");
+const { undoTalk } = await vite.ssrLoadModule("/src/table/UndoAsk.tsx");
 const { awaitingMe } = await vite.ssrLoadModule("/src/table/awaiting.ts");
 const { missionView } = await vite.ssrLoadModule("/src/table/missionFixture.ts");
 const { foeTurn, foeView } = await vite.ssrLoadModule("/src/table/foeFixture.ts");
@@ -161,4 +164,48 @@ test("看完结果关掉面板，排着的下一步马上接上", (t) => {
   d.f.hold("stage", false);
   d.wait(20);
   assert.equal(d.f.view, next);
+});
+
+test("在后台断线又连回来：错过的那几箱一样记着，切回来直接是最新的", (t) => {
+  const d = desk(t, base());
+  d.f.hold("away", true);
+  d.f.lose("offline", true);
+  const two = step(step(d.f.view, "p1", crate()), "p1", crate("c-flare"));
+  d.f.push(two);
+  d.f.lose("offline", false);
+  d.f.hold("away", false);
+  assert.deepEqual([d.f.view, d.f.landed, d.f.clear()], [two, two, true]);
+  assert.equal(nextCrate(d.f.view.log, [], new Set(cratesIn(d.f.landed.log).map((c) => c.key))), null);
+});
+
+test("停在打完的结果上，对方又走一步再要撤销：请求马上看得到，答复照发，不先跳到最新", async (t) => {
+  const d = desk(t, base("p1"));
+  d.f.hold("stage", true);
+  const next = moved(d.f.view, 1);
+  d.f.push(next);
+  d.f.push({ ...next, undoRequest: { requestId: "ask1", requester: "p2", targetId: "t1", summary: "回到第 9 步之前", steps: 1, seq: next.seq } });
+  assert.equal(undoTalk(d.f.view, null), null);
+  const ask = undoTalk(d.f.live, null);
+  assert.deepEqual([ask.kind, ask.id], ["answer", "ask1"]);
+
+  const sent = [];
+  const send = caughtUp(d.f, async (op) => (sent.push(op.type), { ok: true }));
+  await send({ type: "undo.answer", undoRequestId: ask.id, accept: true });
+  assert.deepEqual([sent, d.f.behind], [["undo.answer"], true]);
+  // 别的操作点的是旧样子，照旧先跳到最新，不发。
+  assert.equal((await send({ type: "round.end" })).ok, false);
+  assert.deepEqual([sent, d.f.behind], [["undo.answer"], false]);
+});
+
+test("减少动态：对方开箱的播报不占时间，跟着交给我的那一步马上到", (t) => {
+  globalThis.window = { matchMedia: () => ({ matches: true }) };
+  t.after(() => delete globalThis.window);
+  const d = desk(t, base("p1"));
+  const opened = step(d.f.view, "p2", crate());
+  d.f.push(opened);
+  const next = step(opened, "p2");
+  d.f.push(next);
+  d.wait(40);
+  assert.deepEqual([d.f.view, d.f.clear()], [next, true]);
+  d.f.stop();
 });

@@ -43,9 +43,9 @@ export function useFollow(first?: TableView) {
   return { follow: ref.current, push, link };
 }
 
-/** 桌面还没跟上时不发操作：点的是旧样子，先跳到现在让人看一眼。 */
+/** 桌面还没跟上时不发操作：点的是旧样子，先跳到现在让人看一眼。答复撤销按请求号认，那一句写的就是最新的，照发。 */
 export const caughtUp = (follow: Follower | null, send: (op: Op) => Promise<Result>) => (op: Op): Promise<Result> => {
-  if (!follow?.behind) return send(op);
+  if (!follow?.behind || op.undoRequestId) return send(op);
   follow.skip();
   return Promise.resolve({ ok: false, error: "桌面刚跟上对方最新的一步，看一眼再点" });
 };
