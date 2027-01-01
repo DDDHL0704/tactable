@@ -27,7 +27,7 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
     await shot(p, name);
     const keys = await p.locator('button:visible').evaluateAll(bs =>
       bs.map(b => b.innerText || b.title).filter(Boolean).join(' / ').slice(-240));
-    log([name, action, expected, p.view?.seq ?? '-', p.view?.action.choice?.kind ?? '-', keys].join(' | '));
+    log([name, action, expected, p.view?.seq ?? '-', p.view?.action.choice?.kind ?? '-', keys.replaceAll('\n', ' ')].join(' | '));
   }
   async function press(p, button, action, expected, wait) {
     const key = button.filter({ visible: true }).first();
@@ -53,6 +53,7 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
       const c = p.view?.action.choice;
       if (!c?.options?.length) break;
       log(JSON.stringify(c.options.map(o => o.id)));
+      log(JSON.stringify(c.options[0]));
       await answer(p, c.options[0]);
     }
   }
@@ -89,7 +90,7 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
     await p.locator('.briefing button.story-go').waitFor();
     await record(p, '打开房间', '开局简报');
     await story(p);
-    if (p === phone) await press(p, p.locator('.seat-btn.p2'), '入席', '摆放英雄', 1500);
+    if (p === phone) await press(p, p.locator('.desk-key.p2, .seat-btn.p2'), '入席', '摆放英雄', 1500);
     log(JSON.stringify(p.view?.action.choice)?.slice(0, 550));
   }
   try {
@@ -110,8 +111,17 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
   }
   const officer = await changeDevice(desktop, true);
   const hero = await changeDevice(phone, false);
+  try {
   await place(hero);
   log(JSON.stringify(hero.view?.figures.map(f => [f.unitDefId,f.x,f.y])));
   await record(officer, '对照两席', '等待对方');
   await record(hero, '对照两席', '可以行动');
+  await press(hero, hero.locator('.desk-pick'), '激活', '两次行动');
+  await press(hero, hero.locator('.desk-key.interact'), '互动', '选择信标');
+  await place(hero);
+  } catch (e) {
+    log(e.message.slice(0,400));
+    await record(hero, '查看进度', '能继续');
+    throw e;
+  }
 };
