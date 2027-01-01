@@ -1,8 +1,8 @@
 // 只记录路线请求与触摸的先后，不保存消息内容。
 module.exports = async ({p, cell, log, shot}) => {
+  await p.setViewportSize({width:390,height:844});
   const c = await p.context().newCDPSession(p);
   await c.send('Emulation.setTouchEmulationEnabled', {enabled:true});
-  await c.send('Emulation.setDeviceMetricsOverride', {width:390,height:844,deviceScaleFactor:1,mobile:true});
   await c.send('Network.enable');
   await c.send('Network.emulateNetworkConditions', {offline:false, latency:250, downloadThroughput:200000, uploadThroughput:90000});
   await p.waitForTimeout(1100);
