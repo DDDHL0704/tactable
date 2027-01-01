@@ -148,7 +148,11 @@ internal sealed record PreparationView(bool SetupComplete)
             SideDeck = SideDeckView.Create(prep, config.SideDeck, seat),
             Loadout = seat == "p2" ? CampaignLoadout.View(campaign) : null,
             Log = prep.Log.Where(entry => entry.Audience is null || entry.Audience == seat)
-                .Select(entry => entry with { Audience = null, Reason = entry.Seat == seat ? entry.Reason : null }).ToArray()
+                .Select(entry => entry with
+                {
+                    Audience = null, Reason = entry.Seat == seat ? entry.Reason : null,
+                    Changes = LogChange.ForSeat(entry.Changes, seat)?.Select((item, i) => item with { Order = i + 1 }).ToArray()
+                }).ToArray()
         };
         if (PreparationRules.VisibleRound(campaign) is not { InProgress: true } round)
             return view;
@@ -603,17 +607,21 @@ internal static class PreparationRules
             throw Conflict("请先完成职业升级");
         if (seat == "p1" && PreparationEffects.ExcessAgendas(campaign) > 0)
             return campaign with { Preparation = prep with { Round = round with { DiscardingAgendas = true } } };
+        List<LogChange>? returns = null;
         if (seat == "p1")
         {
             var remaining = round.AgendaOffers.Where(id => !round.Trades.Any(trade => trade.Bought && trade.Card.CardDefId == id)
                 && !campaign.OwnedCards.Any(card => card.CardDefId == id));
+            // 不记洗混后的牌序，也不给另一席退回的张数。
+            returns = remaining.Order(StringComparer.Ordinal).Select((id, i) =>
+                CampaignCardMoves.Move("agendaOffers", "agendaPool", id, i + 1, StoryVisibility.Only(seat))).ToList();
             var pool = prep.AgendaPool.Concat(remaining).ToArray();
             ReplayRandom.Shuffle(pool);
             prep = prep with { AgendaPool = [.. pool] };
         }
 
         round.Finished.Add(seat);
-        Note(campaign, seat, "完成整备");
+        Note(campaign, seat, "完成整备", ledger: returns);
         var updated = campaign with { Preparation = prep with { Round = round.InProgress ? round : null } };
         if (seat == "p2" && round.InProgress && round.AgendaOffers.Length == 0)
             updated = PreparationEffects.BeginCommander(updated);
@@ -697,7 +705,8 @@ internal static class PreparationRules
             restoredCards?.RemoveAll(item => item.Id == id);
             if (campaign.Preparation.ResolvedAgendaCards.Remove(id))
                 story = story.RemoveAgendaMission(id);
-            Note(campaign, seat, $"手动移除「{CardName(story, card.CardDefId)}」", card, reason);
+            Note(campaign, seat, $"手动移除「{CardName(story, card.CardDefId)}」", card, reason,
+                ledger: [CampaignCardMoves.Move("owned", "removed", card)]);
         }
         foreach (var edit in adding)
         {
@@ -707,7 +716,8 @@ internal static class PreparationRules
             var card = NewCard(story, id, seat, edit.HeroId, "manual");
             cards.Add(card);
             restoredCards?.Add(card);
-            Note(campaign, seat, $"手动加入「{CardName(story, id)}」", card, reason);
+            Note(campaign, seat, $"手动加入「{CardName(story, id)}」", card, reason,
+                ledger: [CampaignCardMoves.Move("reward", "owned", card)]);
         }
 
         if (changed.Length > 0)
@@ -854,7 +864,7 @@ internal static class PreparationRules
         new(kind, trade.Card.CardDefId, trade.Card.Id, trade.Resource, trade.PayingHero, delta);
 
     internal static void Note(Campaign campaign, string seat, string text, OwnedCard? card = null, string? reason = null,
-        PreparationLedgerEntry? transaction = null, List<LogChange>? ledger = null)
+        PreparationLedgerEntry? transaction = null, List<LogChange>? ledger = null, bool ownerOnly = false)
     {
         // 交易的原日志已按牌的可见性过滤。在提交时记余额，报价和撤销预查不留记录。
         if (transaction is { Delta: not 0 } trade)
@@ -863,8 +873,28 @@ internal static class PreparationRules
             ledger = [LogChange.Balance(seat, trade.Resource, before, before + trade.Delta,
                 CardName(campaign.Story!, trade.CardDefId), trade.HeroId) with { Order = 1 }];
         }
-        campaign.Preparation!.Log.Add(
-            new(DateTimeOffset.UtcNow, seat, text, card?.Visibility == "owner" ? seat : null)
+        var log = campaign.Preparation!.Log;
+        if (card is not null && transaction is { Kind: "buy" or "sell" })
+        {
+            ledger ??= [];
+            var from = transaction.Resource switch { "credits" => "shopOffers", "xp" => "class", _ => "agendaOffers" };
+            ledger.Add(transaction.Kind == "buy"
+                ? CampaignCardMoves.Move(from, "owned", card, ledger.Count + 1)
+                : CampaignCardMoves.Move("owned", "removed", card, ledger.Count + 1));
+        }
+        else if (transaction is { Kind: "undo" })
+        {
+            // 撤销保留原有收支审计，但撤掉当时的移牌，不另演一次反向移动。
+            var index = log.FindLastIndex(row => row.Transaction?.OwnedCardId == transaction.OwnedCardId
+                && row.Changes?.Any(item => item.Kind == "cardMove") == true);
+            if (index >= 0 && log[index].Changes is { } changes)
+            {
+                var kept = changes.Where(item => item.Kind != "cardMove").ToArray();
+                log[index] = log[index] with { Changes = kept.Length > 0 ? kept : null };
+            }
+        }
+        log.Add(
+            new(DateTimeOffset.UtcNow, seat, text, ownerOnly || card?.Visibility == "owner" ? seat : null)
             {
                 Reason = reason,
                 Transaction = transaction,

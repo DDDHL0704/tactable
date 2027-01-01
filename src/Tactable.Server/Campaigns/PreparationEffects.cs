@@ -88,7 +88,8 @@ internal static class PreparationEffects
             var hero = reward.ChooseHero ? request.OptionId["hero:".Length..] : null;
             var ledger = new List<LogChange>();
             var updated = CampaignRewards.ClaimFinalRewards(campaign, reward.Id, hero, ledger);
-            PreparationRules.Note(updated, seat, $"领取延后奖励「{reward.Label}」", ledger: ledger);
+            PreparationRules.Note(updated, seat, $"领取延后奖励「{reward.Label}」", ledger: ledger,
+                ownerOnly: ledger.Any(item => item.Audience is not null));
             return updated;
         }
         if (seat == "p1" && PendingEarnedVillain(campaign) is { } earned)
@@ -272,7 +273,11 @@ internal static class PreparationEffects
         var pool = campaign.Preparation!.AgendaPool;
         var newPool = keptIds.Concat(pool.Skip(start.Candidates!.Length)).ToList();
         campaign = campaign with { Preparation = campaign.Preparation with { AgendaPool = newPool } };
-        PreparationRules.Note(campaign, "p1", $"查看 {start.Candidates.Length} 张议程，放回 {keptIds.Length} 张");
+        // 只给查看者记录实际放回或移出的牌，不能按放回顺序播放。
+        var moves = start.Candidates.Order(StringComparer.Ordinal).Select((id, i) =>
+            CampaignCardMoves.Move("agendaPool", keptIds.Contains(id) ? "agendaPool" : "removed", id,
+                i + 1, StoryVisibility.Only("p1"))).ToList();
+        PreparationRules.Note(campaign, "p1", $"查看 {start.Candidates.Length} 张议程，放回 {keptIds.Length} 张", ledger: moves, ownerOnly: true);
         return AdvanceCommander(campaign, round with { Start = new("p1", start.Sources[1..]) });
     }
 
@@ -331,6 +336,8 @@ internal static class PreparationEffects
                     Undrawn = sideDeck.Undrawn[1..],
                     Revealed = sideDeck.Revealed.Select(card => card.CardDefId == cardDefId ? replacement : card).ToArray()
                 } } };
+            ledger.Add(CampaignCardMoves.Move("revealed", "removed", cardDefId, ledger.Count + 1));
+            ledger.Add(CampaignCardMoves.Move("sideDeck", "revealed", replacement.CardDefId, ledger.Count + 1));
             PreparationRules.Note(campaign, "p1",
                 $"支付 {source.Effect.Cost} 影响力，替换一张支线并翻开「{Name(campaign, replacement.CardDefId)}」", ledger: ledger);
         }
@@ -406,7 +413,8 @@ internal static class PreparationEffects
 
     private static Campaign Discard(Campaign campaign, OwnedCard card)
     {
-        PreparationRules.Note(campaign, card.Seat, $"弃置「{Name(campaign, card.CardDefId)}」", card);
+        PreparationRules.Note(campaign, card.Seat, $"弃置「{Name(campaign, card.CardDefId)}」", card,
+            ledger: [CampaignCardMoves.Move("owned", "removed", card)]);
         return campaign with { OwnedCards = campaign.OwnedCards.Where(item => item.Id != card.Id).ToArray() };
     }
 

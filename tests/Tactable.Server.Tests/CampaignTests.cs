@@ -84,13 +84,16 @@ public sealed class CampaignTests
             Assert.Equal("active", room.CampaignTaskStatus);
             Assert.False((await first.Do(new { type = "campaign.settle", sides = new { p1 = new { } } }, token)).Ok);
 
-            var settled = await first.Apply(new { type = "campaign.settle", sides = Sides(6), notes = "运完补给" }, token);
+            var settled = await first.Apply(new { type = "campaign.settle", sides = Sides(6, 3), notes = "运完补给" }, token);
             Assert.Equal(room.Seq + 1, settled.Seq);
             Assert.Equal("settled", settled.CampaignTaskStatus);
             Assert.Equal(2, settled.CampaignVersion);
             var summary = Assert.Single(settled.Log, entry => entry.Text.Contains("结算战役任务"));
             var balance = Assert.Single(settled.Log, entry => entry.Text.Contains("经验 2 → 6（+4）"));
             Assert.Equal(summary.BatchId, balance.BatchId);
+            var item = Assert.Single(settled.Log, entry => entry.Text.Contains("工具箱 数量 1 → 3"));
+            Assert.True(item.Changes is [{ Kind: "cardMove", CardId: "p2-card-01", Amount: 2,
+                FromZoneId: "reward", ToZoneId: "owned", Seat: "p2" }]);
             Assert.Equal("settled", (await second.View(view => view.Seq == settled.Seq, token)).CampaignTaskStatus);
             Assert.Equal("任务已结算", (await second.Do(new { type = "campaign.settle", sides = Sides(9) }, token)).Error);
             Assert.Equal("任务已结算", (await first.Do(new { type = "undo" }, token)).Error);
@@ -332,13 +335,13 @@ public sealed class CampaignTests
 
     private static object Update(int experience) => new { name = "更新后的行动", sides = Sides(experience) };
 
-    private static object Sides(int experience) => new
+    private static object Sides(int experience, int tools = 1) => new
     {
         p1 = new { values = new[] { new { name = "经验", value = experience, group = "领队" } }, items = Array.Empty<object>() },
         p2 = new
         {
             values = Array.Empty<object>(),
-            items = new[] { new { name = "工具箱", count = 1, cardDefId = "p2-card-01", group = (string?)null } }
+            items = new[] { new { name = "工具箱", count = tools, cardDefId = "p2-card-01", group = (string?)null } }
         }
     };
 
