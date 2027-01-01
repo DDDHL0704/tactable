@@ -2,6 +2,7 @@
 // 跑法：cd clients/web && npm test
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -17,7 +18,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { cratesIn } = await vite.ssrLoadModule("/src/table/supply.ts");
+const { cratesIn, nextCrate } = await vite.ssrLoadModule("/src/table/supply.ts");
 const { CrateList, CrateReveal } = await vite.ssrLoadModule("/src/table/CrateReveal.tsx");
 const { missionPackage: pkg, missionView, openCrate } = await vite.ssrLoadModule("/src/table/missionFixture.ts");
 
@@ -80,4 +81,18 @@ test("升级前开的箱子没有记录：照实说，不写可能偏少的数�
   assert.doesNotMatch(list(view.story.supplyCrates.opened, 3), /crate-lost/);
   assert.match(list([], 3), /更早开的没有记录/);
   assert.match(list(view.story.supplyCrates.opened, 0), /箱子都花掉了/);
+});
+
+test("一箱一箱看；断线时错过的一起跳过，不一箱箱补放", () => {
+  const log = [line(3, [supply()]), line(5, [supply({ cardId: "c-flare" })]), line(8, [supply({ cardId: "c-intel" })])];
+  assert.equal(nextCrate(log, [], new Set()).cardId, "c-medkit");
+  assert.equal(nextCrate(log, ["3:c-medkit"], new Set()).cardId, "c-flare");
+  assert.equal(nextCrate(log, [], new Set(["3:c-medkit", "5:c-flare"])).cardId, "c-intel");
+  assert.equal(nextCrate(log, ["8:c-intel"], new Set(["3:c-medkit", "5:c-flare"])), null);
+});
+
+test("牌没露面时整块不接点击，收起键等牌翻完才有", () => {
+  const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.match(css, /@keyframes crate-in \{\s*from \{[^}]*visibility: hidden/);
+  assert.match(css, /\.crate-shut \{\s*animation: crate-in/);
 });

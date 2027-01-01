@@ -16,18 +16,14 @@ const NEXT = 320;
 
 /** 该摆出来的那一箱，和它几时翻。断线时错过的不补；撤销了，战报里没了，牌也就收了。 */
 export function useOpened(view: TableView, follow: Follower | null) {
-  const [crate, close] = useCrate(view);
   const missed = useRef<{ from: TableView | null; keys: Set<string> }>({ from: null, keys: new Set() }).current;
   if (follow?.landed && missed.from !== follow.landed) {
     missed.from = follow.landed;
     for (const c of cratesIn(follow.landed.log)) missed.keys.add(c.key);
   }
-  const late = crate !== null && missed.keys.has(crate.key);
-  useEffect(() => {
-    if (late) close();
-  }, [crate?.key, late]);
+  const [crate, close] = useCrate(view, missed.keys);
   return {
-    crate: late ? null : crate,
+    crate,
     flip: crate && !instant() ? flipOf(follow?.play, crate.cardId) : null,
     more: crate !== null && cratesIn(view.log).at(-1)!.key !== crate.key,
     close,

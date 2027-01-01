@@ -77,13 +77,14 @@ import { combatant, printedDice, unquoted } from "./attackPlan";
 import { armyPoints, rosterStage, sealedArmy, type RosterStage } from "./roster";
 import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, HeroCards, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { deedAnswer, sentDeed } from "./checkPlan";
-import { choiceRoll, dieIndexOf, optionDie, optionDieKind, type ChoiceOption } from "./choiceDice";
+import { choiceRoll, dieIndexOf, optionDie, optionDieKind, pickedDie, type ChoiceOption, type PickedDice } from "./choiceDice";
 import { attackHints, optionFace, optionParts, placed, regionLabel, SURGE_END, surgeEnd, tileCellsOf, tileName } from "./choiceText";
 import { sourceBefore, sourceName } from "./choiceSource";
 import { errorText } from "./errorText";
 import { DicePanel, DieChip } from "./DicePanel";
 import { FoeBeat, lastLine } from "./FoeBeat";
 import { watchingNow, watchingText } from "./watching";
+import { answerNow, lockMap, tooEarly } from "./early";
 import type { Follower } from "./follow";
 import { doorSides } from "./frameMap";
 import { LayerMenu } from "./LayerMenu";
@@ -238,8 +239,10 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   // 对方连着走了几步、还在一步步放时，等放到那里再提醒；人不在这一页就按最新的来。
   const awaiting = awaitingMe(document.hidden && follow ? follow.live : live);
   const tableName = live.mode === "campaign" && scenario ? zhName(scenario) : live.name;
-  const undoing = live.undoRequest && [live.undoTarget, ...(live.undoPoints ?? [])].find((t) => t?.id === live.undoRequest!.targetId);
-  const undoAsk = undoTalk(live, undoing ? undoSummary(live, undoing) : null);
+  // 撤销请求不排队：停在打完的结果上、对方的动作还在演，也马上看得到、答得了。
+  const newest = follow?.live ?? live;
+  const undoing = newest.undoRequest && [newest.undoTarget, ...(newest.undoPoints ?? [])].find((t) => t?.id === newest.undoRequest!.targetId);
+  const undoAsk = undoTalk(newest, undoing ? undoSummary(newest, undoing) : null);
   useAttention(
     [
       ...(undoAsk?.kind === "answer" ? [{ key: `undo:${undoAsk.id}`, text: "对方想撤销", name: tableName }] : []),
@@ -514,7 +517,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   const inFlight = useRef(0);
   const run: Run = async (raw) => {
     // 结果还没看清就按的不算，也不攒着。撤销随时可以。
-    if (going || (early && !raw.type.startsWith("undo"))) return false;
+    if (going || tooEarly(raw.type, early)) return false;
     // 免费换人只在选中的还什么都没做时成立。前一步没回来就换，后端会按“结束前一枚”处理，剩下的行动和移动点全丢：等它回来，再带上看到的步号。
     const free = reselects(view, raw);
     if (free && inFlight.current > 0) return false;
@@ -596,6 +599,8 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
     if (live.campaignId && live.campaignVersion !== undefined) announceCampaignVersion(live.campaignId, live.campaignVersion);
   }, [live.campaignId, live.campaignVersion]);
   const agenda = async (ownedCardId: string, action: AgendaAction) => {
+    // 不走 run：牌的大图开着时上一步的结果才到，那一下不算，公开了收不回来。
+    if (tooEarly("campaign.useAgenda", early)) return;
     const campaignVersion = Math.max(live.campaignVersion ?? 0, agendaVersion.current);
     try {
       const r = await actions.do({ type: "campaign.useAgenda", campaignVersion, ownedCardId, action });
@@ -678,7 +683,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
     return sent;
   };
   // 确认面板里挑好的攻击骰：服务器宣告后逐颗问，照挑好的答（见下面的 useEffect）。
-  const pickedDice = useRef<string[]>([]);
+  const pickedDice = useRef<PickedDice | null>(null);
   const attack = (attackerId: string, target: AttackTarget, cell?: { x: number; y: number }) => {
     setError(null);
     setAim({ attackerId, target, cell });
@@ -689,7 +694,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   const strike = async (attackerId: string, target: AttackTarget, order: AttackOrder) => {
     const a = view.figures.find((f) => f.id === attackerId);
     if (!a) return false;
-    pickedDice.current = [...(order.attackDice ?? [])];
+    pickedDice.current = { seq: view.seq + 1, next: 1, dice: order.attackDice ?? [] };
     struckAt.current = performance.now();
     // 自动攻击（B 包）：服务器掷骰、算结果，重掷、电、顺劈这些在待选区里选。
     let sent: Promise<boolean>;
@@ -1147,7 +1152,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
       weapons: [], weaponId: asked!.weaponCardId ?? null, onWeapon: () => {},
       onAttack: (order: AttackOrder) => {
         // 挑好的骰子服务器确认后才逐颗问，和自己宣告的攻击一样照着答，不让人再挑一遍。
-        pickedDice.current = [...(order.attackDice ?? [])];
+        pickedDice.current = { seq: view.seq, next: 1, dice: order.attackDice ?? [] };
         struckAt.current = performance.now();
         return answer();
       },
@@ -1213,7 +1218,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
     const cell = aimed.current;
     // 答完、撤掉了就忘掉：撤销后重做，问的可能还是同一个编号。
     if (!myChoice) metChoice.current = undefined;
-    if (!myChoice || early || metChoice.current === myChoice.id) return;
+    if (!myChoice || !answerNow(myChoice.id, metChoice.current, early, connection === "online")) return;
     metChoice.current = myChoice.id;
     aimed.current = null;
     // 同一个座位在另一台设备上打了出去：这边还停在点目标，不收起来会把待选挡住。
@@ -1235,17 +1240,19 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
       return;
     }
     if (myChoice.kind === "attack.dice") {
-      const at = pickedDice.current.findIndex((die) => options.some((o) => o.id === die));
-      if (at >= 0) void resolveChoice(pickedDice.current.splice(at, 1)[0]);
+      const picked = pickedDice.current;
+      const die = pickedDie(picked, myChoice, view.seq);
+      pickedDice.current = die && picked ? { ...picked, next: picked.next + 1 } : null;
+      if (die) void resolveChoice(die);
       return;
     }
     if (!cell || myChoice.kind !== "attack.cell") return;
     const hit = options.filter((o) => o.cell?.x === cell.x && o.cell?.y === cell.y);
     if (hit.length === 1) void resolveChoice(hit[0].id);
-  }, [myChoice?.id, early]);
+  }, [myChoice?.id, early, connection]);
   // 骰子掷出来了，没用上的不留给下一次攻击。
   useEffect(() => {
-    pickedDice.current = [];
+    pickedDice.current = null;
   }, [lastRollSeq]);
   // 开出的牌停在地图边上，跟着那一步翻过来，不等谁关。
   const { crate, flip, more: moreCrates, close: closeCrate } = useOpened(live, follow);
@@ -1917,10 +1924,10 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   // 只有指挥官方有这个入口。
   const openScript = scriptFor(live) ? () => setStoryAsk({ what: "script", n: Date.now() }) : undefined;
   const farSeat = (
-    <SeatPanel side="far" purse={purse} crates={crates} onCrates={() => setCratesShown(true)} view={view} pkg={pkg} units={units} seat={foe} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
+    <SeatPanel side="far" purse={purse} crates={crates} onCrates={() => setCratesShown(true)} view={view} pkg={pkg} units={units} seat={foe} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} pickGroups={early ? undefined : choiceGroupIds} onPickGroup={resolveChoice} />
   );
   const nearSeat = (
-    <SeatPanel side="near" planning={planning} onPlanning={setPlanning} adding={adding} onAdding={setAdding} purse={purse} crates={crates} onCrates={() => setCratesShown(true)} view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} queryPlays={actions.queryCommandPlays} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
+    <SeatPanel side="near" planning={planning} onPlanning={setPlanning} adding={adding} onAdding={setAdding} purse={purse} crates={crates} onCrates={() => setCratesShown(true)} view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} queryPlays={actions.queryCommandPlays} onAgenda={onAgenda} pickGroups={early ? undefined : choiceGroupIds} onPickGroup={resolveChoice} />
   );
   const nameFigure = (id: string) => {
     const f = live.figures.find((x) => x.id === id);
@@ -2298,25 +2305,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
                 }
               : undefined,
           };
-          // 锁着的时候要点的格子先不亮，镜头照样先过去；点了、拖了都不算。
-          const act = <A extends unknown[]>(go: ((...a: A) => unknown) | undefined) =>
-            go &&
-            ((...a: A) => {
-              const was = pressedEarly.current;
-              pressedEarly.current = false;
-              if (!early && !was) go(...a);
-            });
-          const gated: MapViewProps = {
-            ...mapProps,
-            ...(early ? { reach: null, routeTo: undefined, marks: seekMarks, inRange: [], picked: undefined, landing: undefined, landed: undefined, doorPick: null, aim: undefined, dragLocked: true } : undefined),
-            onSelectFigure: act(mapProps.onSelectFigure)!,
-            onCellClick: act(mapProps.onCellClick)!,
-            onFigureDrop: act(mapProps.onFigureDrop)!,
-            onTokenDrop: act(mapProps.onTokenDrop),
-            onSelectToken: act(mapProps.onSelectToken)!,
-            onDoorSlot: act(mapProps.onDoorSlot),
-            onDoorClick: act(mapProps.onDoorClick),
-          };
+          const gated = lockMap(mapProps, early, pressedEarly, seekMarks);
           return threeD ? (
             <Suspense fallback={null}>
               <MapView3D {...gated} duel={duel} />
@@ -2378,7 +2367,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
               </ToolMenu>
             </div>
             {(drawer || adding) && (
-              <div className="desk-drawer" inert={early}>
+              <div className={early ? "desk-drawer early" : "desk-drawer"}>
                 <button className="desk-shut" onClick={() => (setDrawer(null), setAdding(false))}>
                   收起
                 </button>

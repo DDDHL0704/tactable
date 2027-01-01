@@ -3189,7 +3189,8 @@ button.initiative:hover {
   box-shadow: none;
 }
 .crate-got > :not(.crate-card),
-.crate-shown {
+.crate-shown,
+.crate-shut {
   animation: crate-in calc(var(--flip) * 0.5) calc(var(--wait) + var(--flip) * 0.5) ease-out backwards;
 }
 .crate-shown h3 {
@@ -3267,6 +3268,13 @@ button.initiative:hover {
   opacity: 0.45;
   transition: opacity 0.12s 0.1s;
 }
+/* 拉开的牌照样看、照样收，只锁会改变局面的键。大图挂在 body 上。 */
+.desk-drawer.early button:not(.desk-shut, .crates, [aria-expanded]),
+body:has(.desk-drawer.early) .peek-tools button {
+  pointer-events: none;
+  opacity: 0.45;
+  transition: opacity 0.12s 0.1s;
+}
 @keyframes crate-flip {
   from {
     opacity: 0;
@@ -3276,8 +3284,10 @@ button.initiative:hover {
     opacity: 1;
   }
 }
+/* 没露面时也不接点击：点在地图上的那一下，不能把还没看见的牌收掉。 */
 @keyframes crate-in {
   from {
+    visibility: hidden;
     opacity: 0;
     transform: translateY(8px);
   }

@@ -174,6 +174,8 @@ export class Follower {
     const last = this.queue.at(-1);
     const prev = this.tail;
     this.live = next;
+    // 人不在这一页时连回来的也记着，不然切回来会把错过的那几箱一箱箱补放。
+    if (this.lost.has("offline")) this.landed = next;
     if (this.lost.has("away")) return this.changed();
     const lines = this.motion ? newLines(prev.log, next.log) : [];
     const cut = this.motion && (!lines || this.lost.has("offline") || prev.you !== next.you);
@@ -191,10 +193,7 @@ export class Follower {
     const more = lines?.length && lines.at(-1)!.batchId === prev.log.at(-1)?.batchId && !prev.action?.choice;
     this.begin = this.tapped ?? (more ? this.begin : this.now());
     this.tapped = null;
-    if (cut || jumped(prev, next) || undoneNow(prev.log, next.log)) {
-      if (this.lost.has("offline")) this.landed = next;
-      return this.show(still(next), true);
-    }
+    if (cut || jumped(prev, next) || undoneNow(prev.log, next.log)) return this.show(still(next), true);
     const play = this.motion ? playOf(prev, next, lines, this.room(this.now())) : null;
     const beat = beatOf(prev, next, next.you, play ? { lines: lines!, play } : undefined);
     const mine = play ? lines!.some((l) => l.seat === next.you) : next.log.some((l) => l.seq > prev.seq && l.seat === next.you && !l.undone);
@@ -284,7 +283,7 @@ export class Follower {
     }
     // 中间那些没动静的步（开始激活、确认）不顶掉正在说的这一句；自己动手和撤销才收起。
     if (beat || all) this.beat = beat;
-    const ms = cut ? 0 : this.motion ? (beat?.ms ?? (instant() ? 0 : play?.ms) ?? 0) : (beat?.ms ?? 0) * (this.queue.length > 4 ? 0.5 : 1);
+    const ms = cut ? 0 : this.motion ? (instant() ? 0 : (beat?.ms ?? play?.ms ?? 0)) : (beat?.ms ?? 0) * (this.queue.length > 4 ? 0.5 : 1);
     this.put = this.now();
     this.until = this.put + Math.max(GAP, ms) + (this.motion && ms ? this.lead : 0);
     this.changed();
