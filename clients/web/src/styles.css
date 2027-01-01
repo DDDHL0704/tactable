@@ -3182,6 +3182,9 @@ button.initiative:hover {
 .crate-got > p.used {
   color: var(--accent);
 }
+.crate-got > p.open {
+  color: inherit;
+}
 .crate-got > .peek-zh {
   padding: 0;
   border: 0;
