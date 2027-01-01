@@ -60,12 +60,12 @@ test("走到一半触发的先演，再接着走完；同一种变化落在几�
   assert.deepEqual(brief(cuesOf([line(2, "放到", { order: 1, movement: move([[1, 1], [5, 5]], { mode: "place" }) })], [], at(1, 1))), ["put"]);
 });
 
-test("进账、翻牌、交接、裁定还没画，不占时间，也不让走路停下来", () => {
+test("进账、交接、裁定还没画；翻牌在一边演。都不占时间，也不让走路停下来", () => {
   const extra = ["balance", "reveal", "actionTurn", "ruling"].map((kind, i) => ({ kind, order: 2 + i, pathIndex: 1 }));
   const walk = line(2, "移动", { order: 1, movement: move([[1, 1], [2, 1], [3, 1]]) });
   const hit = { kind: "damage", figureId: "f1", amount: 1, order: 9 };
   const cues = cuesOf([walk, line(2, "一串", { changes: [...extra, hit] })], [], at(1, 1));
-  assert.deepEqual(brief(cues), ["0-2", "damage f1"]);
+  assert.deepEqual(brief(cues), ["0-2", "damage f1", "cards"]);
   assert.equal(cues[1].at, cues[0].ms);
   assert.deepEqual(cuesOf([line(2, "只有进账", { changes: extra })], [], at(1, 1)), []);
 });
