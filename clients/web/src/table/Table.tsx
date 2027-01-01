@@ -2593,7 +2593,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
         </aside>
       )}
       {/* 结算时领的牌在结算那一屏上说，桌边不再演。 */}
-      {bridge && follow?.motion && !settled && <CardPasses play={follow.play} view={view} pkg={pkg} units={units} covered={veiled} clearAt={Math.max(0, ...hits.list.map((b) => b.start + b.delay))} />}
+      {bridge && follow?.motion && !settled && <CardPasses play={follow.play} rushed={follow.rushed === view.seq} view={view} pkg={pkg} units={units} covered={veiled} clearAt={Math.max(0, ...hits.list.map((b) => b.start + b.delay))} />}
       {live.you && undoAsk && <UndoAsk talk={undoAsk} seat={otherSeat(live.you)} name={seatName(otherSeat(live.you))} send={run} onRead={() => setUndoRead(undoKey(undoAsk))} />}
       {armiesShown && <ArmyReveal view={live} pkg={pkg} units={units} onClose={closeArmies} />}
       {cratesShown && <CrateList opened={cratesOpened} count={crates?.count ?? 0} each={storyBook?.preparation?.supply?.creditsPerCrate ?? null} view={live} pkg={pkg} units={units} onClose={() => setCratesShown(false)} />}

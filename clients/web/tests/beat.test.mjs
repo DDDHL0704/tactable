@@ -183,6 +183,19 @@ test("对方攒到三步：旧的直接到位，只演最新一步，键跟着�
   assert.equal(d.f.play.moments.moved.length, 1);
 });
 
+test("跳过去的那几步里换过手的牌，跟着下一步一起演", (t) => {
+  const d = desk(t, base("p1"));
+  let v = d.f.view;
+  const card = (cardId) => step(v, "p2", { changes: [{ kind: "cardMove", cardId, amount: 1, fromZoneId: "p2-deck", toZoneId: "p2-hand", order: 1 }] });
+  d.f.push((v = moved(v, 1)));
+  d.f.push((v = card("c-rush")));
+  d.f.push((v = moved(v, 1)));
+  d.f.push((v = card("c-cover")));
+  assert.deepEqual([d.f.play, d.f.rushed], [null, v.seq - 1]);
+  d.wait(40);
+  assert.deepEqual(d.f.play.cues.filter((c) => c.kind === "cards").map((c) => [c.changes[0].cardId, c.at]), [["c-rush", 0], ["c-cover", 0]]);
+});
+
 test("该我动手了，再等就过点：前面没演完的不演了", (t) => {
   const d = desk(t, foeView("p2"));
   const [first, ...rest] = foeTurn(d.f.view);

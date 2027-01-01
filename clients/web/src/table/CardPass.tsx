@@ -21,8 +21,9 @@ type Shown = Pass & { key: string; step: number; start: number; slot: number };
 /**
  * 牌换了地方，就在那一方的“牌”旁边露一下，再收进去、落掉或者淡掉。
  * covered 是战斗画面、剧情盖着：先攒着，收起来再演；clearAt 是那时地图上最后一笔伤害冒出来的时刻，排在它后面，不抢同一拍。
+ * rushed 是积压了、前面几步直接摆到位：没有要演的，可牌没有收回去，攒着的、演着的都留着。
  */
-export function CardPasses({ play, view, pkg, units, covered, clearAt }: { play: Play | null; view: TableView; pkg: ContentPackage; units: Map<string, UnitDef>; covered: boolean; clearAt: number }) {
+export function CardPasses({ play, view, pkg, units, covered, clearAt, rushed }: { play: Play | null; view: TableView; pkg: ContentPackage; units: Map<string, UnitDef>; covered: boolean; clearAt: number; rushed: boolean }) {
   const [shown, setShown] = useState<Shown[]>([]);
   // 攒的是原始的几笔，到时候一起并：盖着的时候打出去、后来又弃掉的，只露一次面。
   const held = useRef(new Set<Cue>());
@@ -32,6 +33,7 @@ export function CardPasses({ play, view, pkg, units, covered, clearAt }: { play:
     if (fresh.length) setShown((old) => [...old.filter((o) => !fresh.some((f) => f.key === o.key)), ...fresh]);
   };
   useEffect(() => {
+    if (!play && rushed) return;
     // 撤销、跳到最新：没有要演的，正演着的、攒着的也收掉。
     if (!play || instant()) {
       held.current.clear();
