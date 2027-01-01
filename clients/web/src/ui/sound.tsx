@@ -5,8 +5,8 @@ import { IconSound } from "./icons";
  * 提示音：全部用 WebAudio 现场合成，不带音频文件。静音记在本机，大厅、战役页、桌面共用一个开关。
  */
 export type Cue = "turn" | "roll" | "hit" | "pass" | "defeat" | "door" | "round" | "won" | "lost" | Beat;
-/** 战斗画面里和图形同一拍响的短音：开枪、挥刀、花电、抗电、盾挡、大防御、差一点够不到、掉一点、掉两点以上、负伤换面、爆炸。 */
-type Beat = "shot" | "slash" | "spend" | "evade" | "block" | "dodge" | "short" | "tap" | "blow" | "wound" | "blast" | Body;
+/** 战斗画面里和图形同一拍响的短音：开枪、挥刀、花电、抗电、盾挡、大防御、差一点够不到、被效果弄空、掉一点、掉两点以上、负伤换面、爆炸。 */
+type Beat = "shot" | "slash" | "spend" | "evade" | "block" | "dodge" | "short" | "break" | "tap" | "blow" | "wound" | "blast" | Body;
 /** 棋子得到专注、隐匿，和脚下的形状同一拍。负伤用 wound 那一声。 */
 type Body = "focused" | "hidden";
 
@@ -61,6 +61,7 @@ const CUES: Record<Cue, Sound> = {
   block: beat([t(620, 310, 86, 0.12)], [n(3100, 1400, 32, 0.09)]),
   dodge: beat([], [n(3200, 480, 145, 0.14)]),
   short: beat([], [n(1200, 420, 72, 0.06)]),
+  break: beat([t(520, 240, 90, 0.05)], []),
   // 打中是这一下最重的一声，和原来的命中一样响；只掉一点的轻一半。
   tap: beat([t(210, 115, 95, 0.18)], []),
   blow: beat([t(190, 75, 145, 0.34)], [n(1450, 480, 65, 0.24)]),
@@ -76,6 +77,8 @@ const watchers = new Set<() => void>();
 
 let audio: AudioContext | null = null;
 let noise: AudioBuffer | null = null;
+/** 排出去的声音都从这里出。 */
+let out: GainNode | null = null;
 /** 上一声到什么时候完：挨着来的几声排开，不叠成一团。 */
 let busyUntil = 0;
 
@@ -107,6 +110,14 @@ window.addEventListener("hashchange", (e) => {
   speak();
 });
 
+/** 已经排出去、还没响完的都不要了：静音、切到别的标签页。之后再响的另起一条。 */
+function cut() {
+  out?.disconnect();
+  out = null;
+  busyUntil = 0;
+}
+document.addEventListener("visibilitychange", () => document.hidden && cut());
+
 /** 响一声；delay 是晚多少毫秒响（命中要等骰子落定），loud 是几成响。 */
 export function playCue(cue: Cue, delay = 0, loud = 1) {
   if (muted || !voice || audio?.state !== "running") return;
@@ -114,13 +125,14 @@ export function playCue(cue: Cue, delay = 0, loud = 1) {
   const due = audio.currentTime + delay / 1000;
   const start = snap ? due : Math.max(due, busyUntil);
   if (!snap) busyUntil = start + len;
+  if (!out) (out = audio.createGain()).connect(audio.destination);
   // 起音留几毫秒、收尾按指数落下去，免得“啪”一声。
   const shape = (gain: number, at: number, length: number) => {
     const g = audio!.createGain();
     g.gain.setValueAtTime(0.0001, start + at);
     g.gain.exponentialRampToValueAtTime(gain * loud, start + at + (snap ? 0.003 : 0.008));
     g.gain.exponentialRampToValueAtTime(0.0001, start + at + length);
-    g.connect(audio!.destination);
+    g.connect(out!);
     return g;
   };
   for (const t of tones) {
@@ -152,6 +164,7 @@ export function playCue(cue: Cue, delay = 0, loud = 1) {
 
 function setMuted(on: boolean) {
   muted = on;
+  if (on) cut();
   localStorage.setItem(KEY, on ? "1" : "0");
   watchers.forEach((f) => f());
 }

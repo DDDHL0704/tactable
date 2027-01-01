@@ -50,6 +50,17 @@ test("同一颗骰有几种重掷法时归在一起，结束那一项不丢", ()
   assert.deepEqual(d.wayList(odd, dice).map((o) => o.text), ["甲", "乙"]);
 });
 
+test("骰子演到哪一遍：新掷的从头演，问完人接着演，切走错过的直接摆结果", () => {
+  const none = { token: null, land: 0, resume: null, still: false, at: 5 };
+  const first = shell.nextRun(null, { ...none, token: 1, land: 420 });
+  assert.deepEqual(first, { token: 1, from: 0, land: 420, at: 5 });
+  assert.equal(shell.nextRun(first, { ...none, token: 1 }), first);
+  assert.equal(shell.nextRun(first, none), first);
+  assert.equal(shell.nextRun(first, { ...none, token: 2 }).token, 2);
+  assert.deepEqual(shell.nextRun(first, { ...none, resume: 2 }), { token: null, from: 2, land: 0, at: 5 });
+  for (const more of [{ resume: 2 }, { token: 2 }, {}]) assert.equal(shell.nextRun(first, { ...none, ...more, still: true }), null);
+});
+
 test("一种重掷法的骰子点了就交；有几种的点了只是选中，几种都摆出来", () => {
   const ask = shell.asking({ id: "c1", optionCount: 5, ...swaps }, roll(), [], { action: null }, () => "");
   const none = { die: null, ways: [], pick: () => {} };
@@ -113,4 +124,17 @@ test("按钮前画哪颗骰：掷出的画现在这一面，选骰面画那一�
   }
   const pick = { kind: "attack.dice", options: [{ id: "red", label: "重击骰", dieId: "red" }] };
   for (const c of [pick, strip(pick)]) assert.equal(d.optionDieKind(c, c.options[0], dice).id, "red");
+});
+
+test("挑好的攻击骰：问第几颗答第几颗；换了一次攻击、隔了一问、认不出第几颗的都不答", () => {
+  const ask = (n, ids = ["red", "blue"]) => ({ kind: "attack.dice", prompt: `第${n}/2颗攻击骰选哪种？`, options: ids.map((id) => ({ id, label: id })) });
+  const picked = { seq: 8, next: 1, dice: ["red", "blue"] };
+  assert.equal(d.pickedDie(picked, ask(1), 8), "red");
+  assert.equal(d.pickedDie({ ...picked, next: 2 }, ask(2), 8), "blue");
+  // 同一席在另一页答了第一颗：这一页只看到第二问，不能从头拿。
+  assert.equal(d.pickedDie(picked, ask(2), 8), null);
+  assert.equal(d.pickedDie(picked, ask(1), 9), null);
+  assert.equal(d.pickedDie(picked, ask(1, ["blue", "green"]), 8), null);
+  assert.equal(d.pickedDie(picked, { ...ask(1), prompt: "选一颗攻击骰" }, 8), null);
+  assert.equal(d.pickedDie(null, ask(1), 8), null);
 });

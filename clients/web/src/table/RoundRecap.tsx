@@ -19,11 +19,11 @@ export function RoundRecap({ recap, pkg, units, seat, seatName, book, topInset =
   /** 状态条盖住地图上沿多少像素：摆在它下面剩下的地方的正中。 */
   topInset?: number;
   hold?: boolean;
-  /** 新的演法：一秒出头就淡掉。 */
+  /** 新的演法：一秒出头就淡掉，点得穿，不挡下面的格子。 */
   quick?: boolean;
   onDone?: () => void;
 }) {
-  const s = skin(book, seat, hold ? "round-banner hold" : "round-banner");
+  const s = skin(book, seat, hold ? "round-banner hold" : quick ? "round-banner quick" : "round-banner");
   const card = (id: string) => { const c = pkg.cards.find((x) => x.id === id); return c ? zhName(c) : null; };
   const rows: [string, ReactNode][] = [];
   if (recap.threat) {

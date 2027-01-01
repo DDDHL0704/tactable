@@ -2,6 +2,7 @@
 // 跑法：cd clients/web && npm test
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -17,7 +18,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { cratesIn } = await vite.ssrLoadModule("/src/table/supply.ts");
+const { cratesIn, nextCrate } = await vite.ssrLoadModule("/src/table/supply.ts");
 const { CrateList, CrateReveal } = await vite.ssrLoadModule("/src/table/CrateReveal.tsx");
 const { missionPackage: pkg, missionView, openCrate } = await vite.ssrLoadModule("/src/table/missionFixture.ts");
 
@@ -43,13 +44,19 @@ const show = (you, used) => {
   return renderToStaticMarkup(createElement(CrateReveal, { crate, view, pkg, units, seatName: (s) => (s === "p1" ? "指挥官方" : "英雄方"), onDone() {} }));
 };
 
-test("进了手里和当场用掉写得出区别，开箱的一席才有按钮", () => {
+test("进了手里和当场用掉写得出区别；两席都是停在边上的一块，不是盖住桌面的弹层", () => {
   assert.match(show("p2", false), /收进手里/);
-  assert.match(show("p2", false), /<button[^>]*>收下</);
-  assert.doesNotMatch(show("p2", false), /crate-shown/);
   assert.match(show("p2", true), /当场用掉/);
-  assert.match(show("p2", true), /<button[^>]*>继续</);
-  assert.doesNotMatch(show("p1", false), />收下</);
+  assert.doesNotMatch(show("p2", false), /crate-shown/);
+  for (const html of [show("p1", false), show("p2", true)]) {
+    assert.doesNotMatch(html, /modal-backdrop/);
+    assert.match(html, /data-cover/);
+    assert.match(html, /aria-label="收起"/);
+  }
+  // 停在开箱那枚的对面。
+  const { figures, map } = missionView("p2");
+  const f = figures.find((x) => x.id === "mf0");
+  assert.match(show("p2", false), f.x * 2 + f.w > map.width ? /at-left/ : /at-right/);
 });
 
 test("亮出来的部署牌一张张排开，被看到的一方写成你", () => {
@@ -74,4 +81,18 @@ test("升级前开的箱子没有记录：照实说，不写可能偏少的数�
   assert.doesNotMatch(list(view.story.supplyCrates.opened, 3), /crate-lost/);
   assert.match(list([], 3), /更早开的没有记录/);
   assert.match(list(view.story.supplyCrates.opened, 0), /箱子都花掉了/);
+});
+
+test("一箱一箱看；断线时错过的一起跳过，不一箱箱补放", () => {
+  const log = [line(3, [supply()]), line(5, [supply({ cardId: "c-flare" })]), line(8, [supply({ cardId: "c-intel" })])];
+  assert.equal(nextCrate(log, [], new Set()).cardId, "c-medkit");
+  assert.equal(nextCrate(log, ["3:c-medkit"], new Set()).cardId, "c-flare");
+  assert.equal(nextCrate(log, [], new Set(["3:c-medkit", "5:c-flare"])).cardId, "c-intel");
+  assert.equal(nextCrate(log, ["8:c-intel"], new Set(["3:c-medkit", "5:c-flare"])), null);
+});
+
+test("牌没露面时整块不接点击，收起键等牌翻完才有", () => {
+  const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.match(css, /@keyframes crate-in \{\s*from \{[^}]*visibility: hidden/);
+  assert.match(css, /\.crate-shut \{\s*animation: crate-in/);
 });

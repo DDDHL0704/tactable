@@ -62,6 +62,7 @@ internal static class SkirmishCommandCards
             {
                 var card = drawn[i] with { FaceUp = false, Exhausted = false };
                 hand.Cards.Add(card);
+                rules.MoveCard(deck, hand, drawn[i], card);
                 board.Effects.CardOrigins.TryAdd(card.Id, new(deck.Id, i, card.SecretOwner));
                 EffectRuntime.EnqueueDraw(rules, $"draw:{rules.Sequence}:{seat}:{i}", seat, card.Id, deck.Id);
             }
@@ -94,7 +95,7 @@ internal static class SkirmishCommandCards
             var definition = rules.Room.Package.Cards.Single(c => c.Id == id);
             var label = ContentName.Display(definition.Name, definition.NameZh);
             rules.Log("card.reveal", $"{rules.Room.Seats[seat].Label} 展示指令牌「{label}」并加入手牌",
-                changes: [LogChange.Reveal(card.DefId, "hand")]);
+                changes: [LogChange.Reveal(card.DefId, "hand") with { FromZoneId = deck.Id }]);
         }
         return Math.Max(0, count);
     }

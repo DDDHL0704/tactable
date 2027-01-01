@@ -1242,7 +1242,8 @@ button.duel-die.empty {
     opacity: 0.22;
   }
 }
-:root:not([data-skin]) :is(.body-mark, .map-fx, .map-swing) {
+:root:not([data-skin]) :is(.body-mark, .map-fx, .map-swing),
+:root[data-skin] .map-swing + .map-light {
   display: none;
 }
 /* 有了缺口，“伤”字直接写在上面，外圈不用再断开。 */

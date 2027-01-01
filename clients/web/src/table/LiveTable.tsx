@@ -131,7 +131,10 @@ function Desk({ roomId, reviewOf, onMoved }: { roomId: string; reviewOf?: string
   const client = clientRef.current!;
   const actions: TableActions = {
     do: (op) => {
+      // 键几时再亮从点下去这一刻算起，往返也在里面。
+      follow?.tap();
       const reply = caughtUp(follow, (o) => client.do(o))(op);
+      void reply.then((r) => r.ok || follow?.tap(false), () => follow?.tap(false));
       if (!stepping(op)) dimPressed(reply);
       return reply;
     },

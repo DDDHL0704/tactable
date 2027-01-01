@@ -187,7 +187,16 @@ public sealed class OnlineRobustnessAuditTests
         Assert.Equal(redView.Seq, blueView.Seq);
         Assert.Equal(redView.Trackers, blueView.Trackers);
         Assert.Equal(redView.Tokens, blueView.Tokens);
-        Assert.Equal(redView.Log, blueView.Log);
+        // 两席看到同一笔换区，只有抽到手里的那一席看得到牌号。
+        Assert.Equal(redView.Log.Select(entry => entry with { Changes = null }),
+            blueView.Log.Select(entry => entry with { Changes = null }));
+        foreach (var (own, other) in redView.Log.Zip(blueView.Log))
+        {
+            var move = Assert.Single(own.Changes!);
+            Assert.Equal("cardMove", move.Kind);
+            Assert.Equal(own.Seq == changed.Seq ? "p1-card-01" : null, move.CardId);
+            Assert.Equal(move with { CardId = null }, Assert.Single(other.Changes!));
+        }
         Assert.NotNull(Assert.Single(redView.Zones.Single(zone => zone.Id == "p1-hand").Cards).DefId);
         Assert.Null(Assert.Single(blueView.Zones.Single(zone => zone.Id == "p1-hand").Cards).DefId);
 

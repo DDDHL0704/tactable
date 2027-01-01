@@ -1128,7 +1128,7 @@ internal sealed partial class EffectExecution
             .Select(id => Board.Groups.Find(group => group.Id == id)?.UnitDefId).OfType<string>().ToArray();
         story.RevealOpenDeploymentGroups();
         if (units.Length > 0)
-            rules.Note(LogChange.Reveal(null, "stay", units));
+            rules.Note(LogChange.Reveal(null, "stay", units) with { FromZoneId = "owned" });
         state.Changed = true;
     }
 
@@ -1273,7 +1273,7 @@ internal sealed partial class EffectExecution
     {
         if (previous is null)
             return;
-        GroupAttachments.Return(Board, previous.Id);
+        GroupAttachments.Return(Board, previous.Id, rules);
         Board.Groups.Remove(previous);
         foreach (var oldFigure in Board.Figures.Where(figure => figure.GroupId == previous.Id).ToArray())
             BoardActions.DropCarriedTokens(Board, oldFigure);
@@ -1290,7 +1290,7 @@ internal sealed partial class EffectExecution
             if (figure.GroupId == group.Id)
                 Board.Figures[i] = figure with { X = null, Y = null };
         }
-        GroupAttachments.ReturnSupply(Board, group.Id);
+        GroupAttachments.ReturnSupply(Board, group.Id, rules);
         state.Changed = true;
     }
 

@@ -53,8 +53,12 @@ internal static class CampaignSupply
         return ContentName.Display(def.Name, def.NameZh);
     }
 
-    internal static void LogClaim(RuleBatchContext rules, CardView card) =>
-        rules.Log("supply.claim", $"领取补给牌「{Name(rules.Room, card)}」。");
+    internal static void LogClaim(RuleBatchContext rules, ZoneState target, CardView card)
+    {
+        var deck = rules.Board.Zones.Single(z => z.Id == ZoneId);
+        var move = RuleBatchContext.CardChange(rules.Board, deck, target, card with { FaceUp = false }, card, null, null);
+        rules.Log("supply.claim", $"领取补给牌「{Name(rules.Room, card)}」。", changes: move is null ? null : [move]);
+    }
 
     internal static void FinishDirectDraw(RuleBatchContext rules, RuleTrigger trigger)
     {
@@ -66,7 +70,7 @@ internal static class CampaignSupply
                 continue;
             var kept = zone.Cards[index] with { SecretOwner = null };
             zone.Cards[index] = kept;
-            LogClaim(rules, kept);
+            LogClaim(rules, zone, kept);
             return;
         }
     }
@@ -83,7 +87,8 @@ internal static class CampaignSupply
             || board.Zones.Find(zone => zone.Id == $"p2-hero-{hero}" && !zone.Disabled) is not { } zone)
             yield break;
         foreach (var card in zone.Cards)
-            if (card.Supply == true && card.HeroId == hero && card.FaceUp && !card.Disabled
+            // 替换待选期间暂放的牌还不属于英雄，不能让公开属性提前暴露牌面。
+            if (card.Supply == true && card.HeroId == hero && card.SecretOwner is null && card.FaceUp && !card.Disabled
                 && !board.Interaction.ExhaustedCardIds.Contains(card.Id)
                 && room.Package.Cards.FirstOrDefault(def => def.Id == card.DefId)?.SupplyBonus is { } bonus)
                 yield return (zone, card, bonus);
@@ -108,6 +113,7 @@ internal static class CampaignSupply
                 var discard = board.Zones.Single(item => item.Id == "p2-discard");
                 zone.Cards.Remove(card);
                 discard.Cards.Add(updated with { FaceUp = discard.Visibility == "all" });
+                rules?.MoveCard(zone, discard, card, discard.Cards[^1]);
                 if (rules is not null)
                     EffectRuntime.EnqueueDiscard(rules, "p2", updated, zone.Id, logSupply: false);
             }

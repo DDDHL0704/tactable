@@ -61,7 +61,7 @@ internal sealed partial class EffectExecution
         static string Names(List<string> names) => names.Count == 0 ? "无" : string.Join("、", names);
         rules.Log("effect.showDeploymentRoster",
             $"{rules.Room.Seats["p1"].Label}展示部署牌。手牌区「{Names(handNames)}」，预备区「{Names(reserve)}」。",
-            changes: claimed ? null : [LogChange.Reveal(null, "stay", units)]);
+            changes: claimed ? null : [LogChange.Reveal(null, "stay", units) with { FromZoneId = "owned" }]);
         state.Changed = true;
     }
 
@@ -77,7 +77,7 @@ internal sealed partial class EffectExecution
         state.Values["revealedGroup.unitDefId"] = JsonSerializer.SerializeToElement(unit.Id);
         // 只公布所选定义。移除隐藏记录会让预备组提前变成可部署组。
         rules.Log("effect.revealDeploymentGroup", $"指挥官方展示部署牌「{ContentName.Display(unit.Name, unit.NameZh)}」。",
-            changes: [LogChange.Reveal(null, "stay", [unit.Id])]);
+            changes: [LogChange.Reveal(null, "stay", [unit.Id]) with { FromZoneId = "owned" }]);
         state.Changed = true;
     }
 

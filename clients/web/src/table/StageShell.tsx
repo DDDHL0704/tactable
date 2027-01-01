@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ChoiceView, DieDef, Roll, Seat, TableView } from "../api/types";
+import { roller, type Lookup } from "./attackPlan";
 import type { Battle } from "./BattleStage";
 import { type ChoiceOption, rerollWays, wayList } from "./choiceDice";
 import { sourceBefore, sourceName } from "./choiceSource";
@@ -30,13 +31,16 @@ export function useStage({ battle, roll, last, still, pace, onSettled }: {
   const [fast, setFast] = useState(() => localStorage.getItem(FAST_KEY) === "1");
   // 第一次画出来时是不是紧接着确认面板，之后不再变，免得又弹一次。
   const [joined] = useState(still);
-  const { step, skip, skipped } = useSteps(anim, fast || review, last, roll.applied, pace);
+  const { step, skip, skipped } = useSteps(anim, fast || review, last, roll.applied, pace, battle.still);
   const done = step >= last;
   const settled = roll.applied && done;
   // 当场演过来的，不是一打开就摆着结论。
   const played = useRef(false);
   if (!done) played.current = true;
-  const calm = !played.current || review || fast || skipped || reducedMotion();
+  // 出结论那一刻定下来就不变：看着结论时勾上、去掉“快速结算”，不从头再演。
+  const quiet = useRef<boolean | null>(null);
+  const calm = (settled ? quiet.current : null) ?? (!played.current || review || fast || skipped || battle.still || reducedMotion());
+  quiet.current = settled ? calm : null;
   const opened = useRef(performance.now());
   const next = () => {
     // 确认面板的主按钮就在同一个位置，双击的第二下不算。
@@ -47,13 +51,16 @@ export function useStage({ battle, roll, last, still, pace, onSettled }: {
   const box = useRef<HTMLElement>(null);
   const go = useRef<HTMLButtonElement>(null);
   useEffect(() => box.current?.focus({ preventScroll: true }), []);
+  // 画出来以前就放开，面板和地图同一帧换。
+  useLayoutEffect(() => {
+    if (settled && !review) battle.settle(roll);
+  }, [settled]);
   useEffect(() => {
     if (!settled) return;
     go.current?.focus({ preventScroll: true });
     if (review) return;
-    battle.settle(roll);
     // 刚打开的那一刻动画还没挂上，会先当成演完了；等一下再响，挂上了就不响。
-    const t = window.setTimeout(() => !document.hidden && onSettled(calm), 30);
+    const t = window.setTimeout(() => battle.first(roll) && !document.hidden && onSettled(calm), 30);
     return () => window.clearTimeout(t);
   }, [settled]);
   useDuelKeys(box, go, { enter: next, escape: () => (settled || review ? battle.close() : battle.fold()) });
@@ -62,8 +69,11 @@ export function useStage({ battle, roll, last, still, pace, onSettled }: {
     setFast(on);
   };
   // 跳过以后骰子也直接停住。
-  return { step, done, settled, calm, rolling: step === 0 ? anim : null, shell: { battle, applied: roll.applied, joined, fast, pickFast, done, settled, next, box, go } };
+  return { step, done, settled, calm, rolling: step === 0 ? anim : null, shell: { battle, applied: roll.applied, joined, fast, /** 整副画面都不动。出结论以前只看开关，不然停下来问人时先静后动，摆着的又弹一遍。 */ flat: settled ? calm : review || fast, pickFast, done, settled, next, box, go } };
 }
+
+/** 掷骰的这一位。新的演法里 look 就是演到这一刻的桌面；旧的没有，出结论以前照开打前的画，不先露出自己挨了几点。 */
+export const rollerNow = (r: Roll, look: Lookup, { motion, before }: Battle, settled: boolean) => roller(r, !motion && r.applied && !settled && before ? { ...look, view: before } : look);
 
 /** 过程面板的外壳：底下一条是结论、快速结算和主按钮。 */
 export function StageShell({ label, shell: s, end, note, miss, waiting, children }: {
@@ -228,21 +238,28 @@ export function StageDice({ roll: r, pool, dice, rolling, reroll, pick, sending,
 type Run = { token: number | null; from: number; land: number; at: number };
 
 /**
- * 演到第几步。骰子滚完才开始出结果，之后每隔一会儿出一行；重掷时从骰子重新来。
- * 没有动画（刷新、重连、翻旧记录、减少动态效果、快速结算）就直接在最后一步。
+ * 接下来演哪一遍，null 是不演、直接摆结果。掷了新的一把就从骰子演起；resume 是停下来问完人、结算下来了，从第几步补着演；
+ * 直接摆出来的桌面（still）错过就错过了，不补。都不是就还演原来那一遍。
  */
-function useSteps(anim: RollAnim | null, instant: boolean, last: number, applied: boolean, pace?: Pace) {
+export const nextRun = (run: Run | null, { token, land, resume, still, at }: { token: number | null; land: number; resume: number | null; still: boolean; at: number }): Run | null =>
+  still ? null : token !== null && token !== run?.token ? { token, from: 0, land, at } : resume !== null ? { token: null, from: resume, land: 0, at } : run;
+
+/**
+ * 演到第几步。骰子滚完才开始出结果，之后每隔一会儿出一行；重掷时从骰子重新来。
+ * 没有动画（刷新、重连、切走又回来、翻旧记录、减少动态效果、快速结算）就直接在最后一步。
+ */
+function useSteps(anim: RollAnim | null, instant: boolean, last: number, applied: boolean, pace: Pace | undefined, still: boolean) {
   const [skipped, setSkipped] = useState<Run | null>(null);
   const token = anim && anim.token !== skipped?.token && !instant && !reducedMotion() ? anim.token : null;
-  const begin = (from: number): Run => ({ token, from, land: from === 0 && anim ? Math.max(...anim.land.values()) : 0, at: performance.now() });
+  const go = (from: Run | null, resume: number | null) => nextRun(from, { token, land: anim ? Math.max(...anim.land.values()) : 0, resume, still, at: performance.now() });
   // 骰子播完 anim 就清掉了，后面几行还要接着出，所以记住是哪一次。
-  const [run, setRun] = useState<Run | null>(() => (token === null ? null : begin(0)));
+  const [run, setRun] = useState<Run | null>(() => go(null, null));
   const [played, setPlayed] = useState<{ run: Run; step: number } | null>(null);
   const [was, setWas] = useState({ applied, last });
   const reached = !run || run === skipped ? was.last : played?.run === run ? played.step : run.from;
-  if (token !== null && token !== run?.token) setRun(begin(0));
   // 停在那里等人的时候结算下来了：剩下的几步补着演。还没演到停下的地方就不用管，会接着往下走。
-  else if (pace && applied && !was.applied && !instant && !reducedMotion() && reached >= was.last) setRun({ ...begin(pace.resume), token: null });
+  const next = go(run, pace && applied && !was.applied && !instant && !reducedMotion() && reached >= was.last ? pace.resume : null);
+  if (next !== run) setRun(next);
   if (was.applied !== applied || was.last !== last) setWas({ applied, last });
   useEffect(() => {
     if (run === null) return;

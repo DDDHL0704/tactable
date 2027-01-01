@@ -209,7 +209,7 @@ internal static class OpeningAllies
         if (cost is null)
         {
             var reward = rules.Story!.ActiveCampaign().OwnedCards.Single(card => card.Id == placement.RewardId);
-            CampaignCards.Remove(board, reward.Id);
+            CampaignCards.RemoveReward(rules, reward.Id);
             board.AgendaEffects.Add(new(reward, "consumeReward"));
             board.Story!.ExtraAllyGroupIds.Add(group.Id);
             rules.Log("deploy", $"消耗奖励，免费部署额外盟友 {group.Label} ×{figures.Length}。", changes: rules.TakePlacements());

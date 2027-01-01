@@ -79,7 +79,7 @@ internal static partial class EffectRuntime
         if (rules.Enqueue(RuleTiming.CardDraw, key, data, mayReplace ? CampaignSupply.FinishDraw : null) && mayReplace)
             hero.Cards[index] = card with { SecretOwner = "p2" };
         else
-            CampaignSupply.LogClaim(rules, card);
+            CampaignSupply.LogClaim(rules, hero, card);
     }
 
     // 分支中也能嵌套二选一。

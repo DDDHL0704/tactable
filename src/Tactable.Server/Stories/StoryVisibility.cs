@@ -126,11 +126,30 @@ internal static class StoryVisibility
         }).ToArray();
 
         // 只给本席留下的项重新排号。摘要仍在最前面，缺号不会暴露私有变化。
-        foreach (var batch in Enumerable.Range(0, visible.Length).GroupBy(i => visible[i].BatchId))
+        foreach (var batch in Enumerable.Range(0, visible.Length)
+            .Where(i => visible[i].Order.HasValue || visible[i].Changes is not null)
+            .GroupBy(i => visible[i].BatchId))
         {
             var next = 0;
+            (int Line, int Index)? stack = null;
+            HashSet<int>? merged = null;
             foreach (var (order, line, index) in batch.SelectMany(Items).OrderBy(item => item.Order))
             {
+                // 同一条里连续的暗牌只报合计。先过滤再合并，不能从分组看出中间有私有动作。
+                if (index is int i && visible[line].Changes![i] is { Kind: "cardMove", CardId: null, Event: null } back)
+                {
+                    if (stack is { } top && top.Line == line && visible[line].Changes![top.Index] is { } first
+                        && first.FromZoneId == back.FromZoneId && first.ToZoneId == back.ToZoneId)
+                    {
+                        visible[line].Changes![top.Index] = first with { Amount = first.Amount + back.Amount };
+                        visible[line].Changes![i] = back with { Order = null };
+                        (merged ??= []).Add(line);
+                        continue;
+                    }
+                    stack = (line, i);
+                }
+                else
+                    stack = null;
                 ++next;
                 if (order == next)
                     continue;
@@ -142,6 +161,12 @@ internal static class StoryVisibility
                     changes[index.Value] = changes[index.Value] with { Order = next };
                 }
             }
+            if (merged is not null)
+                foreach (var line in merged)
+                    visible[line] = visible[line] with
+                    {
+                        Changes = visible[line].Changes!.Where(c => c.Kind != "cardMove" || c.Order.HasValue).ToArray()
+                    };
         }
         return visible;
 

@@ -1112,15 +1112,7 @@ export function MapView(props: MapViewProps) {
           {props.bursts?.map((b) => (
             <BurstMark key={b.key} b={b} row={rowAt(b.row, linesAbove(rest.ty + b.y * CELL * rest.k, topInset, LINE * rest.k))} />
           ))}
-          {props.bursts?.filter((b) => b.kind === "down").map((m) => (
-            <g key={m.key} className="fallen-mark" pointerEvents="none" style={{ animationDelay: `${m.delay}ms` }}>
-              <line x1={m.x * CELL + 10} y1={m.y * CELL + 10} x2={(m.x + m.w) * CELL - 10} y2={(m.y + m.h) * CELL - 10} />
-              <line x1={(m.x + m.w) * CELL - 10} y1={m.y * CELL + 10} x2={m.x * CELL + 10} y2={(m.y + m.h) * CELL - 10} />
-              <text x={(m.x + m.w / 2) * CELL} y={(m.y + m.h) * CELL + 12}>
-                {m.name}
-              </text>
-            </g>
-          ))}
+          {props.bursts?.filter((b) => b.kind === "down").map((b) => <FallenMark key={b.key} b={b} />)}
           {props.marks && (
             <g className="choice-marks" pointerEvents="none">
               {props.marks.map((m) => {
@@ -1311,12 +1303,18 @@ export function TerrainMarks({ map }: { map: MapDef }) {
   return <g pointerEvents="none">{cells}</g>;
 }
 
+/** 动画从 at 那一刻（performance.now）起。切换平面和立体后再挂上来的，接着演到哪儿算哪儿，演完的不从头放。 */
+function useStart(at: number): CSSProperties {
+  const [delay] = useState(() => at - performance.now());
+  return { animationDelay: `${delay}ms` };
+}
+
 /** 头上冒一件事：底座闪一下，字往上走，几件事一行行往上摞。数字最大；状态是带自己颜色的小牌。 */
 function BurstMark({ b, row }: { b: Burst; row: number }) {
   const [cx, y] = [(b.x + b.w / 2) * CELL, row < 0 ? (b.y + b.h) * CELL + BELOW - (row + 1) * LINE : b.y * CELL - 6 - row * LINE];
   const pill = !["hurt", "heal", "down"].includes(b.kind);
   const width = [...b.text].reduce((n, c) => n + (c < "\u0100" ? 11 : 20), 18);
-  const late = { animationDelay: `${b.delay}ms` };
+  const late = useStart(b.start + b.delay);
   return (
     <g className={["burst", b.kind, (b.fx || !b.text) && "faint"].filter(Boolean).join(" ")} pointerEvents="none">
       {(b.kind === "hurt" || b.kind === "heal") && <rect className="burst-flash" x={b.x * CELL + 2} y={b.y * CELL + 2} width={b.w * CELL - 4} height={b.h * CELL - 4} rx={6} style={late} />}
@@ -1330,12 +1328,26 @@ function BurstMark({ b, row }: { b: Burst; row: number }) {
   );
 }
 
+/** 倒下的：原地一个红叉，下面写名字。 */
+function FallenMark({ b: m }: { b: NonNullable<MapViewProps["bursts"]>[number] }) {
+  return (
+    <g className="fallen-mark" pointerEvents="none" style={useStart(m.start + m.delay)}>
+      <line x1={m.x * CELL + 10} y1={m.y * CELL + 10} x2={(m.x + m.w) * CELL - 10} y2={(m.y + m.h) * CELL - 10} />
+      <line x1={(m.x + m.w) * CELL - 10} y1={m.y * CELL + 10} x2={m.x * CELL + 10} y2={(m.y + m.h) * CELL - 10} />
+      <text x={(m.x + m.w / 2) * CELL} y={(m.y + m.h) * CELL + 12}>
+        {m.name}
+      </text>
+    </g>
+  );
+}
+
 /** 落在格子上的形状，和立体图里的一样大、一样快（mapFx3d.ts）。 */
 function LandMark({ b }: { b: Burst & { fx: Landed | Body } }) {
   const { ms, from, to } = LAND[b.fx];
+  const late = useStart(b.start + b.delay);
   return (
     <svg className="map-fx" x={b.x * CELL} y={b.y * CELL} width={b.w * CELL} height={b.h * CELL} viewBox="0 0 64 64" preserveAspectRatio="none" pointerEvents="none">
-      <g style={{ animationDelay: `${b.delay}ms`, animationDuration: `${ms}ms`, ["--from" as string]: from, ["--to" as string]: to }}>
+      <g style={{ ...late, animationDuration: `${ms}ms`, ["--from" as string]: from, ["--to" as string]: to }}>
         <FxShape kind={b.fx} />
       </g>
     </svg>
@@ -1362,9 +1374,15 @@ function SwingMark({ line: [[x1, y1], [x2, y2]], fx, style }: { line: NonNullabl
 
 /** 闪一下：从谁指向谁的一道线，或者框住一件东西。 */
 function LightMark({ light: { line, box, ms, at, fx } }: { light: Light }) {
-  const [delay] = useState(() => Math.max(0, at - performance.now()));
-  const style = { animationDelay: `${delay}ms`, animationDuration: `${ms}ms` };
-  if (line && fx) return <SwingMark line={line} fx={fx} style={style} />;
+  const style = { ...useStart(at), animationDuration: `${ms}ms` };
+  // 短尾和刀弧是新画面的，旧画面照旧是一道线：两样都摆上，样式表里各藏一样。
+  if (line && fx)
+    return (
+      <>
+        <SwingMark line={line} fx={fx} style={style} />
+        <LightMark light={{ key: "", at, ms, line }} />
+      </>
+    );
   if (line) return <line className="map-light" pointerEvents="none" x1={line[0][0] * CELL} y1={line[0][1] * CELL} x2={line[1][0] * CELL} y2={line[1][1] * CELL} style={style} />;
   return box ? <rect className="map-light" pointerEvents="none" x={box.x * CELL + 2} y={box.y * CELL + 2} width={box.w * CELL - 4} height={box.h * CELL - 4} rx={6} style={style} /> : null;
 }

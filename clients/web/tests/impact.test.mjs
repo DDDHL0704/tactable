@@ -24,25 +24,27 @@ test("一种结果一个形状，照结算好的原因；说不清的不画", ()
   assert.equal(impactOf(roll({}, { tally: null }), board(2)), null);
 });
 
-test("抵伤害那一拍只有一声：全挡一整声，挡掉一部分减半，没有盾挡的不响", () => {
+test("抵伤害那一拍只有一声：全挡一整声，挡掉一部分减半，没有盾挡的不响；没打中的各有一声", () => {
   assert.deepEqual(guardCue("shield", board(2)), { cue: "block", loud: 1, touch: true });
   assert.deepEqual(guardCue("spark", board(1)), { cue: "block", loud: 0.5, touch: true });
   assert.equal(guardCue("spark", board()), null);
-  assert.deepEqual([guardCue("dodge", board()).cue, guardCue("short", board()).cue], ["dodge", "short"]);
-  assert.deepEqual([guardCue("break", board()), guardCue(null, board())], [null, null]);
+  assert.deepEqual(["dodge", "short", "break"].map((x) => guardCue(x, board()).cue), ["dodge", "short", "break"]);
+  assert.equal(guardCue(null, board()), null);
 });
 
 test("花掉的电：只认同一次攻击里新花的，说得出加到了哪里", () => {
-  const at = (surgesSpent, damage = 0, pierce = 0, range = 0, id = "r") => ({ id, steps: { surgesSpent, damage: { surge: damage, pierce }, accuracy: { surge: range } } });
+  const at = (surgesSpent, damage = 0, pierce = 0, range = 0, id = "r") => ({ id, steps: { surgesSpent, damage: { surge: damage, pierce, block: 1 }, accuracy: { surge: range } } });
   const plus = { label: "+1 伤害", cost: 1, damage: 1 };
   const free = { label: "穿透 1", cost: 0, pierce: 1 };
   assert.deepEqual(paidFor(at([]), at([plus], 1)), { cost: 1, damage: 1, pierce: 0, range: false });
   assert.deepEqual(paidFor(at([plus], 1), at([plus, free], 1, 1)), { cost: 0, damage: 0, pierce: 1, range: false });
+  // 一面盾已经穿掉了，再买穿透没有盾可穿。
+  assert.equal(paidFor(at([free], 0, 1), at([free, free], 0, 2)).pierce, 0);
   assert.equal(paidFor(at([]), at([{ label: "+2 距离", cost: 1, accuracy: 2 }], 0, 0, 2)).range, true);
 });
 
 test("放弃、撤销、换了一次攻击都不算花电", () => {
-  const at = (n, id = "r") => ({ id, steps: { surgesSpent: Array(n).fill({ label: "x", cost: 1 }), damage: { surge: n, pierce: 0 }, accuracy: { surge: 0 } } });
+  const at = (n, id = "r") => ({ id, steps: { surgesSpent: Array(n).fill({ label: "x", cost: 1 }), damage: { surge: n, pierce: 0, block: 0 }, accuracy: { surge: 0 } } });
   assert.deepEqual([paidFor(at(1), at(1)), paidFor(at(2), at(1)), paidFor(at(0), at(1, "other")), paidFor(at(0), { id: "r", steps: null })], [null, null, null, null]);
 });
 

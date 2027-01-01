@@ -32,11 +32,13 @@ export const QUICK_PACE = { gap: BEAT_MS, resume: 2 };
 export const warmTray = (dice: DieDef[]) => void import("./diceTray").then((m) => m.diceTray()).then((t) => t.warm(dice)).catch(() => {});
 
 /** 整副画面。above 在屏幕上方（标记和大数字），how 是“怎么算的”，点开时屏幕往上长出一截来写。 */
-export function BridgeFrame({ label, box, still, left, right, above, screen, how, lip, say, keys, asking, onClick, onLeave }: {
+export function BridgeFrame({ label, box, still, calm, left, right, above, screen, how, lip, say, keys, asking, onClick, onLeave }: {
   label: string;
   box: RefObject<HTMLElement | null>;
   /** 从确认接到过程：同一副画面，不再入场一次。 */
   still?: boolean;
+  /** 直接摆结果的（快速结算、跳过、翻旧记录）：标记、印和大数字都不动。 */
+  calm?: boolean;
   left: ReactNode;
   right: ReactNode;
   above?: ReactNode;
@@ -53,7 +55,7 @@ export function BridgeFrame({ label, box, still, left, right, above, screen, how
   const [open, setOpen] = useState(false);
   return (
     <div className="modal-backdrop duel-backdrop bt-backdrop" onClick={(e) => e.target === e.currentTarget && onLeave?.()}>
-      <section className={["bt", still && "still", asking && "asking"].filter(Boolean).join(" ")} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={box} onClick={onClick}>
+      <section className={["bt", still && "still", calm && "calm", asking && "asking"].filter(Boolean).join(" ")} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={box} onClick={onClick}>
         {left}
         <div className="bt-mid">
           <div className="bt-above">{above}</div>
@@ -82,10 +84,10 @@ export function BridgeFrame({ label, box, still, left, right, above, screen, how
 export type Blow = "tap" | "hard" | "fell";
 
 /**
- * 一方的整张牌：图铺满，名字、武器、生命压在下面。was 是挨打以前的生命，掉的那几格先亮红再灭。fate 是这一下的下场，盖个印在图上。
+ * 一方的整张牌：图铺满，名字、武器、生命压在下面。was 是挨打以前的生命和上限，掉的那几格先亮红再灭。fate 是这一下的下场，盖个印在图上。
  * mark 是牌边上那个图形（impact.tsx）。still 是直接摆结果：负伤不先演一遍空血。
  */
-export function BridgeCard({ who, foe, gear, dice, was, fate, busy, quick, blow, mark, still, children }: { who: Combatant; foe?: boolean; /** 新的演法：负伤翻面也快。 */ quick?: boolean; blow?: Blow | null; mark?: ReactNode; still?: boolean; /** 正等这一方拿主意。 */ busy?: boolean; gear?: ReactNode; /** 要掷的骰子，画成一排小色块。 */ dice?: (DieDef | undefined)[]; was?: number; fate?: string | null; children?: ReactNode }) {
+export function BridgeCard({ who, foe, gear, dice, was, fate, busy, quick, blow, mark, still, children }: { who: Combatant; foe?: boolean; /** 新的演法：负伤翻面也快。 */ quick?: boolean; blow?: Blow | null; mark?: ReactNode; still?: boolean; /** 正等这一方拿主意。 */ busy?: boolean; gear?: ReactNode; /** 要掷的骰子，画成一排小色块。 */ dice?: (DieDef | undefined)[]; was?: LifeWas; fate?: string | null; children?: ReactNode }) {
   const hurt = fate === "负伤";
   return (
     <div className={["bt-card", foe && "foe", who.seat ?? "neutral", fate && !hurt && "down", busy && "busy", blow && `hit ${blow}`].filter(Boolean).join(" ")} style={who.color ? { ["--seat" as string]: who.color } : undefined}>
@@ -111,7 +113,7 @@ export function BridgeCard({ who, foe, gear, dice, was, fate, busy, quick, blow,
         )}
       </div>
       {fate && <b className="bt-fell" aria-hidden>{fate}</b>}
-      {who.max > 0 && <Life left={who.left} max={who.max} was={was ?? who.left} anew={hurt && !still} quick={quick} />}
+      {who.max > 0 && <Life left={who.left} max={who.max} was={was ?? who} anew={hurt && !still} quick={quick} />}
     </div>
   );
 }
@@ -122,16 +124,21 @@ const CELLS = 16;
 /** 负伤掉空以后停多久换成新一面的生命，翻面那一声也在这时候。 */
 export const TURN_MS = 300;
 
-/** anew 是负伤翻了面：先掉空，停一停再换成新一面的生命，不然只看到挨了打血反而满了。 */
-function Life({ left: end, max, was, anew, quick }: { left: number; max: number; was: number; anew: boolean; quick?: boolean }) {
+type LifeWas = Pick<Combatant, "left" | "max">;
+
+/** anew 是负伤翻了面：先把原来那一面掉空，停一停再换成新一面的生命，不然只看到挨了打血反而满了。 */
+function Life({ left: end, max: top, was, anew, quick }: { left: number; max: number; was: LifeWas; anew: boolean; quick?: boolean }) {
   const [empty, setEmpty] = useState(false);
   useLayoutEffect(() => {
     if (!anew || reducedMotion()) return;
     setEmpty(true);
     const t = window.setTimeout(() => setEmpty(false), quick ? TURN_MS : 1300);
-    return () => window.clearTimeout(t);
+    return () => {
+      window.clearTimeout(t);
+      setEmpty(false);
+    };
   }, [anew]);
-  const left = empty ? 0 : end;
+  const [left, max] = empty ? [0, was.max] : [end, top];
   const level = left / max > 0.6 ? "high" : left / max > 0.3 ? "mid" : "low";
   return (
     <div className={`bt-life ${level}`}>
@@ -141,13 +148,13 @@ function Life({ left: end, max, was, anew, quick }: { left: number; max: number;
       </b>
       {max <= CELLS ? (
         <span className="bt-cells" aria-hidden>
-          {Array.from({ length: max }, (_, i) => <i key={i} className={i < left ? "on" : i < was ? "lost" : undefined} />)}
+          {Array.from({ length: max }, (_, i) => <i key={i} className={i < left ? "on" : i < was.left ? "lost" : undefined} />)}
         </span>
       ) : (
         <span className="bt-cells whole" aria-hidden>
           <i className="on" style={{ width: `${(left / max) * 100}%` }} />
           {/* 只画掉的这一截，掉的那一刻才挂上：早挂着的话红光在盖着的时候就亮完了。 */}
-          {left < was && <i className="lost" style={{ left: `${(left / max) * 100}%`, width: `${((was - left) / max) * 100}%` }} />}
+          {left < was.left && <i className="lost" style={{ left: `${(left / max) * 100}%`, width: `${((was.left - left) / max) * 100}%` }} />}
         </span>
       )}
     </div>
@@ -337,7 +344,7 @@ function Lane({ marks, name, tip }: { marks: Counter[]; name: string; tip?: stri
  * 屏幕上方那一排：够不够得着、几点电、几点伤害、挡住几点。符号从骰子上飞出来排好，抗电撞掉电，格挡撞掉伤害，
  * 剩下亮着的就是真打出去的。children 是最后压下来的大数字。
  */
-export function CounterBoard({ roll, c, step, quick, impact, still, onPaid, children }: { roll: Roll; c: Counters; step: number; /** 新的演法：飞得快。 */ quick?: boolean; impact: Impact | null; /** 直接摆结果，不动。 */ still: boolean; /** 刚真花掉了电。 */ onPaid?: () => void; children?: ReactNode }) {
+export function CounterBoard({ roll, c, step, quick, impact, still, onPaid, children }: { roll: Roll; c: Counters; step: number; /** 新的演法：飞得快。 */ quick?: boolean; impact: Impact | null; /** 花掉的电不演。 */ still: boolean; /** 刚真花掉了电。 */ onPaid?: () => void; children?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   useFlights(box, step, quick ? FLY.quick : FLY.slow, impact);
   usePaid(box, roll, still, onPaid);
@@ -436,6 +443,7 @@ function usePaid(box: RefObject<HTMLElement | null>, roll: Roll, still: boolean,
     const all = (name: string) => [...box.current!.querySelectorAll<HTMLElement>(name)];
     const lit = [
       ...(got.damage ? all(".bt-mark.damage").slice(-got.damage) : []),
+      // 盾从右往左穿，新穿掉的在最左边。
       ...all(".bt-mark.block.spent").slice(0, got.pierce),
       ...(got.range ? all(".bt-chip") : []),
     ];
