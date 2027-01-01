@@ -447,7 +447,11 @@ internal static class CampaignRewards
             var hero = grant.ChooseHero == true ? cardRecipients[grant.Id] : grant.HeroId;
             PreparationRules.RequireHero(story, grant.Seat, hero);
             for (var index = 0; index < grant.Count; index++)
-                owned.Add(PreparationRules.NewCard(story, grant.CardDefId, grant.Seat, hero, "reward"));
+            {
+                var card = PreparationRules.NewCard(story, grant.CardDefId, grant.Seat, hero, "reward");
+                owned.Add(card);
+                ledger?.Add(CampaignCardMoves.Move("reward", "owned", card, ledger.Count + 1));
+            }
         }
         foreach (var grant in resources)
         {

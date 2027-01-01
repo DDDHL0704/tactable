@@ -33,6 +33,7 @@ export function useOpened(view: TableView, follow: Follower | null) {
 /**
  * 开箱：牌在地图边上翻过来，旁边写清进了手里还是当场用掉；让对方亮部署牌的，把亮出来的一并排开。
  * 不挡操作：两席各看各的，翻完就能接着点。开箱的一席留到自己做下一步，另一席几秒后自己收。
+ * 开出来还要先选的，翻开就停在那儿，不说去了哪儿；选完在原处补上。
  */
 export function CrateReveal({ crate, view, pkg, units, seatName, flip = null, more, hold, onDone }: {
   crate: Crate;
@@ -88,9 +89,9 @@ export function CrateReveal({ crate, view, pkg, units, seatName, flip = null, mo
         <div className={`crate-card card-peek mini-card ${crate.seat ?? ""}`}>
           <CardFace def={card} />
         </div>
-        <p className={crate.used ? "used" : undefined}>
+        <p className={crate.used ? "used" : crate.used === undefined ? "open" : undefined}>
           {hero}
-          {crate.used ? "当场用掉" : "收进手里"}
+          {crate.used ? "当场用掉" : crate.used === undefined ? "开出" : "收进手里"}
         </p>
         {card?.image && <ZhNote name={card.name} nameZh={card.nameZh} text={card.textZh} />}
       </div>

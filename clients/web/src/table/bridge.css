@@ -1694,6 +1694,12 @@
     pointer-events: none;
     background: rgba(14, 22, 25, 0.94);
   }
+  /* 边上正摆着开出来的牌：窄一点，不压牌上的字。 */
+  @media (min-width: 641px) {
+    .table.desk:has(.crate-reveal) .desk-strip > .foe-beat {
+      max-width: min(560px, max(280px, calc(100% - 2 * var(--side-w) - 504px)));
+    }
+  }
   .table.desk .notices {
     left: calc(var(--side-w) + 2 * var(--edge) + 24px);
     max-width: min(420px, calc(100% - 2 * var(--side-w) - 100px));

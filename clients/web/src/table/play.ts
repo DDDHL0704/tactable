@@ -6,6 +6,7 @@ import { isStaged } from "./battle";
 import { isKind } from "./logKind";
 import { diffMoments, jumped, type Moments, type Told } from "./moments";
 import { changed, onMap } from "./playMap";
+import { cratesIn } from "./supply";
 
 /** 一份推送最多演这么久（毫秒）；停下来等人决定的时间另算。 */
 export const PLAY_MAX = 1200;
@@ -56,6 +57,15 @@ export function newLines(prev: LogEntry[], next: LogEntry[]): LogEntry[] | null 
     if (prev.slice(from).every((l, i) => sameLine(l, next[i]))) return next.slice(prev.length - from).filter((l) => !l.undone);
   }
   return null;
+}
+
+/** 开箱的结果补在旧的那一行上（对方答完一问才公开），那一行不算新添的：单把这张牌拿出来翻。自己先看过牌的，只是补上去向，不再翻。 */
+function lateCrates(prev: LogEntry[], next: LogEntry[]): LogEntry[] {
+  const had = new Set(cratesIn(prev).map((c) => c.key));
+  return next.flatMap((l) => {
+    const changes = l.undone ? [] : (l.changes ?? []).filter((c) => c.kind === "supply" && c.cardId && !had.has(`${l.seq}:${c.cardId}`));
+    return changes.length && prev.some((x) => sameLine(x, l)) ? [{ ...l, movement: undefined, rollId: undefined, changes }] : [];
+  });
 }
 
 const dieKey = (d: Roll["dice"][number]) => `${d.dieId}:${d.face}:${d.rerolled}:${d.rerollCount ?? 0}`;
@@ -301,7 +311,7 @@ export function playOf(prev: TableView, next: TableView, lines: LogEntry[] | nul
   const thrown = thrownIn(prev.rolls, next.rolls);
   const was = new Set(prev.rolls.filter((r) => r.applied).map((r) => r.id));
   const ended = next.rolls.filter((r) => r.applied && !was.has(r.id));
-  const cues = cuesOf(withPending(next, lines), thrown, prev, new Set(ended.map((r) => r.id)), room);
+  const cues = cuesOf(withPending(next, [...lateCrates(prev.log, next.log), ...lines]), thrown, prev, new Set(ended.map((r) => r.id)), room);
   const told = toldIn(prev, lines, ended);
   const land = thrown.length ? (thrown.at(-1)!.again ? AGAIN_MS : THROW_MS) : 0;
   const moments = onMap(prev, next, cues, told, diffMoments(prev, next, 0, { walk: WALK_MAX, step: WALK_STEP, after: land }));
