@@ -134,6 +134,7 @@ internal sealed partial class StoryEngine
                     continue;
                 state.HeldHeroCards.Add(card.Id);
                 zone.Cards[index] = card with { FaceUp = false, Disabled = true };
+                batch?.MoveCard(zone, zone, card, zone.Cards[index]);
                 EffectRuntime.SyncEquipment(room, board, zone, zone.Cards[index]);
             }
         }
@@ -157,6 +158,7 @@ internal sealed partial class StoryEngine
             if (state.HeldHeroCards.Remove(card.Id))
             {
                 zone.Cards[index] = card with { FaceUp = true, Disabled = false };
+                batch?.MoveCard(zone, zone, card, zone.Cards[index]);
                 EffectRuntime.SyncEquipment(room, board, zone, zone.Cards[index]);
             }
         }
@@ -912,7 +914,7 @@ internal sealed partial class StoryEngine
         foreach (var groupId in figures.Select(figure => figure.GroupId).Distinct())
         {
             if (GroupAttachments.OffMap(board, groupId))
-                GroupAttachments.ReturnSupply(board, groupId);
+                GroupAttachments.ReturnSupply(board, groupId, batch);
         }
         var labels = string.Join("、", figures.Select(figure => GroupDisplay.InSentence(room, board, figure)));
         var audience = figures.Any(figure => !StoryVisibility.CanSeeFigure(board, figure.Id, null)) ? "p1" : null;

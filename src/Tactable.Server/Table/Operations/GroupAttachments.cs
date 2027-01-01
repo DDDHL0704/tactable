@@ -78,15 +78,21 @@ internal static class GroupAttachments
         }
         var definition = rules.Room.Package.Cards.FirstOrDefault(card => card.Id == entry.Card.DefId);
         var label = definition is null ? "场上牌" : ContentName.Display(definition.Name, definition.NameZh);
+        var audience = StoryVisibility.CanSeeGroup(rules.Board, group.Id, null) ? null : group.Owner;
         if (agenda is not null)
         {
             CampaignCards.Reveal(rules.Board, agenda, placeIfMissing: false);
             rules.Board.AgendaEffects.Add(new(agenda, "reveal", influenceCost));
             rules.Log("agenda.reveal", $"公开议程「{label}」。", kind: "agenda.reveal",
-                changes: [LogChange.Reveal(agenda.CardDefId, "stay")]);
+                changes: [LogChange.Reveal(agenda.CardDefId, "stay") with
+                {
+                    FromZoneId = entry.Zone.Id, SourceAudience = StoryVisibility.Only(agenda.Seat),
+                    Event = audience is null ? "attach" : null, GroupId = audience is null ? group.Id : null
+                }]);
         }
 
-        var audience = StoryVisibility.CanSeeGroup(rules.Board, group.Id, null) ? null : group.Owner;
+        if (agenda is null)
+            rules.MoveCard(entry.Card.SupplyAttachment ? null : entry.Zone, play, entry.Card, attached, audience, "attach");
         rules.Log("group.attached", $"「{label}」附到 {GroupDisplay.Group(rules.Board, group)}。", audience);
         EffectRuntime.Enqueue(rules, RuleTiming.GroupAttached, $"attach:{group.Id}:{entry.Card.Id}:{RoomState.NewId()}",
             window with { CardId = entry.Card.Id });
@@ -99,7 +105,7 @@ internal static class GroupAttachments
     {
         var defeat = trigger.Data!.Value.Deserialize<FigureDefeatEvent>(Database.Json)!;
         var transfer = SkirmishAttachments.Transferable(rules, defeat);
-        AfterDefeat(rules.Board, defeat.GroupId, defeat.Kind);
+        AfterDefeat(rules.Board, defeat.GroupId, defeat.Kind, rules);
         if (transfer is not null)
             SkirmishAttachments.OfferTransfer(rules, defeat.Seat, transfer);
     }
@@ -107,21 +113,21 @@ internal static class GroupAttachments
     internal static bool OffMap(BoardState board, string groupId) =>
         !board.Figures.Any(figure => figure.GroupId == groupId && EffectRuntime.InPlay(figure));
 
-    internal static void AfterDefeat(BoardState board, string groupId, FigureDefeatKind kind)
+    internal static void AfterDefeat(BoardState board, string groupId, FigureDefeatKind kind, RuleBatchContext? rules = null)
     {
         if (kind == FigureDefeatKind.Defeated && LastDefeated(board, groupId))
         {
             if (board.Story?.OpeningAllyGroupId == groupId)
                 board.Story.AllyThreatPayments = 0;
-            Return(board, groupId);
+            Return(board, groupId, rules);
         }
         else if (kind != FigureDefeatKind.Wounded && OffMap(board, groupId))
-            ReturnSupply(board, groupId);
+            ReturnSupply(board, groupId, rules);
     }
 
-    internal static void Return(BoardState board, string groupId)
+    internal static void Return(BoardState board, string groupId, RuleBatchContext? rules = null)
     {
-        ReturnSupply(board, groupId);
+        ReturnSupply(board, groupId, rules);
         foreach (var zone in board.Zones)
         for (var index = 0; index < zone.Cards.Count; index++)
         {
@@ -132,15 +138,20 @@ internal static class GroupAttachments
             if (card.CommandAttachment)
             {
                 zone.Cards.RemoveAt(index--);
-                board.Zones.Single(z => z.Id == $"{card.CommandReturnSeat ?? zone.Owner}-discard").Cards.Add(
+                var discard = board.Zones.Single(z => z.Id == $"{card.CommandReturnSeat ?? zone.Owner}-discard");
+                discard.Cards.Add(
                     detached with { CommandAttachment = false, Exhausted = false, CommandReturnSeat = null });
+                rules?.MoveCard(zone, discard, card, discard.Cards[^1], action: "detach");
             }
             else
+            {
                 zone.Cards[index] = detached;
+                rules?.MoveCard(zone, zone, card, detached, action: "detach");
+            }
         }
     }
 
-    internal static void ReturnSupply(BoardState board, string groupId)
+    internal static void ReturnSupply(BoardState board, string groupId, RuleBatchContext? rules = null)
     {
         foreach (var zone in board.Zones)
         {
@@ -148,12 +159,13 @@ internal static class GroupAttachments
             foreach (var card in cards)
             {
                 zone.Cards.Remove(card);
+                rules?.MoveCard(zone, null, card, null, action: "detach");
                 board.Interaction.ExhaustedCardIds.Remove(card.Id);
             }
         }
     }
 
-    internal static void SetOwner(BoardState board, GroupView group, string owner)
+    internal static void SetOwner(BoardState board, GroupView group, string owner, RuleBatchContext? rules = null)
     {
         var index = board.Groups.FindIndex(item => item.Id == group.Id);
         if (index < 0)
@@ -173,7 +185,10 @@ internal static class GroupAttachments
 
         attachment.Zone.Cards.Remove(attachment.Card);
         if (board.Zones.Find(zone => zone.Id == $"{owner}-play") is { } target)
+        {
             target.Cards.Add(attachment.Card);
+            rules?.MoveCard(attachment.Zone, target, attachment.Card, attachment.Card);
+        }
         else
             board.Interaction.ExhaustedCardIds.Remove(attachment.Card.Id);
     }

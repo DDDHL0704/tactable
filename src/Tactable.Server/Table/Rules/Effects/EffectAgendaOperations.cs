@@ -73,7 +73,7 @@ internal sealed partial class EffectExecution
             || rules.Room.Package.Cards.FirstOrDefault(card => card.Id == owned.CardDefId)?.Deck != "奖励")
             return;
 
-        CampaignCards.Remove(Board, id);
+        CampaignCards.RemoveReward(rules, id);
         Board.AgendaEffects.Add(new(owned, "consumeReward"));
         rules.Log("campaign.reward.consume", $"消耗奖励牌「{Source.Label}」。");
         state.Changed = true;
@@ -157,7 +157,7 @@ internal sealed partial class EffectExecution
     {
         CampaignCards.Reveal(Board, owned, placeIfMissing: false);
         Board.AgendaEffects.Add(new(owned, "reveal", influence));
-        var reveal = LogChange.Reveal(owned.CardDefId, null);
+        var reveal = LogChange.Reveal(owned.CardDefId, null) with { FromZoneId = "owned" };
         state.AgendaRevealId = reveal.RevealId;
         rules.Log("agenda.reveal", $"公开议程「{Source.Label}」。", kind: "agenda.reveal", changes: [reveal]);
     }
@@ -176,7 +176,13 @@ internal sealed partial class EffectExecution
         if (action is null)
             return;
 
-        CampaignCards.Remove(Board, id);
+        var removed = CampaignCards.Remove(Board, id, out var source);
+        if (state.AgendaRevealId is null && removed is not null)
+        {
+            var move = RuleBatchContext.CardChange(Board, source, null, removed, null, Audience, null);
+            if (move is not null)
+                rules.Note(action == "shuffle" ? move with { ToZoneId = "owned" } : move);
+        }
         var change = new AgendaEffectChange(owned with { Visibility = "all" }, action);
         if (action == "shuffle")
             change = change with { ShuffleIndex = rules.IsPreview ? 0 : rules.Room.Next(Board, "agenda", CurrentAgendaPool(campaign).Count + 1) };
@@ -222,7 +228,7 @@ internal sealed partial class EffectExecution
         var owned = PreparationRules.NewCard(flow, id, Seat, null, "effect");
         var definition = flow.Package.Cards.Single(card => card.Id == id);
         if (definition.Preparation?.AgendaKind is "secret" or "ongoing")
-            CampaignCards.PlaceDrawnAgenda(Board, owned);
+            CampaignCards.PlaceDrawnAgenda(Board, owned, rules);
         Board.AgendaEffects.Add(new(owned, "draw"));
         var label = ContentName.Display(definition.Name, definition.NameZh);
         rules.Log("agenda.draw", $"获得议程「{label}」。", owned.Visibility == "owner" ? StoryVisibility.Only(Seat) : null);

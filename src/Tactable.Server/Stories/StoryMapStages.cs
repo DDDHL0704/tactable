@@ -252,7 +252,7 @@ internal sealed partial class StoryEngine
         foreach (var groupId in placedFigures.Select(figure => figure.GroupId).Distinct())
         {
             if (GroupAttachments.OffMap(board, groupId))
-                GroupAttachments.ReturnSupply(board, groupId);
+                GroupAttachments.ReturnSupply(board, groupId, batch);
         }
 
         for (var i = board.Tokens.Count - 1; i >= 0; i--)

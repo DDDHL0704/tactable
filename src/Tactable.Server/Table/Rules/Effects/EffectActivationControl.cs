@@ -346,7 +346,7 @@ internal sealed partial class EffectExecution
                 || attack.Position is { Target.Kind: "figure" } position && group.FigureIds.Contains(position.Target.Id)))
             throw new OperationError("请等部署组的激活或攻击结算完毕再改变控制方");
 
-        GroupAttachments.SetOwner(Board, group, seat);
+        GroupAttachments.SetOwner(Board, group, seat, rules);
         state.Changed = true;
     }
 

@@ -167,7 +167,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
     {
         var index = GroupIndex(input.Text("groupId"));
         var group = board.Groups[index];
-        GroupAttachments.Return(board, group.Id);
+        GroupAttachments.Return(board, group.Id, rules);
         foreach (var figure in board.Figures.Where(figure => figure.GroupId == group.Id).ToArray())
             DropCarriedTokens(board, figure);
         board.Story?.ManualOpenGroups.Remove(group.Id);
@@ -303,7 +303,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         if (massiveDeployment)
             DeploymentPush(rules, figure);
         if (x is null && GroupAttachments.OffMap(board, figure.GroupId))
-            GroupAttachments.ReturnSupply(board, figure.GroupId);
+            GroupAttachments.ReturnSupply(board, figure.GroupId, rules);
         if (room.Mode == "skirmish" && rules is not null && reason is null && figure.X is null && x is not null
             && board.Figures.Where(item => item.GroupId == figure.GroupId && !item.Defeated && !item.IsWithdrawn)
                 .All(EffectRuntime.InPlay))

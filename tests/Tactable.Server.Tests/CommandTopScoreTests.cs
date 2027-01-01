@@ -9,6 +9,9 @@ namespace Tactable.Server.Tests;
 public sealed class CommandTopScoreTests
 {
     [Theory]
+    [InlineData("search")]
+    [InlineData("searchMany")]
+    [InlineData("pass")]
     [InlineData("draw")]
     [InlineData("discard")]
     [InlineData("return")]
@@ -35,14 +38,19 @@ public sealed class CommandTopScoreTests
             """, Database.Json)!;
         if (mode == "blocked")
             operations = [new("preventCommandDraw"), .. operations];
+        var search = mode is "search" or "searchMany" or "pass";
         await game.Join(demo with
         {
+            Units = demo.Units.Select(u => u.Id == "p1-unit-3" && search
+                ? u with { Tags = ["scout"] } : u).ToArray(),
             Cards = [.. demo.Cards.Select(c => c.Id switch
             {
+                "p1-card-02" when mode == "searchMany" => c with { Name = "补给", Cost = cost, CommandUser = new(null, null, ["scout"]) },
                 "p1-card-02" => c with { Name = "补给", Cost = cost },
+                "p1-card-03" when search => c with { Cost = 0, CommandUser = new(null, null, ["scout"]) },
                 "p1-card-03" => c with { Name = "整备", Cost = 1 },
                 _ => c
-            }), new("kit", "联络", "upgrade", 1, null, null, null) { SkirmishUpgrade = new(null, "regular") }],
+            }), new("kit", "联络", "upgrade", 1, null, null, null) { SkirmishUpgrade = new(null, "regular") { CommandDrawSearchTag = search ? "scout" : null } }],
             Effects = [new("offer", 1, new("card", "kit"), "triggered", [RuleTiming.RoundEnd], operations)
             {
                 Conditions = new("compare") { Ref = "source.hasCommandTop", Operator = "eq", Value = JsonSerializer.SerializeToElement(true) }
@@ -58,13 +66,15 @@ public sealed class CommandTopScoreTests
             await game.Red.Apply(new { type = "tracker.adjust", trackerId = "vp-p1", delta = score }, game.Token);
         await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
         var view = await game.Red.Apply(new { type = "round.end" }, game.Token);
+        if (search && view.Action.Choice?.Options?.Any(o => o.Id == "activate") == true)
+            view = await game.Choose(game.Red, view, "@skip");
         var prevent = mode is "prevent" or "last";
         var reveal = mode is not ("skip" or "empty" or "last");
         if (mode != "empty")
             view = await game.Choose(game.Red, view, mode == "skip" ? "@skip" : id);
         if (mode is not ("skip" or "empty"))
             view = await game.Choose(game.Red, view, prevent ? "1" : "@skip");
-        var action = mode switch { "free" => "draw", "poor" or "prevent" or "blocked" => "discard", _ => mode };
+        var action = mode switch { "free" or "search" or "searchMany" or "pass" => "draw", "poor" or "prevent" or "blocked" => "discard", _ => mode };
         var label = prevent ? "整备" : "补给";
         static LogChange[] Shows(TableView table) => table.Log.SelectMany(l => l.Changes ?? [])
             .Where(c => c.Kind == "reveal").ToArray();
@@ -85,6 +95,31 @@ public sealed class CommandTopScoreTests
                 view = await game.Pending(game.Red, other);
             }
             view = await game.Choose(game.Red, view, action);
+            if (search)
+            {
+                Assert.Null(Assert.Single(Shows(view)).Destination);
+                view = await game.Choose(game.Red, view, mode != "pass" ? "activate" : "@skip");
+                if (mode != "pass")
+                {
+                    var pick = Assert.IsType<ChoiceView>(view.Action.Choice);
+                    Assert.Equal(mode == "searchMany" ? 2 : 1, pick.Options!.Length);
+                    var other = await game.Restart();
+                    Assert.Null(other.Action.Choice!.Options);
+                    Assert.Equal(0, other.Action.Choice.OptionCount);
+                    Assert.Null(Assert.Single(Shows(other)).Destination);
+                    view = await game.Pending(game.Red, other);
+                    view = await game.Choose(game.Red, view, pick.Options!.Last().Id);
+                }
+                Assert.Null(view.Action.Choice);
+                var kept = mode != "pass" ? "p1-card-03" : "p1-card-02";
+                Assert.Equal(kept, Zone(view, "hand").Cards[^1].DefId);
+                Assert.Equal(kept, Assert.Single(Shows(view), c => c.Destination == "hand").CardId);
+                Assert.Equal(mode != "pass" ? "shuffle" : "hand",
+                    Assert.Single(Shows(view), c => c.RevealId == shown[0].RevealId).Destination);
+                Assert.DoesNotContain(view.Log.SelectMany(l => l.Changes ?? []),
+                    c => c.Kind == "cardMove" && c.ToZoneId == "p1-hand" && c.CardId is "p1-card-02" or "p1-card-03");
+                return;
+            }
             var result = Assert.Single(Shows(view));
             Assert.Equal(shown[0].RevealId, result.RevealId);
             Assert.Equal(shown[0].Order, result.Order);

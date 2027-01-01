@@ -278,6 +278,7 @@ internal sealed partial class EffectExecution
         var discard = Board.Zones.Single(zone => zone.Id == "p2-discard");
         zone.Cards.RemoveAt(index);
         discard.Cards.Add(card);
+        rules.MoveCard(zone, discard, card, card, Audience);
         EffectRuntime.EnqueueDiscard(rules, "p2", card, zone.Id);
         state.Changed = true;
     }
@@ -309,7 +310,7 @@ internal sealed partial class EffectExecution
             FaceUp = destination.Visibility == "all", AttachedToGroupId = null, CommandAttachment = false, CommandReturnSeat = null
         };
         destination.Cards.Add(discarded);
-        rules.FinishInstance(entry.Card.Id, destination, null, Audience);
+        rules.MoveCard(entry.Zone, destination, entry.Card, discarded, Audience);
         if (destination.Kind == "discard")
             EffectRuntime.EnqueueDiscard(rules, destination.Owner ?? Seat, discarded, entry.Zone.Id);
         state.Changed = true;
@@ -356,7 +357,7 @@ internal sealed partial class EffectExecution
                 };
         }
         destination.Cards.Add(moved);
-        rules.FinishInstance(entry.Card.Id, destination, "bottom", Audience);
+        rules.MoveCard(entry.Zone, destination, entry.Card, moved, Audience, position: "bottom");
         EffectRuntime.EnqueueCardMove(rules, entry.Zone, destination, moved);
         // 从弃牌堆抽回才是一次新抽牌。英雄之间转交同一实例不能再次触发。
         if (moved.Supply == true && entry.Zone.Kind == "discard"
@@ -435,9 +436,9 @@ internal sealed partial class EffectExecution
             SecretOwner = HiddenOwner(destination, moving) is null ? null : Seat
         };
         destination.Cards.Add(moved);
+        rules.MoveCard(source, destination, moving, moved, Audience, position: shuffle ? "shuffle" : "bottom");
         if (shuffle)
             ShuffleDeck(destination);
-        rules.FinishInstance(moving.Id, destination, shuffle ? "shuffle" : "bottom", Audience);
         EffectRuntime.EnqueueCardMove(rules, source, destination, moved);
         if (source.Kind == "hand" && source.Owner is "p1" or "p2" && destination.Kind == "discard")
             LogCards(source.Owner, 1, false, CommandPlay.IsCommand(rules.Room, moved),
@@ -562,6 +563,7 @@ internal sealed partial class EffectExecution
             hand.Cards.Remove(card);
             var moved = card with { FaceUp = true, SecretOwner = null };
             discard.Cards.Add(moved);
+            rules.MoveCard(hand, discard, card, moved, Audience);
             EffectRuntime.EnqueueCardMove(rules, hand, discard, moved);
             state.Changed = true;
         }
@@ -582,6 +584,8 @@ internal sealed partial class EffectExecution
             .Select(c => c.Id).ToHashSet();
         if (ids.Count == 0)
             return;
+        foreach (var removed in discard.Cards.Where(c => ids.Contains(c.Id)))
+            rules.MoveCard(discard, null, removed, null, Audience);
         discard.Cards.RemoveAll(c => ids.Contains(c.Id));
         Board.Effects.CommandLoans.RemoveAll(loan => ids.Contains(loan.CardId));
         foreach (var id in ids)
@@ -606,7 +610,7 @@ internal sealed partial class EffectExecution
             DiscardTop(deck, discard, count);
     }
 
-    private void DiscardTop(ZoneState deck, ZoneState discard, int count)
+    private void DiscardTop(ZoneState deck, ZoneState discard, int count, bool revealed = false)
     {
         for (var i = 0; i < count; i++)
         {
@@ -615,6 +619,8 @@ internal sealed partial class EffectExecution
             deck.Cards.RemoveAt(0);
             var moved = card with { FaceUp = true, SecretOwner = null };
             discard.Cards.Add(moved);
+            if (!revealed)
+                rules.MoveCard(deck, discard, card, moved, Audience);
             EffectRuntime.EnqueueCardMove(rules, deck, discard, moved);
         }
         if (deck.Owner is "p1" or "p2")
@@ -637,6 +643,7 @@ internal sealed partial class EffectExecution
         Remember(hand, hand.Cards.IndexOf(card), card);
         hand.Cards.Remove(card);
         deck.Cards.Insert(0, card with { FaceUp = false, SecretOwner = null });
+        rules.MoveCard(hand, deck, card, deck.Cards[0], Audience, position: "top");
         state.Changed = true;
     }
 
@@ -673,7 +680,7 @@ internal sealed partial class EffectExecution
                            select new ChoiceOptionView(card.Id, ContentName.Display(def.Name, def.NameZh))).ToArray();
             if (matches.Length > 0)
             {
-                if (Pick("searchCard", matches, "抽取并展示哪张指令牌？", hideOptionCount: true) is not { } selected)
+                if (Pick("searchCard", matches, "抽取并展示哪张指令牌？", always: true, hideOptionCount: true) is not { } selected)
                     return;
                 var index = deck.Cards.FindIndex(c => c.Id == selected);
                 var card = deck.Cards[index];
@@ -683,7 +690,7 @@ internal sealed partial class EffectExecution
                 EffectRuntime.EnqueueDraw(rules, $"search:{state.Trigger.Key}:{Source.Id}", Seat, selected, deck.Id);
                 var label = matches.Single(option => option.Id == selected).Label;
                 rules.Log(RuleTiming.CardDraw, $"抽取并展示指令牌「{label}」",
-                    changes: [LogChange.Reveal(card.DefId, "hand")]);
+                    changes: [LogChange.Reveal(card.DefId, "hand") with { FromZoneId = deck.Id }]);
             }
         }
         ShuffleDeck(deck);
@@ -697,6 +704,7 @@ internal sealed partial class EffectExecution
         rules.Room.Shuffle(Board, deck.Id, shuffled);
         deck.Cards.Clear();
         deck.Cards.AddRange(shuffled);
+        rules.ShuffleCards(deck, Audience);
     }
 
     private (ZoneState Deck, ZoneState Hand)? CommandDrawZones()
@@ -741,11 +749,13 @@ internal sealed partial class EffectExecution
         const string key = "commandTop";
         if (!state.Selections.ContainsKey(key))
             state.PendingRevealId = rules.ShowCard("effect.result", $"{rules.Room.Seats[Seat].Label}展示{label}。",
-                top.Deck.Cards[0].DefId);
+                top.Deck.Cards[0].DefId, top.Deck.Id);
         if (Pick(key, options.ToArray(), $"怎么处理{label}？") is not { } action)
             return;
         state.Changed = true;
-        rules.FinishReveal(state.PendingRevealId, action switch { "return" => "top", "draw" => "hand", _ => "discard" });
+        var revealId = state.PendingRevealId;
+        if (action != "draw")
+            rules.FinishReveal(revealId, action == "return" ? "top" : "discard");
         state.PendingRevealId = null;
         if (action == "return")
         {
@@ -755,9 +765,9 @@ internal sealed partial class EffectExecution
         var draw = action == "draw";
         var updated = ModePreset.SetTracker(rules.Room, Board, scoreIndex, (long)score + (draw ? -cost : cost), rules, BalanceLabel, BalanceAudience, BalanceSourceAudience);
         if (draw)
-            DrawCards(top.Deck, hand!, 1, Seat, null);
+            DrawCards(top.Deck, hand!, 1, Seat, null, revealId: revealId);
         else
-            DiscardTop(top.Deck, discard!, 1);
+            DiscardTop(top.Deck, discard!, 1, revealed: true);
         state.Details.Add($"{(draw ? "抽取" : "弃置")}{label}，{rules.Room.Seats[Seat].Label} 胜利分 {score} → {updated.Value}。");
     }
 
@@ -818,6 +828,7 @@ internal sealed partial class EffectExecution
         Remember(entry.Zone, entry.Index, entry.Card);
         entry.Zone.Cards.RemoveAt(entry.Index);
         hand.Cards.Add(entry.Card with { FaceUp = false, SecretOwner = null, Exhausted = false });
+        rules.MoveCard(entry.Zone, hand, entry.Card, hand.Cards[^1], Audience);
         EffectRuntime.EnqueueDraw(rules, $"redraw:{state.Trigger.Key}:{Source.Id}", Seat, entry.Card.Id, entry.Zone.Id);
         state.Changed = true;
     }
@@ -838,6 +849,7 @@ internal sealed partial class EffectExecution
             Remember(hand, hand.Cards.IndexOf(card), card);
             hand.Cards.Remove(card);
             deck.Cards.Add(card with { FaceUp = false, SecretOwner = null });
+            rules.MoveCard(hand, deck, card, deck.Cards[^1], Audience, position: "bottom");
         }
         if (deck.Cards.Count == 0)
             return;
@@ -928,6 +940,7 @@ internal sealed partial class EffectExecution
             from.Cards.Remove(card);
             var moved = card with { FaceUp = true, SecretOwner = null };
             to.Cards.Add(moved);
+            rules.MoveCard(from, to, card, moved, Audience);
             EffectRuntime.EnqueueDiscard(rules, to.Owner!, moved, from.Id);
         }
     }
@@ -979,7 +992,7 @@ internal sealed partial class EffectExecution
                 EffectRuntime.EnqueueDraw(rules, state.Window.DrawEvent ?? $"supply:{state.Trigger.Key}:{Source.Id}:{state.StepsRun}",
                     Seat, kept.Id, deck.Id);
             else
-                CampaignSupply.LogClaim(rules, kept);
+                CampaignSupply.LogClaim(rules, destination, kept);
         }
 
         ShuffleDeck(deck);
@@ -1031,7 +1044,7 @@ internal sealed partial class EffectExecution
         {
             FaceUp = false, HeroId = null, SecretOwner = null
         });
-        CampaignSupply.LogClaim(rules, zone.Cards[index]);
+        CampaignSupply.LogClaim(rules, zone, zone.Cards[index]);
         state.Changed = true;
     }
 
@@ -1086,10 +1099,10 @@ internal sealed partial class EffectExecution
         DrawCards(deck, destination, number, owner, visibility);
     }
 
-    private bool PauseForCommandSearch(ZoneState deck, ZoneState hand, int count, string? prompt)
+    private bool PauseForCommandSearch(ZoneState deck, ZoneState hand, int count, string? prompt, string? revealId = null)
     {
         var start = rules.AppendedHookIndex;
-        if (!QueueCommandSearch(rules, deck, hand, count, prompt))
+        if (!QueueCommandSearch(rules, deck, hand, count, prompt, revealId))
             return false;
         state.Changed = true;
         WaitForAppendedHooks(start, CommandDrawContinuation);
@@ -1097,9 +1110,9 @@ internal sealed partial class EffectExecution
     }
 
     private void DrawCards(ZoneState deck, ZoneState destination, int number, string owner, string? visibility,
-        bool allowSearch = true)
+        bool allowSearch = true, string? revealId = null)
     {
-        if (allowSearch && owner == destination.Owner && PauseForCommandSearch(deck, destination, number, null))
+        if (allowSearch && owner == destination.Owner && PauseForCommandSearch(deck, destination, number, null, revealId))
             return;
         if (CommandPlay.DrawBlocked(Board))
         {
@@ -1119,6 +1132,11 @@ internal sealed partial class EffectExecution
             if (card.Supply == true && destination.Id.StartsWith(HeroZonePrefix, StringComparison.Ordinal))
                 card = card with { HeroId = destination.Id[HeroZonePrefix.Length..], FaceUp = true, SecretOwner = null };
             destination.Cards.Add(card);
+            // 补给还可能被换回牌底，统一到领取时才公布。已亮出的牌只补原项。
+            if (revealId is not null && i == 0)
+                rules.FinishReveal(revealId, "hand");
+            else if (deck.Id != CampaignSupply.ZoneId || card.Supply != true || destination.Kind != "play")
+                rules.MoveCard(deck, destination, cards[i], card, Audience);
             visible &= CountVisible(card);
             EffectRuntime.EnqueueCardMove(rules, deck, destination, card);
             var drawEvent = state.Window.DrawEvent ?? $"draw:{state.Trigger.Key}:{Source.Id}:{state.StepsRun}:{i}";
@@ -1177,6 +1195,7 @@ internal sealed partial class EffectExecution
             AttachedToGroupId = null
         };
         destination.Cards.Add(moved);
+        rules.MoveCard(deck, destination, card, moved, Audience);
         EffectRuntime.EnqueueCardMove(rules, deck, destination, moved);
         if (ArgText("returnUnselected") == "bottom")
         {
@@ -1209,7 +1228,7 @@ internal sealed partial class EffectExecution
         };
         // 查看和放回都要续跑这一步，只在第一次展示时公开牌名。
         if (Read<bool>("reveal") && !state.Selections.ContainsKey("peekDeck.card"))
-            state.PendingRevealId = rules.ShowCard("effect.result", $"展示牌堆顶牌「{label}」。", definition?.Id);
+            state.PendingRevealId = rules.ShowCard("effect.result", $"展示牌堆顶牌「{label}」。", definition?.Id, deck.Id);
         if (Pick("peekDeck.card", [new(deck.Cards[0].Id, label)], "查看牌堆顶牌", always: true, hideOptionCount: true,
                 choosingSeat: chooser) is null || rules.IsPaused)
             return;
@@ -1291,6 +1310,7 @@ internal sealed partial class EffectExecution
         foreach (var card in discarded)
         {
             destination!.Cards.Add(card with { FaceUp = destination.Visibility == "all", AttachedToGroupId = null });
+            rules.MoveCard(deck, destination, card, destination.Cards[^1], Audience);
             EffectRuntime.EnqueueDiscard(rules, destination.Owner ?? Seat, card, deck.Id);
         }
         state.Changed = true;
@@ -1311,7 +1331,7 @@ internal sealed partial class EffectExecution
         if (FindCard(reference) is { } entry)
         {
             if (visibility == "all" && (entry.Zone.Visibility != "all" || !entry.Card.FaceUp || entry.Card.SecretOwner is not null))
-                rules.ShowInstance(entry.Card);
+                rules.ShowInstance(entry.Card, entry.Zone.Id);
             if (entry.Zone.Visibility == "all" && visibility == "all")
                 entry.Zone.Cards[entry.Index] = entry.Card with { FaceUp = true, SecretOwner = null };
             else
@@ -1320,6 +1340,8 @@ internal sealed partial class EffectExecution
                 entry.Zone.Cards.RemoveAt(entry.Index);
                 var play = Board.Zones.Single(zone => zone.Id == $"{entry.Zone.Owner ?? Seat}-play");
                 play.Cards.Add(entry.Card with { FaceUp = true, SecretOwner = visibility == "all" ? null : viewer });
+                if (visibility != "all")
+                    rules.MoveCard(entry.Zone, play, entry.Card, play.Cards[^1], Stories.StoryVisibility.Only(viewer));
             }
             state.Changed = true;
             return;
@@ -1343,7 +1365,7 @@ internal sealed partial class EffectExecution
         // 整叠公开只发牌面，不能通过战报的顺序还原牌堆。
         if (deck is not null && visibility == "all")
             foreach (var card in deck.Cards.OrderBy(card => card.DefId, StringComparer.Ordinal))
-                rules.ShowInstance(card);
+                rules.ShowInstance(card, deck.Id);
         if (deck is not null)
             foreach (var card in deck.Cards.ToArray())
             {
@@ -1374,7 +1396,7 @@ internal sealed partial class EffectExecution
         {
             FaceUp = zone.Visibility == "all", SecretOwner = origin.SecretOwner, AttachedToGroupId = null
         });
-        rules.FinishInstance(entry.Card.Id, zone, position, Audience);
+        rules.MoveCard(entry.Zone, zone, entry.Card, zone.Cards[index], Audience, position: position);
         Board.Effects.CardOrigins.Remove(entry.Card.Id);
         state.Changed = true;
     }

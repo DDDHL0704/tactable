@@ -5,17 +5,17 @@ internal sealed partial class RuleBatchContext
     internal sealed record RevealResult(string Id, string Destination, string? Audience);
     internal List<RevealResult>? RevealResults { get; private set; }
 
-    internal string ShowCard(string type, string text, string? cardId)
+    internal string ShowCard(string type, string text, string? cardId, string fromZoneId)
     {
-        var change = LogChange.Reveal(cardId, null);
+        var change = LogChange.Reveal(cardId, null) with { FromZoneId = fromZoneId };
         Log(type, text, changes: [change]);
         return change.RevealId!;
     }
 
     // 普通亮牌和去向可能分属两次效果，只在本批次内按牌实例关联。
-    internal void ShowInstance(CardView card)
+    internal void ShowInstance(CardView card, string fromZoneId)
     {
-        var change = LogChange.Reveal(card.DefId, null);
+        var change = LogChange.Reveal(card.DefId, null) with { FromZoneId = fromZoneId };
         (batch.ShownCards ??= [])[card.Id] = change.RevealId!;
         Note(change);
     }
