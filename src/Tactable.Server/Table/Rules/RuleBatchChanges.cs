@@ -59,13 +59,15 @@ internal sealed partial class RuleBatchContext
     internal void Note(LogChange change) => pendingChanges.Add(Stamp(change, null));
 
     internal void NoteFigure(FigureView before, FigureView after, string? audience = null,
-        string? source = null, string? conditionId = null, int? hpBefore = null, int? hpAfter = null)
+        string? source = null, string? conditionId = null, int? hpBefore = null, int? hpAfter = null, DamageCause cause = default)
     {
         var damage = after.Damage - before.Damage;
         if (damage != 0)
-            Note(new(damage > 0 ? "damage" : "heal", before.Id, Amount: Math.Abs(damage),
-                ConditionId: damage > 0 ? conditionId : null, SourceFigureId: source, Audience: audience)
-                { HpBefore = hpBefore, HpAfter = hpAfter });
+        {
+            var change = damage > 0 ? cause.Change(damage, before.Id, source, audience)
+                : new LogChange("heal", before.Id, Amount: -damage, SourceFigureId: source, Audience: audience);
+            Note(change with { HpBefore = hpBefore, HpAfter = hpAfter });
+        }
         if (after.Strain != before.Strain)
             Note(new("strain", before.Id, Amount: after.Strain - before.Strain,
                 ConditionId: after.Strain > before.Strain ? conditionId : null, SourceFigureId: source, Audience: audience));

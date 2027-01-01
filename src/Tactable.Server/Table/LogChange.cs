@@ -3,6 +3,15 @@ using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table;
 
+// 伤害本身可以公开，来路沿用触发当时的受众。
+internal readonly record struct DamageCause(string? Reason, string? ConditionId = null, string? Audience = null)
+{
+    internal LogChange Change(int amount, string? figureId = null, string? source = null,
+        string? audience = null, string? tokenId = null, string? doorId = null) =>
+        new("damage", figureId, tokenId, doorId, amount, ConditionId, source, Audience: audience)
+            { Reason = Reason, SourceAudience = Audience };
+}
+
 public sealed partial record LogChange(
     string Kind,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FigureId = null,

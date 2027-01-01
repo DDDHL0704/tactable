@@ -473,7 +473,7 @@ internal sealed partial class StoryEngine
             CompleteGroupDeployment(group.Id);
         if (action.Type == "hero.place" && action.Damage is > 0)
             foreach (var figure in figures)
-                FigureDamage.ApplyDamage(batch!, figure.Id, action.Damage.Value);
+                FigureDamage.ApplyDamage(batch!, figure.Id, action.Damage.Value, cause: new("rule"));
         string Names(IEnumerable<FigureView> items) =>
             string.Join("、", items.Select(figure => GroupDisplay.InSentence(room, board, figure)));
         if (action.Type == "hero.place")

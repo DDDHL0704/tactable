@@ -1557,7 +1557,8 @@ internal sealed partial class EffectExecution
 
         new BoardActions(rules.Room, Board, Seat, default, rules).ApplyEffectBlast(
             new(targetKind, targetId), cell, Number("radius", 1), Number("amount"), Audience,
-            excludedId: null, includeCenter: true, sourceFigureId: Source.FigureId, kind: "area", attackId: state.Window.AttackId);
+            excludedId: null, includeCenter: true, sourceFigureId: Source.FigureId, kind: "area",
+            attackId: state.Window.AttackId, cause: DamageOrigin);
         state.Changed = true;
     }
 
@@ -1626,7 +1627,8 @@ internal sealed partial class EffectExecution
             if (Target(legal: candidate => candidate.Figure is not null && ids.Contains(candidate.Id)) is not { } secondary)
                 return;
             new BoardActions(rules.Room, Board, Seat, default, rules).ApplyEffectFigureDamage(
-                secondary.Id, Number("amount"), Audience, state.Window.FigureId, "cleave", state.Window.AttackId);
+                secondary.Id, Number("amount"), Audience, state.Window.FigureId, "cleave", state.Window.AttackId,
+                new("cleave", Audience: DamageOrigin.Audience));
             state.Changed = true;
             return;
         }
@@ -1648,7 +1650,7 @@ internal sealed partial class EffectExecution
             new BoardActions(rules.Room, Board, Seat, default, rules).ApplyEffectBlast(
                 center, blastCell, Number("radius", 1), Number("amount"), Audience, null, false, state.Window.FigureId,
                 mobileOrigin: centerOnTarget && Value("attack.mobileBlastOrigin").ValueKind == JsonValueKind.True,
-                doorCells: doorCells, attackId: state.Window.AttackId);
+                doorCells: doorCells, attackId: state.Window.AttackId, cause: new("blast", Audience: DamageOrigin.Audience));
             state.Changed = true;
             return;
         }
@@ -1672,7 +1674,7 @@ internal sealed partial class EffectExecution
                 center, centerCell, Number("radius", 1), Number("amount"), Audience, excludedId,
                 includeCenter: Arg("includeCenter").ValueKind == JsonValueKind.True, sourceFigureId: Source.FigureId,
                 footprint: Arg("wholeFootprint").ValueKind == JsonValueKind.True ? target.Figure : null,
-                attackId: state.Window.AttackId);
+                attackId: state.Window.AttackId, cause: new("blast", Audience: DamageOrigin.Audience));
             state.Changed = true;
             return;
         }
@@ -1694,6 +1696,7 @@ internal sealed partial class EffectExecution
     {
         rules.EffectOutputs.Add(new(state.Trigger.Key, type, arguments, state.Window.AttackId, Seat)
         {
+            DamageSourceAudience = type is "blast" or "cleave" ? DamageOrigin.Audience : null,
             PublicRollValue = state.Window.AttackId is not null && EffectOutput.IsRollValue(type)
                 ? Revealed || Source.PublicRollValue(Board) : null,
             RerollFlag = rerollFlag,
