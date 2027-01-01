@@ -41,6 +41,11 @@ test("打出去又弃掉的接成一路，不露两次面；一次打两张也�
   assert.deepEqual(passes("p1", ...two, ...gone).map(brief), ["p1hand>p1discard a+b @p1"]);
 });
 
+test("抽两张、打掉其中一张：只有打掉的那张进弃牌堆", () => {
+  const draw = ["a", "b"].map((cardId) => move("p1-deck", "p1-hand", { cardId }));
+  assert.deepEqual(passes("p1", ...draw, move("p1-hand", "p1-play", { cardId: "a" }), move("p1-play", "p1-discard", { cardId: "a" })).map(brief), ["p1deck>p1discard a @p1", "p1deck>p1hand b @p1"]);
+});
+
 test("交给对方的在收牌那一边露面；看不到去向的原样留着，不猜", () => {
   assert.deepEqual(passes("p1", move("p2-hand", "p1-hand", { cardId: "a" }), move("p1-hand", "owned", { amount: 3 }), move("p1-play", "removed", { cardId: "b" })).map(brief), [
     "p2hand>p1hand a @p1",

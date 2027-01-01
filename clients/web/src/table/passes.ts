@@ -27,8 +27,8 @@ const LAND: Record<NonNullable<LogChange["destination"]>, Spot> = { top: "deck",
 const same = (a: End, b: End) => a.spot === b.spot && a.seat === b.seat;
 
 /**
- * 一步里的换区并成几下：同一个方向连着来的并成一叠；同一张牌打出去又弃掉的接成一路，不露两次面。
- * 翻面和原地没动的不演。
+ * 一步里的换区并成几下。先一张一张接：打出去又弃掉的接成一路，不露两次面；再把挨着的、同一条路的并成一叠。
+ * 反过来就错了：抽两张、打掉其中一张，会整叠一起飞进弃牌堆。翻面和原地没动的不演。
  */
 export function passesOf(cues: Cue[], zones: Zone[], me: Seat | null): Pass[] {
   const end = (id: string | undefined): End => {
@@ -36,7 +36,7 @@ export function passesOf(cues: Cue[], zones: Zone[], me: Seat | null): Pass[] {
     const z = zones.find((x) => x.id === id);
     return { spot: z?.kind ?? "owned", seat: z?.owner ?? null };
   };
-  const out: (Pass & { past: End[] })[] = [];
+  const each: (Omit<Pass, "seat"> & { by: Seat | null })[] = [];
   for (const cue of cues) {
     if (cue.kind !== "cards") continue;
     const { changes: [c], by, at } = cue;
@@ -46,25 +46,24 @@ export function passesOf(cues: Cue[], zones: Zone[], me: Seat | null): Pass[] {
     const from = end(c.fromZoneId);
     const to = open ? { spot: c.destination ? LAND[c.destination] : ("owned" as const), seat: from.seat ?? by } : end(c.toZoneId);
     const id = c.cardId;
-    const on = id && !shuffle ? out.filter((p) => !p.shuffle && p.cards.includes(id) && (same(p.to, from) || (same(p.to, to) && p.past.some((x) => same(x, from))))).at(-1) : undefined;
+    const on = id && !shuffle ? each.filter((p) => !p.shuffle && p.cards[0] === id && same(p.to, from)).at(-1) : undefined;
     if (on) {
-      on.past.push(on.to);
       on.to = to;
       continue;
     }
-    const last = out.at(-1);
     const units = c.revealed ?? [];
-    const count = shuffle ? 1 : (c.amount ?? Math.max(1, units.length));
-    const read = open || (Boolean(id) && by !== me);
-    if (last && !shuffle && !last.shuffle && same(last.from, from) && same(last.to, to) && last.read === read && Boolean(last.cards.length) === Boolean(id)) {
-      if (id) last.cards.push(id);
-      last.units.push(...units);
-      last.count += count;
-      continue;
-    }
-    out.push({ at, from, to, past: [], seat: to.seat ?? from.seat ?? by ?? "p1", cards: id ? [id] : [], units: [...units], count, shuffle, read });
+    each.push({ at, from, to, by, cards: id ? [id] : [], units: [...units], count: shuffle ? 1 : (c.amount ?? Math.max(1, units.length)), shuffle, read: open || (Boolean(id) && by !== me) });
   }
-  return out.map(({ past: _, ...p }) => p);
+  const out: Pass[] = [];
+  for (const { by, ...p } of each) {
+    const last = out.at(-1);
+    if (last && !p.shuffle && !last.shuffle && same(last.from, p.from) && same(last.to, p.to) && last.read === p.read && Boolean(last.cards.length) === Boolean(p.cards.length)) {
+      last.cards.push(...p.cards);
+      last.units.push(...p.units);
+      last.count += p.count;
+    } else out.push({ ...p, seat: p.to.seat ?? p.from.seat ?? by ?? "p1" });
+  }
+  return out;
 }
 
 type Box = Pick<DOMRect, "left" | "right" | "top" | "bottom">;
