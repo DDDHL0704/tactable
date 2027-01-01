@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { along, diffMoments, jumped, lastFoeStep, legs, resumed, slideOf, walkedTo } = await vite.ssrLoadModule("/src/table/moments.ts");
+const { along, diffMoments, footfalls, jumped, lastFoeStep, legs, resumed, slideOf, walkedTo } = await vite.ssrLoadModule("/src/table/moments.ts");
 const { layBursts, stack } = await vite.ssrLoadModule("/src/table/bursts.ts");
 const { bodiesGained, bodiesOf } = await vite.ssrLoadModule("/src/table/conditionHints.ts");
 const { awaitingMe } = await vite.ssrLoadModule("/src/table/awaiting.ts");
@@ -239,4 +239,10 @@ test("撤销后走过的路只留到棋子现在站的那格", () => {
   assert.deepEqual(walkedTo(path, [1.5, 0.5]), [[0.5, 0.5], [1.5, 0.5]]);
   assert.deepEqual(walkedTo(path, [0.5, 0.5]), [[0.5, 0.5]]);
   assert.deepEqual(walkedTo(path, [4.5, 4.5]), [[0.5, 0.5], [4.5, 4.5]]);
+});
+
+test("落脚：每走进一格算一下，停在原地等的不算；没排时间的只有停下那一下", () => {
+  assert.deepEqual(footfalls({ id: "f1", trail: [[-2, 0], [-1, 0], [-1, 0], [0, 0]], times: [0, 130, 400, 530], ms: 530 }), [130, 530]);
+  assert.deepEqual(footfalls({ id: "f1", trail: [[-2, 0], [-2, 0], [0, 0]], times: [0, 200, 330], ms: 330 }), [330]);
+  assert.deepEqual(footfalls({ id: "f1", trail: [[-2, 0], [0, 0]], ms: 300 }), [300]);
 });

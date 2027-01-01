@@ -4283,6 +4283,21 @@ body:has(.desk-drawer.early) .peek-tools button {
   stroke: rgba(0, 0, 0, 0.75);
   stroke-width: 2;
 }
+/* 血条左边的编号牌，和立体图头顶那块一个样。 */
+.figure-tag rect {
+  fill: var(--seat);
+}
+.hp-bar .figure-tag text {
+  stroke: none;
+}
+/* 落脚时底座前缘压出来的一小段，平时看不见。 */
+.foot-arc {
+  fill: none;
+  stroke: #a5d8ee;
+  stroke-width: 3;
+  stroke-linecap: round;
+  opacity: 0;
+}
 .figure-no circle {
   fill: #0f1115;
   stroke: rgba(255, 255, 255, 0.4);
@@ -4573,6 +4588,53 @@ body:has(.desk-drawer.early) .peek-tools button {
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-dasharray: 4 9;
+}
+.move-trail.sure {
+  stroke-dasharray: none;
+}
+/* 要走的路上每步花几点：平常的小而暗，多花的放大、换成强调色，旁边写为什么。 */
+.walk text {
+  text-anchor: middle;
+  dominant-baseline: central;
+  font: 700 12px var(--font-num);
+}
+.walk-cost circle {
+  fill: #12191c;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.walk-cost text {
+  fill: #fff;
+}
+.walk-cost.more circle {
+  fill: var(--accent);
+  stroke: #12191c;
+}
+.walk-cost.more text {
+  fill: #1a1206;
+  font-size: 15px;
+}
+.walk-cost.more .walk-why {
+  fill: #ffd27a;
+  font-size: 12px;
+  text-anchor: start;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.85);
+  stroke-width: 3;
+}
+/* 沿途会碰上的事：一定会的红底，只是可能的深底描边。 */
+.walk-flag rect {
+  fill: rgba(18, 25, 28, 0.94);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.walk-flag text {
+  fill: #fff;
+  font-size: 13px;
+}
+.walk-flag.sure rect {
+  fill: #c8321f;
+  stroke: #fff;
 }
 /* 地形和通行例外（#184）：只对某些棋子不一样的格子和边画淡紫虚线（和可达格的青色、门的橙色分开），悬停看说明。透明的底接住悬停，不挡点击。 */
 .map-hint .hint-fill {

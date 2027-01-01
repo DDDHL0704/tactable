@@ -26,6 +26,9 @@ import type {
   ReachCell,
   Result,
   Roll,
+  RouteAsk,
+  RouteReply,
+  RouteStep,
   Seat,
   SurgePreview,
   SurgePreviewRequest,
@@ -99,7 +102,7 @@ import { cellsOf as cellsUnder, coveredBy, inPose, isWalk, landingAt, landingFor
 import { actionsFix, fixableTrackers, fixKey, freelyCounted, freeObjects, MAX_ACTIONS, PRESET_TRACKERS, settledByRules, trackerFix, withReason, type Fix } from "./manual";
 import { pinned, seenSeq, watch, type Seen } from "./seen";
 import { followFoe, trailOf, type FoeWalk } from "./foeTrail";
-import { carryOver, diffMoments, jumped, lastFoeStep, reducedMotion, type FoeTrail, type Moments } from "./moments";
+import { carryOver, diffMoments, footfalls, jumped, lastFoeStep, reducedMotion, type FoeTrail, type Moments } from "./moments";
 import { describe, MapTip, type Pointed } from "./MapTip";
 import { MapView, regionLabelAt, routeOpen, type Cover, type MapCell, type MapViewProps, type Ping } from "./MapView";
 import { costText } from "./moveCost";
@@ -130,6 +133,7 @@ import { cratesOwed, type Purse } from "./purse";
 import { terrainNow } from "./terrain";
 import { TOKEN_ICONS, iconInk, tokenDefMap, tokenIconKind } from "./tokenIcons";
 import { walkRoute, type MoveLink } from "./walkRoute";
+import { routeLook, worthLook } from "./routeLook";
 import { heldWeapons, weaponInUse, weaponLabel, type Face } from "./weapons";
 
 // 3D 桌面（样机）按需加载，three.js 不进 2D 的首屏包。
@@ -158,6 +162,8 @@ export type TableActions = {
   queryInteractionPreview: (request: InteractionPreviewRequest) => Promise<InteractionPreview | null>;
   /** 这枚棋子站到那一格（底座左上格）能打到谁。旧服务器没有。 */
   queryLanding?: (figureId: string, x: number, y: number) => Promise<LandingTargets>;
+  /** 这样走每步花几点、沿途会碰上什么。旧服务器没有。 */
+  queryRoute?: (ask: RouteAsk) => Promise<RouteReply>;
   /** 点到的目标为什么打不了、互动不了，换到哪里就行。 */
   queryTargetReason?: (ask: TargetAsk) => Promise<TargetReply>;
   ping: (x: number, y: number) => void;
@@ -237,6 +243,15 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
     if (door && moments.lights) playCue("slide", cued(door));
     else if (door) playCue("door", after);
     for (const l of moments.lights ?? []) if (l.fx === "lid") playCue("latch", cued(l));
+    // 走路：起步轻、落定沉，只走一格的只响后一下。停在半路等人选的只响起步，还没落定。
+    const going = live.action?.pendingMovement?.figureId;
+    const walk = moments.moved.find((s) => s.times || s.id === going);
+    if (walk) {
+      const feet = footfalls(walk);
+      const halfway = walk.id === going;
+      if (halfway || (feet.length > 1 && !reducedMotion())) playCue("step", reducedMotion() ? 0 : walk.times?.[walk.times.indexOf(feet[0]) - 1]);
+      if (!halfway) playCue("plant", reducedMotion() ? 0 : feet.at(-1));
+    }
     if (moments.defeat && !staged) playCue("defeat", after);
     else if (!staged && moments.marks.some((k) => k.kind === "hurt" && !OWN_CUES.some((fx) => fx === k.fx))) playCue("hit", after);
     if (!staged) for (const { body, delay } of bodiesGained(moments.marks, conditions)) playCue(body === "wounded" ? "wound" : body, reducedMotion() ? 0 : (delay ?? after));
@@ -1062,7 +1077,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   const looks = big || (crowd !== null && myChoice!.kind === "action.inserted" && (myChoice!.attackAfterMove ?? myChoice!.figureId === view.action?.figureId));
   /** 看好了、还没放下的那一格：触屏没有悬停，先点一下看整个底座占哪几格、打得到谁。 */
   const [aimedSpot, setAimedSpot] = useState<{ choice?: string; x: number; y: number } | null>(null);
-  const ready = looks && aimedSpot && aimedSpot.choice === myChoice?.id ? landingFor(spots, aimedSpot.x, aimedSpot.y, crowd) : undefined;
+  const ready = aimedSpot && aimedSpot.choice === myChoice?.id ? landingFor(spots, aimedSpot.x, aimedSpot.y, crowd) : undefined;
   useEffect(() => {
     if (!myChoice) setTurned(null);
   }, [!myChoice]);
@@ -1079,8 +1094,14 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   );
   /** 点地图选中了一项。触屏放占好几格的棋子、走过去接着打的，第一下只看位置，点同一处第二下才算。 */
   const pickSpotOption = (id: string, at?: { x: number; y: number } | null) => {
-    if (looks && at && finger.touching() && spots.some((l) => l.key === id) && ready?.key !== id) return setAimedSpot({ choice: myChoice?.id, x: at.x, y: at.y });
-    resolveChoice(id);
+    const spot = at && finger.touching() && ready?.key !== id ? spots.find((l) => l.key === id) : undefined;
+    if (!spot) return resolveChoice(id);
+    const look = () => setAimedSpot({ choice: myChoice?.id, x: at!.x, y: at!.y });
+    if (looks) return look();
+    void lookFirst(spot.x, spot.y).then((first) => {
+      if (first) look();
+      else if (first === false) resolveChoice(id);
+    });
   };
   // 一格对着几个选项时不猜，等玩家点标记本身或待选区的按钮：同格几枚标记（#666），
   // 大型棋子推离时同一左上格的横竖两种放法（#885）。
@@ -1419,15 +1440,19 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   const farReach = spareStrain && far?.seq === view.seq ? far.cells : [];
   const allCells = [...nearCells, ...farCells(farReach, handPoints, nearCells)];
   const moveCells = allCells.length ? allCells : null;
-  /** 走到标出来的一格。要补疲劳的先问一句，再点同一格也算答应。 */
+  /** 走到标出来的一格。要补疲劳的先问一句，再点同一格也算答应。手指点的，路上有多花的、会触发什么的也先看清。 */
   const walkTo = async (figureId: string, x: number, y: number) => {
     setOnto(null);
     const strain = moveCells?.find((c) => c.x === x && c.y === y)?.strain ?? 0;
     // 手指没有悬停：占好几格的先点一下看清占哪几格、打得到谁，再点同一处才走。
-    const look = strain > 0 || (wide(walker) && finger.touching());
-    if (look && !(strainAsk?.x === x && strainAsk.y === y)) return setStrainStep({ x, y, strain, seq: view.seq });
+    const again = strainAsk?.x === x && strainAsk.y === y;
+    const first = !again && (strain > 0 || (finger.touching() && (wide(walker) || (await lookFirst(x, y)))));
+    if (first === null) return;
+    if (first) return setStrainStep({ x, y, strain, seq: view.seq });
+    // 画着哪条路就交哪条路。
+    const path = routed?.key === landKey && routed.x === x && routed.y === y ? routed.steps.map((s) => ({ x: s.x, y: s.y, ...(s.rotate ? { rotate: true } : {}) })) : undefined;
     // 疲劳和移动一次交上去，服务器算同一步：撤销一次就整趟退回，没走成也不扣疲劳。没走成时提示留着，再点一下接着走。
-    if (await run({ type: "figure.move", figureId, x, y, ...(strain ? { strain } : {}) })) setStrainStep(null);
+    if (await run({ type: "figure.move", figureId, x, y, ...(strain ? { strain } : {}), ...(path ? { path } : {}) })) setStrainStep(null);
   };
   const movingId = moveCells ? (view.action?.figureId ?? null) : null;
   const wide = (f: Figure | null | undefined) => Boolean(f && f.w * f.h > 1);
@@ -1558,21 +1583,62 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   const [struckFrom, setStruckFrom] = useState<{ key: string; lines: Strike[] } | null>(null);
   const strikes = struckFrom?.key === landKey ? struckFrom.lines : null;
   const landOn = useRef<{ base: Base | null; n: number }>({ base: null, n: 0 });
+  // 指着的落点怎么走过去：每步花几点、沿途会碰上什么。花了移动点才走得动，还没点“移动”时问不出来，只画线。
+  const [routed, setRouted] = useState<{ key: string; figureId: string; x: number; y: number; steps: RouteStep[] } | null>(null);
+  const routeAsk = (x: number, y: number): RouteAsk | null => {
+    if (choiceCells.length) return myChoice?.kind === "action.inserted" && lands ? { figureId: lands.id, x, y, choiceId: myChoice.id } : null;
+    if (!walker || !walkCells || mapReach) return null;
+    const strain = moveCells?.find((c) => c.x === x && c.y === y)?.strain;
+    // 线已经画出来了，就问这一条。占好几格的连线里没有转向，让服务器自己找。
+    const path = wide(walker) ? undefined : routeTo?.(x, y)?.slice(1).map(([px, py]) => ({ x: px, y: py }));
+    return { figureId: walker.id, x, y, ...(path ? { path } : {}), ...(strain ? { strain } : {}) };
+  };
+  /** 问不出来（旧服务器、断线）就当没有，照原来的走。 */
+  const askRoute = async (ask: RouteAsk | null): Promise<RouteReply | null> => (ask && actions.queryRoute ? await actions.queryRoute(ask).catch(() => null) : null);
+  /** 手指点的这一下要不要先看清再走。问的工夫里又点了别处、桌面变了，这一下就不算，是 null。不让人等：没答复又点了同一格，或者过了 0.4 秒，就直接走。 */
+  const tapped = useRef({ n: 0, key: "", asking: "" });
+  const tapKey = [connection, view.seq, myChoice?.id].join(" ");
+  tapped.current.key = tapKey;
+  const lookFirst = async (x: number, y: number): Promise<boolean | null> => {
+    const n = ++tapped.current.n;
+    const at = `${x},${y} ${tapKey}`;
+    if (tapped.current.asking === at) {
+      tapped.current.asking = "";
+      return false;
+    }
+    tapped.current.asking = at;
+    const r = await Promise.race([askRoute(routeAsk(x, y)), new Promise<null>((go) => setTimeout(go, 400, null))]);
+    if (n === tapped.current.n) tapped.current.asking = "";
+    if (n !== tapped.current.n || tapped.current.key !== tapKey) return null;
+    return Boolean(r?.ok && worthLook(r.steps));
+  };
   const lookFrom = (base: Base | null) => {
     const n = ++landOn.current.n;
     landOn.current.base = base;
     setStruckFrom(null);
-    if (!base || !lander || lander.owner !== view.you || actsThen < 1 || !actions.queryLanding) return;
+    setRouted(null);
+    if (!base) return;
     // 鼠标一路划过去的不问，停住了才问。
     window.setTimeout(() => {
       if (landOn.current.n !== n) return;
-      actions.queryLanding!(lander.id, base.x, base.y).then(
+      const ask = routeAsk(base.x, base.y);
+      void askRoute(ask).then((r) => r?.ok && landOn.current.n === n && r.viewOrder === (live.viewOrder ?? 0) && setRouted({ ...ask!, key: landKey, steps: r.steps }));
+      if (!lander || lander.owner !== view.you || actsThen < 1 || !actions.queryLanding) return;
+      actions.queryLanding(lander.id, base.x, base.y).then(
         (r) => landOn.current.n === n && r.viewOrder === (live.viewOrder ?? 0) && setStruckFrom({ key: landKey, lines: strikesFrom(base, r, view.figures, view.tokens, doors) }),
         () => {},
       );
     }, 80);
   };
   useEffect(() => lookFrom(landOn.current.base), [landKey]);
+  const walkLook = useMemo(() => {
+    const f = routed?.key === landKey ? view.figures.find((x) => x.id === routed.figureId) : undefined;
+    if (!f || f.x === null || f.y === null) return null;
+    return routeLook({ id: f.id, x: f.x, y: f.y, w: f.w, h: f.h }, routed!.steps, (id) => {
+      const other = view.figures.find((x) => x.id === id);
+      return other && sayFigure(other, units, view);
+    });
+  }, [routed, landKey]);
 
   // 点了没亮的敌人、物件：问一句为什么不行，写在状态条上，差几格、被什么挡着、换到哪儿就行画在地图上。
   const [why, setWhy] = useState<Why | null>(null);
@@ -2075,6 +2141,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
             focus: broughtCells ? broughtCells : strainBase ? [{ x: strainBase.x, y: strainBase.y }, { x: strainBase.x + strainBase.w - 1, y: strainBase.y + strainBase.h - 1 }] : seekFocus ? seekMarks : hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceFocus.length ? choiceFocus : targetFocus ? targetFocus : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn && !coming ? moverFocus : (beatCells ?? fightCells ?? moverFocus ?? (acting && ((bridge && details) || view.activation?.seat === view.you) ? figureCells(acting) : undefined)),
             focusSpan: seekFocus || hotTile.length || choiceCells.length || choiceFocus.length ? undefined : targetSpan,
             bring: broughtCells !== null,
+            keep: beside(view.figures.find((f) => f.id === selectedId && f.x !== null) ?? acting, view.map),
             glide,
             // 该自己动了、又没在跟着看：跟着看时挪开、放大的地图这时放回来。
             // 指挥舱点开详情也会让，关掉就放回来。
@@ -2105,6 +2172,8 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
                 : undefined,
             landed: ready ?? whyStep ?? strainBase,
             onLand: lookFrom,
+            // 点了打不了的，图上留给那句原因。
+            walk: whyShown ? null : walkLook,
             // 点了打不了的：只留说原因的那条线，不和从落点打得到谁的线搅在一起。
             strikes: whyShown ? whyShown.marks.line && [whyShown.marks.line] : strikes,
             rotations,
@@ -2489,7 +2558,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
           }}
           choiceAt={(id) => choiceMarks.find((m) => m.key === id) ?? null}
           choiceSays={(id) => outcomes.get(id)?.says ?? ""}
-          landing={looks ? { pose, poses, onPose: setTurned, onPlace: ready && (() => resolveChoice(ready.key)), walks: crowd !== null } : undefined}
+          landing={looks || ready ? { pose, poses, onPose: setTurned, onPlace: ready && (() => resolveChoice(ready.key)), walks: crowd !== null } : undefined}
           onHudBottom={setHudBottom}
           onHudBase={setHudBase}
           onDiceSlot={!bridge && dock.narrow ? setDiceSlot : undefined}
@@ -2521,6 +2590,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
           hold={armiesShown}
           news={news}
           busy={stageOn || playing}
+          behind={follow?.behind}
           onStart={openRound}
           onBrief={setBriefOpen}
           onSettle={() => setSettling(true)}
@@ -2884,6 +2954,13 @@ function useHeld(view: TableView, moments: Moments | null, hits: ReturnType<type
     });
     return { ...table, figures: [...figures, ...[...old.values()].filter((f) => !here.has(f.id))] };
   }, [view, [...leaving.map((h) => h.figure.id), ...waiting.map((b) => b.key)].join()]);
+}
+
+/** 一枚棋子连同四周一圈，出了图的不算。 */
+function beside(f: Figure | undefined, map: TableView["map"]) {
+  if (!f || f.x === null || f.y === null) return undefined;
+  const [x, y] = [Math.max(0, f.x - 1), Math.max(0, f.y - 1)];
+  return { x, y, w: Math.min(map.width, f.x + f.w + 1) - x, h: Math.min(map.height, f.y + f.h + 1) - y };
 }
 
 /** 这一步还在演就是 true，演完重画一次。 */

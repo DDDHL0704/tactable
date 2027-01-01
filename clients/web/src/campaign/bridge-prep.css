@@ -29,9 +29,10 @@
     translate: 0 -7px;
   }
 }
+/* 从下面顶上来，不放大：数字大，一放大就出框、压住旁边的字。 */
 @keyframes up-tick {
   from {
-    scale: 1.7;
+    translate: 0 9px;
     color: var(--amber);
   }
 }
