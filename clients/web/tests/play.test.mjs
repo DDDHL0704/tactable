@@ -14,7 +14,7 @@ const vite = await createServer({
 });
 after(() => vite.close());
 const { cuesOf, landings, newLines, partsOf, PLAY_MAX, playOf, settled, thrownIn, WALK_MAX } = await vite.ssrLoadModule("/src/table/play.ts");
-const { between } = await vite.ssrLoadModule("/src/table/playMap.ts");
+const { between, reshaped } = await vite.ssrLoadModule("/src/table/playMap.ts");
 const { Follower } = await vite.ssrLoadModule("/src/table/follow.ts");
 const { along, diffMoments, jumped } = await vite.ssrLoadModule("/src/table/moments.ts");
 const { layBursts, unseen } = await vite.ssrLoadModule("/src/table/bursts.ts");
@@ -260,19 +260,74 @@ test("出手从底座边上出去、到目标的近边为止；朝选中的那�
   assert.equal(between(cell(0, 0), [1, 1], cell(0, 0, 2, 2)), null);
 });
 
-test("波及照结算明细认：爆炸、顺劈、别的效果各有形状，对不上的不猜；打坏的只画破角", () => {
+test("掉的血照来路画：爆炸、顺劈、状态、地形、疲劳溢出各有形状，别的和没写的是短刻；打坏的只画破角", () => {
   const [a, b, c] = base.figures.filter((x) => x.x !== null && !x.defeated);
-  const others = (reason, damage = 1) => [{ figureId: c.id, label: "旁边的", damage, reason }];
   const roll = { id: "shot", seq: base.seq + 1, seat: "p1", kind: "attack", automatic: true, applied: true, attackerFigureId: a.id, targetFigureId: b.id, target: { kind: "figure", id: b.id }, measure: { distance: 3, los: true, ranged: true }, dice: [{ dieId: "red", pool: "attack", face: 1, rerolled: false }] };
   const hit = (id, order, more = {}) => line(base.seq + 1, "伤害", { changes: [{ kind: "damage", figureId: id, amount: 1, sourceFigureId: a.id, order, ...more }] });
-  const fx = (list, more) => played([line(base.seq + 1, "攻击", { rollId: "shot", order: 1 }), hit(b.id, 2), hit(c.id, 3, more)], { rolls: [...base.rolls, { ...roll, steps: { rerolls: [], others: list } }], figures: base.figures.map((f) => (f.id === b.id || f.id === c.id ? { ...f, damage: f.damage + 1 } : f)) }).marks.map((x) => x.fx);
-  assert.deepEqual(fx(others("blast")), [undefined, "arc"]);
-  assert.deepEqual(fx(others("cleave")), [undefined, "hook"]);
-  assert.deepEqual(fx(others("effect")), [undefined, "tick"]);
-  assert.deepEqual([fx(others("blast", 2)), fx(others("blast"), { pathIndex: 1 }), fx([])], [[undefined, "tick"], [undefined, "tick"], [undefined, "tick"]]);
+  const marks = (more, id = c.id) => played([line(base.seq + 1, "攻击", { rollId: "shot", order: 1 }), hit(b.id, 2, { reason: "attack" }), hit(id, 3, more)], { rolls: [...base.rolls, { ...roll, steps: { rerolls: [], others: [{ figureId: c.id, label: "旁边的", damage: 1, reason: "blast" }] } }], figures: base.figures.map((f) => ({ ...f, damage: f.damage + Number(f.id === b.id) + Number(f.id === id) })) }).marks;
+  const fx = (reason) => marks({ reason })[1].fx;
+  assert.deepEqual(["blast", "cleave", "terrain", "overflow"].map(fx), ["arc", "hook", "spike", "spill"]);
+  // 骰卡上写着爆炸，这一笔自己没写的也不猜。
+  assert.deepEqual(["attack", "ability", "rule", undefined].map(fx), ["tick", "tick", "tick", "tick"]);
+  // 挨了打的人同一步又被地形烫了一下：那一下不归战斗画面，照样写数。
+  assert.deepEqual(marks({ reason: "terrain" }, b.id).map((x) => [x.text, x.fx]), [["", undefined], ["-1", "spike"]]);
+  const [, sick] = marks({ reason: "condition", conditionId: "bleed" });
+  assert.deepEqual([sick.fx, sick.ail, sick.conditionId, sick.text], ["ail", "bleed", undefined, "-1"]);
   const t = base.tokens[0];
   const smash = played([line(base.seq + 1, "砸坏", { changes: [{ kind: "damage", tokenId: t.id, amount: 2, order: 1 }, { kind: "token.destroy", tokenId: t.id, order: 2 }] })], { tokens: base.tokens.filter((x) => x !== t) });
   assert.deepEqual(smash.marks.map((x) => x.fx), [undefined, "chips"]);
+  // 破角出来以前，东西还在原地。
+  assert.equal(smash.marks[1].token, t);
+});
+
+test("状态掉的血写的是掉了几点，旁边是那个状态的小牌；认不出是哪个状态就落短刻，数照写", () => {
+  const mark = { id: "a", kind: "hurt", text: "-1", fx: "ail", ail: "bleed", x: 0, y: 0, w: 1, h: 1, delay: 0 };
+  const laid = (list) => layBursts([mark], new Map(list.map((c) => [c.id, c])), 0, 0).map((b) => [b.text, b.fx, b.ail]);
+  assert.deepEqual(laid([{ id: "bleed", name: "流血", color: "#c00" }]), [["-1", "ail", { color: "#c00", text: "流" }]]);
+  assert.deepEqual(laid([]), [["-1", "tick", undefined]]);
+});
+
+test("疲劳涨满了才溢出来：服务器先记的掉血排到后面；没有涨的照旧", () => {
+  const of = (...changes) => brief(cuesOf([line(1, "", { changes: changes.map((c, i) => ({ figureId: "f1", order: i + 1, ...c })) })], [], at(1, 1)));
+  const hurt = (reason) => ({ kind: "damage", amount: 1, reason });
+  const tired = { kind: "strain", amount: 2 };
+  assert.deepEqual(of(hurt("overflow"), tired), ["strain f1", "damage f1"]);
+  assert.deepEqual(of(hurt("condition"), tired), ["strain f1", "damage f1"]);
+  assert.deepEqual([of(hurt("ability"), tired), of(hurt("overflow"), { ...tired, amount: -1 }), of(hurt("overflow"), { ...tired, figureId: "f2" })], [["damage f1", "strain f1"], ["damage f1", "strain f1"], ["damage f1", "strain f2"]]);
+});
+
+test("拿走的东西留到它那一拍，在原来那格收；没写明细的排在最后，露一面就能点", () => {
+  const t = base.tokens[0];
+  const gone = { tokens: base.tokens.filter((x) => x !== t) };
+  const play = (changes, extra) => playOf(base, { ...base, seq: base.seq + 1, log: [...base.log, line(base.seq + 1, "拿走", { changes })], ...extra }, [line(base.seq + 1, "拿走", { changes })]);
+  const f = base.figures.find((x) => x.x !== null && !x.defeated);
+  const heal = { kind: "heal", figureId: f.id, amount: 1, order: 1 };
+  const told = play([heal, { kind: "token.remove", tokenId: t.id, order: 2 }], gone);
+  const pick = (p) => p.moments.marks.filter((m) => m.kind === "gone").map((m) => [m.token.id, m.fx, m.x, m.y, m.delay]);
+  assert.deepEqual(pick(told), [[t.id, "shut", t.x, t.y, 320]]);
+  // 有了自己的形状，不再另外框一下。
+  assert.equal(told.moments.lights.length, 0);
+  const quiet = play([heal], gone);
+  assert.deepEqual(pick(quiet), [[t.id, "shut", t.x, t.y, 320]]);
+  assert.deepEqual([quiet.ms, quiet.clear], [560, 340]);
+  const [b] = layBursts(quiet.moments.marks.filter((m) => m.kind === "gone"), new Map(), 0, 0);
+  // 被剧情盖着的，收起来才收。
+  assert.deepEqual([unseen(b, false, 319), unseen(b, false, 320), unseen(b, true, 999)], [true, false, true]);
+  // 原地换了一枚，是翻面，不是拿走。
+  assert.deepEqual(pick(play([heal], { tokens: [...gone.tokens, { ...t, id: "other" }] })), []);
+  // 占两格的一起收，只收一下。
+  const two = { ...base, tokens: [...base.tokens, { ...t, id: "part", x: t.x + 1, attackTargetId: t.id }] };
+  const both = playOf(two, { ...two, seq: two.seq + 1, ...gone, log: [...two.log, line(two.seq + 1, "拿走")] }, [line(two.seq + 1, "拿走")]);
+  assert.deepEqual(both.moments.marks.map((m) => [m.token.id, m.fx, m.w]), [[t.id, "shut", 2], ["part", undefined, 1]]);
+});
+
+test("地形变了：排在别的后面，描变了的那几格，到那一刻以前照旧画；新翻开的板块不算", () => {
+  assert.deepEqual(reshaped(["..~", "._#"], [".~~", "..x"]), [[1, 0], [2, 1]]);
+  const flood = { ...base, map: { ...base.map, terrainOverrides: [{ trackerId: "w", minValue: 1, terrain: "x", cells: [[0, 0], [1, 0]] }] }, trackers: [...base.trackers, { id: "w", name: "水位", owner: null, value: 0 }] };
+  const next = { ...flood, seq: flood.seq + 1, trackers: flood.trackers.map((t) => (t.id === "w" ? { ...t, value: 1 } : t)), log: [...flood.log, line(flood.seq + 1, "水漫上来了")] };
+  const { moments, clear } = playOf(flood, next, [line(flood.seq + 1, "水漫上来了")]);
+  const [m] = moments.marks;
+  assert.deepEqual([m.kind, m.cells, m.terrain, m.delay, clear], ["ground", [[0, 0], [1, 0]], flood.map.terrain, 0, 20]);
 });
 
 test("地图和面板同一刻掉血：当场掷的等三拍，答完接着结算的等两拍；事情再多也只挤后半截", () => {

@@ -61,6 +61,14 @@ export const countName = (c: ObjectiveCount, unitOf: (s: Seat) => string): strin
 /** 现在几个、要到几个。要多的写成分数；要少的上限写在后面，清空的只写还剩几个。 */
 export const countLimit = (c: ObjectiveCount): string => (c.direction === "up" ? `/${c.target}` : c.target === 0 ? "" : c.op === "eq" ? `要 ${c.target}` : `最多 ${c.target}`);
 
+/** 认一条目标：剧本常沿用原编号换内容，连文字一起比。 */
+export const goalKey = (o: Objective) => `${o.id}\t${storyZh(o)}`;
+/** 原来有、现在没有了的目标。 */
+export function goalsGone(was: TableView, now: TableView): string[] {
+  const here = new Set((now.story?.objectives ?? []).map(goalKey));
+  return now.story ? (was.story?.objectives ?? []).map(goalKey).filter((k) => !here.has(k)) : [];
+}
+
 /** 目标收成一行时写哪个数：自己这边头一样。name 是这个数叫什么；和任务名一起放不下的 long 是 true，由它占任务名的位置。 */
 export function tallyOf(view: TableView, seat: Seat): { name: string; long: boolean; now: number; limit: string } | null {
   const progress = (view.story?.progress ?? []).filter((p) => p.seat === seat);

@@ -3,11 +3,12 @@
 import { useRef } from "react";
 import type { ConditionDef, TableView } from "../api/types";
 import { bodyOf } from "./conditionHints";
+import type { Ail } from "./fx";
 import { zhName } from "./labels";
 import { jumped, type Mark, type Moments } from "./moments";
 
 /** start 是从哪一刻算起（performance.now），delay 是再等多少毫秒；row 是摞在第几行，一枚棋子有几件事时一件接一件往上摞。 */
-export type Burst = Omit<Mark, "conditionId" | "delay"> & { key: string; text: string; color: string | null; start: number; delay: number; row: number };
+export type Burst = Omit<Mark, "conditionId" | "ail" | "delay"> & { ail?: Ail; key: string; text: string; color: string | null; start: number; delay: number; row: number };
 
 /** 一件冒多久（毫秒），倒下的红叉留得久一点；同一枚的下一件隔多久跟上。 */
 export const lifeOf = (b: Pick<Burst, "kind">) => (b.kind === "down" ? 2700 : 1500);
@@ -24,14 +25,15 @@ export const linesAbove = (y: number, top: number, line: number) => Math.max(0, 
 export const rowAt = (row: number, room: number) => (row < room ? row : room - 1 - row);
 
 /** 这一格的棋子头上要摞几行字。 */
-export const linesOver = (bursts: Pick<Burst, "x" | "y" | "w" | "h" | "row">[], c: { x: number; y: number }) =>
-  Math.max(0, ...bursts.filter((b) => c.x >= Math.floor(b.x) && c.x < b.x + b.w && c.y >= Math.floor(b.y) && c.y < b.y + b.h).map((b) => b.row + 1));
+export const linesOver = (bursts: Pick<Burst, "kind" | "x" | "y" | "w" | "h" | "row">[], c: { x: number; y: number }) =>
+  Math.max(0, ...bursts.filter((b) => b.kind !== "ground" && b.kind !== "gone" && c.x >= Math.floor(b.x) && c.x < b.x + b.w && c.y >= Math.floor(b.y) && c.y < b.y + b.h).map((b) => b.row + 1));
 
 /**
- * 这一笔还没露面，他的血、疲劳、状态照这一笔以前的画：等战斗画面说到，或者等字冒出来。
+ * 这一笔还没露面，他的血、疲劳、状态照这一笔以前的画：等战斗画面说到，或者等字冒出来。拿走的东西、变了的地形也照旧画着。
  * held 是画面盖着、攒着没冒的：结论以后的那几笔要等画面收起来，和字一起出。
  */
-export const unseen = (b: Burst, held: boolean, now: number) => b.was !== undefined && !b.told?.seen && (b.start + b.delay > now || (held && b.told !== undefined));
+export const unseen = (b: Burst, held: boolean, now: number) =>
+  Boolean(b.was ?? b.token ?? b.terrain) && !b.told?.seen && (b.start + b.delay > now || (held && (b.told !== undefined || b.kind === "gone" || b.kind === "ground")));
 
 /** 排过几批了。同一个 seq 会来两批（先用牌得到状态，打完又去掉），键按批数编才不重；键重了后一批在地图上冒不出来。 */
 let batch = 0;
@@ -41,14 +43,20 @@ export function layBursts(marks: Mark[], conditions: Map<string, ConditionDef>, 
   batch++;
   const sorted = [...conditions.values()].some((c) => c.category);
   const nth = new Map<string, number>();
-  return marks.flatMap(({ conditionId, delay, ...m }) => {
-    const def = conditionId ? conditions.get(conditionId) : undefined;
-    if (conditionId && (!def || (sorted && !def.category))) return [];
+  const known = (id: string | undefined) => {
+    const def = id ? conditions.get(id) : undefined;
+    return def && (!sorted || def.category) ? def : undefined;
+  };
+  return marks.flatMap(({ conditionId, ail, delay, ...m }) => {
+    const def = known(conditionId);
+    if (conditionId && !def) return [];
+    // 血照样掉，只是说不出是哪个状态的，落普通的短刻。
+    const by = known(ail);
     const n = nth.get(m.id) ?? 0;
     nth.set(m.id, n + 1);
     const text = def ? (m.kind === "gain" ? zhName(def) : `${zhName(def)}解除`) : m.text!;
     const body = m.kind === "gain" ? bodyOf(def) : undefined;
-    return [{ ...m, ...(body && { fx: body }), text, key: `${m.id}:${batch}:${n}`, color: m.kind === "gain" ? (def?.color ?? null) : null, start, delay: delay ?? after + n * NEXT, row: 0 }];
+    return [{ ...m, ...(body && { fx: body }), ...(m.fx === "ail" && (by ? { ail: { color: by.color, text: zhName(by).slice(0, 1) } } : { fx: "tick" as const })), text, key: `${m.id}:${batch}:${n}`, color: m.kind === "gain" ? (def?.color ?? null) : null, start, delay: delay ?? after + n * NEXT, row: 0 }];
   });
 }
 
@@ -88,7 +96,7 @@ const HELD_MS = 260;
 
 /**
  * 地图上现在该冒的字。covered 是过程面板、剧情正盖着地图：先攒着，收起来再冒，不然什么都没看到。
- * cells 是盖着时上场的、打开的在哪几格：镜头要带过去看一眼，下一步就不管了。at 是最近一批从哪一刻开始冒。
+ * cells 是盖着时上场的、打开的、变了地形的在哪几格：镜头要带过去看一眼，下一步就不管了。at 是最近一批从哪一刻开始冒。
  * 撤销、断线补上来的都不冒，攒着的也不要了。held 是攒着的。
  */
 export function useBursts(view: TableView, moments: Moments | null, covered: boolean, conditions: Map<string, ConditionDef>): { list: Burst[]; held: Burst[]; cells: { x: number; y: number }[]; at: number } {
@@ -116,7 +124,9 @@ export function useBursts(view: TableView, moments: Moments | null, covered: boo
     const beats = [...new Set(r.held.map((b) => b.delay))].sort((a, b) => a - b);
     const due = (b: Burst) => Math.max(beats.indexOf(b.delay) * HELD_MS, b.told?.seen ? 0 : b.start + b.delay - now);
     r.list = stack(alive(r.list), r.held.map((b) => ({ ...b, start: now, delay: r.beats ? due(b) : b.delay - first })));
-    r.cells = r.held.filter((b) => b.kind === "come").map((b) => ({ x: Math.max(0, Math.floor(b.x)), y: Math.max(0, Math.floor(b.y)) }));
+    r.cells = r.held
+      .flatMap((b) => (b.kind === "come" ? [[b.x, b.y]] : b.kind === "ground" ? [[b.x, b.y], [b.x + b.w - 1, b.y + b.h - 1]] : []))
+      .map(([x, y]) => ({ x: Math.max(0, Math.floor(x)), y: Math.max(0, Math.floor(y)) }));
     r.held = [];
     r.at = now;
   }

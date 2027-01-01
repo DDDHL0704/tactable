@@ -1,8 +1,8 @@
 // 对方连着走几步的样例（#/fixture/foe，加 /p2 坐英雄方）：走路、开门、用能力、攻击、换一枚再走，一口气全推过来，看桌面一步步放。
 // 内容全部是原创占位。
 
-import type { ContentPackage, Figure, LogEntry, Movement, Seat, TableView } from "../api/types";
-import type { StoryEvent } from "../campaign/story";
+import type { ContentPackage, Figure, LogChange, LogEntry, Movement, Seat, TableView } from "../api/types";
+import type { Objective, StoryEvent } from "../campaign/story";
 import { storybooks } from "../campaign/storyFixture";
 import { attackPackage, attackView } from "./attackFixture";
 import { beginBattle } from "./battleFixture";
@@ -56,6 +56,27 @@ const HITS: Step[][] = [
   }))],
 ];
 
+const tell = (text: string, changes: LogChange[], change: Partial<TableView> | ((v: TableView) => Partial<TableView>) = {}): Step => (v) => ({ ...v, ...(typeof change === "function" ? change(v) : change), log: [...v.log, line(v, text, { changes: changes.map((c, i) => ({ order: i + 1, ...c })) })] });
+const without = (id: string) => (v: TableView): Partial<TableView> => ({ tokens: v.tokens.filter((t) => t.id !== id) });
+const goal = (...objectives: Objective[]) => (v: TableView): Partial<TableView> => ({ story: { ...v.story!, objectives } });
+const HOLD: Objective = { id: "hold", seat: "p1", text: "守住终端，直到第 6 回合结束。" };
+/** 掉血的几种来路、地形变了、东西拿走、换目标（#/fixture/foe/hurt）。先后两次改图换目标：一次没有通讯，一次被通讯盖着。 */
+const HURT: Step[][] = [
+  [tell("巡逻兵 受 3 点疲劳，满了的 1 点变成伤害", [{ kind: "damage", figureId: "f9", amount: 1, reason: "overflow" }, { kind: "strain", figureId: "f9", amount: 2 }], each({ f9: (f) => ({ damage: f.damage + 1, strain: f.strain + 2 }) }))],
+  [tell("巡逻兵 流血，疲劳已经满了，受 1 点伤害", [{ kind: "damage", figureId: "f9", amount: 1, reason: "condition", conditionId: "bleed" }], each({ f9: (f) => ({ damage: f.damage + 1 }) }))],
+  [tell("喷口烫到 侦察兵 1 和 重装兵，各受 1 点伤害", [{ kind: "damage", figureId: "f7", amount: 1, reason: "terrain" }, { kind: "damage", figureId: "f4", amount: 1, reason: "terrain" }], each({ f7: (f) => ({ damage: f.damage + 1 }), f4: (f) => ({ damage: f.damage + 1 }) }))],
+  [say("水漫上来了", (v) => ({ ...count("flood", 1)(v), ...without("k1")(v), ...goal({ id: "take", seat: "p2", text: "带着船期表从东边撤出去。", counts: [{ kind: "token", label: "终端", current: 1, target: 0, op: "lte", direction: "down", missing: 1, tokenIds: ["k2"] }] }, HOLD)(v) }))],
+  [
+    tell("终端 被收走", [{ kind: "token.remove", tokenId: "k2" }], without("k2")),
+    (v) => ({
+      ...v,
+      ...count("flood", 2)(v),
+      story: { ...v.story!, objectives: [{ id: "ship", seat: "p2", text: "第 8 回合以前，让一名英雄登上栈桥尽头的船。" }, HOLD], events: [{ id: "sink", seq: v.seq + 1, title: { text: "沉没" }, text: { text: "脚下一沉，整段栈桥往水里歪了下去。" }, actions: [] }] },
+      log: [...v.log, line(v, "终端不在了，触发剧情「沉没」。", { kind: "story.trigger" })],
+    }),
+  ],
+];
+
 /** 触发剧情的一步：两段有正文的，中间夹一条只改计数的流程步骤；带来部署、威胁、状态、新目标（#/fixture/foe/story）。 */
 const alarm = (v: TableView): TableView => {
   const seq = v.seq + 1;
@@ -101,10 +122,19 @@ export function foeView(you: Seat, kind = ""): TableView {
     if (kind === "round") return spent;
     return { ...spent, mode: "skirmish", initiative: "p1", trackers: [{ id: "vp-p1", name: "胜利分", owner: "p1", value: 7 }, { id: "vp-p2", name: "胜利分", owner: "p2", value: 4 }] };
   }
-  if (kind !== "story") return v;
+  if (kind !== "story" && kind !== "hurt") return v;
   // 读过的剧情记在本机，每次打开换一个任务编号，不然只弹得出一次。
   const goals = [{ id: "take", seat: "p2" as const, text: "拿到终端里的船期表，带着它撤出地图。" }, { id: "hold", seat: "p1" as const, text: "第 6 回合结束时对方还没撤出。" }];
-  return { ...v, story: { storybookId: "grey-harbor", missionId: `demo-${Date.now()}`, missionNo: 1, briefing: { text: "码头已经封了，天亮前得有人摸进去。" }, objectives: goals, events: [], doors: [] } };
+  const view: TableView = { ...v, story: { storybookId: "grey-harbor", missionId: `demo-${Date.now()}`, missionNo: 1, briefing: { text: "码头已经封了，天亮前得有人摸进去。" }, objectives: goals, events: [], doors: [] } };
+  if (kind === "story") return view;
+  const flood = (minValue: number, cells: [number, number][], terrain: "~" | "#") => ({ trackerId: "flood", minValue, cells, terrain });
+  const pool: [number, number][] = [[2, 7], [3, 7], [4, 7], [3, 8], [4, 8]];
+  return {
+    ...view,
+    figures: view.figures.map((f) => (f.id === "f9" ? { ...f, conditions: ["bleed"] } : f)),
+    map: { ...view.map, terrainOverrides: [flood(1, pool, "~"), flood(2, [[11, 3], [12, 2], [11, 2]], "#")] },
+    trackers: [...view.trackers, { id: "flood", name: "水位", owner: null, value: 0 }],
+  };
 }
 export const foePackage: ContentPackage = { ...attackPackage, storybooks };
 
@@ -112,7 +142,7 @@ export const foePackage: ContentPackage = { ...attackPackage, storybooks };
 export function foeTurn(first: TableView, kind = ""): TableView[] {
   const out: TableView[] = [];
   const turn = TURNS[first.action!.activeSeat!];
-  const steps = { hits: HITS, round: ROUND, score: SCORE, story: story(turn) }[kind] ?? turn;
+  const steps = { hits: HITS, hurt: HURT, round: ROUND, score: SCORE, story: story(turn) }[kind] ?? turn;
   for (const parts of steps) {
     const prev = out.at(-1) ?? first;
     const next = parts.reduce((v, f) => f(v), prev);

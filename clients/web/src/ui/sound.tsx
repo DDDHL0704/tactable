@@ -5,8 +5,8 @@ import { IconSound } from "./icons";
  * 提示音：全部用 WebAudio 现场合成，不带音频文件。静音记在本机，大厅、战役页、桌面共用一个开关。
  */
 export type Cue = "turn" | "roll" | "hit" | "pass" | "defeat" | "door" | "round" | "won" | "lost" | Beat;
-/** 战斗画面里和图形同一拍响的短音：开枪、挥刀、花电、抗电、盾挡、大防御、差一点够不到、被效果弄空、掉一点、掉两点以上、负伤换面、爆炸；toll 是新轮号落定，轮到自己时尾巴上叠 mine；slide 是门滑开，latch 是箱子的锁舌弹开。 */
-type Beat = "shot" | "slash" | "spend" | "evade" | "block" | "dodge" | "short" | "break" | "tap" | "blow" | "wound" | "blast" | "toll" | "mine" | "slide" | "latch" | Body;
+/** 战斗画面里和图形同一拍响的短音：开枪、挥刀、花电、抗电、盾挡、大防御、差一点够不到、被效果弄空、掉一点、掉两点以上、负伤换面、爆炸；ail、spike、spill 是状态、地形、疲劳溢出让人掉的血，比命中轻得多；toll 是新轮号落定，轮到自己时尾巴上叠 mine；slide 是门滑开，latch 是箱子的锁舌弹开。 */
+type Beat = "shot" | "slash" | "spend" | "evade" | "block" | "dodge" | "short" | "break" | "tap" | "blow" | "wound" | "blast" | "toll" | "mine" | "slide" | "latch" | "ail" | "spike" | "spill" | Body;
 /** 棋子得到专注、隐匿，和脚下的形状同一拍。负伤用 wound 那一声。 */
 type Body = "focused" | "hidden";
 
@@ -70,6 +70,10 @@ const CUES: Record<Cue, Sound> = {
   // 打中是这一下最重的一声，和原来的命中一样响；只掉一点的轻一半。
   tap: beat([t(210, 115, 95, 0.18)], []),
   blow: beat([t(190, 75, 145, 0.34)], [n(1450, 480, 65, 0.24)]),
+  // 往下一沉；从底下往上一顶；满了的一响，接着漏下去。
+  ail: beat([t(340, 205, 110, 0.11)], []),
+  spike: beat([t(105, 190, 85, 0.11)], [n(520, 2300, 75, 0.08)]),
+  spill: { len: 0.2, snap: true, tones: [{ at: 0, len: 0.05, wave: "triangle", from: 560, to: 560, gain: 0.07 }, { at: 0.08, len: 0.12, wave: "triangle", from: 420, to: 250, gain: 0.1 }] },
   wound: beat([t(260, 390, 105, 0.09)], []),
   blast: beat([t(132, 58, 160, 0.1)], [n(1800, 210, 170, 0.14)]),
   focused: beat([t(1560, 1180, 46, 0.09)], [n(5200, 2600, 30, 0.09)]),

@@ -6,7 +6,7 @@ import { figureNo, markersText, markerTotal, tokenLook, tokenName, zhName } from
 import { MapDefs } from "./mapDefs";
 import { BELOW, LINE, linesAbove, linesOver, rowAt, type Burst } from "./bursts";
 import { bodiesOf } from "./conditionHints";
-import { boltLong, fxOf, FxShape, LAND, phoneWide, roomFor, SWING, type Body, type Landed, type Opened, type Swing } from "./fx";
+import { AilShape, boltLong, fxOf, FxShape, LAND, phoneWide, roomFor, SWING, type Ail, type Body, type Landed, type Opened, type Swing } from "./fx";
 import { BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Light, type Moments } from "./moments";
 import { around, closeUp, READ_CELL, shortTop, spreads, spreadTop, TINY_CELL, within } from "./frameMap";
 import { cardsBottom, duelView, type View } from "./duelFrame";
@@ -1139,12 +1139,13 @@ export function MapView(props: MapViewProps) {
           {props.doorPick && <DoorPick pick={props.doorPick} />}
           {props.moments?.lights?.map((l) => <LightMark key={l.key} light={l} />)}
           {fxOf(props.bursts, roomFor(phoneWide())).map((b) => (
-            <StampMark key={`fx ${b.key}`} on={b} fx={b.fx} at={b.start + b.delay} />
+            <StampMark key={`fx ${b.key}`} on={b} fx={b.fx} ail={b.ail} at={b.start + b.delay} />
           ))}
           {props.bursts?.map((b) => (
             <BurstMark key={b.key} b={b} row={rowAt(b.row, linesAbove(rest.ty + b.y * CELL * rest.k, topInset, LINE * rest.k))} />
           ))}
           {props.bursts?.filter((b) => b.kind === "down").map((b) => <FallenMark key={b.key} b={b} />)}
+          {props.bursts?.filter((b) => b.cells).map((b) => <GroundMark key={`ground ${b.key}`} b={b} />)}
           {props.marks && (
             <g className="choice-marks" pointerEvents="none">
               {props.marks.map((m) => {
@@ -1374,15 +1375,27 @@ function FallenMark({ b: m }: { b: NonNullable<MapViewProps["bursts"]>[number] }
 }
 
 /** 盖在一块底座上的形状，和立体图里的一样大、一样快（mapFx3d.ts）。at 是从哪一刻起。 */
-function StampMark({ on, fx, at, ms = LAND[fx].ms }: { on: NonNullable<Light["box"]>; fx: Landed | Body | Opened; at: number; ms?: number }) {
-  const { from, to } = LAND[fx];
+function StampMark({ on, fx, ail, at, ms = LAND[fx].ms }: { on: NonNullable<Light["box"]>; fx: Landed | Body | Opened; ail?: Ail; at: number; ms?: number }) {
+  const { from, to, up = 0 } = LAND[fx];
   const late = useStart(at);
   return (
     <svg className={`map-fx ${fx}`} x={on.x * CELL} y={on.y * CELL} width={on.w * CELL} height={on.h * CELL} viewBox="0 0 64 64" preserveAspectRatio="none" pointerEvents="none">
-      <g style={{ ...late, animationDuration: `${ms}ms`, ["--from" as string]: from, ["--to" as string]: to }}>
-        <FxShape kind={fx} />
+      <g style={{ ...late, animationDuration: `${ms}ms`, ["--from" as string]: from, ["--to" as string]: to, ["--up" as string]: `${up * 64}px` }}>
+        {fx === "ail" ? <AilShape ail={ail!} /> : <FxShape kind={fx} />}
       </g>
     </svg>
+  );
+}
+
+/** 地形变了的几格：沿着外沿描一圈，一起亮一下。 */
+function GroundMark({ b }: { b: Burst }) {
+  const { rects, segs } = zoneShape(b.cells!, ZONE_INSET);
+  const c = (v: number) => v * CELL;
+  return (
+    <g className="ground-mark" pointerEvents="none" style={useStart(b.start + b.delay)}>
+      <path className="ground-fill" d={rects.map(([x, y, w, h]) => `M${c(x)} ${c(y)}h${c(w)}v${c(h)}h${-c(w)}z`).join("")} />
+      <path className="ground-line" d={segs.map(([x1, y1, x2, y2]) => `M${c(x1)} ${c(y1)}L${c(x2)} ${c(y2)}`).join("")} />
+    </g>
   );
 }
 

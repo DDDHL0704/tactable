@@ -20,7 +20,7 @@ after(() => vite.close());
 const load = (path) => vite.ssrLoadModule(path);
 const { missionPackage: pkg, missionView, landView, goalView } = await load("/src/table/missionFixture.ts");
 const { GoalBoard } = await load("/src/table/GoalBoard.tsx");
-const { breakables, tallyOf, woundedHeroes } = await load("/src/table/goals.ts");
+const { breakables, goalsGone, tallyOf, woundedHeroes } = await load("/src/table/goals.ts");
 const { leadOf, setupSeat } = await load("/src/table/awaiting.ts");
 
 const tokenDefs = new Map(pkg.tokens.map((t) => [t.id, t]));
@@ -126,6 +126,18 @@ test("负伤几位和胜负无关时不写，改写要保护的那位还剩几�
   const html = (guard) => renderToStaticMarkup(createElement(GoalBoard, { view, me: "p1", name, tokenDefs, isHero, guard }));
   assert.doesNotMatch(html(null), /英雄负伤 <b/);
   assert.match(html({ id: "f9", name: "补给官", now: 3, max: 14 }), /<button class="goal-seek"><span>补给官<\/span><span class="goal-hp">生命<b class="hurt">3\/14<\/b>/);
+});
+
+test("换掉的目标在原来那一行划掉；沿用编号换了内容的也算换，只是多了一条的不算", () => {
+  const v = missionView("p2");
+  const [wreck, hold] = v.story.objectives;
+  const now = (objectives) => ({ ...v, story: { ...v.story, objectives } });
+  const gone = goalsGone(v, now([{ ...wreck, text: "带着名单撤出去。" }, hold]));
+  assert.equal(gone.length, 1);
+  assert.deepEqual([goalsGone(v, now([wreck, hold, { ...wreck, id: "more" }])), goalsGone(v, v), goalsGone(v, { ...v, story: null })], [[], [], []]);
+  const html = renderToStaticMarkup(createElement(GoalBoard, { view: v, crossed: new Set(gone), me: "p2", name, tokenDefs, isHero }));
+  assert.match(html, /<s class="goal-out">摧毁四台终端。<\/s>/);
+  assert.equal(html.match(/goal-out/g).length, 1);
 });
 
 test("盖着的标记不说有几点生命，打满伤害留在原地的不算剩下的", () => {

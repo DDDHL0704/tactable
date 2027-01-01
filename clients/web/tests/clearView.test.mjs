@@ -82,7 +82,7 @@ test("头上放不下的字接着往脚下摞", () => {
 });
 
 test("一格头上要摞几行：大型棋子按整个底座，门在两格之间按左边那格", () => {
-  const bursts = [{ x: 3, y: 2, w: 2, h: 2, row: 0 }, { x: 3, y: 2, w: 2, h: 2, row: 1 }, { x: 8.5, y: 2, w: 1, h: 1, row: 0 }];
+  const bursts = [{ x: 3, y: 2, w: 2, h: 2, row: 0 }, { x: 3, y: 2, w: 2, h: 2, row: 1 }, { x: 8.5, y: 2, w: 1, h: 1, row: 0 }, { kind: "ground", x: 0, y: 0, w: 9, h: 9, row: 0 }];
   assert.equal(linesOver(bursts, { x: 4, y: 3 }), 2);
   assert.equal(linesOver(bursts, { x: 5, y: 2 }), 0);
   assert.equal(linesOver(bursts, { x: 8, y: 2 }), 1);

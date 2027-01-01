@@ -601,6 +601,8 @@ export type LogChange = {
   doorId?: string;
   amount?: number;
   conditionId?: string;
+  /** 伤害是怎么来的：cleave 顺劈，terrain 地形和陷阱，overflow 疲劳满了改扣的生命；condition 是状态造成的，是哪个写在 conditionId。服务器说不准、这一席不该知道的没有。 */
+  reason?: "attack" | "blast" | "cleave" | "condition" | "terrain" | "overflow" | "ability" | "rule";
   sourceFigureId?: string;
   pathIndex?: number;
   order?: number;
