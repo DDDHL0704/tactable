@@ -1298,7 +1298,7 @@
     .bt-card .bt-gear {
       position: relative;
       inset: auto;
-      padding: 10px 10px calc(126px + var(--tired, 0px));
+      padding: 10px 10px calc(132px + var(--tired, 0px));
     }
     .bt-card.tap {
       --jolt: 1px;
@@ -1517,6 +1517,32 @@
     }
     .bt-pools {
       padding: 10px 14px;
+    }
+  }
+  /* 带着浏览器工具栏的矮屏：骰子窗、大数字、留白都收一档，“继续”和花电的键不用往下翻。 */
+  @media (max-width: 640px) and (max-height: 720px) {
+    .bt {
+      row-gap: 8px;
+      --ctl: 100px;
+    }
+    .bt-above {
+      padding-bottom: 8px;
+    }
+    .bt-screen {
+      height: 96px;
+    }
+    .bt-readout b {
+      font-size: 38px;
+    }
+    .bt-count,
+    .bt-count.middle {
+      --mark: 32px;
+    }
+    .bt-verdict b {
+      font-size: 72px;
+    }
+    .bt-verdict b.word {
+      font-size: 44px;
     }
   }
   /* 直接摆结果的：标记、印、掉的几格、大数字都一下到位。等人拿主意的那几处照样一明一暗。 */
