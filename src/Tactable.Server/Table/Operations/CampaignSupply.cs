@@ -43,7 +43,8 @@ internal static class CampaignSupply
             if (index < 0)
                 continue;
             var entry = log[index];
-            log[index] = entry with { Changes = [.. entry.Changes!, claim.Change] };
+            var change = claim.Change.Used is null ? claim.Change with { Revealed = null } : claim.Change;
+            log[index] = entry with { Changes = [.. entry.Changes!, change] };
         }
     }
 

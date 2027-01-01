@@ -1620,7 +1620,7 @@ type Roll = {
 
 同区翻面用 `event: flipUp / flipDown`，附上、拆下用 `attach / detach`，仅公开小组带 `groupId`。洗混只给 `event: shuffle` 和牌区。借牌按实际弃牌区到场上、再回原弃牌区分两项，只有许可或复制效果时不动原牌。顺序按同一 `batchId` 的 `order`。已有 `reveal`、`supply` 展示的同一次移动只补可选的 `fromZoneId`，不要再演一遍。撤销跟随快照，重连不补演，旧记录无这些字段照旧显示。
 
-开箱的 `{ kind: "supply", figureId, cardId, used, revealed?, order }` 中，`figureId` 是英雄棋子实例编号，`cardId` 是抽到的补给牌定义编号。留在英雄牌区时 `used: false`，当场用掉时 `used: true`。若展示部署手牌，`revealed` 按亮牌顺序给出 `unitDefId`，同一种两张就列两次，空手给 `[]`，未展示时省略。预备区仍按原规则写进文字战报。续答时同一步可能补上开箱结果，按 `order` 播放，先显示开箱再演出换轮。
+开箱的 `{ kind: "supply", figureId, cardId, used?, revealed?, order }` 中，`figureId` 是英雄棋子实例编号，`cardId` 是抽到的补给牌定义编号。开出的牌已确定、还要等人选择时，仅开箱席在移除物资箱的原条目上先收到这项，省略 `used` 和 `revealed`。不要把缺省当成入手。答完在原条目上更新，以 `seq + cardId` 认同一次开箱，只补结果，不再翻牌。撤销后忽略已撤销的条目。留在英雄牌区时 `used: false`，当场用掉时 `used: true`。若展示部署手牌，`revealed` 按亮牌顺序给出 `unitDefId`，同一种两张就列两次，空手给 `[]`，未展示时省略。预备区仍按原规则写进文字战报。续答时同一步可能补上开箱结果，按 `order` 播放，先显示开箱再演出换轮。
 
 `reveal` 表示一次公开展示，`cardId` 是牌定义，部署牌用 `revealed` 按展示顺序列单位定义，可重复。按同一 `batchId` 和 `revealId` 更新原项，续答只补去向，不再翻一次。去向可为牌顶、牌底、弃置、洗回、手牌、留在原处。看不到去向或仍在待选时省略，不能猜。开场检索和按标签检索后展示入手只发选中牌的定义与 `hand`，不发实例号。展示后遇到替换抽牌，等选择结束才补去向。另取一张时原牌记 `shuffle`，另取的牌按实际去向单独记。附组或手动公开后留场的议程记 `stay`。附到公开组时原项带 `event: "attach"` 和 `groupId`，有权知道起点的席位见实际区号，其余只见 `owned`。私看不发公开项。开箱仍只播一次 `supply`。非开箱领取补给也等牌选定后才发一条 `cardMove`。未选的牌不发。洗混只向有权知道的席位发 `shuffle`，不发顺序。
 

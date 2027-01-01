@@ -276,6 +276,71 @@ public sealed class CampaignSupplyTests
         }
     }
 
+    private static void SupplySelection(JsonObject package, int size)
+    {
+        package["storybooks"]![0]!["preparation"]!["supply"]!["cardIds"] =
+            new JsonArray(Enumerable.Range(0, size).Select(_ => JsonValue.Create("field-kit")).ToArray());
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"pick","schemaVersion":1,"source":{"kind":"card","ref":"field-kit"},
+              "mode":"triggered","visibility":"owner","timing":["interact.supplyDraw"],
+              "conditions":{"type":"compare","ref":"source.isDrawnSupply","operator":"eq","value":true},
+              "operations":[{"type":"discard","card":"self"},
+                {"type":"chooseSupplyCard","target":{"kind":"self"},"topCount":3,"prompt":"选择补给"}]},
+             {"id":"pass","schemaVersion":1,"source":{"kind":"card","ref":"field-kit"},
+              "mode":"triggered","visibility":"owner","timing":["card.draw"],
+              "conditions":{"type":"compare","ref":"source.card","operator":"eq","value":{"ref":"card.id"}},
+              "operations":[{"type":"exhaust","card":"self"},
+                {"type":"card.move","card":"source.card","destinationHero":{"kind":"playerChoice","objectKind":"hero"}}]}]
+            """);
+    }
+
+    [Fact]
+    public async Task PendingCrateSelectionKeepsTheThreeCandidatesPrivate()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var copy = new TactableApp();
+        await using var game = new SupplyGame(token);
+        var start = await game.Open(customize: package =>
+        {
+            SupplySelection(package, 5);
+            package["cards"]!.AsArray().Add(JsonNode.Parse("""{"id":"travel-kit","name":"行路包","deck":"补给","side":"p2"}"""));
+        });
+        await game.Activate(start);
+        var initial = Assert.Single(game.Store.LoadActive());
+        using (var source = game.Database.Open())
+        using (var target = copy.Services.GetRequiredService<Database>().Open())
+            source.BackupDatabase(target);
+
+        async Task<(string Label, string Other, string Spectator)> OpenCrate()
+        {
+            var waiting = await game.Hero.Apply(new
+            {
+                type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = Hero(start, "scout").Id
+            }, token);
+            var room = Assert.Single(game.Store.LoadActive());
+            string View(Guid id)
+            {
+                var view = room.View(id, []);
+                Assert.DoesNotContain(view.Log.SelectMany(line => line.Changes ?? []), c => c.Kind == "supply");
+                var log = view.Log.Select(line => line with { At = default }).ToArray();
+                return JsonSerializer.Serialize(view with { Log = log }).Replace(log[^1].BatchId!, "batch");
+            }
+            return (waiting.Action.Choice!.Options![0].Label, View(Guid.Parse(game.Officer.PlayerId)), View(Guid.Empty));
+        }
+
+        var before = await OpenCrate();
+        // 保持触发牌不变，只替换三张候选中的第一张。
+        var deck = initial.Board.Zones.Single(zone => zone.Id == "supply-deck").Cards;
+        deck[1] = deck[1] with { DefId = "travel-kit" };
+        copy.Services.GetRequiredService<RoomStore>().Save(initial);
+        await game.ReconnectHero(copy.DataPath);
+        var after = await OpenCrate();
+        Assert.NotEqual(before.Label, after.Label);
+        Assert.Equal(before.Other, after.Other);
+        Assert.Equal(before.Spectator, after.Spectator);
+    }
+
     [Theory]
     [InlineData(5)]
     [InlineData(3)]
@@ -284,23 +349,7 @@ public sealed class CampaignSupplyTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
-        var start = await game.Open(customize: package =>
-        {
-            package["storybooks"]![0]!["preparation"]!["supply"]!["cardIds"] =
-                new JsonArray(Enumerable.Range(0, size).Select(_ => JsonValue.Create("field-kit")).ToArray());
-            package["effects"] = JsonNode.Parse("""
-                [{"id":"pick","schemaVersion":1,"source":{"kind":"card","ref":"field-kit"},
-                  "mode":"triggered","visibility":"owner","timing":["interact.supplyDraw"],
-                  "conditions":{"type":"compare","ref":"source.isDrawnSupply","operator":"eq","value":true},
-                  "operations":[{"type":"discard","card":"self"},
-                    {"type":"chooseSupplyCard","target":{"kind":"self"},"topCount":3,"prompt":"选择补给"}]},
-                 {"id":"pass","schemaVersion":1,"source":{"kind":"card","ref":"field-kit"},
-                  "mode":"triggered","visibility":"owner","timing":["card.draw"],
-                  "conditions":{"type":"compare","ref":"source.card","operator":"eq","value":{"ref":"card.id"}},
-                  "operations":[{"type":"exhaust","card":"self"},
-                    {"type":"card.move","card":"source.card","destinationHero":{"kind":"playerChoice","objectKind":"hero"}}]}]
-                """);
-        });
+        var start = await game.Open(customize: package => SupplySelection(package, size));
         string[] Order() => game.SavedBoard().Zones.Single(zone => zone.Id == "supply-deck").Cards.Select(c => c.Id).ToArray();
         var original = Order();
         await game.Activate(start);
@@ -310,10 +359,15 @@ public sealed class CampaignSupplyTests
         }, token);
         var choice = Assert.IsType<ChoiceView>(waiting.Action.Choice);
         Assert.Equal(original.Skip(1).Take(3), choice.Options!.Select(o => o.Id));
+        var opening = SupplyChange(waiting, waiting.Seq);
+        Assert.Equal("field-kit", opening.CardId);
+        Assert.Null(opening.Used);
+        Assert.Null(opening.Revealed);
         var other = await game.Officer.View(view => view.Action.Choice is not null, token);
         Assert.Null(other.Action.Choice!.Options);
         Assert.Equal(0, other.Action.Choice.OptionCount);
         var restored = await game.ReconnectHero();
+        Assert.Equal(opening, SupplyChange(restored, waiting.Seq));
         var result = await game.Hero.Apply(new
         {
             type = "choice.resolve", choiceId = choice.Id, optionId = original[2],
@@ -342,12 +396,21 @@ public sealed class CampaignSupplyTests
         Assert.Contains(officer.Zones.SelectMany(zone => zone.Cards), c => c.Id == received.Id);
         foreach (var view in new[] { officer, result })
         {
+            var closed = SupplyChange(view, waiting.Seq);
+            Assert.Equal(opening.CardId, closed.CardId);
+            Assert.True(closed.Used);
             Assert.Equal(1, view.Story!.SupplyCrates!.Total);
             Assert.Equal(1, view.Story.SupplyCrates.ByHero["scout"]);
         }
         var reverted = await game.Hero.Apply(new { type = "undo" }, token);
         Assert.Null(reverted.Story!.SupplyCrates);
         Assert.Equal(original, Order());
+        var replay = await game.Hero.Apply(new
+        {
+            type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = Hero(start, "scout").Id
+        }, token);
+        Assert.Equal(opening, SupplyChange(replay, replay.Seq));
+        Assert.Equal(choice.Options!.Select(o => o.Id), replay.Action.Choice!.Options!.Select(o => o.Id));
     }
 
     [Fact]
@@ -1134,7 +1197,10 @@ public sealed class CampaignSupplyTests
         Assert.True(JsonNode.DeepEquals(reminder, Assert.Single(await game.ActiveChoices(game.Officer.PlayerId))));
         Assert.Empty(await game.ActiveChoices(game.Hero.PlayerId));
         Assert.Single(restored.Story!.SupplyCrates!.Opened);
-        Assert.DoesNotContain(restored.Log.Where(l => l.Seq == second.Seq).SelectMany(l => l.Changes ?? []),
+        var pending = SupplyChange(restored, second.Seq);
+        Assert.Equal(secondCard.DefId, pending.CardId);
+        Assert.Null(pending.Used);
+        Assert.DoesNotContain(game.OfficerStart!.Log.Where(l => l.Seq == second.Seq).SelectMany(l => l.Changes ?? []),
             change => change.Kind == "supply");
         var response = await Respond(restored, "activate");
         Assert.Contains(response.Zones.SelectMany(zone => zone.Cards), card => card.Id == secondCard.Id);
