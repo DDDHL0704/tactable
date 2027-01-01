@@ -204,7 +204,8 @@ export function StoryLayer({
   }, [ask]);
 
   // 整屏的一次只盖一层：简报 → 结局。剧情通讯在地图角上，简报关掉后才弹。
-  const veil = brief ? "brief" : result && endOpen && !fresh.length && !busy ? "end" : null;
+  // 已经结算的不用再等桌面演完：领到的牌就在这一屏上飞，收起来再打开就看不到了。
+  const veil = brief ? "brief" : result && endOpen && !fresh.length && (!busy || settled) ? "end" : null;
   const tale = useEndTale(result ? `story-end:${key}:${result.id}` : null, settled, bridge && veil === "end");
 
   // 进来时就有的结果算看过；眼前打完的，结局页头一次摆出来时算新的。
