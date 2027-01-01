@@ -29,6 +29,8 @@ export function whyText(r: TargetReason, action: TargetAsk["action"], name: (fig
   const short = r.missing ? `，还差 ${r.missing}` : "";
   switch (r.code) {
     case "distance":
+      // 有的能力只认离得远的：现在的格数比要的还少，就是太近。
+      if (r.current != null && r.limit != null && r.current < r.limit) return `太近了，至少要离 ${r.limit} 格`;
       return `够不着${short && `${short} 格`}`;
     case "doorClosed":
       return "隔着关上的门";
