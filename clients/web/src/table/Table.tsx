@@ -3581,7 +3581,6 @@ function StatusHud({
       {view.statusStarting && !status && !deployWindow && <span className="hud-phase status p1">状态阶段</span>}
       {deployWindow && !ended && deployDone && (
         <span className={`hud-phase status ${deploySeat}`}>
-          剧本部署
           {/* 直接点也行，等于跳过部署；部署和关窗都能撤销。 */}
           <WhyButton className="primary hud-end" on={deployDone.enabled} reason={deployDone.reason} onClick={() => void run({ type: "status.deployDone" })}>
             {deployDone.label}

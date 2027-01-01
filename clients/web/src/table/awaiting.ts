@@ -52,7 +52,11 @@ export function leadOf(view: TableView, name: (s: Seat) => string): { who: Seat;
   if (choice) return lead(view.action!.waitingFor ?? view.action!.activeSeat, "轮到你选", choice.waitText ?? "选择");
   // 剧本部署窗口可能是几选一（部署、增援或者拿威胁），快照不告诉等待方是哪种，所以对方只写在选，不说破。
   const deploying = storyDeploySeat(view);
-  if (deploying) return lead(deploying, "轮到你处理部署窗口，选一项", "选择");
+  if (deploying) {
+    // 候选只发给部署的一方。只剩补人可选时写增援，两样都有就都写；一组也放不下时仍写部署，底下只剩“完成”可点。
+    const kinds = new Set(view.statusDeployment?.candidates.map((c) => c.kind));
+    return lead(deploying, `轮到你${kinds.has("reinforce") ? (kinds.has("deploy") ? "部署和增援" : "增援") : "部署"}`, "选择");
+  }
   if (inStatusPhase(view)) return view.statusEnding ? null : lead("p1", "轮到你部署和增援", "部署和增援");
   if (view.action?.phase === "status") return lead(view.action.activeSeat, "轮到你", "进入下一回合");
   if (view.activation) return lead(view.activation.seat, "轮到你", "行动");

@@ -95,7 +95,7 @@ function lack(s: Shortfall, seatName: (s: Seat) => string, who: string): string 
     case "activationSpent":
       return `${who}这一轮动过了`;
     case "unreachable":
-      return "过不去";
+      return "现在没有路能过去";
     case "blocked":
       return "现在做不了";
     default:
