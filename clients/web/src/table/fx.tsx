@@ -6,7 +6,7 @@ import type { Burst } from "./bursts";
 export type Landed = "arc" | "hook" | "tick" | "chips";
 /** 身上带着就一直画在脚下的：专注是四角的准星，隐匿是两段错开的断弧，负伤是底座左下角的缺口。得到的那一下从外面扣进来。 */
 export type Body = "focused" | "hidden" | "wounded";
-/** 箱子打开：框的上沿向两边弹开，中间一颗锁扣。 */
+/** 箱子打开：框的上沿向两边弹开，中间一把弹开的锁。手机上只画锁。 */
 export type Opened = "lid";
 /** 出手的：远程是一截短尾，近战是一道刀弧。都朝右画，用的时候转过去。 */
 export type Swing = "bolt" | "slash";
@@ -41,7 +41,8 @@ export const FX: Record<FxKind, Line[]> = {
   wounded: [{ d: "M1 35 19 38 17 44 28 47 20 52 23 63Q7 57 1 35Z", ink: "--fx-wound", w: 2, fill: true }],
   lid: [
     { d: "M11 20V58H53V20M11 20 3 7M53 20 61 7", ink: "--fx-lid", w: 5, wide: true },
-    { d: "M26 22H38V33H26Z", ink: "--fx-lid", w: 3, fill: true },
+    { d: "M22 27H42V43H22Z", ink: "--fx-lid", w: 3, fill: true },
+    { d: "M26 27V18A6.5 6.5 0 0 1 38.5 15", ink: "--fx-lid", w: 4 },
   ],
   bolt: [
     { d: "M22 32H106", ink: "--fx-hot", w: 40, opacity: 0.35, wide: true },

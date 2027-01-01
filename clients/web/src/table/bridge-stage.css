@@ -170,6 +170,8 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 4px;
+    /* 只有骰子、没有字的那一行也占一行字的高，两张牌的名字才在一条线上。 */
+    min-height: 1.5em;
     font-size: 13px;
     color: var(--text-2);
   }
@@ -1298,7 +1300,7 @@
     .bt-card .bt-gear {
       position: relative;
       inset: auto;
-      padding: 10px 10px calc(132px + var(--tired, 0px));
+      padding: 10px 10px calc(136px + var(--tired, 0px));
     }
     .bt-card.tap {
       --jolt: 1px;
@@ -1519,8 +1521,8 @@
       padding: 10px 14px;
     }
   }
-  /* 带着浏览器工具栏的矮屏：骰子窗、大数字、留白都收一档，“继续”和花电的键不用往下翻。 */
-  @media (max-width: 640px) and (max-height: 720px) {
+  /* 带着浏览器工具栏的、机身短的矮屏：骰子窗、大数字、留白都收一档，“继续”和花电的键不用往下翻。 */
+  @media (max-width: 640px) and (max-height: 800px) {
     .bt {
       row-gap: 8px;
       --ctl: 100px;
@@ -1529,7 +1531,7 @@
       padding-bottom: 8px;
     }
     .bt-screen {
-      height: 96px;
+      height: 92px;
     }
     .bt-readout b {
       font-size: 38px;
