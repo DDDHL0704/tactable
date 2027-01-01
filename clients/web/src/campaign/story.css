@@ -2452,15 +2452,31 @@
     grid-auto-flow: row;
   }
   .brief-body {
-    display: block;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 22px;
     overflow: visible;
   }
-  .brief-objs + .brief-body,
-  .brief-body > * + * {
-    margin-top: 22px;
+  .brief-objs + .brief-body {
+    margin-top: 16px;
   }
+  /* 整张地图摆在目标和长规则中间，一打开就看得全，不用往下翻。 */
   .brief-holo {
+    order: -1;
+    flex: none;
     position: relative;
+    padding: 0;
+  }
+  .brief-holo .map-thumb {
+    height: 120px;
+    max-height: none;
+  }
+  .brief-holo::before {
+    inset: 0;
+  }
+  .brief-holo::after {
+    display: none;
   }
 }
 

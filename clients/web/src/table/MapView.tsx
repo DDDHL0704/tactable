@@ -2109,7 +2109,7 @@ function HpBar(p: { figure: Figure; health: number; fine?: Fine | false; place?:
   );
 }
 
-function TokenMark(p: { token: Token; def: TokenDef | undefined; faded: boolean; moving: boolean; /** 现在打得到，和敌人一样描一圈。 */ inRange?: boolean; place?: { dx: number; dy: number; s: number; held?: string } }) {
+export function TokenMark(p: { token: Token; def: TokenDef | undefined; faded: boolean; moving: boolean; /** 现在打得到，和敌人一样描一圈。 */ inRange?: boolean; place?: { dx: number; dy: number; s: number; held?: string } }) {
   const { token, def, faded, place } = p;
   const cx = (token.x + 0.5) * CELL;
   const cy = (token.y + 0.5) * CELL;

@@ -5,7 +5,7 @@
 // 阵营颜色、徽记、背景图来自内容包（故事书的 sides / background），没有时用默认色、不画徽记。
 // 数据形状见 story.ts（CONTRACT 第 11 节）。
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { assetUrl } from "../api/rest";
 import type { MapDef, ScenarioDef, Seat } from "../api/types";
@@ -130,12 +130,14 @@ export function Briefing(props: {
   story?: StoryState | null;
   scenario?: ScenarioDef;
   map?: MapDef;
+  /** 摆在明处的终端，画在小地图上：开始以后照着认路。 */
+  terminals?: ComponentProps<typeof MapThumb>["marks"];
   seat: Seat | null;
   /** 本局已经有人激活过：重开简报时不再说“先激活一名英雄”，也不写“开始”，免得以为要重开一局。 */
   started?: boolean;
   onStart: () => void;
 }) {
-  const { book, story, scenario, map, seat, started, onStart } = props;
+  const { book, story, scenario, map, terminals, seat, started, onStart } = props;
   useEsc(onStart);
   const no = story?.missionNo;
   const { tale, rules } = story?.briefing ? splitBrief(storyZh(story.briefing)) : { tale: scenario?.notes?.trim(), rules: "" };
@@ -184,7 +186,7 @@ export function Briefing(props: {
             {rules && <Paras className="brief-text brief-rules" text={rules} />}
             {map && (
               <figure className="brief-holo">
-                <MapThumb map={map} />
+                <MapThumb map={map} marks={terminals} />
               </figure>
             )}
             <div className="brief-copy">
@@ -505,6 +507,8 @@ export function MissionEnd(props: {
   onSettle: () => void;
   onClose: () => void;
   campaignHref?: string;
+  /** 结算成了接着去哪，写在第二下的键上。 */
+  onward: string;
   /** 轮到自己定的奖励待选（campaign.reward）：提示和选项。没选完不能结算。 */
   choice?: ReactNode;
   /** 奖励待选在等哪一方（阵营名）：底部按钮写明在等谁，也不能结算。 */
@@ -604,7 +608,7 @@ export function MissionEnd(props: {
                 手动修正
               </button>
               <button className="story-go" autoFocus disabled={busy || waiting} onClick={() => void confirmNow()}>
-                {armed ? "双方结算后不能再动，确认？" : "确认结算"}
+                {armed ? `双方结算后不能再动，结算并${props.onward}` : "确认结算"}
               </button>
             </>
           ) : (

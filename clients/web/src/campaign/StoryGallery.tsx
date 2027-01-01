@@ -390,6 +390,7 @@ export function StoryGallery() {
           notes={sampleStory.result!.rewardPreview!.notes}
           onSettle={() => setSettling(true)}
           onClose={() => go({ s: "play" })}
+          onward="去整备"
         />
       )}
       {settling && (
@@ -461,6 +462,7 @@ function SampleEnd({ kind, tale, view, pkg, book, seat, cards, onSettle, onClose
       onSettle={onSettle}
       onClose={onClose}
       campaignHref="#/fixture/story?s=journey"
+      onward="去整备"
       onConfirm={
         kind === "manual" && !hand.recipients
           ? undefined

@@ -300,6 +300,8 @@ export function BridgeEnd(props: {
   onClose: () => void;
   campaignHref?: string;
   onConfirm?: () => Promise<string | null>;
+  /** 结算成了接着去哪，写在第二下的键上。 */
+  onward: string;
 }) {
   const { result, why, state, book, seat, settled, pay, rewardError, onRetryRewards, calculations, heroes, cards, units, waitingFor, onSettle, campaignHref } = props;
   const story = storyZh(result.story);
@@ -393,7 +395,7 @@ export function BridgeEnd(props: {
     say = failure ? <p className="bad">{failure}</p> : armed && <p>两边一起结算，结算后桌面就不能再动了</p>;
     keys = (
       <Key tone="go" autoFocus disabled={busy || waiting} onClick={() => void confirmNow()}>
-        {armed ? "再点一次，结算" : "确认结算"}
+        {armed ? `结算并${props.onward}` : "确认结算"}
       </Key>
     );
   } else {

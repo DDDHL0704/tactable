@@ -1,9 +1,9 @@
-import type { MapDef } from "../api/types";
+import type { MapDef, Token, TokenDef } from "../api/types";
 import { MapDefs } from "./mapDefs";
-import { CELL, isVoid, TileBase, TileImage, Terrain } from "./MapView";
+import { CELL, isVoid, TileBase, TileImage, Terrain, TokenMark } from "./MapView";
 
-/** 大厅里的地图预览：只画板块和地形，不带棋子和交互。 */
-export function MapThumb({ map }: { map: MapDef }) {
+/** 地图预览：只画板块和地形，不带棋子和交互。marks 是要认得出的标记，图缩得再小也看得见它。 */
+export function MapThumb({ map, marks }: { map: MapDef; marks?: { token: Token; def: TokenDef | undefined }[] }) {
   const w = map.width * CELL;
   const h = map.height * CELL;
   return (
@@ -11,6 +11,9 @@ export function MapThumb({ map }: { map: MapDef }) {
       <MapDefs />
       <TileBase map={map} />
       {map.images?.length ? map.images.map((im, i) => <TileImage key={i} image={im} />) : <Terrain map={map} />}
+      {marks?.map(({ token, def }) => (
+        <TokenMark key={token.id} token={token} def={def} faded={false} moving={false} place={{ dx: 0, dy: 0, s: Math.max(1, (map.height + 1) * 0.12) }} />
+      ))}
     </svg>
   );
 }

@@ -120,7 +120,7 @@ export function CrateReveal({ crate, view, pkg, units, seatName, flip = null, mo
   );
 }
 
-/** 点物资箱的数字：每一箱是谁开的、开出了什么，最下面是还有几箱、结算时换多少钱。 */
+/** 点物资箱的数字：每一箱是谁开的、开出了什么，最下面是手上持有几箱、结算时每箱换多少。 */
 export function CrateList({ opened, count, each, view, pkg, units, onClose }: {
   opened: { heroId: string; cardId: string; used?: boolean }[];
   /** 手上还有几箱。比记录多，就是服务器开始记之前还开过；花掉几箱不知道，所以少了几条说不准，不写数。 */
@@ -159,7 +159,7 @@ export function CrateList({ opened, count, each, view, pkg, units, onClose }: {
           <span>
             {count ? (
               <>
-                还有 <b>{count}</b> 箱{each !== null && <>，结算时每箱 <b>{each}</b> 信用点</>}
+                持有 <b>{count}</b> 箱{each !== null && <>，结算每箱 <b>{each}</b></>}
               </>
             ) : (
               "箱子都花掉了"

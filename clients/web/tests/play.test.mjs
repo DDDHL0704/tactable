@@ -481,3 +481,13 @@ test("换轮只报第几回合；进状态阶段、断线补上来的不报", ()
   assert.equal(nextRecap(next, v({ seq: 3, round: 2 }), true).recap, next.recap);
   assert.equal(nextRecap(said, v({ seq: 5, round: 2 }), true).recap, null);
 });
+
+test("开箱：箱子那一格弹一次锁扣，收走时不再来一遍；没说是哪个箱子的不猜，别的互动照旧是一个框", () => {
+  const crate = base.tokens[0];
+  const gone = { tokens: base.tokens.filter((t) => t.id !== crate.id) };
+  const supply = { kind: "supply", figureId: "f1", cardId: "c1" };
+  const boxes = (changes, extra) => (played([line(base.seq + 1, "互动", { changes: changes.map((c, i) => ({ ...c, order: i + 1 })) })], extra)?.lights ?? []).filter((l) => l.box).map((l) => l.fx);
+  assert.deepEqual(boxes([{ kind: "interact", tokenId: crate.id }, supply, { kind: "token.remove", tokenId: crate.id }], gone), ["lid"]);
+  assert.deepEqual(boxes([{ kind: "interact", tokenId: crate.id }]), [undefined]);
+  assert.deepEqual(boxes([supply, { kind: "interact", tokenId: "没有这个" }]), []);
+});
