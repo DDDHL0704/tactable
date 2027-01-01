@@ -971,6 +971,8 @@ class Board3D {
   /** 排着的那一帧；more 是画完它还要再画几帧，歇着时是 -1。 */
   private raf = 0;
   private more = 0;
+  /** 刚歇醒，还有几帧要防着显卡没提起速来。 */
+  private waking = 0;
   private gone = false;
   /** 生命条还在滑。 */
   private barsSliding = false;
@@ -1237,7 +1239,10 @@ class Board3D {
    */
   wake() {
     // 歇着的那段不算时间，生命条才照旧慢慢滑过去，不会一下跳到位。
-    if (this.more < 0) this.lastFrame = performance.now();
+    if (this.more < 0) {
+      this.lastFrame = performance.now();
+      this.waking = 5;
+    }
     this.more = 1;
     if (!this.gone) this.raf ||= requestAnimationFrame(this.frame);
   }
@@ -1249,15 +1254,31 @@ class Board3D {
   }
   private repaint = () => this.recast();
 
+  /**
+   * 显卡歇上两三秒就降到最省电那档，醒来头一两帧要等它提速，独立显卡上量到 100～330 毫秒，比走一格还久。
+   * 这段不算进动画，大家一起往后顺，棋子才不会直接跳到位。停得更久的是切走了，照旧直接到位。返回这一帧该算多久。
+   */
+  private hold(gap: number) {
+    if (this.waking-- <= 0 || gap <= 34 || gap > 500) return gap;
+    const late = gap - 34;
+    for (const s of this.slides.values()) s.start += late;
+    for (const o of this.burstLayer.children) o.userData.burst.start += late;
+    for (const [id, at] of this.pingStart) this.pingStart.set(id, at + late);
+    if (this.gliding) this.gliding.start += late;
+    this.fx?.hold(late);
+    return 34;
+  }
+
   private frame = (now: number) => {
     this.raf = 0;
+    const gap = this.hold(Math.max(0, now - this.lastFrame));
+    this.lastFrame = now;
     this.stepGlide(now);
     this.animatePings(now);
     this.animateMoments(now);
     this.fx?.step(now, this.controls.getAzimuthalAngle());
     this.controls.update();
-    this.fitHuds(Math.max(0, now - this.lastFrame));
-    this.lastFrame = now;
+    this.fitHuds(gap);
     if (this.barsStale && performance.now() - this.cameraMovedAt > BAR_REST_MS) this.placeBars();
     this.renderer.render(this.scene, this.camera);
     if (this.gliding || this.barsStale || this.barsSliding || this.slides.size || this.burstLayer.children.length || this.pingLayer.children.length || this.fx?.busy) this.more = 1;

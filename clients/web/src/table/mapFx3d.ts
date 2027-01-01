@@ -197,6 +197,11 @@ export class MapFx {
     return this.tasks.length > 0;
   }
 
+  /** 都晚 ms 毫秒再演：刚歇醒时显卡提速占掉的那段。 */
+  hold(ms: number) {
+    for (const t of this.tasks) t.start += ms;
+  }
+
   /** 每帧一次；没有要演的立刻返回。来晚了的（页面刚切回来）不补。turn 是镜头绕桌子转了多少。 */
   step(now: number, turn: number) {
     if (!this.tasks.length) return;
