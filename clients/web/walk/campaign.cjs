@@ -27,6 +27,8 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
     await shot(p, name);
     const keys = await p.locator('button:visible').evaluateAll(bs =>
       bs.map(b => b.innerText || b.title).filter(Boolean).join(' / ').slice(-240));
+    const hits = p.view?.log?.slice(-5).flatMap(l => l.changes || []).filter(c => c.kind === 'damage');
+    if (hits?.length) log(name+' 伤害 '+hits.map(c=>[c.reason,c.conditionId,c.amount].join('/')).join(' '));
     log([name, action, expected, p.view?.seq ?? '-', p.view?.action.choice?.kind ?? '-', keys.replaceAll('\n', ' ')].join(' | '));
   }
   async function press(p, button, action, expected, wait) {
@@ -164,7 +166,7 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
   async function settle() {
     const pages = [hero, officer];
     const counts = new Map();
-    let sell = true, undoLearn = true;
+    let undoLearn = true;
     let idle = 0;
     for (let turn = 0; turn < 52; turn++) {
       let hit = false;
@@ -172,12 +174,8 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
         const candidates = [
           '.prep-warn ~ button.primary', 'a.bt-key.go',
           '.fin .bt-keys button.go:enabled', '.bt-key.go:enabled', '.fin-who:not(.on), .fin-take:not(.on)', '.me-pick button:enabled:not([aria-pressed=true])', '.me-foot .story-go', 'a.bt-key.go', 'a.desk-key.go:not(.end)',
-          '.prep-to.ask button.prep-hero', '.prep-cards li.open > button:enabled, .prep-cards li.asking > button:enabled', '.prep-panel .primary,.prep-warn ~ button.primary', '.pick-key', 'button.up-learn:enabled', 'li:not(.on):not(.dim) > .rack-card', 'button.can[aria-pressed=false]', 'button.up-done', 'button.pick-go', 'button.story-go',
+          '[data-row="sell:"] .prep-cards li.open > button:enabled', '.prep-to.ask button.prep-hero', '.prep-cards li.open > button:enabled, .prep-cards li.asking > button:enabled', '.prep-panel .primary,.prep-warn ~ button.primary', '.pick-key', 'button.up-learn:enabled', 'li:not(.on):not(.dim) > .rack-card', 'button.can[aria-pressed=false]', 'button.up-done', 'button.pick-go', 'button.story-go',
         ];
-        if (sell && await p.locator('.up-shelf').count() && await p.locator('.up-own button').count()) {
-          candidates.unshift('.up-own button');
-          sell = false;
-        }
         if (undoLearn && !await p.locator('.up-shelf').count() && await p.locator('.up-room').count() && await p.locator('button.up-undo:enabled').count()) {
           candidates.unshift('button.up-undo');
           undoLearn = false;
@@ -263,7 +261,7 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
     await place(p);
     await record(a,'核对去向','仅领取的牌归英雄');
     await press(p,p.getByRole('button',{name:/过载/}),'使用能力','超出耐力的疲劳转为伤害',220);
-    await record(p,'核对损失','疲劳满且生命少1',1300);
+    await record(p,'核对损失','疲劳满，溢出和流血各扣1生命',1300);
   });
   await scene('移动',async(p,a)=>{
     await press(p,p.locator('.desk-key.move'),'移动','显示可达区域');
@@ -273,7 +271,7 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
     if(await go.count()) await press(p,go,'确认走过去','扣血并提示原因',220);
     await record(a,'查看地图变化','更新任务进度');
     await record(p,'移动结束','亮弧收起',1600);
-    for(let n=0;n<18;n++){
+    for(let n=0;n<24;n++){
       for (const t of [p,a]) {
         const ok = t.getByRole('button',{name:'收到',exact:true});
         if(await ok.count()) await press(t,ok,'读完事件','回到桌面');
@@ -289,7 +287,8 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
       let acted = false;
       for (const q of [p,a]) {
         const soldier = q.getByRole('button',{name:'步兵 1',exact:true});
-        const next = await soldier.count() ? soldier : q.locator('button.desk-pick:enabled:visible,button.desk-key.end:enabled:visible:not([aria-disabled=true]):not(.dim)');
+        const end = q.locator('button.desk-key.stay:visible,button.hud-end:visible');
+        const next = await end.count() ? end : await soldier.count() ? soldier : q.locator('button.desk-pick:enabled:visible,button.desk-key.end:enabled:visible:not([aria-disabled=true]):not(.dim)');
         if (!await next.count()) continue;
         await press(q,next,'推进激活','轮到下一个单位或新一轮',1150);
         acted = true;
@@ -299,6 +298,24 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
     }
     await record(p,'查看轮次','进入下一轮');
     await record(a,'查看轮次','两席一致');
+  });
+  await scene('平地', async p => {
+    await press(p,p.locator('.desk-key.move'),'移动','显示可达范围');
+    await p.evaluate(() => {
+      window.arcs = 0;
+      const watch = () => {
+        if (document.querySelector('.foot-arc')?.ownerSVGElement.getAnimations({subtree:true})
+          .some(a => a.effect?.target?.matches('.foot-arc') && a.playState === 'running')) window.arcs++;
+        window.watchArc = requestAnimationFrame(watch);
+      };
+      watch();
+    });
+    await cell(p,{x:0,y:4},'点平地',180);
+    await record(p,'落脚','不用确认，亮弧已消失',1800);
+    log('亮弧 '+await p.evaluate(() => {
+      cancelAnimationFrame(window.watchArc);
+      return JSON.stringify({ seen:window.arcs>0, visible:[...document.querySelectorAll('.foot-arc')].some(el=>+getComputedStyle(el).opacity>0) });
+    }));
   });
   await scene('困难路',async p=>{
     await press(p,p.locator('.desk-key.move'),'移动','显示可达范围');
@@ -313,9 +330,15 @@ module.exports = async ({ browser, open, desktop, phone, log, shot }) => {
       offline:false,latency:750,downloadThroughput:90000,uploadThroughput:45000,connectionType:'cellular3g'
     });
     const seq=p.view.seq;
-    await cell(p,{x:2,y:2});
+    const points = await p.locator('.map > svg > g[transform]').first().evaluate(g =>
+      [[2,2],[1,4]].map(([x,y]) => {
+        const dot = new DOMPoint((x+.5)*48,(y+.5)*48).matrixTransform(g.getScreenCTM());
+        return [dot.x,dot.y];
+      }));
+    await p.touchscreen.tap(...points[0]);
     log('初次选路步号 '+seq+'，改点前步号 '+p.view.seq);
-    await cell(p,{x:1,y:4},'紧接着改点困难地形');
+    await p.touchscreen.tap(...points[1]);
+    await record(p,'紧接着改点困难地形','只显示第二段路线',650);
     await record(p,'等待路线','只保留最后一次落点',3300);
   });
   await scene('攻击',async(p,a)=>{

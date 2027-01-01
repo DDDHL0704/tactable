@@ -132,6 +132,12 @@
       "name": "Slowed",
       "nameZh": "迟缓",
       "color": "#8e674d"
+    },
+    {
+      "id": "bleeding",
+      "name": "Bleeding",
+      "nameZh": "流血",
+      "color": "#cc0000"
     }
   ],
   "units": [
@@ -472,12 +478,15 @@
       "id": "reward",
       "name": "工具",
       "deck": "奖励",
+      "preparation": { "sellable": true, "sellFor": 25 },
       "side": "p2",
       "cost": 0
     },
     {
       "id": "p1-cmd0",
-      "commandUser": {"anyFigure": true},
+      "commandUser": {
+        "anyFigure": true
+      },
       "name": "集合",
       "side": "p1",
       "deck": "command",
@@ -782,11 +791,6 @@
               "regionId": "exit"
             },
             "actions": [
-              {
-                "type": "figure.adjust",
-                "byActor": true,
-                "damage": 1
-              },
               {
                 "type": "tracker.set",
                 "id": "signal",
@@ -1249,6 +1253,13 @@
       },
       "operations": [
         {
+          "type": "applyCondition",
+          "conditionId": "bleeding",
+          "target": {
+            "kind": "self"
+          }
+        },
+        {
           "type": "strain",
           "target": {
             "kind": "self"
@@ -1312,6 +1323,36 @@
       "operations": [
         {
           "type": "borrowCommand"
+        }
+      ]
+    },
+    {
+      "id": "ground",
+      "nameZh": "漏电地板",
+      "schemaVersion": 1,
+      "source": {
+        "kind": "scenario",
+        "ref": "recover"
+      },
+      "mode": "triggered",
+      "visibility": "all",
+      "timing": [
+        "figure.enterSpace"
+      ],
+      "conditions": {
+        "type": "compare",
+        "ref": "movement.toSpace",
+        "operator": "eq",
+        "value": "cell:1:2"
+      },
+      "operations": [
+        {
+          "type": "damage",
+          "target": {
+            "kind": "context",
+            "selector": "movement.figure"
+          },
+          "amount": 1
         }
       ]
     }
