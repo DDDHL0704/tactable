@@ -132,7 +132,7 @@ export function foeView(you: Seat, kind = ""): TableView {
   return {
     ...view,
     figures: view.figures.map((f) => (f.id === "f9" ? { ...f, conditions: ["bleed"] } : f)),
-    map: { ...view.map, terrainOverrides: [flood(1, pool, "~"), flood(2, [[11, 3], [12, 2], [11, 2]], "#")] },
+    map: { ...view.map, terrainOverrides: [flood(1, pool, "~"), flood(2, [[11, 4], [12, 4], [12, 5]], "#")] },
     trackers: [...view.trackers, { id: "flood", name: "水位", owner: null, value: 0 }],
   };
 }
