@@ -12,7 +12,7 @@ export type Pass = {
   at: number;
   from: End;
   to: End;
-  /** 停在谁那一边露面：收牌的一方优先。 */
+  /** 停在谁那一边露面：收牌的一方优先；借对方的牌用完就还的，停在借的人那边。 */
   seat: Seat;
   cards: string[];
   units: string[];
@@ -36,32 +36,38 @@ export function passesOf(cues: Cue[], zones: Zone[], me: Seat | null): Pass[] {
     const z = zones.find((x) => x.id === id);
     return { spot: z?.kind ?? "owned", seat: z?.owner ?? null };
   };
-  const each: (Omit<Pass, "seat"> & { by: Seat | null })[] = [];
+  const each: (Omit<Pass, "seat"> & { by: Seat | null; seat?: Seat })[] = [];
   for (const cue of cues) {
     if (cue.kind !== "cards") continue;
     const { changes: [c], by, at } = cue;
     const shuffle = c.event === "shuffle";
     const open = c.kind === "reveal";
-    if (c.event === "flipUp" || c.event === "flipDown" || (!open && !shuffle && c.fromZoneId === c.toZoneId)) continue;
-    const from = end(c.fromZoneId);
-    const to = open ? { spot: c.destination ? LAND[c.destination] : ("owned" as const), seat: from.seat ?? by } : end(c.toZoneId);
+    // 早先亮过、这时才知道去哪：牌面看过了，从亮着的地方收走。
+    const late = !open && Boolean(c.destination);
+    if (c.event === "flipUp" || c.event === "flipDown" || (!open && !late && !shuffle && c.fromZoneId === c.toZoneId)) continue;
+    const start = end(c.fromZoneId);
+    const shown = { spot: "owned" as const, seat: start.seat ?? by };
+    const from = late ? shown : start;
+    const to = c.destination ? { ...shown, spot: LAND[c.destination] } : open ? shown : end(c.toZoneId);
     const id = c.cardId;
     const on = id && !shuffle ? each.filter((p) => !p.shuffle && p.cards[0] === id && same(p.to, from)).at(-1) : undefined;
     if (on) {
+      if (on.from.seat && on.to.seat && on.from.seat !== on.to.seat) on.seat ??= on.to.seat;
       on.to = to;
       continue;
     }
     const units = c.revealed ?? [];
-    each.push({ at, from, to, by, cards: id ? [id] : [], units: [...units], count: shuffle ? 1 : (c.amount ?? Math.max(1, units.length)), shuffle, read: open || (Boolean(id) && by !== me) });
+    each.push({ at, from, to, by, cards: id ? [id] : [], units: [...units], count: shuffle ? 1 : (c.amount ?? Math.max(1, units.length)), shuffle, read: open || (Boolean(id) && by !== me && !late) });
   }
   const out: Pass[] = [];
   for (const { by, ...p } of each) {
-    const on = out.filter((o, i) => (o.at === p.at || i === out.length - 1) && !p.shuffle && !o.shuffle && same(o.from, p.from) && same(o.to, p.to) && o.read === p.read && Boolean(o.cards.length) === Boolean(p.cards.length)).at(-1);
+    const seat = p.seat ?? p.to.seat ?? p.from.seat ?? by ?? "p1";
+    const on = out.filter((o, i) => (o.at === p.at || i === out.length - 1) && !p.shuffle && !o.shuffle && same(o.from, p.from) && same(o.to, p.to) && o.seat === seat && o.read === p.read && Boolean(o.cards.length) === Boolean(p.cards.length)).at(-1);
     if (on) {
       on.cards.push(...p.cards);
       on.units.push(...p.units);
       on.count += p.count;
-    } else out.push({ ...p, seat: p.to.seat ?? p.from.seat ?? by ?? "p1" });
+    } else out.push({ ...p, seat });
   }
   return out;
 }

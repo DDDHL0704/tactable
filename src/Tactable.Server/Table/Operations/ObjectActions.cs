@@ -242,12 +242,13 @@ internal sealed partial class BoardActions
         NoteTargetOutcome(board, primaryAttackId, "defeated", audience);
         if (token is not null)
         {
+            var faces = LogChange.TokenFaceAudience(board, token);
             if (rules.Story is { } story)
                 story.RemoveStoryToken(token, "destroyed", seat);
             else
                 RemoveBoardToken(token);
             rules.Log("token.remove", $"摧毁标记物 {label}", audience,
-                changes: [new("token.destroy", TokenId: token.Id, SourceFigureId: sourceFigureId)]);
+                changes: [new("token.destroy", TokenId: token.Id, SourceFigureId: sourceFigureId) { FaceAudience = faces }]);
             SkirmishHazards.AwardDefeat(rules, token, sourceFigureId);
             EffectRuntime.TokenDestroyed(rules, token, board.Figures.Find(figure => figure.Id == sourceFigureId)?.Owner ?? seat,
                 sourceFigureId, health - previous);

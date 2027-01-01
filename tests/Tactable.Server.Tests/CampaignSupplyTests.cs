@@ -1519,6 +1519,31 @@ public sealed class CampaignSupplyTests
         Assert.False(Assert.Single(HeroZone(activated).Cards, card => card.Id == item.Id).Exhausted);
     }
 
+    [Fact]
+    public async Task SettlementReturnsUnusedSupplyOnExistingLine()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open();
+        var claim = new { type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = Hero(start, "scout").Id };
+        await game.Activate(start);
+        var claimed = await game.Hero.Apply(claim, token);
+        var card = Assert.Single(HeroZone(claimed).Cards, item => item.Supply == true);
+
+        var ended = await game.Officer.Apply(new { type = "story.end", resultId = "done" }, token);
+        var settled = await game.Hero.Apply(new
+        {
+            type = "campaign.settle", campaignVersion = ended.CampaignVersion!.Value,
+            sides = ended.Story!.Result!.RewardPreview!.Sides
+        }, token);
+        var row = Assert.Single(settled.Log, x => x.Text.Contains("1 张没用的补给归还"));
+        var returned = Assert.Single(row.Changes!, c => c.Kind == "cardMove" && c.CardId == card.DefId);
+        Assert.Equal(HeroZone(claimed).Id, returned.FromZoneId);
+        Assert.Equal("supply-deck", returned.ToZoneId);
+        Assert.Equal(1, returned.Amount);
+    }
+
     [Theory]
     [InlineData(null, 50)]
     [InlineData(0, 0)]
