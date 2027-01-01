@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { flipOf, PLAY_MAX, playOf } = await vite.ssrLoadModule("/src/table/play.ts");
+const { flipOf, newLines, PLAY_MAX, playOf } = await vite.ssrLoadModule("/src/table/play.ts");
 const { Follower } = await vite.ssrLoadModule("/src/table/follow.ts");
 const { caughtUp } = await vite.ssrLoadModule("/src/table/useFollow.ts");
 const { cratesIn, nextCrate } = await vite.ssrLoadModule("/src/table/supply.ts");
@@ -61,6 +61,20 @@ test("牌翻完才算看见，掉血一露面就算；自己走的路不等，�
   const mine = moved(v, 3), theirs = moved(foe, 3);
   assert.equal(playOf(v, mine, lines(v, mine)).clear, 0);
   assert.equal(playOf(foe, theirs, lines(foe, theirs)).clear, 390);
+});
+
+test("开箱后还要选：开箱的一席先翻牌，答完不再翻；对方等答完才翻这一次", () => {
+  const at = (v, used, more) => step(v, "p2", { changes: [{ kind: "interact", figureId: "mf0", order: 1 }, ...(used === null ? [] : [{ kind: "supply", figureId: "mf0", cardId: "c-medkit", used, order: 2 }])], ...more });
+  const mine = base(), foe = base("p1");
+  const asked = at(mine, undefined), told = at(mine, true);
+  assert.deepEqual(flipOf(playOf(mine, asked, newLines(mine.log, asked.log)), "c-medkit"), { at: 240, ms: 320 });
+  const after = playOf(asked, told, newLines(asked.log, told.log));
+  assert.deepEqual([flipOf(after, "c-medkit"), after.clear], [null, 0]);
+  const hidden = at(foe, null), shown = at(foe, true);
+  assert.deepEqual(flipOf(playOf(hidden, shown, newLines(hidden.log, shown.log)), "c-medkit"), { at: 0, ms: 320 });
+  // 后来的推送不再翻一次。
+  const next = step(shown, "p2");
+  assert.equal(flipOf(playOf(shown, next, newLines(shown.log, next.log)), "c-medkit"), null);
 });
 
 test("开箱：问话先到，牌翻完键才亮；两席各算各的，都不等谁关窗", (t) => {

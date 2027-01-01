@@ -3182,6 +3182,9 @@ button.initiative:hover {
 .crate-got > p.used {
   color: var(--accent);
 }
+.crate-got > p.open {
+  color: inherit;
+}
 .crate-got > .peek-zh {
   padding: 0;
   border: 0;
@@ -3315,6 +3318,10 @@ body:has(.desk-drawer.early) .peek-tools button {
   /* 底座上面正说着对方那一步，停高一点，不压它。 */
   .board:has(.foe-beat) > .crate-reveal.at-low {
     bottom: calc(var(--dock-h, 0px) + var(--squad-h, 0px) + 72px);
+  }
+  /* 那一步说了不止一句，再高一点。 */
+  .board:has(.foe-beat-now p > span) > .crate-reveal.at-low {
+    bottom: calc(var(--dock-h, 0px) + var(--squad-h, 0px) + 142px);
   }
   .crate-reveal:is(.at-top, .at-low) > .crate-got {
     width: auto;
