@@ -108,7 +108,7 @@ export function BridgeCard({ who, foe, gear, dice, was, fate, busy, quick, blow,
         {(gear || dice) && (
           <small>
             {gear}
-            {dice?.map((d, i) => <i key={i} className="bt-swatch" style={{ background: d?.color ?? "#777" }} title={d ? zhName(d) : undefined} />)}
+            {Boolean(dice?.length) && <span className="bt-swatches">{dice!.map((d, i) => <i key={i} className="bt-swatch" style={{ background: d?.color ?? "#777" }} title={d ? zhName(d) : undefined} />)}</span>}
           </small>
         )}
       </div>

@@ -9,6 +9,7 @@ import { bodiesOf } from "./conditionHints";
 import { boltLong, fxOf, FxShape, LAND, phoneWide, roomFor, SWING, type Body, type Landed, type Opened, type Swing } from "./fx";
 import { BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Light, type Moments } from "./moments";
 import { around, closeUp, READ_CELL, shortTop, spreads, spreadTop, TINY_CELL, within } from "./frameMap";
+import { duelView, type View } from "./duelFrame";
 import type { Base } from "./landing";
 import type { Strike } from "./strikes";
 import type { Pointed } from "./MapTip";
@@ -19,6 +20,8 @@ import { TOKEN_ICONS, iconInk, tokenIconKind } from "./tokenIcons";
 
 /** 一格在 SVG 里的边长。所有坐标都按格换算，缩放交给外层 transform。 */
 export const CELL = 48;
+/** 战斗时推近，一格最大多少像素。 */
+const DUEL_CELL = 84;
 
 export type Ping = { id: number; x: number; y: number; seat: Seat | null };
 
@@ -72,6 +75,8 @@ export type MapViewProps = {
    * 要露出来的格子也避开它们。
    */
   dock?: { key: string; measure: () => Cover[] };
+  /** 战斗画面开着时正在交战的两枚棋子占的格子：镜头推近到它们之间，不给就退回原来的地方。 */
+  duel?: { x: number; y: number }[];
   /** 这个值变了（换回合、进状态阶段）就重新整图适配：之前为露出交战格子挪开的地图回到中间。玩家拖过地图就不动。 */
   refitKey?: string;
   /** 正在行动的棋子：换了就把给待选区、详情让位时缩小或挪偏的地图放回来。 */
@@ -600,8 +605,12 @@ export function MapView(props: MapViewProps) {
     if (saveRef.current) sessionStorage.setItem(saveRef.current, JSON.stringify(v));
   };
 
+  /** 战斗时推近以前的视角，打完退回这里。有它的时候别的取景都先不动。 */
+  const before = useRef<{ view: View; size: string } | null>(null);
+
   // WASD 平移：屏幕上每秒挪 600 像素，和缩放无关。
   useWasdPan((x, y, dt) => {
+    if (before.current) return;
     const v = viewRef.current;
     moveView({ ...v, tx: v.tx - x * 600 * dt, ty: v.ty - y * 600 * dt });
   });
@@ -620,7 +629,7 @@ export function MapView(props: MapViewProps) {
     if (saved) putView(JSON.parse(saved));
     // grow：只在能放大一成以上、或地图有一截挪到画面外时才重新适配。force：玩家点了按钮，一定重摆。返回有没有动。
     const fit = (how?: "grow" | "force") => {
-      if (userMoved.current) return false;
+      if (userMoved.current || before.current) return false;
       const { width: full, height: tall } = box.getBoundingClientRect();
       if (full === 0 || tall === 0) return false;
       const all = boundsRef.current;
@@ -668,10 +677,32 @@ export function MapView(props: MapViewProps) {
     fitRef.current = fit;
     fit();
     // 窗口变了、取景没动：候选可能被裁掉一截，或一屏放不下了，下面露格子的照新尺寸再算一次。
-    const ro = new ResizeObserver(() => void (fit() || userMoved.current || setFits((n) => n + 1)));
+    const ro = new ResizeObserver(() => void (fit() || (userMoved.current && !before.current) || setFits((n) => n + 1)));
     ro.observe(box);
     return () => ro.disconnect();
   }, [map.id, bounds.x, bounds.y, bounds.w, bounds.h, saveKey]);
+
+  // 战斗时推近到交战双方，和立体图的 closeUp 一样：收了画面退回去，再把这期间没顾上的取景补一遍。
+  const duelKey = props.duel?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
+  useEffect(() => {
+    const { width, height } = boxRef.current!.getBoundingClientRect();
+    const size = `${width}x${height}`;
+    const go = reducedMotion() ? putView : glideTo;
+    if (duelKey) {
+      before.current ??= { view: goal.current ?? viewRef.current, size };
+      return go(duelView(props.duel!, width, height, CELL, DUEL_CELL));
+    }
+    if (!before.current) return;
+    // 从确认换到掷骰中间会空一下，等一等再退，镜头不来回晃。
+    const wait = window.setTimeout(() => {
+      const was = before.current!;
+      before.current = null;
+      if (userMoved.current || was.size === size) go(was.view);
+      fitRef.current?.(was.size === size ? "grow" : "force");
+      setFits((n) => n + 1);
+    }, 150);
+    return () => window.clearTimeout(wait);
+  }, [duelKey, fits]);
 
   // 状态条折行变高（窄屏激活时）：没手动动过地图就重新适配一次，整张图挪到它下面。
   useEffect(() => void fitRef.current?.(), [hudSpace, bottomInset, sideInset]);
@@ -732,7 +763,7 @@ export function MapView(props: MapViewProps) {
   const measureDock = props.dock?.measure;
   useEffect(() => {
     const box = boxRef.current;
-    if (!box) return;
+    if (!box || before.current) return;
     const { width, height } = box.getBoundingClientRect();
     const below = topInset + 6;
     // 放不放得下按待选区下面真正剩的地方算，不然会以为放得下、其实压在它底下。

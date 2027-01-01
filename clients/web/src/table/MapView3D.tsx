@@ -11,6 +11,7 @@ import { loadModel, placeModel, placeTokenModel } from "./model3d";
 import { clearShift, cornerBars, cornerMark, doorBrackets, doorFrame, doorSpan, edgeSegment, extendRoute, fitTop, FOLLOW_CELL, followShift, hpBarColor, inHexagon, isVoid, landOf, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, strayed, tokenLayout, ZONE_INSET, zoneShape, type Cover, type Frame, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import { BELOW, lifeOf, LINE, linesAbove, linesOver, rowAt } from "./bursts";
 import { around, clears, closeUp, frameMap, type Head, type Placed, READ_CELL, roomAt, shortTop, spreads, spreadTop, TILT, TINY_CELL, within } from "./frameMap";
+import { duelSpot, spanOf } from "./duelFrame";
 import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
 import { bodiesOf } from "./conditionHints";
 import { BodyMarks, facing, MapFx } from "./mapFx3d";
@@ -1151,8 +1152,7 @@ class Board3D {
   }
 
   private closeIn(pair: { x: number; y: number }[]) {
-    const [x0, x1] = [Math.min(...pair.map((p) => p.x)), Math.max(...pair.map((p) => p.x + 1))];
-    const [y0, y1] = [Math.min(...pair.map((p) => p.y)), Math.max(...pair.map((p) => p.y + 1))];
+    const { x0, x1, y0, y1 } = spanOf(pair);
     // 朝向不变，放低一点看，棋子才立得起来。
     const away = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.controls.target));
     away.phi = Math.max(away.phi, CLOSE_TILT);
@@ -1161,8 +1161,9 @@ class Board3D {
     const mid = new THREE.Vector3((x0 + x1) / 2, 0, (y0 + y1) / 2);
     const far = away.radius;
     const r = this.box.getBoundingClientRect();
-    // 两边的中点先放在 eye 那一高，头顶的血条伸到 lid 以上就往下挪，最多挪到 low，还不够才退远。手机上两张牌占着顶上，从牌下沿开始算。
-    const [lid, eye, low] = r.width <= 640 ? [0.25, 0.37, 0.46] : [0.02, 0.3, 0.38];
+    // 两边的中点先放在 eye 那一高，头顶的血条伸到 lid 以上就往下挪，最多挪到 low，还不够才退远。
+    const { lid, floor, x } = duelSpot(pair, r.width);
+    const [eye, low] = [lid + (floor - lid) * 0.6, lid + (floor - lid) * 0.85];
     for (let near = Math.max(CLOSE_MIN, fit); ; near *= 1.08) {
       away.radius = Math.min(far, near);
       let short = 0;
@@ -1171,7 +1172,7 @@ class Board3D {
         this.camera.position.copy(mid).add(new THREE.Vector3().setFromSpherical(away));
         this.camera.lookAt(mid);
         this.camera.updateMatrixWorld();
-        const at = this.groundAt({ clientX: r.left + r.width / 2, clientY: r.top + r.height * Math.min(y, eye + short) });
+        const at = this.groundAt({ clientX: r.left + r.width * x, clientY: r.top + r.height * Math.min(y, eye + short) });
         if (!at) return;
         const shift = mid.clone().sub(new THREE.Vector3(at[0], 0, at[1]));
         this.camera.position.add(shift);
@@ -3167,8 +3168,7 @@ function wrapOne(parent: THREE.Object3D, child: THREE.Object3D) {
 
 // ---------- React 外壳 ----------
 
-/** duel 是正在交战的两枚棋子占的格子，给了就把镜头推近到它们之间，不给就退回去。 */
-export function MapView3D(props: MapViewProps & { duel?: { x: number; y: number }[] }) {
+export function MapView3D(props: MapViewProps) {
   const boxRef = useRef<HTMLDivElement>(null);
   const boardRef = useRef<Board3D | null>(null);
   const latest = useRef(props);

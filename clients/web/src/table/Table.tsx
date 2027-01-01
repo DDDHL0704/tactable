@@ -2318,7 +2318,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
               <MapView3D {...gated} duel={duel} />
             </Suspense>
           ) : (
-            <MapView {...gated} {...(duel?.length ? besideStage(duel) : undefined)} />
+            <MapView {...gated} duel={duel} />
           );
         })()}
         <MapTip point={mapPoint} tell={(p) => describe(p, { figures: view.figures, tokens: mapTokens, doors, units, tokenDefs, map: view.map, hints, zones: p1Regions, names: { units, trackers: view.trackers, seatName }, groups: bridge ? view.groups : undefined })} />
@@ -2939,29 +2939,6 @@ function useDeskSpace(on: boolean) {
     return () => window.removeEventListener("resize", read);
   }, [on]);
   return space;
-}
-
-/**
- * 战斗画面开着时，平面地图只有骰子窗上面那一条看得见，手机上还要再去掉顶上两张牌。交战双方摆进这一条，关了照平常的留边放回去。
- * 立体地图是把镜头推近，见 MapView3D 的 closeIn，两边留的地方一样。
- */
-function besideStage(cells: { x: number; y: number }[]): Partial<MapViewProps> {
-  const h = window.innerHeight;
-  const [top, floor] = window.innerWidth <= 640 ? [h * 0.25, h * 0.46] : [0, h * 0.44];
-  return {
-    home: cells,
-    homeRing: 0,
-    focus: cells,
-    focusSpan: undefined,
-    focusWide: undefined,
-    bring: false,
-    glide: false,
-    topInset: top,
-    hudSpace: top,
-    bottomInset: h - floor,
-    sideInset: 0,
-    dock: { key: "duel", measure: () => [{ left: 0, right: Infinity, top: floor }] },
-  };
 }
 
 /**

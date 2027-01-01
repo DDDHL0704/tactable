@@ -179,7 +179,10 @@
     border-radius: 3px;
     box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.4);
   }
-  .bt-plate small > .bt-swatch:first-of-type {
+  /* 一组骰子整行换，不拆开。 */
+  .bt-swatches {
+    display: inline-flex;
+    gap: 4px;
     margin-left: 3px;
   }
   .bt-conds {
@@ -1263,7 +1266,7 @@
     .bt-card .bt-gear {
       position: relative;
       inset: auto;
-      padding: 10px 10px 108px;
+      padding: 10px 10px 126px;
     }
     .bt-card.tap {
       --jolt: 1px;
@@ -1303,6 +1306,15 @@
     }
     .bt-plate strong {
       font-size: 16px;
+    }
+    /* 骰子总在武器下面一行，没有骰子也空着：左右两张牌的名字、骰子、血条各在一条线上。 */
+    .bt-plate small {
+      align-content: start;
+      min-height: 39px;
+    }
+    .bt-swatches {
+      flex-basis: 100%;
+      margin-left: 0;
     }
     .bt-life {
       height: 40px;
