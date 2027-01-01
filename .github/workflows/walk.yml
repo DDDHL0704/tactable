@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [main, web/v13-idle]
+        target: [6b1e40b8b562cee064d3ae8377a8c029251133ce, web/v13-idle]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -32,7 +32,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: refs/heads/${{ matrix.target }}
+          ref: ${{ matrix.target }}
           path: app
           persist-credentials: false
       - uses: actions/setup-dotnet@v4

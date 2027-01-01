@@ -17,14 +17,28 @@ module.exports = async ({desktop: p, phone, log, shot}) => {
   await piece.waitFor();
   await p.waitForTimeout(1400);
   await shot(phone,'before-door');
-  await p.locator('.door-hit').first().click();
+  await p.mouse.click(...await cell(5.5,4));
   await p.waitForTimeout(1500);
   await shot(phone,'after-door');
-  await piece.click({button:'right'});
+  await p.mouse.click(...await cell(3,2), {button:'right'});
   await p.locator('[title^="这一组开始激活"]:visible').first().click();
   await p.locator('.hud-act:visible').filter({hasText:'移动'}).first().click();
   await p.waitForTimeout(700);
-  await p.mouse.click(...await cell(4,2));
+  await p.mouse.move(...await cell(4,2));
   await p.waitForTimeout(600);
   await shot(p,'difficult');
+  await p.mouse.move(...await cell(3,5));
+  await p.waitForTimeout(800);
+  const frames = phone.evaluate(async () => {
+    const start = board().info.render.frame, samples = [];
+    for (let i = 0; i < 35; ++i) {
+      await new Promise(r => setTimeout(r, 100));
+      samples.push(board().info.render.frame - start);
+    }
+    return samples;
+  });
+  await p.mouse.click(...await cell(3,5));
+  log('手机移动期间每 100ms 累计绘制 ' + (await frames).join(','));
+  await shot(p, 'destination');
+  await shot(phone, 'arrival');
 };
