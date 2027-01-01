@@ -197,7 +197,7 @@ export class MapFx {
     return this.tasks.length > 0;
   }
 
-  /** 都晚 ms 毫秒再演：刚歇醒时显卡提速占掉的那段。 */
+  /** 都晚 ms 毫秒再演：刚歇醒时等显卡提速的那段不算。 */
   hold(ms: number) {
     for (const t of this.tasks) t.start += ms;
   }
