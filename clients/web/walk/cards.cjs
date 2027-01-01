@@ -1,0 +1,124 @@
+const { base, create, observe, controls } = require('./controls.cjs');
+
+module.exports = async ({ browser, open, log, shot }) => {
+  let step = 0;
+  for (const task of ['部署', '目标', '号令', '转交']) {
+    const a = await open(browser, false);
+    const b = await open(browser, true);
+    const seats = [a, b];
+    const { press, story, cell, answer, switchMap } = controls(record);
+    async function record(p, action, expected, wait = 850) {
+      await p.waitForTimeout(wait);
+      const tag = String(++step).padStart(3, '0');
+      log([tag, task, action, expected].join(' | '));
+      for (const [i, q] of seats.entries()) {
+        if (!q.view) continue;
+        await shot(q, tag+'-'+(i+1));
+        const c = q.view.action.choice;
+        const keys = await q.locator('button:visible').evaluateAll(bs =>
+          bs.map(k=>k.innerText || k.title).filter(Boolean).join(' / ').slice(-230));
+        const changes = q.view.log.slice(-3).flatMap(l=>l.changes||[]);
+        log(JSON.stringify([i+1,q.view.seq,c?.kind,c?.options?.map(o=>o.id),changes,keys]));
+      }
+    }
+    async function click(p, selector, what, expect, wait) {
+      await press(p,p.locator(selector),what,expect,wait);
+    }
+    async function resolve(n=8) {
+      for (let j=0;j<n;j++) {
+        for (const q of seats) await story(q);
+        const q = seats.find(t=>t.view?.action.choice?.options?.length);
+        if (!q) return;
+        const c = q.view.action.choice;
+        const pick = c.options.find(o=>o.id==='kit0') ?? c.options[0];
+        await answer(q,pick);
+        if (c.id===q.view.action.choice?.id) {
+          await answer(q,pick);
+          if (c.id===q.view.action.choice?.id) return;
+        }
+      }
+    }
+    async function attack() {
+      await click(b,'.desk-key.attack','攻击','选择守卫');
+      await cell(b,{x:1,y:1},'选近处守卫');
+      await press(b,b.getByRole('button',{name:/掷骰开火|掷骰攻击/}),'掷骰','两席显示攻击过程',2500);
+      const c = b.view.action.choice;
+      if (c?.kind==='surge') {
+        const opts = b.locator('.duel-options.surge:visible button');
+        await press(b,opts.nth(c.options.findIndex(o=>o.id==='1')),'选择加伤','电计入伤害');
+        await press(b,opts.nth(c.options.findIndex(o=>o.surgeCost==null)),'结束花电','伤害和击败',2800);
+      }
+      for (const q of seats) {
+        const calc = q.getByRole('button',{name:/怎么算的/});
+        if (await calc.count()) {
+          await press(q,calc,'展开算式','显示明细');
+          await press(q,calc,'收起算式','回到结果');
+        }
+        await press(q,q.getByRole('button',{name:'继续',exact:true}),'收起本席结果','不替对席确认');
+      }
+      const more = a.locator('.log-more:visible');
+      if (await more.count()) await press(a,more.last(),'展开战报','显示攻击细节');
+    }
+    async function round() {
+      for (let n=0;n<30 && b.view.round===1;n++) {
+        await resolve();
+        const buttons = 'button.hud-end, .desk-key.stay, .deploy-list button, .desk-pick, .desk-key.end';
+        let acted = false;
+        for (const q of seats) {
+          const key = q.locator(buttons).filter({visible:true}).and(q.locator(':enabled:not(.dim):not([aria-disabled=true])'));
+          if (!await key.count()) continue;
+          await press(q,key,'推进轮次','下一个单位、部署或换轮',1150);
+          acted = true;
+          break;
+        }
+        if (!acted) break;
+      }
+      await record(b,'轮末','出现新一轮横幅');
+    }
+    try {
+      const { roomId } = await create(a,'watch-route','watch');
+      for (const q of seats) {
+        observe(q);
+        await q.goto(base+'/#/room/'+roomId);
+        await q.locator('.briefing button.story-go').waitFor();
+        await story(q);
+      }
+      await click(b,'.desk-key.p2, .seat-btn.p2','入席','等待暗选',1400);
+      await click(a,'.og-more[aria-label="带上步兵"]','带步兵','已选一组');
+      if (task==='部署') {
+        await click(a,'.og-more[aria-label="再带一份步兵"]','再加一份','两组步兵');
+        await click(a,'.og-seat button[title="拿掉一份"]','拿掉一份','还剩一组');
+      }
+      await click(a,'.og-more[aria-label="带上重装兵"]','加重装兵','两个名额选满');
+      await click(a,'.og-acts .primary','确认暗选','对方不知道组别',1400);
+      await resolve();
+      await press(b,b.locator('.desk-pick').filter({hasText:'侦察员'}),'激活侦察员','两次行动',1100);
+      await switchMap(b,true);
+      if (task==='部署') {
+        await attack();
+        await round();
+      } else if (task==='目标') {
+        await press(b,b.getByRole('button',{name:/短距照射/}),'发动能力','进入选目标');
+        await cell(b,{x:5,y:1},'点远处守卫');
+        await b.reload();
+        await b.waitForTimeout(2600);
+        await story(b);
+        await cell(b,{x:5,y:1},'刷新后点远处守卫');
+      } else if (task==='号令') {
+        await press(b,b.getByRole('button',{name:/引导队友/}),'号令','选择落点');
+        await cell(b,{x:2,y:2},'经过警戒区',350);
+        await record(a,'核对损失','两席扣血相同，只有一席看到事件',2000);
+      } else {
+        await click(b,'.desk-key.interact','互动','选择物资箱');
+        await cell(b,{x:0,y:1},'开箱',1500);
+        await resolve();
+        await press(b,b.getByRole('button',{name:/递交地图册/}),'转交补给','交给另一名英雄');
+      }
+    } catch (e) {
+      log(task+' 未走完 '+e.message.slice(0,400));
+      await record(b,'停在此处','检查画面');
+    } finally {
+      for (const q of seats) await q.context().close();
+    }
+  }
+};
