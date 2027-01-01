@@ -98,6 +98,76 @@ internal static class StoryVisibility
         return token;
     }
 
+    // 摘要和续答共用批号。私有文字不参与投影，公开的结果每批至多补一行。
+    private static IEnumerable<LogEntry> VisibleLines(RoomState room, List<LogEntry> log, string? seat)
+    {
+        for (var start = 0; start < log.Count;)
+        {
+            var first = log[start];
+            var end = start;
+            var trigger = -1;
+            var story = false;
+            List<LogChange>? extra = null;
+            while (end < log.Count && log[end].BatchId == first.BatchId && log[end].Seq == first.Seq
+                && log[end].Undone == first.Undone)
+            {
+                var entry = log[end++];
+                story |= entry.Kind == "story.trigger";
+                if (Allows(entry.Audience, seat))
+                {
+                    if (entry.Kind == "story.trigger" && trigger < 0)
+                        trigger = end - 1;
+                    continue;
+                }
+                if (entry.Changes is null)
+                    continue;
+                foreach (var change in entry.Changes)
+                    if (PublicResult(room, change, seat) is { } result)
+                        (extra ??= []).Add(result);
+            }
+            for (; start < end; start++)
+            {
+                var entry = log[start];
+                if (Allows(entry.Audience, seat))
+                    yield return start == trigger && extra is not null
+                        ? entry with { Changes = [.. entry.Changes ?? [], .. extra] } : entry;
+            }
+            if (extra is not null && trigger < 0)
+                yield return new LogEntry(first.Seq, first.At, null, story ? "任务效果生效" : "效果生效", first.Undone)
+                    { BatchId = first.BatchId, Changes = [.. extra] };
+        }
+    }
+
+    private static LogChange? PublicResult(RoomState room, LogChange c, string? seat)
+    {
+        if (!Allows(c.Audience, seat))
+            return null;
+        var board = room.Board;
+        if (c.Kind == "cardMove" && c.Event is null && c.Amount > 0
+            && board.Zones.Find(z => z.Id == c.FromZoneId) is { Kind: "deck", Owner: not null } deck
+            && board.Zones.Find(z => z.Id == c.ToZoneId) is { Kind: "hand" } hand && deck.Owner == hand.Owner)
+            return new("cardMove", Amount: c.Amount, Order: c.Order) { FromZoneId = deck.Id, ToZoneId = hand.Id };
+
+        var visible = c.Kind switch
+        {
+            "damage" or "heal" or "strain" or "condition.add" or "condition.remove" or "wound" or "defeat"
+                when c.FigureId is { } id => CanSeeFigure(board, id, seat),
+            "damage" or "token.remove" or "token.destroy" when c.TokenId is { } id =>
+                c.FaceAudience is not null && Allows(c.FaceAudience, seat)
+                && (board.Story is not { } story || CanSeeToken(story, id, seat)),
+            "damage" or "door.destroy" when c.DoorId is { } id =>
+                DoorObjects.Groups(room, board).Any(d => d.Id == id)
+                || board.Map.Edges.Any(edge => edge.Id == id && edge.Kind == "door"),
+            _ => false
+        };
+        if (!visible)
+            return null;
+        // 只重建结果，不能连带公开施加者、路径、能力名或私有伤害来路。
+        var cause = c.Kind == "damage" && Allows(c.SourceAudience, seat) && c.Reason is not ("ability" or "rule");
+        return new(c.Kind, c.FigureId, c.TokenId, c.DoorId, c.Amount,
+            c.Kind != "damage" || cause ? c.ConditionId : null, Order: c.Order) { Reason = cause ? c.Reason : null };
+    }
+
     public static IReadOnlyList<LogEntry> Log(RoomState room, string? seat, HashSet<string> visibleRolls)
     {
         var reported = new HashSet<(string?, int)>();
@@ -108,7 +178,7 @@ internal static class StoryVisibility
             log = [.. room.Log];
             CampaignSupply.AttachClaims(log, pending.Id, pending.PendingSupplies);
         }
-        var visible = log.Where(entry => Allows(entry.Audience, seat)).Select(entry =>
+        var visible = VisibleLines(room, log, seat).Select(entry =>
         {
             var roll = entry.RollId is { } id && visibleRolls.Contains(id) ? id : null;
             var movement = entry.Movement is { } move && CanSeeFigure(room.Board, move.FigureId, seat) ? move : null;

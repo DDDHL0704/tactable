@@ -876,13 +876,15 @@ internal sealed partial class RoomService
             } };
         }
 
+        var returns = new List<LogChange>();
         if (room.Board.Story is { } task && room.Package.Storybooks.Single(book => book.Id == task.StorybookId)
                 .Preparation?.Supply is { } supply)
-            room = room with { Board = CampaignSupply.Collect(room.Board, supply) };
+            room = room with { Board = CampaignSupply.Collect(room.Board, supply, returns) };
 
         const string operation = "campaign.settle";
         room = RecordOperation(room with { CampaignTaskStatus = RoomState.SettledTask, UndoSnapshots = [] }, seat,
-            "结算战役任务", batchId: RoomState.NewId());
+            returns.Count == 0 ? "结算战役任务" : $"结算战役任务，{returns.Count} 张没用的补给归还",
+            batchId: RoomState.NewId(), changes: returns.Count == 0 ? null : [.. returns]);
         var result = new TableResult(true, Seq: room.Seq);
         room = WithReplay(room, requestId, player, result);
         room = Save(room, operation, settlement: new(sides!, input.OptionalText("notes"), version, player, cardRecipients, resourceRecipients));

@@ -53,11 +53,12 @@ public sealed partial record LogChange
     private LogChange ForViewer(string? seat)
     {
         // 公开项可复用。按席重排只替换本席数组中的记录，不修改原记录。
-        if (Audience is null && CardAudience is null && DestinationAudience is null && SourceAudience is null)
+        if (Audience is null && CardAudience is null && DestinationAudience is null && SourceAudience is null && FaceAudience is null)
             return this;
         return this with
         {
             Audience = null,
+            FaceAudience = null,
             CardId = (CardAudience == "players" ? seat is "p1" or "p2" : StoryVisibility.Allows(CardAudience, seat)) ? CardId : null,
             CardAudience = null,
             SourceLabel = StoryVisibility.Allows(SourceAudience, seat) ? SourceLabel : null,
