@@ -156,8 +156,8 @@ function Team({ rows, look }: { rows: PayRow[]; look: Look }) {
         const mine = summed(rows.filter((r) => r.heroIds.includes(h.id)).map((r) => ({ ...r, heroIds: [h.id] })));
         return (
           mine.length > 0 && (
-            <li key={h.id}>
-              <div className="fin-unit" data-at={`who:${h.id}`}>
+            <li key={h.id} data-at={`who:${h.id}`}>
+              <div className="fin-unit">
                 <Portrait name={h.name} image={h.image} />
                 <strong>{h.name}</strong>
               </div>
