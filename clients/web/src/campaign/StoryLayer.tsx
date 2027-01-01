@@ -198,6 +198,12 @@ export function StoryLayer({
   const veil = brief ? "brief" : result && endOpen && !fresh.length && !busy ? "end" : null;
   const tale = useEndTale(result ? `story-end:${key}:${result.id}` : null, settled, bridge && veil === "end");
 
+  // 进来时就有的结果算看过；眼前打完的，结局页头一次摆出来时算新的。
+  const seenEnd = useRef(result?.id);
+  useEffect(() => {
+    if (veil === "end") seenEnd.current = result?.id;
+  }, [veil, result?.id]);
+
   if (view.mode !== "campaign") return brief && !hold && scenario?.notes?.trim() ? <Briefing scenario={scenario} map={view.map} seat={seat} started={begun} onStart={closeBrief} /> : null;
 
   const prompt = choice?.prompt ?? "";
@@ -239,6 +245,7 @@ export function StoryLayer({
         <BridgeEnd
           {...end}
           {...tale}
+          landing={result.id !== seenEnd.current}
           pay={pay}
           heroes={heroEnds(view, pkg.units)}
           cards={cards}

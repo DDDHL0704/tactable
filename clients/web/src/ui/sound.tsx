@@ -4,7 +4,7 @@ import { IconSound } from "./icons";
 /**
  * 提示音：全部用 WebAudio 现场合成，不带音频文件。静音记在本机，大厅、战役页、桌面共用一个开关。
  */
-export type Cue = "turn" | "roll" | "hit" | "pass" | "defeat" | "door" | "round" | Beat;
+export type Cue = "turn" | "roll" | "hit" | "pass" | "defeat" | "door" | "round" | "won" | "lost" | Beat;
 /** 战斗画面里和图形同一拍响的短音：开枪、挥刀、花电、抗电、盾挡、大防御、差一点够不到、掉一点、掉两点以上、负伤换面、爆炸。 */
 type Beat = "shot" | "slash" | "spend" | "evade" | "block" | "dodge" | "short" | "tap" | "blow" | "wound" | "blast" | Body;
 /** 棋子得到专注、隐匿，和脚下的形状同一拍。负伤用 wound 那一声。 */
@@ -51,6 +51,9 @@ const CUES: Record<Cue, Sound> = {
       { at: 0.06, len: 0.39, wave: "triangle", from: 220, to: 220, gain: 0.16 },
     ],
   },
+  // 任务打完，和标题两端扣住同一下：赢了是低沉的金属合扣带一点亮尾，输了只有一声闷响。
+  won: { len: 0.3, tones: [{ at: 0, len: 0.16, wave: "triangle", from: 150, to: 98, gain: 0.3 }, { at: 0.05, len: 0.25, wave: "sine", from: 784, to: 784, gain: 0.08 }], hiss: [{ at: 0, len: 0.05, from: 2600, to: 1200, gain: 0.12 }] },
+  lost: { len: 0.22, tones: [{ at: 0, len: 0.22, wave: "triangle", from: 104, to: 82, gain: 0.16 }] },
   shot: beat([t(940, 130, 88, 0.08)], [n(4800, 760, 64, 0.1)]),
   slash: beat([], [n(450, 2450, 80, 0.08)]),
   spend: beat([t(880, 440, 74, 0.08)], []),

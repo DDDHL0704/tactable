@@ -442,6 +442,7 @@ function SampleEnd({ kind, tale, view, pkg, book, seat, cards, onSettle, onClose
       book={book}
       seat={seat}
       settled={p.settled}
+      landing
       telling={telling}
       onTold={() => setTelling(false)}
       pay={kind === "failed" ? null : payout({ before: p.before, after: p.after, preview: hand.preview, perCrate: 50 })}
