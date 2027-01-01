@@ -280,10 +280,10 @@ test("掉的血照来路画：爆炸、顺劈、状态、地形、疲劳溢出�
   assert.equal(smash.marks[1].token, t);
 });
 
-test("状态掉的血写的是掉了几点，旁边是那个状态的小牌；认不出是哪个状态就落短刻，数照写", () => {
+test("状态掉的血写出是哪个状态、掉了几点，旁边是那个状态的小牌；认不出是哪个状态就落短刻，只写数", () => {
   const mark = { id: "a", kind: "hurt", text: "-1", fx: "ail", ail: "bleed", x: 0, y: 0, w: 1, h: 1, delay: 0 };
   const laid = (list) => layBursts([mark], new Map(list.map((c) => [c.id, c])), 0, 0).map((b) => [b.text, b.fx, b.ail]);
-  assert.deepEqual(laid([{ id: "bleed", name: "流血", color: "#c00" }]), [["-1", "ail", { color: "#c00", text: "流" }]]);
+  assert.deepEqual(laid([{ id: "bleed", name: "流血", color: "#c00" }]), [["流血 -1", "ail", { color: "#c00", text: "流" }]]);
   assert.deepEqual(laid([]), [["-1", "tick", undefined]]);
 });
 

@@ -1377,13 +1377,16 @@ function BurstMark({ b, row }: { b: Burst; row: number }) {
   const pill = !["hurt", "heal", "down"].includes(b.kind);
   const width = [...b.text].reduce((n, c) => n + (c < "\u0100" ? 11 : 20), 18);
   const late = useStart(b.start + b.delay);
+  // 状态扣的血前面带着状态名，名字小一号，不抢数字。
+  const gap = b.ail ? b.text.lastIndexOf(" ") : 0;
   return (
     <g className={["burst", b.kind, (b.fx || !b.text) && "faint"].filter(Boolean).join(" ")} pointerEvents="none">
       {(b.kind === "hurt" || b.kind === "heal") && <rect className="burst-flash" x={b.x * CELL + 2} y={b.y * CELL + 2} width={b.w * CELL - 4} height={b.h * CELL - 4} rx={6} style={late} />}
       {b.text && <g className="burst-text" style={late}>
         {pill && <rect x={cx - width / 2} y={y - 14} width={width} height={28} rx={5} style={b.color ? { fill: b.color } : undefined} />}
         <text x={cx} y={y}>
-          {b.text}
+          {gap > 0 && <tspan className="burst-by">{b.text.slice(0, gap)}</tspan>}
+          {b.text.slice(gap)}
         </text>
       </g>}
     </g>
