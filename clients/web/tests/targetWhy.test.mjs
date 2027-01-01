@@ -15,7 +15,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { whyMarks, whyText, worthSaying } = await vite.ssrLoadModule("/src/table/targetWhy.tsx");
+const { stillAsking, whyMarks, whyText, worthSaying } = await vite.ssrLoadModule("/src/table/targetWhy.tsx");
 
 const name = (id) => ({ guard: "护卫" })[id];
 const say = (r, action = "attack") => whyText({ positionRelated: false, ...r }, action, name);
@@ -71,4 +71,14 @@ test("建议转个方向的，底座横竖对调；和位置无关的不连线",
   assert.deepEqual(marks({ code: "distance", nearest: { x: 1, y: 2, cost: 1, usesMoveAction: false, path: [{ x: 1, y: 2, rotate: true }] } }).step, { x: 1, y: 2, w: 1, h: 2, note: "1" });
   assert.equal(marks({ code: "protected", positionRelated: false }).line, null);
   assert.deepEqual(marks({ code: "distance" }, { kind: "door", id: "gate" }).line.to, [5, 2.5]);
+});
+
+test("点了甲又点乙、关了资料：甲的回音到了也不说，不按甲的路线走", () => {
+  const why = { figureId: "hero", action: "attack", target: { kind: "figure", id: "far" }, seq: 8, aiming: false };
+  const at = { seq: 8, actor: "hero", attack: null, interact: null, selected: "far" };
+  assert.ok(stillAsking(why, at));
+  for (const now of [{ selected: "near" }, { selected: null }, { attack: "hero" }, { seq: 9 }, { actor: "ally" }]) assert.ok(!stillAsking(why, { ...at, ...now }));
+  // 正在挑目标时点的，跟开着谁的资料无关。
+  assert.ok(stillAsking({ ...why, aiming: true }, { ...at, attack: "hero", selected: "hero" }));
+  assert.ok(!stillAsking({ ...why, aiming: true }, at));
 });

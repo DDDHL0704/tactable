@@ -54,7 +54,11 @@ test("好几处能做时，有能赢的只说能赢的；名字不一样就写�
 });
 
 test("还差什么：人数、距离都写出数，满足了就没有", () => {
-  const [far] = goalLines(goalView("p2", "far"), seat, who);
+  // 人数写在目标那一行上了，这里只说别的；服务器没给计数时照旧写全。
+  const bare = goalView("p2", "far");
+  assert.deepEqual(goalLines(bare, seat, who)[0].lacks, ["还差 4 格"]);
+  delete bare.story.objectives[0].counts;
+  const [far] = goalLines(bare, seat, who);
   assert.deepEqual([far.label, far.ready, far.lacks], ["登上运输艇", false, ["机库：守军 3 名，最多 2 名", "还差 4 格"]]);
   const [win] = goalLines(goalView("p1", "win"), seat, who);
   assert.deepEqual([win.ready, win.wins, win.lacks], [true, true, []]);
