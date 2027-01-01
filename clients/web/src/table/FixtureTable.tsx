@@ -131,7 +131,8 @@ export function FixtureTable() {
     const op = { type: "figure.move", figureId: "mf0", x: 4, y: 8 } as const;
     const t = setTimeout(() => {
       const v = latest.current;
-      put({ ...withRoute(v, applyFixtureOp(v, op).view, op), action: v.action });
+      const gone = withRoute(v, applyFixtureOp(v, op).view, op);
+      put({ ...gone, action: v.action, log: gone.log.map((l, i) => (i === gone.log.length - 1 ? { ...l, seat: "p2" } : l)) });
     }, 8000);
     return () => clearTimeout(t);
   }, []);
