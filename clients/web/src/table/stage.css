@@ -680,6 +680,12 @@ button.duel-die.empty {
 .duel-order li:first-child:not(:only-child) .slot > svg {
   order: -1;
 }
+/* 旧画面手机上箭头在行首，叉都留在右边才离得远。 */
+@media (max-width: 640px) {
+  :root:not([data-skin="bridge"]) .duel-order li .slot > svg {
+    order: 0;
+  }
+}
 .duel-order .swap {
   position: relative;
   z-index: 1;
