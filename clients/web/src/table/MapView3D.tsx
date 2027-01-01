@@ -791,7 +791,8 @@ function tube(a: THREE.Vector3, b: THREE.Vector3, radius: number, color: number,
 function dimUnderHud(m: THREE.Material, shade: { value: THREE.Vector2 }, deep: string) {
   m.onBeforeCompile = (s) => {
     s.uniforms.shade = shade;
-    s.fragmentShader = `uniform vec2 shade;\n${s.fragmentShader.replace("#include <dithering_fragment>", "#include <dithering_fragment>\ngl_FragColor.rgb *= 1.0 - ${deep} * smoothstep(shade.x, shade.y, gl_FragCoord.y);")}`;
+    const end = "#include <dithering_fragment>";
+    s.fragmentShader = "uniform vec2 shade;\n" + s.fragmentShader.replace(end, `${end}\ngl_FragColor.rgb *= 1.0 - ${deep} * smoothstep(shade.x, shade.y, gl_FragCoord.y);`);
   };
   return m;
 }
