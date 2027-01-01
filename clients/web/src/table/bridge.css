@@ -1542,6 +1542,55 @@
       top: calc(212px + env(safe-area-inset-top));
     }
   }
+  /* 牌换了地方：在那一方的“牌”旁边露一下。不接点击，也不挡。 */
+  .card-pass {
+    --w: 128px;
+    position: fixed;
+    inset: 0 auto auto 0;
+    z-index: 7;
+    display: flex;
+    pointer-events: none;
+    will-change: transform, opacity;
+    > .mini-card {
+      flex: none;
+      width: var(--w);
+      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.6);
+    }
+    > .mini-card + .mini-card {
+      margin-left: calc(var(--w) * -0.5);
+    }
+    > .card-back {
+      width: 58px;
+      height: 82px;
+      margin: 0;
+      border-radius: 6px;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.6);
+    }
+    > .card-back + .card-back {
+      margin-left: -44px;
+    }
+    > b {
+      position: absolute;
+      right: -8px;
+      bottom: -8px;
+      min-width: 28px;
+      padding: 4px 6px;
+      border-radius: 14px;
+      background: var(--accent);
+      color: #17120a;
+      font: 700 16px/1.2 var(--font-num);
+      text-align: center;
+    }
+    &.shuffle > .card-back {
+      animation: card-riffle 0.18s ease-in-out 4 alternate;
+    }
+    &.shuffle > .card-back + .card-back {
+      --to: 16px;
+    }
+    @media (max-width: 640px) {
+      --w: 96px;
+    }
+  }
   /* 问撤不撤的时候那一摞先收着：先答这一句。 */
   .table.desk:has(> .undo-ask) .desk-strip {
     visibility: hidden;
@@ -2455,5 +2504,11 @@
   35% {
     background: rgba(243, 166, 59, 0.55);
     box-shadow: -5px 0 0 rgba(243, 166, 59, 0.55), 5px 0 0 rgba(243, 166, 59, 0.55);
+  }
+}
+/* 洗牌：上面那张来回插。 */
+@keyframes card-riffle {
+  to {
+    transform: translateX(var(--to, -16px));
   }
 }

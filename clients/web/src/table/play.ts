@@ -1,7 +1,7 @@
 // 新的演法（默认，?motion=off 退回以前的）：相邻两份桌面之间战报新添了哪些，按发生的先后排成一条时间线，一份推送最多演 1.2 秒，打完一次攻击的 1.7 秒。
 // 只看服务器推来的战报和骰卡，不推算规则。
 
-import type { Figure, LogChange, LogEntry, Movement, Roll, TableView } from "../api/types";
+import type { Figure, LogChange, LogEntry, Movement, Roll, Seat, TableView } from "../api/types";
 import { isStaged } from "./battle";
 import { diffMoments, jumped, type Moments } from "./moments";
 import { onMap } from "./playMap";
@@ -30,14 +30,17 @@ const CHANGE_MS: Partial<Record<LogChange["kind"], number>> = {
   interact: 240, supply: 320, "door.open": 240, "door.destroy": 240, "token.remove": 240, "token.destroy": 240,
 };
 
+const isCard = (c: LogChange) => c.kind === "cardMove" || c.kind === "reveal";
+
 /** 哪张骰卡、哪几颗在滚（下标）；again 是重掷。 */
 export type Thrown = { rollId: string; dice: number[]; again: boolean };
-/** 演一件事：从第 at 毫秒起演 ms 毫秒。walk 是沿 path 从第 from 步走到第 to 步。 */
+/** 演一件事：从第 at 毫秒起演 ms 毫秒。walk 是沿 path 从第 from 步走到第 to 步；cards 是牌换了地方，在一边自己演，不占时间。 */
 export type Cue = { at: number; ms: number } & (
   | { kind: "walk"; move: Movement; from: number; to: number }
   | { kind: "put"; move: Movement }
   | { kind: "roll"; thrown: Thrown }
   | { kind: "change"; changes: LogChange[] }
+  | { kind: "cards"; changes: [LogChange]; by: Seat | null }
 );
 /** 一份推送要演的。at 是从哪一刻开始演（performance.now），ms 是一共多久；clear 是演到第几毫秒，决定下一问的结果就都露面了，0 是没有要等的。 */
 export type Play = { at: number; ms: number; clear: number; cues: Cue[]; thrown: Thrown[]; moments: Moments | null };
@@ -92,7 +95,7 @@ function inOrder(lines: LogEntry[]): Item[] {
     const items = batches.get(key) ?? [];
     batches.set(key, items);
     if (line.movement || line.rollId) items.push({ order: line.order, line });
-    for (const change of line.changes ?? []) if (CHANGE_MS[change.kind]) items.push({ order: change.order, line, change });
+    for (const change of line.changes ?? []) if (CHANGE_MS[change.kind] || isCard(change)) items.push({ order: change.order, line, change });
   }
   return [...batches.values()].flatMap((items) => (items.every((x) => x.order !== undefined) ? items.sort((a, b) => a.order! - b.order!) : items));
 }
@@ -123,9 +126,18 @@ export function cuesOf(lines: LogEntry[], thrown: Thrown[], prev: TableView, end
     cues.push({ ...cue, at } as Cue);
     at += cue.ms;
   };
-  const items = inOrder(lines);
+  // 牌不占时间，单独记着跟在谁后面：夹在两下伤害、走路和路上触发的中间，也不把它们拆开。
+  const items: Item[] = [];
+  const dealt = new Map<Item | undefined, Item[]>();
+  for (const x of inOrder(lines)) {
+    if (x.change && isCard(x.change)) dealt.set(items.at(-1), [...(dealt.get(items.at(-1)) ?? []), x]);
+    else items.push(x);
+  }
+  const cards: Cue[] = [];
+  const deal = (after?: Item) => dealt.get(after)?.forEach((x) => cards.push({ kind: "cards", changes: [x.change!], by: x.line.seat, at, ms: 0 }));
   const rolls = new Set<string>();
-  const happen = ({ line, change }: Item) => {
+  const happen = (item: Item) => {
+    const { line, change } = item;
     if (change) {
       const last = cues.at(-1);
       if (last?.kind === "change" && last.changes[0].kind === change.kind && !last.changes.some((c) => target(c) === target(change))) last.changes.push(change);
@@ -142,16 +154,20 @@ export function cuesOf(lines: LogEntry[], thrown: Thrown[], prev: TableView, end
       if (t) add({ kind: "roll", thrown: t, ms: t.again ? AGAIN_MS : THROW_MS });
       if (ended.has(line.rollId)) at += 3 * BEAT_MS;
     }
+    if (change || !line.movement) deal(item);
   };
+  deal();
   for (let i = 0; i < items.length; i++) {
-    const { line, change } = items[i];
-    happen(items[i]);
+    const item = items[i];
+    const { line, change } = item;
+    happen(item);
     const move = change ? undefined : line.movement;
     if (!move) continue;
     const end = move.path.length - 1;
     let pos = walkedIn(prev, line);
     if (move.mode === "place") {
       if (pos < end) add({ kind: "put", move, ms: PUT_MS });
+      deal(item);
       continue;
     }
     const each = Math.min(WALK_STEP, WALK_MAX / Math.max(1, end - pos));
@@ -166,10 +182,12 @@ export function cuesOf(lines: LogEntry[], thrown: Thrown[], prev: TableView, end
       happen(items[i + 1]);
     }
     walk(end);
+    deal(item);
   }
   // 有骰子的按面板自己的快慢，不跟着往返多久压缩。
   const k = Math.min(1, (ended.size ? BATTLE_MAX : thrown.length ? PLAY_MAX : Math.min(PLAY_MAX, room)) / Math.max(1, at));
-  return k < 1 ? cues.map((c) => ({ ...c, at: Math.round(c.at * k), ms: Math.round(c.ms * k) })) : cues;
+  const all = [...cues, ...cards];
+  return k < 1 ? all.map((c) => ({ ...c, at: Math.round(c.at * k), ms: Math.round(c.ms * k) })) : all;
 }
 
 /** 停在半路的那次移动走了几格。 */
@@ -253,6 +271,7 @@ export function partsOf(prev: TableView, next: TableView): TableView[] {
 /** 牌、骰子、对方走到哪儿，要停稳了才看得清；别的变化一露面就看见了。自己走的路自己知道去哪儿，不等。 */
 function clearOf(cues: Cue[], mine: boolean): number {
   const seen = cues.map((c) => {
+    if (c.kind === "cards") return 0;
     if (c.kind === "change") return c.at + (c.changes[0].kind === "supply" ? c.ms : FRAME_MS);
     return c.kind === "roll" || !mine ? c.at + c.ms : 0;
   });

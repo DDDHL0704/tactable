@@ -60,6 +60,7 @@ import { canActivate, doorActor, faceOf, figureFace, fillable, firstFigures, has
 import { awaitingMe, leadOf } from "./awaiting";
 import { SkirmishEnd } from "./SkirmishEnd";
 import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
+import { CardPasses } from "./CardPass";
 import { CrateList, CrateReveal, useOpened } from "./CrateReveal";
 import { OpenGroups } from "./OpenGroups";
 import { CheckConfirm } from "./CheckConfirm";
@@ -2580,6 +2581,7 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
           <Log view={live} online={connection === "online"} onChat={actions.chat} undo={undo} />
         </aside>
       )}
+      {bridge && follow?.motion && <CardPasses play={follow.play} view={view} pkg={pkg} units={units} />}
       {live.you && <UndoAsk talk={undoAsk} seat={otherSeat(live.you)} name={seatName(otherSeat(live.you))} send={run} />}
       {armiesShown && <ArmyReveal view={live} pkg={pkg} units={units} onClose={closeArmies} />}
       {cratesShown && <CrateList opened={cratesOpened} count={crates?.count ?? 0} each={storyBook?.preparation?.supply?.creditsPerCrate ?? null} view={live} pkg={pkg} units={units} onClose={() => setCratesShown(false)} />}
