@@ -115,7 +115,7 @@ import { Kit } from "./Kit";
 import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
 import { answersBoth, oneAsk } from "./oneAsk";
 import { PosePicker, type LandingControl } from "./PosePicker";
-import { GoalBoard } from "./GoalBoard";
+import { GoalBoard, useGoals } from "./GoalBoard";
 import { guarded, tallyOf } from "./goals";
 import { EndAsk, leftBehind, SpareNote, untouched, useSpare, WinAsk, winOther, type Spare } from "./Spare";
 import { spotAt, spread, strikesFrom, walkSpots, type Strike, type WalkSpot } from "./strikes";
