@@ -19,13 +19,13 @@ internal static class CampaignSettlementRules
         room = room with { Board = board };
         var entry = room.Log.Last();
         var story = board.Story is null ? null : new StoryEngine(room, board, room.Seq, () => campaign);
-        var batch = new RuleBatch(entry.BatchId!);
+        var batch = new RuleBatch(entry.BatchId!) { LastOrder = entry.Changes?.Length ?? 0 };
         var rules = new RuleBatchContext(room, board, entry.Seat!, story, hooks, batch);
         EffectRuntime.Enqueue(rules, RuleTiming.CampaignSettle, $"campaign-settle:{room.RoomId}",
             new(Seat: entry.Seat, Values: EffectRuntime.Fields(("mission.id", room.MissionId),
                 ("mission.resultId", board.Story?.ResultId), ("mission.winner", board.Story?.Resolution?.Winner))));
         if (batch.Queue.Count == 0)
-            return (original, [], null, 0);
+            return (original, [], null, batch.LastOrder);
         rules.Drain();
         if (batch.Choice is not null)
             throw new OperationError("战役结算钩子须在同一次提交中完成");

@@ -58,23 +58,29 @@ internal sealed partial class RuleBatchContext
 
     internal void Note(LogChange change) => pendingChanges.Add(Stamp(change, null));
 
-    internal void NoteFigure(FigureView before, FigureView after, string? audience = null,
+    internal void NoteFigure(FigureView before, FigureView after, string? sourceAudience = null,
         string? source = null, string? conditionId = null, int? hpBefore = null, int? hpAfter = null, DamageCause cause = default)
     {
+        // 剧情或能力的受众只限制来源。棋子本身的受众由 Capture 在变化时记录。
+        void Record(LogChange result) => Note(result with
+        {
+            SourceAudience = StoryVisibility.Intersect(sourceAudience, result.SourceAudience)
+        });
+
         var damage = after.Damage - before.Damage;
         if (damage != 0)
         {
-            var change = damage > 0 ? cause.Change(damage, before.Id, source, audience)
-                : new LogChange("heal", before.Id, Amount: -damage, SourceFigureId: source, Audience: audience);
-            Note(change with { HpBefore = hpBefore, HpAfter = hpAfter });
+            var change = damage > 0 ? cause.Change(damage, before.Id, source)
+                : new LogChange("heal", before.Id, Amount: -damage, SourceFigureId: source);
+            Record(change with { HpBefore = hpBefore, HpAfter = hpAfter });
         }
         if (after.Strain != before.Strain)
-            Note(new("strain", before.Id, Amount: after.Strain - before.Strain,
-                ConditionId: after.Strain > before.Strain ? conditionId : null, SourceFigureId: source, Audience: audience));
+            Record(new("strain", before.Id, Amount: after.Strain - before.Strain,
+                ConditionId: after.Strain > before.Strain ? conditionId : null, SourceFigureId: source));
         foreach (var id in after.Conditions.Except(before.Conditions))
-            Note(new("condition.add", before.Id, ConditionId: id, SourceFigureId: source, Audience: audience));
+            Record(new("condition.add", before.Id, ConditionId: id, SourceFigureId: source));
         foreach (var id in before.Conditions.Except(after.Conditions))
-            Note(new("condition.remove", before.Id, ConditionId: id, SourceFigureId: source, Audience: audience));
+            Record(new("condition.remove", before.Id, ConditionId: id, SourceFigureId: source));
     }
 
     internal LogChange[]? TakeBalances() => Take(item => item.Kind == "balance");

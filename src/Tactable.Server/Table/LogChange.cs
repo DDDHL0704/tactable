@@ -31,6 +31,18 @@ public sealed partial record LogChange(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? Revealed { get; init; }
 
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? FaceAudience { get; init; }
+
+    internal static string TokenFaceAudience(BoardState board, TokenView token)
+    {
+        bool Visible(string? seat) => board.Story is { } story
+            ? StoryVisibility.CanSeeToken(story, token.Id, seat) && StoryVisibility.CanSeeTokenFace(story, token, seat)
+            : token.FaceUp;
+        return Visible(null) ? "all" : Visible("p1") ? Visible("p2") ? "p2" : "only:p1"
+            : Visible("p2") ? "only:p2" : "none";
+    }
+
     // 离场或翻开后不能再从当前桌面还原当时的可见范围。
     internal LogChange Capture(BoardState board, int? pathIndex)
     {
@@ -39,6 +51,8 @@ public sealed partial record LogChange(
         return this with
         {
             Audience = StoryVisibility.Intersect(Audience, target),
+            FaceAudience = FaceAudience ?? (TokenId is not null && board.Tokens.Find(t => t.Id == TokenId) is { } item
+                ? TokenFaceAudience(board, item) : null),
             SourceFigureId = SourceFigureId is { } id && StoryVisibility.CanSeeFigure(board, id, null) ? id : null,
             PathIndex = pathIndex ?? PathIndex
         };

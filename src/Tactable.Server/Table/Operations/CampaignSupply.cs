@@ -174,13 +174,19 @@ internal static class CampaignSupply
         return card;
     }
 
-    public static BoardState Collect(BoardState board, PreparationSupply supply)
+    public static BoardState Collect(BoardState board, PreparationSupply supply, List<LogChange> returns)
     {
         board = CampaignCards.EndTask(board);
         if (!board.Zones.Any(zone => zone.Id == ZoneId))
             return board;
         // 结算预览已固定收集进度，普通补给仍整副收回。
         var collected = board.Story?.Resolution?.CollectedSupplies;
+        // 只记从英雄手中交回的实例，重建整副牌堆不算一次过区。
+        foreach (var zone in board.Zones.Where(z => z.Id.StartsWith("p2-hero-", StringComparison.Ordinal)))
+            foreach (var card in zone.Cards)
+                if (card is { Supply: true, DefId: { } id } && collected?.ContainsKey(id) != true)
+                    returns.Add(new("cardMove", Amount: 1, Order: returns.Count + 1)
+                        { FromZoneId = zone.Id, ToZoneId = ZoneId, CardId = id });
         var zones = board.Zones.Select(zone => zone.Id == ZoneId ? CreateDeck(supply, collected)
             : zone.Cards.Any(card => card.Supply == true)
                 ? zone with { Cards = zone.Cards.Where(card => card.Supply != true).ToList() }

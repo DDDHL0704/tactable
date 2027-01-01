@@ -603,9 +603,11 @@ internal sealed partial class StoryEngine
             // 领取后物件已离场。只记实际互动者，不从当前激活组或座位反推。
             var claimant = action.ByActor && reference is null && action.Reason == "claimed"
                 ? tokenCheck?.FigureId ?? interactingFigureId : null;
+            var faces = LogChange.TokenFaceAudience(board, token);
             RemoveStoryToken(token, action.Reason ?? "removed", actorSeat, claimant);
             return new(action.Type, $"{BoardActions.TokenRemovalVerb(action.Reason)}标记物 {label}", audience,
-                Changes: [new(action.Reason == "destroyed" ? "token.destroy" : "token.remove", TokenId: token.Id, Audience: audience)]);
+                Changes: [new(action.Reason == "destroyed" ? "token.destroy" : "token.remove", TokenId: token.Id, Audience: audience)
+                    { FaceAudience = faces }]);
         }
 
         board.Tokens[index] = token with { FaceUp = !token.FaceUp };

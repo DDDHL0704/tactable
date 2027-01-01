@@ -41,6 +41,10 @@ internal sealed partial class RuleBatchContext
         // 公开区之间的转交是公开事实，能力提示仍沿用各自的受众。
         if (from != to && from?.Visibility == "all" && to?.Visibility == "all")
             audience = null;
+        // 牌堆和手牌的背面都可数。秘密实例仍按下方 SecretOwner 收窄，牌面另行过滤。
+        if (from is { Kind: "deck", Owner: not null } && to is { Kind: "hand" } && from.Owner == to.Owner
+            && !before.SupplyAttachment && after?.SupplyAttachment != true)
+            audience = null;
         if (before.SecretOwner is { } oldOwner)
             audience = StoryVisibility.Intersect(audience, StoryVisibility.Only(oldOwner));
         if (after?.SecretOwner is { } newOwner)
