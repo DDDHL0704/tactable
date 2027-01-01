@@ -24,6 +24,19 @@
   --amber: #f3a63b;
   --red: #e5442f;
   --bezel: 0 0 0 3px var(--cut), 0 0 0 4px var(--case-hi);
+  /* 特效（fx.tsx、impact.tsx）：每一笔底下垫 --fx-ink；--fx-hot、--fx-core 是火光的外焰和芯；后面几个一种结果一个颜色。 */
+  --fx-ink: rgba(6, 11, 13, 0.82);
+  --fx-lit: #ffffff;
+  --fx-core: #fff5cf;
+  --fx-hot: #ff8256;
+  --fx-gain: #fff1b8;
+  --fx-shield: #99e4ff;
+  --fx-miss: #c6d3d6;
+  --fx-void: #cabeee;
+  --fx-blast: #ffad62;
+  --fx-cleave: #ffe0af;
+  --fx-tick: #ffc9a8;
+  --fx-chip: #ffc484;
 
   --well: #0a1114;
   --bg: #0b0e10;

@@ -50,6 +50,17 @@ test("同一颗骰有几种重掷法时归在一起，结束那一项不丢", ()
   assert.deepEqual(d.wayList(odd, dice).map((o) => o.text), ["甲", "乙"]);
 });
 
+test("骰子演到哪一遍：新掷的从头演，问完人接着演，切走错过的直接摆结果", () => {
+  const none = { token: null, land: 0, resume: null, still: false, at: 5 };
+  const first = shell.nextRun(null, { ...none, token: 1, land: 420 });
+  assert.deepEqual(first, { token: 1, from: 0, land: 420, at: 5 });
+  assert.equal(shell.nextRun(first, { ...none, token: 1 }), first);
+  assert.equal(shell.nextRun(first, none), first);
+  assert.equal(shell.nextRun(first, { ...none, token: 2 }).token, 2);
+  assert.deepEqual(shell.nextRun(first, { ...none, resume: 2 }), { token: null, from: 2, land: 0, at: 5 });
+  for (const more of [{ resume: 2 }, { token: 2 }, {}]) assert.equal(shell.nextRun(first, { ...none, ...more, still: true }), null);
+});
+
 test("一种重掷法的骰子点了就交；有几种的点了只是选中，几种都摆出来", () => {
   const ask = shell.asking({ id: "c1", optionCount: 5, ...swaps }, roll(), [], { action: null }, () => "");
   const none = { die: null, ways: [], pick: () => {} };

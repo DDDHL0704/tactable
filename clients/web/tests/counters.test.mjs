@@ -48,6 +48,9 @@ test("正在排的单子要花几点，就先暗几个电；拿掉又亮回来",
   const r = roll({ applied: false, steps: steps({ surge: { dice: 1, modifiers: 2, evaded: 0, spent: 0, left: 3 } }) });
   const lit = (planned) => c.counters(r, faceOf, 2, planned).surge.filter((m) => m.state === "on").length;
   assert.deepEqual([lit(0), lit(1), lit(3)], [3, 2, 0]);
+  // 真花掉的和刚排上的分开：真花掉的才缩下去。
+  const half = roll({ applied: false, steps: steps({ surge: { dice: 1, modifiers: 2, evaded: 0, spent: 1, left: 2 } }) });
+  assert.deepEqual(marks(c.counters(half, faceOf, 2, 1).surge), ["surge1", "surge- due", "surge- spent"]);
 });
 
 test("电买来的伤害接在后面；穿透掉的格挡变暗，不抵伤害", () => {
