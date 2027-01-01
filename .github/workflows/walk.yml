@@ -72,7 +72,7 @@ jobs:
         run: |
           cd out
           if compgen -G '*.png' > /dev/null; then
-            montage -font DejaVu-Sans -pointsize 14 -set label '%f' *.png -tile 4x3 -geometry '350x360+2+2' sheet-%02d.png
+            montage -font DejaVu-Sans -pointsize 14 -set label '%f' *.png -tile 3x3 -geometry '320x300+2+2' sheet-%02d.png
           fi
       - uses: actions/upload-artifact@v4
         if: always()

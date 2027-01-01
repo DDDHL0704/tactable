@@ -56,7 +56,7 @@ public sealed class StorySampleTests
         await hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, token);
         var result = await hero.Apply(new
         {
-            type = "interact", figureId = scout.Id, target = new { kind = "token", id = beacon.Id }
+            type = "token.interact", figureId = scout.Id, tokenId = beacon.Id
         }, token);
         Assert.NotNull(result.Story?.Result?.RewardPreview);
     }
