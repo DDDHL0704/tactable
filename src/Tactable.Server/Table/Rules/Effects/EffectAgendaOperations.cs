@@ -95,7 +95,8 @@ internal sealed partial class EffectExecution
                 continue;
             CampaignCards.Remove(Board, owned.Id);
             rules.Log("campaign.reward.remove", $"任务结算移除 {rules.Room.Seats[owned.Seat].Label} 的奖励牌「{label}」。",
-                owned.Visibility == "all" ? null : StoryVisibility.Only(owned.Seat));
+                owned.Visibility == "all" ? null : StoryVisibility.Only(owned.Seat),
+                changes: [CampaignCardMoves.Move("owned", "removed", owned) with { Order = null }]);
             state.Changed = true;
         }
     }

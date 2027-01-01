@@ -1,6 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
+using Tactable.Server.Campaigns;
+using Tactable.Server.Storage;
 using PreparationGame = Tactable.Server.Tests.CampaignAgendaTests.PreparationGame;
 
 namespace Tactable.Server.Tests;
@@ -102,6 +106,23 @@ public sealed class CampaignPreparationEffectTests
         AssertReturnedOrder(Choice(await game.Read(game.OfficerHttp)), keeps[1], keeps[0]);
         Assert.Null((await game.Read(game.HeroHttp))["story"]!["choice"]);
         officer = await Choose(game, game.OfficerHttp, Choice(officer), "done");
+        static JsonNode Inspection(JsonNode view) => Assert.Single(view["preparation"]!["log"]!.AsArray(),
+            row => (string?)row!["text"] == "查看 3 张议程，放回 2 张")!;
+        Assert.Equal(3, Inspection(officer)["changes"]!.AsArray().Count);
+        Assert.False(Inspection(await game.Read(game.HeroHttp)).AsObject().ContainsKey("changes"));
+
+        // 只换看过但没放回的暗牌，保留流水时间和所有公开操作。
+        var owner = Guid.Parse(game.OfficerId);
+        var saved = app.Services.GetRequiredService<CampaignStore>().Get((string)officer["id"]!, owner)!;
+        var copy = JsonSerializer.Serialize(saved, Database.Json)
+            .Replace(JsonSerializer.Serialize(keeps[2]["keep:".Length..], Database.Json), "\"other-agenda\"");
+        var other = JsonSerializer.Deserialize<Campaign>(copy, Database.Json)!;
+        static string Read(Campaign campaign, Guid? player) =>
+            JsonSerializer.Serialize(CampaignView.Create(campaign, player), Database.Json);
+        Assert.NotEqual(Read(saved, owner), Read(other, owner));
+        Assert.Equal(Read(saved, Guid.Parse(game.HeroId)), Read(other, Guid.Parse(game.HeroId)));
+        Assert.Equal(Read(saved, null), Read(other, null));
+
         Assert.Null(officer["preparation"]!["choiceRequired"]);
         var agenda = Choice(officer);
         Assert.Equal("campaign.agenda", (string?)agenda["kind"]);

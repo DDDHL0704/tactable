@@ -159,6 +159,7 @@ public sealed class CampaignLoadoutTests
         Assert.False((bool)Assert.Single(current["preparation"]!["loadout"]!["items"]!.AsArray(),
             entry => (string?)entry!["ownedCardId"] == reward)!["transferable"]!);
         Assert.Null((await game.Read(game.OfficerHttp))["preparation"]!["loadout"]);
+        Assert.DoesNotContain(CampaignPreparationTests.CardMoves(current), move => (string?)move["event"] == "transfer");
 
         var choice = current["story"]!["choice"]!;
         using var opened = await game.HeroHttp.PostAsJsonAsync($"{game.Path}/story/choice",
@@ -173,6 +174,14 @@ public sealed class CampaignLoadoutTests
         current = await game.Read(game.HeroHttp);
         Assert.Null(current["preparation"]!["loadout"]);
         Assert.Equal(id, (string?)Owned(current, "hero-start", "guide")["id"]);
+        foreach (var view in new[] { current, await game.Read(game.OfficerHttp) })
+        {
+            var transfer = Assert.Single(CampaignPreparationTests.CardMoves(view), move => (string?)move["event"] == "transfer");
+            Assert.Equal("hero-start", (string?)transfer["cardId"]);
+            Assert.Equal("guide", (string?)transfer["groupId"]);
+            Assert.Equal("owned", (string?)transfer["fromZoneId"]);
+            Assert.Equal("owned", (string?)transfer["toZoneId"]);
+        }
 
         using var archived = await game.HeroHttp.PostAsync($"/api/rooms/{roomId}/archive", null, game.Token);
         archived.EnsureSuccessStatusCode();
