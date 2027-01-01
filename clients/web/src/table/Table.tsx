@@ -547,8 +547,8 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
       const r = await actions.do(op);
       if (!r.ok) setError(r.error ?? "操作没有成功", r.code);
       if (!r.ok && ending) setSpare(null);
-      // 接着做下一步了，刚翻的那张牌就收起。
-      if (r.ok && crateOn) closeCrate();
+      // 接着做下一步了，刚翻的那张牌就收起。答的是它引出的那一问，就留着看去了哪儿。
+      if (r.ok && crateOn && crate.used !== undefined) closeCrate();
       return r.ok;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

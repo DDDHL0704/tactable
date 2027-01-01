@@ -168,6 +168,7 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
         if (campaign is not null)
         {
             var (owned, carried) = CampaignLoadout.Resolve(campaign, campaign.Loadout);
+            CampaignCardMoves.CommitLoadout(campaign, owned);
             campaign = campaign with { OwnedCards = owned };
             campaign = CampaignStore.Attach(transaction, campaign, state);
             state = state with { CampaignVersion = campaign.Version };

@@ -38,6 +38,22 @@ test("一步里先抽到、再生效写成两行，并成一次", () => {
   assert.deepEqual(one.revealed, []);
 });
 
+test("还要先选的：先只有牌，答完还是同一箱，补上去向；撤销了就没了", () => {
+  const open = line(8, [supply({ used: undefined })]);
+  const [waiting] = cratesIn([open]);
+  assert.equal(waiting.used, undefined);
+  assert.equal(nextCrate([open], [], new Set()).key, "8:c-medkit");
+  for (const used of [true, false]) {
+    const [done] = cratesIn([line(8, [supply({ used, revealed: [] })])]);
+    assert.deepEqual([done.key, done.used, done.revealed], [waiting.key, used, []]);
+  }
+  assert.deepEqual(cratesIn([{ ...open, undone: true }]), []);
+  const view = missionView("p2");
+  const html = renderToStaticMarkup(createElement(CrateReveal, { crate: { ...waiting, seat: "p2" }, view, pkg, units, seatName: () => "英雄方", onDone() {} }));
+  assert.match(html, /开出/);
+  assert.doesNotMatch(html, /收进手里|当场用掉/);
+});
+
 const show = (you, used) => {
   const view = openCrate(missionView(you), used);
   const crate = cratesIn(view.log)[0];

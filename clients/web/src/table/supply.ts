@@ -9,13 +9,13 @@ export type Crate = {
   seat: Seat | null;
   figureId?: string;
   cardId: string;
-  /** 当场生效用掉了；不然就是进了手里。 */
-  used: boolean;
+  /** 当场生效用掉了；不然就是进了手里。还要先答一问的没有，答完补上。 */
+  used?: boolean;
   /** 这张牌让对方亮出来的部署牌；没有亮牌的牌不带，亮了但一张也没有是空的。 */
   revealed?: string[];
 };
 
-/** 战报里开过的箱，按先后。撤掉的不算。同一张牌在一步里先抽到、再生效，写成两行的并成一次。 */
+/** 战报里开过的箱，按先后。撤掉的不算。同一张牌在一步里先抽到、再生效，写成两行的并成一次；先露牌、答完才补上去向的也是这一次。 */
 export function cratesIn(log: LogEntry[]): Crate[] {
   const found = new Map<string, Crate>();
   for (const l of log) {
@@ -24,7 +24,7 @@ export function cratesIn(log: LogEntry[]): Crate[] {
       if (c.kind !== "supply" || !c.cardId) continue;
       const key = `${l.seq}:${c.cardId}`;
       const was = found.get(key);
-      found.set(key, { key, seat: l.seat, figureId: c.figureId ?? was?.figureId, cardId: c.cardId, used: Boolean(c.used || was?.used), revealed: c.revealed ?? was?.revealed });
+      found.set(key, { key, seat: l.seat, figureId: c.figureId ?? was?.figureId, cardId: c.cardId, used: was?.used || (c.used ?? was?.used), revealed: c.revealed ?? was?.revealed });
     }
   }
   return [...found.values()];
