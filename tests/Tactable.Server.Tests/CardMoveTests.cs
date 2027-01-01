@@ -19,13 +19,18 @@ public sealed class CardMoveTests
         var board = new BoardState(package.Maps[0], 1, "p1") { Story = new("book", "mission", 1) };
         board.Story.UnrevealedReserveGroups.Add("group", ["hidden"]);
         var room = new RoomState("room", "code", "训练场", "campaign", package, "supplies", DateTimeOffset.UnixEpoch, [], board);
+        var hero = new FigureView("hero", "team", "p2", "p2-unit-1", "卫兵", 1, 1, 1, 1, 0, 0, [], [], false);
+        board.Figures.Add(hero);
+        board.Groups.Add(new("team", "p2", "p2-unit-1", "卫兵", false, [hero.Id]));
+        var rules = new RuleBatchContext(room, board, "p1", null, new RuleHooks(), new("one"));
+        FigureDamage.AdjustFromStory(rules, hero, 2, 0, [], [], "only:p1");
+        var damage = Assert.Single(rules.TakeChanges(hero.Id)!);
         var line = new LogEntry(1, DateTimeOffset.UnixEpoch, "p1", "暗中伏击", false)
         {
             BatchId = "one", Kind = "story.trigger", Audience = "only:p1",
             Changes = [
                 new("damage", "hidden", Amount: 1, Order: 1),
-                new("damage", "hero", Amount: 2, SourceFigureId: "hidden", Order: 2)
-                    { Reason = "rule", SourceAudience = "only:p1" },
+                damage with { SourceFigureId = "hidden", Order = 2 },
                 new("strain", "hero", Amount: 1, Order: 3, Audience: "only:p1")
             ]
         };

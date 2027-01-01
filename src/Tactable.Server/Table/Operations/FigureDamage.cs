@@ -38,7 +38,10 @@ internal static class FigureDamage
 
         var suffered = CappedDamage(figure, context.Room.Package, amount);
         if (suffered > 0 && !directDefeat && !reported)
-            context.Note(cause.Change(suffered, figureId, sourceFigureId, audience));
+            context.Note(cause.Change(suffered, figureId, sourceFigureId) with
+            {
+                SourceAudience = StoryVisibility.Intersect(cause.Audience, audience)
+            });
         if (suffered > 0 && audience is null)
             BoardActions.NoteAttackChange(context.Board, figureId, steps => steps with
             {
