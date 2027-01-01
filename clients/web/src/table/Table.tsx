@@ -1091,7 +1091,10 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
     if (!spot) return resolveChoice(id);
     const look = () => setAimedSpot({ choice: myChoice?.id, x: at!.x, y: at!.y });
     if (looks) return look();
-    void lookFirst(spot.x, spot.y).then((first) => (first ? look() : first === false && resolveChoice(id)));
+    void lookFirst(spot.x, spot.y).then((first) => {
+      if (first) look();
+      else if (first === false) resolveChoice(id);
+    });
   };
   // 一格对着几个选项时不猜，等玩家点标记本身或待选区的按钮：同格几枚标记（#666），
   // 大型棋子推离时同一左上格的横竖两种放法（#885）。
