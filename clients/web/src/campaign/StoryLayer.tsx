@@ -203,13 +203,13 @@ export function StoryLayer({
     if (ask?.what === "script") setScriptOpen(true);
   }, [ask]);
 
-  // 整屏的一次只盖一层：简报 → 结局。剧情通讯在地图角上，简报关掉后才弹。
-  // 已经结算的不用再等桌面演完：领到的牌就在这一屏上飞，收起来再打开就看不到了。
-  const veil = brief ? "brief" : result && endOpen && !fresh.length && (!busy || settled) ? "end" : null;
-  const tale = useEndTale(result ? `story-end:${key}:${result.id}` : null, settled, bridge && veil === "end");
-
   // 进来时就有的结果算看过；眼前打完的，结局页头一次摆出来时算新的。
   const seenEnd = useRef(result?.id);
+  // 整屏的一次只盖一层：简报 → 结局。剧情通讯在地图角上，简报关掉后才弹。
+  // 头一次打开要等这一席把最后那一下看完，对方先确认了也一样。已经打开着的，结算以后不收：领到的牌就在这一屏上飞。
+  const veil = brief ? "brief" : result && endOpen && !fresh.length && (!busy || (settled && seenEnd.current === result.id)) ? "end" : null;
+  const tale = useEndTale(result ? `story-end:${key}:${result.id}` : null, settled, bridge && veil === "end");
+
   useEffect(() => {
     if (veil === "end") seenEnd.current = result?.id;
   }, [veil, result?.id]);

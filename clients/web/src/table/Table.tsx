@@ -1586,13 +1586,20 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   };
   /** 问不出来（旧服务器、断线）就当没有，照原来的走。 */
   const askRoute = async (ask: RouteAsk | null): Promise<RouteReply | null> => (ask && actions.queryRoute ? await actions.queryRoute(ask).catch(() => null) : null);
-  /** 手指点的这一下要不要先看清再走。问的工夫里又点了别处、桌面变了，这一下就不算，是 null。 */
-  const tapped = useRef({ n: 0, key: "" });
+  /** 手指点的这一下要不要先看清再走。问的工夫里又点了别处、桌面变了，这一下就不算，是 null。不让人等：没答复又点了同一格，或者过了 0.4 秒，就直接走。 */
+  const tapped = useRef({ n: 0, key: "", asking: "" });
   const tapKey = [connection, view.seq, myChoice?.id].join(" ");
   tapped.current.key = tapKey;
   const lookFirst = async (x: number, y: number): Promise<boolean | null> => {
     const n = ++tapped.current.n;
-    const r = await askRoute(routeAsk(x, y));
+    const at = `${x},${y} ${tapKey}`;
+    if (tapped.current.asking === at) {
+      tapped.current.asking = "";
+      return false;
+    }
+    tapped.current.asking = at;
+    const r = await Promise.race([askRoute(routeAsk(x, y)), new Promise<null>((go) => setTimeout(go, 400, null))]);
+    if (n === tapped.current.n) tapped.current.asking = "";
     if (n !== tapped.current.n || tapped.current.key !== tapKey) return null;
     return Boolean(r?.ok && worthLook(r.steps));
   };

@@ -3067,8 +3067,10 @@ class Board3D {
       s.position.set(x, 0.1, y);
       s.center.set(0.5, 0.5 - rise);
       this.walkLayer.add(s);
+      return s;
     };
-    for (const c of walk.costs) say(c.x, c.y, c.why ? `${c.why} ${c.cost}` : String(c.cost), c.why ? "rgba(176,104,20,0.96)" : "rgba(18,25,28,0.9)");
+    // 花费垫在棋子头顶的血条下面。
+    for (const c of walk.costs) say(c.x + (c.why ? 0.45 : 0.27), c.y, c.why ? `${c.why} ${c.cost}` : String(c.cost), c.why ? "rgba(176,104,20,0.96)" : "rgba(18,25,28,0.9)").renderOrder = 7;
     for (const f of walk.flags) say(f.x, f.y, f.text, f.sure ? "rgba(200,50,31,0.96)" : "rgba(18,25,28,0.94)", 1.3);
   }
 

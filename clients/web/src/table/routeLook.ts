@@ -3,10 +3,11 @@ import type { RouteEvent, RouteStep } from "../api/types";
 
 /** 按格为单位，整数是格线。和别处的路线一样，画的时候不用再挪半格。 */
 type At = { x: number; y: number };
-/** 走这一步花几点，写在两格交界上，不盖住格子里的棋子。why 是为什么多花。 */
+/** 走这一步花几点，写在走到的那一格的左边中间：右边中间是步数，上沿是血条，都让开。x 是底座左沿，y 是底座正中。why 是为什么多花。 */
 export type RouteCost = At & { cost: number; why?: string };
-/** 挂在格子旁边的短牌。sure：一定会发生；side：往哪边挂，让开路线。 */
-export type RouteFlag = At & { text: string; sure: boolean; side: "up" | "right" | "left" | "down" };
+type Side = "up" | "right" | "left" | "down";
+/** 挂在格子旁边的短牌，x、y 是格子正中。sure：一定会发生；sides：不压着路线的几边。 */
+export type RouteFlag = At & { text: string; sure: boolean; sides: Side[] };
 /** line 是要走的路，rest 是走到一半停下以后到不了的那截。 */
 export type RouteLook = { line: [number, number][]; rest: [number, number][]; costs: RouteCost[]; flags: RouteFlag[] };
 type Base = { x: number; y: number; w: number; h: number };
@@ -46,10 +47,7 @@ export function routeLook(mover: Base & { id: string }, steps: RouteStep[], name
   const end = cut < 0 ? points.length : cut + 1;
   const costs = steps.slice(0, end - 1).map((s, i): RouteCost => {
     const why = [s.difficultExtra ? "困难" : "", s.enemyExtra ? "敌方" : ""].filter(Boolean).join(" ");
-    const [[ax, ay], [bx, by]] = [points[i], points[i + 1]];
-    // 顺着通道跳到另一块板上的，两头中间是空地，写在到的那一格。
-    const k = Math.hypot(bx - ax, by - ay) > 2 ? 1 : 0.5;
-    return { x: ax + (bx - ax) * k, y: ay + (by - ay) * k, cost: s.cost, ...(why ? { why } : {}) };
+    return { x: s.x, y: points[i + 1][1], cost: s.cost, ...(why ? { why } : {}) };
   });
   // 同一格上的几件事并成一块牌；已经写明退出、倒下的，不再说停在这里。
   const spots = new Map<string, { at: At; step: number; events: RouteEvent[] }>();
@@ -69,7 +67,7 @@ export function routeLook(mover: Base & { id: string }, steps: RouteStep[], name
       const text = flagText(e, e.targetId && e.targetId !== mover.id ? name(e.targetId) : undefined);
       said.set(text, (said.get(text) ?? new Set()).add(e.kind === "reaction" ? e.sourceId : undefined));
     }
-    return { x: at.x + 0.5, y: at.y + 0.5, text: [...said].map(([text, from]) => (from.size > 1 ? `${text} ×${from.size}` : text)).join("，"), sure: events.some((e) => !e.possible), side: freeSide(points, step) };
+    return { x: at.x + 0.5, y: at.y + 0.5, text: [...said].map(([text, from]) => (from.size > 1 ? `${text} ×${from.size}` : text)).join("，"), sure: events.some((e) => !e.possible), sides: freeSides(points, step) };
   });
   return { line: points.slice(0, end), rest: cut < 0 ? [] : points.slice(cut), costs, flags };
 }
@@ -85,13 +83,34 @@ function addUp(events: RouteEvent[]): RouteEvent[] {
   return out;
 }
 
-/** 这一步进来和出去的两个方向都不占的那一边：牌子不压在线和花费上。 */
-function freeSide(points: [number, number][], step: number): RouteFlag["side"] {
+const SIDES: Record<Side, [number, number]> = { up: [0, -1], right: [1, 0], left: [-1, 0], down: [0, 1] };
+
+/** 这一步进来和出去的两个方向都不占的那几边：牌子不压在线上。 */
+function freeSides(points: [number, number][], step: number): Side[] {
   const here = points[step + 1];
   const used = [points[step], points[step + 2]].flatMap((p) => {
     if (!p) return [];
     const [dx, dy] = [p[0] - here[0], p[1] - here[1]];
     return Math.abs(dx) > Math.abs(dy) ? [dx > 0 ? "right" : "left"] : Math.abs(dy) > Math.abs(dx) ? [dy > 0 ? "down" : "up"] : [dx > 0 ? "right" : "left", dy > 0 ? "down" : "up"];
   });
-  return (["up", "right", "left", "down"] as const).find((s) => !used.includes(s)) ?? "up";
+  const sides = Object.keys(SIDES) as Side[];
+  return sides.some((s) => !used.includes(s)) ? sides.filter((s) => !used.includes(s)) : sides;
+}
+
+/**
+ * 短牌的中心摆在哪，按格算。让得开线的几边里，挑盖住步数和棋子最少的；上下摆的左右不出图，左右摆会出图的不挑。
+ * w、h 是牌子多大，busy 是写着步数、站着棋子的格子，land 是图的左沿和宽。
+ */
+export function placeFlag(f: RouteFlag, w: number, h: number, busy: Set<string>, land: { x: number; w: number }): At {
+  const spots = f.sides.map((side) => {
+    const [dx, dy] = SIDES[side];
+    const want = f.x + dx * (0.56 + w / 2);
+    const x = Math.max(land.x + w / 2, Math.min(land.x + land.w - w / 2, want));
+    const y = f.y + dy * (0.56 + h / 2);
+    let over = dx && x !== want ? 99 : 0;
+    for (let cx = Math.floor(x - w / 2 + 0.01); cx < x + w / 2 - 0.01; cx++) for (let cy = Math.floor(y - h / 2 + 0.01); cy < y + h / 2 - 0.01; cy++) if (busy.has(`${cx},${cy}`)) over++;
+    return { x, y, over };
+  });
+  const { x, y } = spots.reduce((a, b) => (b.over < a.over ? b : a));
+  return { x, y };
 }
