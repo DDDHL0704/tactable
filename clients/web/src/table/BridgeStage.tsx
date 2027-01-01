@@ -132,8 +132,11 @@ function Life({ left: end, max: top, was, anew, quick }: { left: number; max: nu
   useLayoutEffect(() => {
     if (!anew || reducedMotion()) return;
     setEmpty(true);
-    const t = window.setTimeout(() => setEmpty(false), quick ? TURN_MS : 1300);
+    // 从空血画出来的那一帧算起：出结论这一下正忙，慢的机器卡一帧就能把这 0.3 秒整个吞掉，只看到挨了打血反而满了。
+    let t = 0;
+    const frame = requestAnimationFrame(() => (t = window.setTimeout(() => setEmpty(false), quick ? TURN_MS : 1300)));
     return () => {
+      cancelAnimationFrame(frame);
       window.clearTimeout(t);
       setEmpty(false);
     };
