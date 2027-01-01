@@ -9,6 +9,182 @@ public sealed partial class AttackPipelineTests
         params string[] surgeIds) =>
         session.Invoke<SurgePreview>("QuerySurgePreview", [new { choiceId = view.Action.Choice!.Id, surgeIds }], token);
 
+    [Theory]
+    [InlineData(false, "无人会被波及")]
+    [InlineData(true, "只会波及友军")]
+    public async Task SurgeWarningsKeepIneffectiveChoicesPurchasable(bool nearby, string reason)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        await using var player = new TableSession(app);
+        await using var other = new TableSession(app);
+        var (_, _, view) = await OfferSurges(app, player, other, token, """
+            [{"cost":1,"blast":1},{"cost":1,"damage":1,"blast":1},{"cost":1,"recoverDamage":1}]
+            """, nearbyAlly: nearby, effects: """
+            [{"id":"clean","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"activated","timing":["attack.surgeResolve"],"cost":{"type":"surge","amount":1},
+              "operations":[{"type":"removeCondition","conditionId":"stun","target":{"kind":"self"}}]}]
+            """);
+        var buttons = view.Action.Choice!.Options!;
+        Assert.Equal(["1", "finish", "0", "2", "3"], buttons.Select(o => o.Id));
+        Assert.False(buttons[0].NoEffect);
+        Assert.True(buttons[2].NoEffect);
+        Assert.Equal(reason, buttons[2].NoEffectReason);
+        Assert.Equal("没有可恢复的伤害", buttons[3].NoEffectReason);
+        Assert.Equal("没有可移除的状态", buttons[4].NoEffectReason);
+        var done = await player.Apply(Spend(view, "0", "2"), token);
+        Assert.Equal(2, Assert.Single(done.Rolls).Steps!.SurgesSpent.Length);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SurgeWarningsDoNotDistinguishUnrevealedObjects(bool damageable)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        await using var player = new TableSession(app);
+        await using var other = new TableSession(app);
+        var (_, _, view) = await OfferSurges(app, player, other, token, """[{"cost":1,"blast":1}]""",
+            hiddenObject: damageable);
+        var buttons = view.Action.Choice!.Options!;
+        Assert.Equal(["0", "finish"], buttons.Select(option => option.Id));
+        Assert.False(buttons[0].NoEffect);
+        Assert.Null(buttons[0].NoEffectReason);
+        var paid = await player.Apply(Spend(view, "0"), token);
+        var seen = await other.View(v => v.Seq == paid.Seq && v.Rolls.Any(r => r.Applied), token);
+        var adjacent = seen.Tokens.Single(item => item.X == 4 && item.Y == 2);
+        Assert.Equal(damageable ? 1 : 0, adjacent.Damage ?? 0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SurgeWarningsCheckBlastConversionAndLegalTargets(bool distantEnemy)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        await using var player = new TableSession(app);
+        await using var other = new TableSession(app);
+        var (_, _, view) = await OfferSurges(app, player, other, token, """[{"cost":1,"blast":1}]""",
+            distantEnemy: distantEnemy, effects: """
+            [{"id":"base","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"triggered","timing":["attack.declare"],"operations":[{"type":"addBlast","amount":1}]},
+             {"id":"transfer","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"triggered","timing":["attack.damage"],
+              "conditions":{"type":"all","all":[{"type":"compare","ref":"attack.blast","operator":"gt","value":0},
+                {"type":"hasTargets","target":{"kind":"range","anchor":"attack.targetCell","relation":"enemy",
+                 "range":2,"objectKind":"figure","excludeRef":"attack.target"}}]},
+              "operations":[{"type":"reduceBlast","storeAs":"diverted"},
+                {"type":"choose","choiceId":"other","required":true,"prompt":"转给谁？",
+                 "source":{"kind":"range","anchor":"attack.targetCell","relation":"enemy",
+                  "range":2,"objectKind":"figure","excludeRef":"attack.target"}},
+                {"type":"damage","amount":{"ref":"diverted"},"target":{"kind":"context","selector":"choice.other"}}]}]
+            """);
+        var blast = Assert.Single(view.Action.Choice!.Options!, option => option.Id == "0");
+        Assert.Equal(!distantEnemy, blast.NoEffect);
+        if (!distantEnemy)
+            return;
+        var victim = view.Figures.Single(f => f.X == 4 && f.Y == 3);
+        var paid = await player.Apply(Spend(view, "0"), token);
+        if (paid.Action.Choice is { Kind: "effect" })
+            paid = await player.Apply(Choose(paid, victim.Id), token);
+        Assert.Equal(2, paid.Figures.Single(f => f.Id == victim.Id).Damage);
+    }
+
+    [Fact]
+    public async Task SurgeWarningsAllowBlastRewardsAfterAttack()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        await using var player = new TableSession(app);
+        await using var other = new TableSession(app);
+        var (_, _, view) = await OfferSurges(app, player, other, token, """[{"cost":1,"blast":1}]""",
+            effects: """
+            [{"id":"echo","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"triggered","timing":["attack.after"],
+              "conditions":{"type":"compare","ref":"attack.blast","operator":"gt","value":0},
+              "operations":[{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}]}]
+            """);
+        Assert.False(view.Action.Choice!.Options!.Single(option => option.Id == "0").NoEffect);
+        var paid = await player.Apply(Spend(view, "0"), token);
+        Assert.Equal(1, paid.Trackers.Single(t => t.Id == "vp-p1").Value);
+    }
+
+    [Fact]
+    public async Task SurgeWarningsAllowFriendlyDamageResponses()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        await using var player = new TableSession(app);
+        await using var other = new TableSession(app);
+        var (_, _, view) = await OfferSurges(app, player, other, token, """[{"cost":1,"blast":1}]""",
+            nearbyAlly: true, effects: """
+            [{"id":"signal","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-2"},
+              "mode":"triggered","timing":["figure.damageSuffered"],
+              "conditions":{"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"damage.figure"}},
+              "operations":[{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}]}]
+            """);
+        Assert.False(view.Action.Choice!.Options!.Single(option => option.Id == "0").NoEffect);
+        var paid = await player.Apply(Spend(view, "0"), token);
+        Assert.Equal(1, paid.Trackers.Single(r => r.Id == "vp-p1").Value);
+    }
+
+    [Theory]
+    [InlineData("exhaust")]
+    [InlineData("readyCard")]
+    public async Task SurgePreviewIncludesRequiredZoneCardChoice(string operation)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        await using var player = new TableSession(app);
+        await using var other = new TableSession(app);
+        var exhaust = operation == "exhaust";
+        var (_, _, view) = await OfferSurges(app, player, other, token, cardPair: exhaust, readyCard: !exhaust, effects: $$"""
+            [{"id":"rotate","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"activated","timing":["attack.surgeResolve"],"cost":{"type":"surge","amount":1},
+              "operations":[{"type":"{{operation}}","zone":"p1-play","chooser":"p1"}]}]
+            """);
+        var button = (await QuerySurges(player, view, token)).Options!.Single(o => o.Id == "3");
+        Assert.True(button.Possible);
+        Assert.Equal("pendingChoice", button.PossibleReason);
+        var group = await QuerySurges(player, view, token, "3");
+        Assert.True(group.Possible);
+        Assert.Equal("pendingChoice", group.PossibleReason);
+        var next = await player.Apply(Spend(view, "3"), token);
+        Assert.Equal(exhaust ? 2 : 1, next.Action.Choice!.OptionCount);
+        var id = next.Action.Choice.Options![0].Id;
+        var selected = await player.Apply(Choose(next, id), token);
+        Assert.Equal(exhaust, selected.Zones.Single(z => z.Id == "p1-play").Cards.Single(c => c.Id == id).Exhausted);
+    }
+
+    [Fact]
+    public async Task SurgePreviewOnlyFlagsPublicPierceResponseForPurchasesWithPierce()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        await using var player = new TableSession(app);
+        await using var other = new TableSession(app);
+        var (_, _, view) = await OfferSurges(app, player, other, token, effects: """
+            [{"id":"shield","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+              "mode":"activated","timing":["defense.resolve"],"operations":[{"type":"reducePierce","amount":1}]}]
+            """);
+        var first = await QuerySurges(player, view, token, "0");
+        Assert.False(first.Possible);
+        Assert.Null(first.PossibleReason);
+        Assert.Equal("response", first.Options!.Single(o => o.Id == "1").PossibleReason);
+        var combined = await QuerySurges(player, view, token, "0", "1");
+        Assert.True(combined.Possible);
+        Assert.Equal("response", combined.PossibleReason);
+    }
+
     [Fact]
     public async Task SurgePreviewMatchesEachButtonAndOnlyTheChooserCanQueryBeforeSubmitting()
     {
@@ -54,6 +230,7 @@ public sealed partial class AttackPipelineTests
         Assert.Equal(0, group.Estimate.NetSurge);
         var done = await player.Apply(Spend(view, "1", "0"), token);
         Assert.Equal(group.Estimate, Assert.Single(done.Rolls).Tally);
+        Assert.Contains(done.Log, line => line.Text.Contains("完成规则选择") && line.Summary?.Contains("花 2 电") == true);
         Assert.Equal(2, Assert.Single(done.Rolls).Steps!.SurgesSpent.Length);
         Assert.False((await QuerySurges(player, view, token, "1")).Ok);
     }
@@ -157,6 +334,7 @@ public sealed partial class AttackPipelineTests
         Assert.False(first.Possible);
         var add = first.Options!.Single(o => o.Id == "3");
         Assert.True(add.Possible);
+        Assert.Equal("pendingChoice", add.PossibleReason);
         var planned = await QuerySurges(player, view, token, "0", "3");
         Assert.True(planned.Possible);
         Assert.Equal(add.Estimate, planned.Estimate);

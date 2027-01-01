@@ -229,8 +229,6 @@ export function MissionPick(props: Props) {
   const { book, progress, pkg, owned, activeRoomId, choosing, busy, error, hold, pile, gear, paused, tools } = props;
   const { you } = progress;
   const { armed, press } = useArm();
-  // 放弃的后果有一行字要读，等久一点。
-  const leave = useArm(undefined, 6000);
   const step = nextStep(book, progress, { activeRoomId, hold, sideDeck: Boolean(pile) });
   // 当场定下一关：只认本席收到的选项，任务以外的（跳过）照样给键。
   const options = !activeRoomId && reserving(progress) ? (progress.choice?.options ?? []) : [];
@@ -424,7 +422,7 @@ export function MissionPick(props: Props) {
 
   /** 最上面那句：轮到谁、做什么。 */
   function said(): { call: string; act?: string | null; wait?: boolean } {
-    if (activeRoomId) return { call: solo ? `正在打「${sel!.name}」` : "任务进行中", act: leave.armed && DROPPED };
+    if (activeRoomId) return { call: solo ? `正在打「${sel!.name}」` : "任务进行中", act: armed === "abandon" ? DROPPED : null };
     if (reserve.length) return { call: "现在定下一关", act: options.some((o) => o.id === "skip") ? null : "选定后不能更改" };
     if (typeof hold === "string") return { call: hold, wait: true };
     if (marks) return { call: "登记翻开的支线", act: "只点桌上翻开的那几张" };
@@ -452,7 +450,7 @@ export function MissionPick(props: Props) {
       add("cancel", "取消", () => setMarks(null));
       return list;
     }
-    if (activeRoomId) add("abandon", leave.armed ? "再点一次放弃" : "放弃", () => leave.press("abandon", props.onAbandon), { className: leave.armed ? "pick-drop sure" : "pick-drop" });
+    if (activeRoomId) add("abandon", armed === "abandon" ? "再点一次放弃" : "放弃", () => press("abandon", props.onAbandon), { className: armed === "abandon" ? "pick-drop sure" : "pick-drop" });
     if (paused && you === "p1") add("undo", "撤销购买", props.onUndo);
     if (gear && !activeRoomId && !reserve.length) add("gear", "整理物品", gear.open, { note: over.length ? `${over.join("、")}带多了` : undefined, go: over.length > 0, idle: true });
     if (pile) add("pile", "支线牌堆", () => setPiling(true), { note: `剩 ${pile.left} 张`, idle: true });

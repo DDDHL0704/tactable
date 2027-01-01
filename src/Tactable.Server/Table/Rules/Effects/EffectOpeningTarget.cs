@@ -123,7 +123,7 @@ internal sealed partial class EffectExecution
         var category = remove is null ? null : EffectRuntime.Text(remove.Arguments!.GetValueOrDefault("category"));
         return resource is "damage" or "strain" or "strainThenDamage" && !figures.Any(f =>
             resource != "strain" && execution.CanRepair(f) || resource != "damage" && f.Strain > 0
-            || remove is not null && execution.RemovableConditions(f, category).Length > 0);
+            || remove is not null && RemovableConditions(rules, f, category).Length > 0);
     }
 
     private bool CanRepair(FigureView figure) => figure.Damage > 0

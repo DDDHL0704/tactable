@@ -73,6 +73,9 @@ internal sealed partial class RoomService
         {
             if (request.ChoiceId != choice.Id)
                 return new(order, false, new("waiting"));
+            if (request.Action == "effect.activate" && choice.HandlerId == EffectRuntime.ChoiceHandlerId
+                && request.EffectId is not null)
+                return EffectRuntime.PendingTarget(room, seat, order, actor, choice, request, target);
             var match = choice.Options.Any(o => (request.OptionId is null || request.OptionId == o.Id)
                 && (o.Target == target || o.TargetIds?.Contains(target.Id) == true
                     || target.Kind == "token" && o.TokenId == target.Id

@@ -403,12 +403,18 @@ internal sealed partial class BoardActions
         return applied.ToArray();
     }
 
+    private static FigureView ApplyAttackRecovery(RuleBatchContext rules, FigureView figure, int damage, int strain)
+    {
+        var next = FigureDamage.RecoverDamage(rules, figure.Id, damage);
+        if (strain > 0 && FigureDamage.Endurance(rules.Room, rules.Board, figure) is not null)
+            next = FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Recover, strain);
+        return next;
+    }
+
     private AttackOutcome RecoverFromAttack(RuleBatchContext rules, string attackerId, AttackOutcome outcome, string? audience)
     {
         var figure = FigureDamage.RequireFigure(board, attackerId);
-        var next = FigureDamage.RecoverDamage(rules, attackerId, outcome.RecoverDamage);
-        if (outcome.RecoverStrain > 0 && FigureDamage.Endurance(room, board, figure) is not null)
-            next = FigureDamage.ChangeStrain(rules, attackerId, StrainMode.Recover, outcome.RecoverStrain);
+        var next = ApplyAttackRecovery(rules, figure, outcome.RecoverDamage, outcome.RecoverStrain);
         if (next.Damage != figure.Damage || next.Strain != figure.Strain)
         {
             var name = GroupDisplay.InSentence(room, board, figure, audience);

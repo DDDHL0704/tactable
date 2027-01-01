@@ -93,7 +93,7 @@ internal static class ActionProjection
         // 宣告攻击时效果先带上攻击编号，此时还没掷骰，不能据此隐藏公开选项。
         var privateRoll = !seesRoll && (choiceRoll is not null || choice?.Kind == "interact.checkThreat");
         choice = choice?.ForViewer(room, seat, privateRoll);
-        var choiceView = choice?.View(seat);
+        var choiceView = choice?.View(seat, room);
         // 只有余单失效、轮到原席改选时才把它投影出来。响应和等待窗口都不能带出余单。
         if (choiceView?.Kind == BoardActions.SurgeChoice && board.Attack?.NextSurgeIds is { Length: > 0 } rest)
             choiceView = choiceView with { NextSurgeIds = rest };

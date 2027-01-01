@@ -236,7 +236,18 @@ internal sealed partial class EffectExecution
         if (target?.Figure is not { } figure)
             return;
         var amount = Number("amount");
-        if (resource is "strain" or "strainThenDamage" or "both" && FigureDamage.Endurance(rules.Room, Board, figure) is not null)
+        var changed = ApplyRecovery(rules, figure, resource, amount, Source);
+        LogFigureResult(figure, $"恢复上限 {amount}，疲劳 {figure.Strain} → {changed.Strain}，伤害 {figure.Damage} → {changed.Damage}。");
+        state.LoggedUnitRecovery = Definition.Source.Kind == "unit" && Source.AbilityName is not null
+            && Definition.Operations is [{ Type: "recover" }]
+            && StoryVisibility.Intersect(Audience, FigureDamage.Audience(Board, figure.Id)) == Audience;
+        state.Changed = true;
+    }
+
+    internal static FigureView ApplyRecovery(RuleBatchContext rules, FigureView figure, string? resource,
+        int amount, ActiveEffect source)
+    {
+        if (resource is "strain" or "strainThenDamage" or "both" && FigureDamage.Endurance(rules.Room, rules.Board, figure) is not null)
         {
             // 疲劳恢复入口会把剩余额度转成伤害恢复，仅 strainThenDamage 传入完整额度。
             var strainAmount = resource == "strainThenDamage" ? amount : Math.Min(figure.Strain, amount);
@@ -244,13 +255,8 @@ internal sealed partial class EffectExecution
         }
         if (resource is "damage" or "both")
             FigureDamage.RecoverDamage(rules, figure.Id, amount,
-                Source.Definition.Source is { Kind: "card", Ref: var cardDefId } ? cardDefId : null);
-        var changed = FigureDamage.RequireFigure(Board, figure.Id);
-        LogFigureResult(figure, $"恢复上限 {amount}，疲劳 {figure.Strain} → {changed.Strain}，伤害 {figure.Damage} → {changed.Damage}。");
-        state.LoggedUnitRecovery = Definition.Source.Kind == "unit" && Source.AbilityName is not null
-            && Definition.Operations is [{ Type: "recover" }]
-            && StoryVisibility.Intersect(Audience, FigureDamage.Audience(Board, figure.Id)) == Audience;
-        state.Changed = true;
+                source.Definition.Source is { Kind: "card", Ref: var cardDefId } ? cardDefId : null);
+        return FigureDamage.RequireFigure(rules.Board, figure.Id);
     }
 
     private void SetConditionImmunity()
@@ -391,7 +397,7 @@ internal sealed partial class EffectExecution
                     return;
             }
 
-            var options = RemovableConditions(figure, ArgText("category"));
+            var options = RemovableConditions(rules, figure, ArgText("category"));
             id = Pick("removeCondition", options,
                 $"{GroupDisplay.InSentence(rules.Room, Board, figure, Seat)}弃掉哪种状态？",
                 optional: Arg("optional").ValueKind == JsonValueKind.True, choosingSeat: chooser);
@@ -400,9 +406,9 @@ internal sealed partial class EffectExecution
             DiscardCondition(figure, id);
     }
 
-    private ChoiceOptionView[] RemovableConditions(FigureView figure, string? category) =>
-        FigureDamage.Conditions(Board, figure)
-        .Where(condition => !FigureConditionHooks.Retained(Board, rules.Room.Package, figure, condition.Id))
+    internal static ChoiceOptionView[] RemovableConditions(RuleBatchContext rules, FigureView figure, string? category) =>
+        FigureDamage.Conditions(rules.Board, figure)
+        .Where(condition => !FigureConditionHooks.Retained(rules.Board, rules.Room.Package, figure, condition.Id))
         .Where(condition => category is null || rules.Room.Package.Conditions.Any(
             definition => definition.Id == condition.Id && definition.Category == category))
         .Select(condition => new ChoiceOptionView(condition.Id,
