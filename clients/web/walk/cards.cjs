@@ -46,6 +46,18 @@ module.exports = async ({ browser, open, log, shot }) => {
         }
       }
     }
+    async function explainGrey() {
+      const key = b.locator('.why-box button[aria-disabled=true]:visible').first();
+      if (!await key.count()) return;
+      // 灰键仍接收指针事件，按页面上的实际坐标点。
+      const box = await key.boundingBox();
+      if (!box) return;
+      const tap = () => b.mouse.click(box.x+box.width/2,box.y+box.height/2);
+      const label = await key.innerText();
+      await tap();
+      await record(b,'点灰键 '+label,'说明当前不可用的原因');
+      if (await key.getAttribute('aria-expanded')==='true') await tap();
+    }
     async function attack() {
       await click(b,'.desk-key.attack','攻击','选择守卫');
       await cell(b,{x:1,y:1},'选近处守卫');
@@ -64,8 +76,7 @@ module.exports = async ({ browser, open, log, shot }) => {
         }
         await press(q,q.getByRole('button',{name:'继续',exact:true}),'收起本席结果','不替对席确认');
       }
-      const grey = b.locator('.desk-key.attack.dim:visible, .desk-key.attack[aria-disabled=true]:visible');
-      if (await grey.count()) await press(b,grey,'再点攻击','解释本次不能再攻击');
+      await explainGrey();
       const last = b.locator('button.desk-last:visible');
       if (await last.count()) await press(b,last,'看战报','显示本批战报');
       const more = b.locator('.log-more:visible');
@@ -101,7 +112,7 @@ module.exports = async ({ browser, open, log, shot }) => {
       const { roomId } = await create(a,'watch-route','watch');
       for (const q of seats) {
         observe(q, v => {
-          if (v?.reason?.code || v?.code) log('目标原因 '+JSON.stringify(v));
+          if (v?.reason?.code) log('目标原因 '+JSON.stringify(v.reason));
           if (v?.action) inspect(q, JSON.stringify(v), '推送 '+v.seq);
         });
         await q.goto(base+'/#/room/'+roomId);
@@ -124,6 +135,7 @@ module.exports = async ({ browser, open, log, shot }) => {
         await attack();
         await round();
       } else if (task==='目标') {
+        await explainGrey();
         await press(b,b.getByRole('button',{name:/短距照射/}),'发动能力','进入选目标');
         await cell(b,{x:5,y:1},'点远处守卫');
         await b.reload();
@@ -147,7 +159,9 @@ module.exports = async ({ browser, open, log, shot }) => {
         await cell(b,{x:1,y:3},'取回信标',1700);
         await resolve();
         for (let n=0;n<8;n++) {
-          const next = b.locator('.me-pick button:enabled:not([aria-pressed=true]), .me-foot .story-go:enabled, .bt-key.go:enabled, a.desk-key.go:not(.end), .fin-who:not(.on), .fin-take:not(.on)').filter({visible:true});
+          if (await b.locator('.fin a.bt-key.go:visible').count()) break;
+          const submit = b.locator('.fin .bt-keys button.go:enabled:visible, .me-foot .story-go:enabled:visible');
+          const next = await submit.count() ? submit : b.locator('.me-pick button:enabled:not([aria-pressed=true]), .fin-who:not(.on), .fin-take:not(.on)').filter({visible:true});
           if (!await next.count()) break;
           await press(b,next,'查看结算','没用的补给归还');
         }
