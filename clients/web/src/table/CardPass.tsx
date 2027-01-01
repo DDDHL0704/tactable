@@ -78,7 +78,8 @@ function CardPass({ pass: p, late, pkg, units, onDone }: { pass: Shown; late: bo
     const inHand = (spot: Pass["from"]["spot"]) => spot === "hand" || spot === "play";
     const from = inHand(p.from.spot) ? tuck(p.from.seat ?? p.seat) : p.from.seat && p.from.seat !== p.seat ? tuck(p.from.seat) : { transform: `${rest} translateY(-12px) scale(0.94)`, opacity: 0 };
     const to =
-      p.to.spot === "discard" ? { transform: `${rest} translateY(34px) rotate(5deg)`, opacity: 0, filter: "grayscale(1) brightness(0.5)" }
+      p.to.seat && p.to.seat !== p.seat ? tuck(p.to.seat)
+      : p.to.spot === "discard" ? { transform: `${rest} translateY(34px) rotate(5deg)`, opacity: 0, filter: "grayscale(1) brightness(0.5)" }
       : p.to.spot === "owned" || p.to.spot === "removed" || p.shuffle ? { transform: `${rest} scale(1.03)`, opacity: 0 }
       : tuck(p.to.seat ?? p.seat);
     const hold = p.shuffle ? HOLD.back : p.read ? HOLD.read : open ? HOLD.own : HOLD.back;

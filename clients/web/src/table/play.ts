@@ -71,6 +71,15 @@ function lateCrates(prev: LogEntry[], next: LogEntry[]): LogEntry[] {
   });
 }
 
+/** 亮出来还在等人选的牌，答完才在原来那一项上补了去向：只演它收到哪儿，不再亮一次。 */
+function lateReveals(prev: LogEntry[], next: LogEntry[]): LogEntry[] {
+  const shown = new Set(prev.flatMap((l) => (l.changes ?? []).flatMap((c) => (c.kind === "reveal" && c.revealId && !c.destination ? [c.revealId] : []))));
+  return next.flatMap((l) => {
+    const changes = l.undone ? [] : (l.changes ?? []).filter((c) => c.kind === "reveal" && c.destination && shown.has(c.revealId!)).map((c): LogChange => ({ ...c, kind: "cardMove" }));
+    return changes.length ? [{ ...l, movement: undefined, rollId: undefined, changes }] : [];
+  });
+}
+
 const dieKey = (d: Roll["dice"][number]) => `${d.dieId}:${d.face}:${d.rerolled}:${d.rerollCount ?? 0}`;
 
 /** 刚掷出来的骰子：新的骰卡、多加的几颗、重掷的几颗。重掷出同一面也算。 */
@@ -344,7 +353,7 @@ export function playOf(prev: TableView, next: TableView, lines: LogEntry[] | nul
   const thrown = thrownIn(prev.rolls, next.rolls);
   const was = new Set(prev.rolls.filter((r) => r.applied).map((r) => r.id));
   const ended = next.rolls.filter((r) => r.applied && !was.has(r.id));
-  const cues = cuesOf(withPending(next, [...lateCrates(prev.log, next.log), ...lines]), thrown, prev, new Set(ended.map((r) => r.id)), room);
+  const cues = cuesOf(withPending(next, [...lateCrates(prev.log, next.log), ...lateReveals(prev.log, next.log), ...lines]), thrown, prev, new Set(ended.map((r) => r.id)), room);
   const told = toldIn(prev, lines, ended);
   const land = thrown.length ? (thrown.at(-1)!.again ? AGAIN_MS : THROW_MS) : 0;
   const moments = onMap(prev, next, cues, told, diffMoments(prev, next, 0, { walk: WALK_MAX, step: WALK_STEP, after: land }), mostOf(ended.length, thrown.length, room));
