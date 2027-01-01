@@ -787,11 +787,11 @@ function tube(a: THREE.Vector3, b: THREE.Vector3, radius: number, color: number,
   return m;
 }
 
-/** 桌子伸到顶上那排仪表底下就暗下去，仪表上的字才压得住。按屏幕高低算，转了视角也一样；shade 见 Board3D。 */
-function dimUnderHud(m: THREE.Material, shade: { value: THREE.Vector2 }) {
+/** 桌子伸到顶上那排仪表底下就暗下去，仪表上的字才压得住。按屏幕高低算，转了视角也一样；shade 见 Board3D，deep 是最多压掉几成。 */
+function dimUnderHud(m: THREE.Material, shade: { value: THREE.Vector2 }, deep: string) {
   m.onBeforeCompile = (s) => {
     s.uniforms.shade = shade;
-    s.fragmentShader = `uniform vec2 shade;\n${s.fragmentShader.replace("#include <dithering_fragment>", "#include <dithering_fragment>\ngl_FragColor.rgb *= 1.0 - 0.72 * smoothstep(shade.x, shade.y, gl_FragCoord.y);")}`;
+    s.fragmentShader = `uniform vec2 shade;\n${s.fragmentShader.replace("#include <dithering_fragment>", "#include <dithering_fragment>\ngl_FragColor.rgb *= 1.0 - ${deep} * smoothstep(shade.x, shade.y, gl_FragCoord.y);")}`;
   };
   return m;
 }
@@ -1534,10 +1534,10 @@ class Board3D {
       g.lineWidth = big ? 6 : 3;
       spoke((i / 180) * Math.PI * 2, 0.95, big ? 0.98 : 0.965);
     }
-    const face = new THREE.Mesh(new THREE.CircleGeometry(R, 96), dimUnderHud(new THREE.MeshBasicMaterial({ map: canvasTexture(c) }), this.shade));
+    const face = new THREE.Mesh(new THREE.CircleGeometry(R, 96), dimUnderHud(new THREE.MeshBasicMaterial({ map: canvasTexture(c) }), this.shade, "0.4"));
     face.rotation.x = -Math.PI / 2;
     face.position.y = -0.4;
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(R * 1.022, R * 0.02, 14, 160), dimUnderHud(new THREE.MeshStandardMaterial({ color: 0xa9a69b, roughness: 0.6 }), this.shade));
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(R * 1.022, R * 0.02, 14, 160), dimUnderHud(new THREE.MeshStandardMaterial({ color: 0xa9a69b, roughness: 0.6 }), this.shade, "0.75"));
     rim.rotation.x = Math.PI / 2;
     rim.position.y = -0.42;
     this.deck.add(face, rim);
