@@ -90,7 +90,7 @@ test("升级还没做完时不摆买卖屏", () => {
 
 test("选中改装件时，有武器能装它的人头像亮着，装不上的压暗", () => {
   const p = withPrep(trade(), { shopOffers: [{ tier: "一", cardDefIds: ["k-scope"] }], shopModificationTargets: { "k-scope": [{ heroId: "b", weaponOwnedCardIds: ["o3"] }] } });
-  const heads = [...page(p).matchAll(/<button type="button" aria-pressed="\w+" aria-label="([^"]+)"( class="can")?>/g)].map((m) => [m[1], Boolean(m[2])]);
+  const heads = [...page(p).matchAll(/<button type="button" data-at="[^"]+" aria-pressed="\w+" aria-label="([^"]+)"( class="can")?>/g)].map((m) => [m[1], Boolean(m[2])]);
   assert.deepEqual(heads, [["码头工", false], ["随船医生", true]]);
   assert.match(page(trade()), /aria-label="随船医生" class="can"/);
 });

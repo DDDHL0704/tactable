@@ -7,6 +7,7 @@ import type { CampaignSide, CardDef, ItemCategory, Resource, Seat, UnitDef } fro
 import { origName, zhName } from "../table/labels";
 import { FadeList } from "../ui/EdgeFade";
 import { useCardLook } from "./cardLook";
+import { CardTrips } from "./CardTrips";
 import { classCards } from "./classCards";
 import type { Mount } from "./mounts";
 import { shopGoods } from "./shopPrice";
@@ -381,7 +382,7 @@ export function PrepRound(props: {
             <p className={receiver ? "prep-to" : "prep-to ask"}>
               {receiver ? "给" : "先选给谁，再买"}
               {heroes.map((h) => (
-                <button key={h.id} className="prep-hero" aria-pressed={receiver === h.id} onClick={() => (setReceiver(h.id), setAsking(null))}>
+                <button key={h.id} className="prep-hero" data-at={`who:${h.id}`} aria-pressed={receiver === h.id} onClick={() => (setReceiver(h.id), setAsking(null))}>
                   {heroName(h)}
                 </button>
               ))}
@@ -500,6 +501,7 @@ export function PrepRound(props: {
         </footer>
       )}
       {layer}
+      <CardTrips log={prep.log} cards={cards} />
     </section>
   );
 
@@ -534,6 +536,7 @@ export function PrepRound(props: {
               return (
                 <li
                   key={id}
+                  data-at={t.sell ? `own:${id} own:${t.id}` : `shelf:${t.id}`}
                   className={t === ask ? `${state} asking` : state}
                   data-group={t.group && r.tiles.findIndex((x) => x.group === t.group) === i ? t.group : undefined}
                   onPointerEnter={() => setHover({ row: r.key, id })}
@@ -1064,7 +1067,7 @@ export function Holdings(props: {
                 const joined = mission && Boolean(resolved?.includes(o.id));
                 const mount = mounts.find((m) => m.mod.id === o.id);
                 return (
-                  <li key={o.id} className={[o.visibility === "owner" ? "secret" : "", gone ? "gone" : "", joined ? "joined" : ""].filter(Boolean).join(" ") || undefined}>
+                  <li key={o.id} data-at={`own:${o.id} own:${o.cardDefId}`} className={[o.visibility === "owner" ? "secret" : "", gone ? "gone" : "", joined ? "joined" : ""].filter(Boolean).join(" ") || undefined}>
                     <button className="prep-look" {...look(o.id, cards.get(o.cardDefId), o.visibility === "owner" ? "对方看不到这张牌。" : undefined)}>
                       {cardName(cards, o.cardDefId)}
                     </button>

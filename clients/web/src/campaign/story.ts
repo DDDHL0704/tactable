@@ -1,7 +1,7 @@
 // 战役剧本（故事书）前端用的数据形状，对应 docs/CONTRACT.md 第 11 节。
 // 前端只用到展示和操作需要的字段；触发条件、动作、流程由后端执行，这里不建模。
 
-import type { CampaignSide, ItemCategory, MapDef, Resource, Seat, Tracker, UnitDef } from "../api/types";
+import type { CampaignSide, ItemCategory, LogChange, MapDef, Resource, Seat, Tracker, UnitDef } from "../api/types";
 import { zhName } from "../table/labels";
 
 /** 剧情类文字：原文加可选中文，显示中文、悬停看原文，和内容包其他中文字段一样。 */
@@ -153,8 +153,8 @@ export type PreparationState = {
   firstShopDiscount?: number | null;
   /** 只给商店里某一张物品的减价（#1158），只给轮到自己的英雄方；和首笔减免叠加，最低 0。买下那张就不再给，撤销又回来。 */
   itemDiscount?: { cardDefId: string; amount: number } | null;
-  /** 整备流水，不分轮。买、卖、撤销带 transaction：delta 是记入余额的增量（买为负、卖为正，撤销取反）。 */
-  log?: { at: string; seat: Seat; text: string; transaction?: PrepTransaction | null }[] | null;
+  /** 整备流水，不分轮。买、卖、撤销带 transaction：delta 是记入余额的增量（买为负、卖为正，撤销取反）。changes 写牌从哪到哪，旧记录没有。 */
+  log?: { at: string; seat: Seat; text: string; transaction?: PrepTransaction | null; changes?: LogChange[] }[] | null;
   /** 书上配了支线牌堆才有。 */
   sideDeck?: SideDeckState | null;
   /** 关前整理物品（#245）：整备完、有任务可开、没有进行中的房间时才给英雄方。 */
