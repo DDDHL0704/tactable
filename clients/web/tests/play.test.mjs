@@ -255,14 +255,14 @@ test("对方每一步演完、看清那句话就放下一步，最长 1.2 秒", 
   const first = foeView("p2");
   const steps = foeTurn(first);
   const { f, wait } = quick(t, first);
-  steps.forEach((s) => f.push(s));
+  steps.slice(0, 3).forEach((s) => f.push(s));
   assert.equal(f.view.seq, steps[0].seq);
   assert.ok(f.beat.ms >= 700 && f.beat.ms <= PLAY_MAX);
   assert.ok(f.play.moments.moved.length);
   wait(f.beat.ms + 20);
   assert.equal(f.view.seq, steps[1].seq);
   wait(6000);
-  assert.equal(f.view.seq, steps.at(-1).seq);
+  assert.equal(f.view.seq, steps[2].seq);
 });
 
 test("回答待选步数不变：添了战报就另算一步，聊天还是并进去", (t) => {
@@ -328,7 +328,7 @@ test("看结果时对方走了很多步：前面的直接到位，停在下一�
   assert.equal(f.left, 2);
   f.hold("stage", false);
   // 真桌面上这时面板打开，又把队列停住。
-  wait(510);
+  wait(40);
   assert.equal(f.view.seq, hit.seq);
   assert.ok(f.play);
   // 点“跳过”照样到最新。

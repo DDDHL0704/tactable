@@ -1,27 +1,50 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { assetUrl } from "../api/rest";
 import type { ContentPackage, Seat, TableView, UnitDef } from "../api/types";
 import { CardFace } from "./CardArea";
+import { instant, type Follower } from "./follow";
 import { sayFigure, zhName } from "./labels";
 import { ZhNote, ZoomArt } from "./Peek";
-import type { Crate } from "./supply";
+import { flipOf } from "./play";
+import { cratesIn, useCrate, type Crate } from "./supply";
 import { cardImage } from "./UnitStats";
 
-/** 不是自己开的箱，看几秒自己收；亮出来的牌多，多留一会。 */
+/** 不是自己开的箱，看几秒自己收；亮出来的牌多，多留一会。后面又开了一箱，这一箱至少留 NEXT。 */
 const LINGER = 4500;
 const LINGER_SHOWN = 8000;
+const NEXT = 320;
+
+/** 该摆出来的那一箱，和它几时翻。断线时错过的不补；撤销了，战报里没了，牌也就收了。 */
+export function useOpened(view: TableView, follow: Follower | null) {
+  const missed = useRef<{ from: TableView | null; keys: Set<string> }>({ from: null, keys: new Set() }).current;
+  if (follow?.landed && missed.from !== follow.landed) {
+    missed.from = follow.landed;
+    for (const c of cratesIn(follow.landed.log)) missed.keys.add(c.key);
+  }
+  const [crate, close] = useCrate(view, missed.keys);
+  return {
+    crate,
+    flip: crate && !instant() ? flipOf(follow?.play, crate.cardId) : null,
+    more: crate !== null && cratesIn(view.log).at(-1)!.key !== crate.key,
+    close,
+  };
+}
 
 /**
- * 开箱：牌在画面中间翻过来，下面写清进了手里还是当场用掉；让对方亮部署牌的，把亮出来的一并排开。
- * 开箱的一席点了才收，另一席也看得到，几秒后自己收。
+ * 开箱：牌在地图边上翻过来，旁边写清进了手里还是当场用掉；让对方亮部署牌的，把亮出来的一并排开。
+ * 不挡操作：两席各看各的，翻完就能接着点。开箱的一席留到自己做下一步，另一席几秒后自己收。
  */
-export function CrateReveal({ crate, view, pkg, units, seatName, hold, onDone }: {
+export function CrateReveal({ crate, view, pkg, units, seatName, flip = null, more, hold, onDone }: {
   crate: Crate;
   view: TableView;
   pkg: ContentPackage;
   units: Map<string, UnitDef>;
   seatName: (s: Seat) => string;
-  /** 给样例页截图用：不自己收。 */
+  /** 从哪一刻起翻、翻多久；已经过点了就直接摆着。 */
+  flip?: { at: number; ms: number } | null;
+  /** 后面又开了一箱，等着换上来。 */
+  more?: boolean;
+  /** 剧情盖着时先不收。 */
   hold?: boolean;
   onDone: () => void;
 }) {
@@ -30,58 +53,70 @@ export function CrateReveal({ crate, view, pkg, units, seatName, hold, onDone }:
   const figure = view.figures.find((f) => f.id === crate.figureId);
   const hero = figure ? sayFigure(figure, units, view) : crate.seat ? seatName(crate.seat) : "";
   const shown = crate.revealed;
-  const opened = useRef(performance.now());
-  // 点箱子的第二下、上一箱的那一下不算。
-  const close = () => performance.now() - opened.current > 350 && onDone();
+  const [turn] = useState(() => {
+    const now = performance.now();
+    return flip && flip.at + flip.ms > now ? { born: now, wait: Math.round(flip.at - now), ms: flip.ms, from: flip.at } : { born: now, wait: 0, ms: 0, from: now };
+  });
+  // 动画默认从画出第一帧起算，机器一卡就比放行晚：钉在同一个时刻上，卡过去了就直接是翻完的样子，不会键亮了牌还在翻。
+  const box = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    for (const a of box.current?.getAnimations({ subtree: true }) ?? []) a.startTime = turn.born;
+  }, []);
   const done = useRef(onDone);
   done.current = onDone;
+  const linger = more ? NEXT : mine ? null : shown ? LINGER_SHOWN : LINGER;
   useEffect(() => {
-    if (mine || hold) return;
-    const t = window.setTimeout(() => done.current(), shown ? LINGER_SHOWN : LINGER);
+    if (linger === null || hold) return;
+    const t = window.setTimeout(() => done.current(), Math.max(0, turn.from + turn.ms + linger - performance.now()));
     return () => window.clearTimeout(t);
-  }, [mine, hold, shown]);
+  }, [linger, hold]);
   // 亮的是指挥官方手里的牌：自己是那一方，就说成被看到了。
   const foe: Seat = crate.seat === "p1" ? "p2" : "p1";
   const whose = foe === view.you ? "你" : seatName(foe);
+  // 停在开箱那枚的对面，不压着它；手机上横不开，分上下。
+  const far = figure && figure.x !== null && figure.y !== null ? [figure.x * 2 + figure.w > view.map.width ? "at-left" : "at-right", figure.y * 2 + figure.h > view.map.height ? "at-top" : "at-low"] : ["at-right", "at-top"];
   return (
-    <div className="modal-backdrop crate-back" onClick={mine ? undefined : close} onKeyDown={(e) => e.key === "Escape" && close()}>
-      <section className={shown ? "crate-reveal wide" : "crate-reveal"} role="dialog" aria-label={`${hero}开箱`}>
-        <div className="crate-got">
-          <div className={`crate-card card-peek mini-card ${crate.seat ?? ""}`}>
-            <CardFace def={card} />
-          </div>
-          <p className={crate.used ? "used" : undefined}>
-            {hero}
-            {crate.used ? "当场用掉" : "收进手里"}
-          </p>
-          {card?.image && <ZhNote name={card.name} nameZh={card.nameZh} text={card.textZh} />}
+    <section
+      ref={box}
+      className={["crate-reveal", shown && "wide", !turn.ms && "still", ...far].filter(Boolean).join(" ")}
+      style={{ "--wait": `${turn.wait}ms`, "--flip": `${turn.ms}ms` } as CSSProperties}
+      role="status"
+      aria-label={`${hero}开箱`}
+      data-cover
+    >
+      <div className="crate-got">
+        <div className={`crate-card card-peek mini-card ${crate.seat ?? ""}`}>
+          <CardFace def={card} />
         </div>
-        {shown && (
-          <div className="crate-shown">
-            <h3>{shown.length ? `${whose}手里的部署牌` : `${whose}手里一张部署牌也没有`}</h3>
-            {shown.length > 0 && (
-              <ul>
-                {shown.map((id, i) => {
-                  const unit = units.get(id);
-                  const art = unit && cardImage(unit, pkg);
-                  return (
-                    <li key={i} style={{ animationDelay: `${0.45 + i * 0.09}s` }}>
-                      {art ? <ZoomArt src={art} seat={foe} className="crate-unit" /> : <span className={`crate-unit unit-art ${foe}`}>{unit?.image ? <img src={assetUrl(unit.image)} alt="" /> : <span>{unit ? zhName(unit).slice(0, 1) : "?"}</span>}</span>}
-                      <span>{unit ? zhName(unit) : "?"}</span>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
-        )}
-        {mine && (
-          <button className="primary" autoFocus onClick={close}>
-            {crate.used ? "继续" : "收下"}
-          </button>
-        )}
-      </section>
-    </div>
+        <p className={crate.used ? "used" : undefined}>
+          {hero}
+          {crate.used ? "当场用掉" : "收进手里"}
+        </p>
+        {card?.image && <ZhNote name={card.name} nameZh={card.nameZh} text={card.textZh} />}
+      </div>
+      {shown && (
+        <div className="crate-shown">
+          <h3>{shown.length ? `${whose}手里的部署牌` : `${whose}手里一张部署牌也没有`}</h3>
+          {shown.length > 0 && (
+            <ul>
+              {shown.map((id, i) => {
+                const unit = units.get(id);
+                const art = unit && cardImage(unit, pkg);
+                return (
+                  <li key={i}>
+                    {art ? <ZoomArt src={art} seat={foe} className="crate-unit" /> : <span className={`crate-unit unit-art ${foe}`}>{unit?.image ? <img src={assetUrl(unit.image)} alt="" /> : <span>{unit ? zhName(unit).slice(0, 1) : "?"}</span>}</span>}
+                    <span>{unit ? zhName(unit) : "?"}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+      <button className="crate-shut" aria-label="收起" onClick={onDone}>
+        ×
+      </button>
+    </section>
   );
 }
 

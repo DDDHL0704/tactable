@@ -206,7 +206,7 @@ export function CardArea({ view, pkg, seat, run, queryPlays, onAgenda, slotted }
         </button>
       )}
       {discard && !roster && (
-        <button className={showDiscard ? "pile on" : "pile"} title={`弃牌堆 ${discard.count} 张，点一下${showDiscard ? "收起" : "翻看"}`} onClick={() => setShowDiscard((v) => !v)}>
+        <button className={showDiscard ? "pile on" : "pile"} aria-expanded={showDiscard} title={`弃牌堆 ${discard.count} 张，点一下${showDiscard ? "收起" : "翻看"}`} onClick={() => setShowDiscard((v) => !v)}>
           <i className="card-face" />
           弃牌 <b>{discard.count}</b>
         </button>
