@@ -28,6 +28,8 @@ async function run() {
   const desktop = await open(browser, false);
   const phone = await open(browser, true);
   try {
+    if (process.env.SCRIPT === '战役')
+      return await require('./campaign.cjs')({ browser, open, desktop, phone, log, shot });
     await desktop.goto('http://127.0.0.1:5277/');
     await desktop.getByRole('button', { name: '自由桌面' }).click();
     await desktop.getByRole('button', { name: '开遭遇战' }).click();

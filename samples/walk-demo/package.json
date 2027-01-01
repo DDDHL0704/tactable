@@ -1,0 +1,1360 @@
+{
+  "id": "walk-demo",
+  "name": "Depot Run",
+  "nameZh": "仓库演练",
+  "version": 1,
+  "dice": [
+    {
+      "id": "strike",
+      "name": "冲击骰",
+      "color": "#ce5049",
+      "pool": "attack",
+      "faces": [
+        {
+          "damage": 1,
+          "accuracy": 2,
+          "surge": 1
+        },
+        {
+          "damage": 1,
+          "accuracy": 2,
+          "surge": 1
+        },
+        {
+          "damage": 1,
+          "surge": 1,
+          "accuracy": 2
+        },
+        {
+          "damage": 1,
+          "accuracy": 2,
+          "surge": 1
+        },
+        {
+          "damage": 1,
+          "accuracy": 2,
+          "surge": 1
+        },
+        {
+          "surge": 1,
+          "accuracy": 2,
+          "damage": 1
+        }
+      ]
+    },
+    {
+      "id": "aim",
+      "name": "瞄准骰",
+      "color": "#4a82ba",
+      "pool": "attack",
+      "faces": [
+        {
+          "damage": 1,
+          "accuracy": 2,
+          "surge": 1
+        },
+        {
+          "damage": 1,
+          "accuracy": 2,
+          "surge": 1
+        },
+        {
+          "damage": 1,
+          "accuracy": 2,
+          "surge": 1
+        },
+        {
+          "accuracy": 2,
+          "damage": 1,
+          "surge": 1
+        },
+        {
+          "accuracy": 2,
+          "surge": 1,
+          "damage": 1
+        },
+        {
+          "damage": 1,
+          "accuracy": 2,
+          "surge": 1
+        }
+      ]
+    },
+    {
+      "id": "guard",
+      "name": "防护骰",
+      "color": "#545862",
+      "pool": "defense",
+      "faces": [
+        {
+          "block": 2
+        },
+        {
+          "block": 1
+        },
+        {
+          "block": 1,
+          "evade": 1
+        },
+        {
+          "evade": 1
+        },
+        {
+          "dodge": 1
+        },
+        {}
+      ]
+    },
+    {
+      "id": "shield",
+      "name": "盾骰",
+      "color": "#887755",
+      "pool": "defense",
+      "faces": [
+        {},
+        {
+          "block": 1
+        },
+        {},
+        {
+          "block": 1
+        },
+        {},
+        {
+          "block": 1
+        }
+      ]
+    }
+  ],
+  "conditions": [
+    {
+      "id": "slowed",
+      "name": "Slowed",
+      "nameZh": "迟缓",
+      "color": "#8e674d"
+    },
+    {
+      "id": "bleeding",
+      "name": "Bleeding",
+      "nameZh": "流血",
+      "color": "#cc0000"
+    }
+  ],
+  "units": [
+    {
+      "id": "infantry",
+      "name": "Infantry",
+      "nameZh": "步兵",
+      "side": "p1",
+      "figures": 2,
+      "size": {
+        "w": 1,
+        "h": 1
+      },
+      "health": 3,
+      "speed": 4,
+      "defense": [
+        "shield"
+      ],
+      "attack": {
+        "type": "ranged",
+        "dice": [
+          "strike",
+          "aim"
+        ]
+      },
+      "surges": [
+        {
+          "cost": 1,
+          "condition": "slowed",
+          "textZh": "迟缓"
+        },
+        {
+          "cost": 1,
+          "damage": 1,
+          "textZh": "伤害＋1"
+        }
+      ]
+    },
+    {
+      "id": "heavy",
+      "name": "Heavy Infantry",
+      "nameZh": "重装兵",
+      "side": "p1",
+      "figures": 1,
+      "size": {
+        "w": 1,
+        "h": 1
+      },
+      "health": 5,
+      "speed": 3,
+      "defense": [
+        "guard"
+      ],
+      "attack": {
+        "type": "ranged",
+        "dice": [
+          "strike",
+          "aim"
+        ]
+      },
+      "surges": [
+        {
+          "cost": 1,
+          "condition": "slowed",
+          "textZh": "迟缓"
+        },
+        {
+          "cost": 1,
+          "damage": 1,
+          "textZh": "伤害＋1"
+        }
+      ]
+    },
+    {
+      "id": "scout",
+      "name": "Scout",
+      "nameZh": "侦察员",
+      "side": "p2",
+      "figures": 1,
+      "size": {
+        "w": 1,
+        "h": 1
+      },
+      "health": 9,
+      "speed": 2,
+      "defense": [
+        "shield"
+      ],
+      "attack": {
+        "type": "ranged",
+        "dice": [
+          "strike",
+          "aim"
+        ]
+      },
+      "surges": [
+        {
+          "cost": 1,
+          "condition": "slowed",
+          "textZh": "迟缓"
+        },
+        {
+          "cost": 1,
+          "damage": 1,
+          "textZh": "伤害＋1"
+        }
+      ],
+      "strain": 4,
+      "attributes": {
+        "strength": [
+          "aim"
+        ]
+      },
+      "wounded": {
+        "speed": 3,
+        "strain": 3
+      }
+    },
+    {
+      "id": "porter",
+      "name": "Porter",
+      "nameZh": "搬运员",
+      "side": "p2",
+      "figures": 1,
+      "size": {
+        "w": 1,
+        "h": 1
+      },
+      "health": 9,
+      "speed": 4,
+      "defense": [
+        "guard"
+      ],
+      "attack": {
+        "type": "ranged",
+        "dice": [
+          "strike",
+          "aim"
+        ]
+      },
+      "surges": [
+        {
+          "cost": 1,
+          "condition": "slowed",
+          "textZh": "迟缓"
+        },
+        {
+          "cost": 1,
+          "damage": 1,
+          "textZh": "伤害＋1"
+        }
+      ],
+      "strain": 4,
+      "attributes": {
+        "strength": [
+          "aim"
+        ]
+      },
+      "wounded": {
+        "speed": 3,
+        "strain": 3
+      }
+    }
+  ],
+  "cards": [
+    {
+      "id": "scout0",
+      "name": "短弓",
+      "side": "p2",
+      "deck": "英雄职业",
+      "cost": 0,
+      "itemCategory": "weapon",
+      "weapon": {
+        "attack": {
+          "type": "ranged",
+          "dice": [
+            "strike",
+            "aim"
+          ]
+        },
+        "surges": [
+          {
+            "cost": 1,
+            "condition": "slowed",
+            "textZh": "迟缓"
+          },
+          {
+            "cost": 1,
+            "damage": 1,
+            "textZh": "伤害＋1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "scout1",
+      "name": "巡查",
+      "side": "p2",
+      "deck": "英雄职业",
+      "cost": 1
+    },
+    {
+      "id": "scout2",
+      "name": "赶路",
+      "side": "p2",
+      "deck": "英雄职业",
+      "cost": 2
+    },
+    {
+      "id": "porter0",
+      "name": "投石器",
+      "side": "p2",
+      "deck": "英雄职业",
+      "cost": 0,
+      "itemCategory": "weapon",
+      "weapon": {
+        "attack": {
+          "type": "ranged",
+          "dice": [
+            "strike",
+            "aim"
+          ]
+        },
+        "surges": [
+          {
+            "cost": 1,
+            "condition": "slowed",
+            "textZh": "迟缓"
+          },
+          {
+            "cost": 1,
+            "damage": 1,
+            "textZh": "伤害＋1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "porter1",
+      "name": "巡查",
+      "side": "p2",
+      "deck": "英雄职业",
+      "cost": 1
+    },
+    {
+      "id": "porter2",
+      "name": "赶路",
+      "side": "p2",
+      "deck": "英雄职业",
+      "cost": 2
+    },
+    {
+      "id": "plan0",
+      "name": "驻守",
+      "side": "p1",
+      "deck": "指挥职业",
+      "cost": 0
+    },
+    {
+      "id": "plan1",
+      "name": "换岗",
+      "side": "p1",
+      "deck": "指挥职业",
+      "cost": 1
+    },
+    {
+      "id": "goods0",
+      "name": "水壶",
+      "side": "p2",
+      "deck": "商店",
+      "cost": 50
+    },
+    {
+      "id": "goods1",
+      "name": "绳索",
+      "side": "p2",
+      "deck": "商店",
+      "cost": 25
+    },
+    {
+      "id": "goods2",
+      "name": "推车",
+      "side": "p2",
+      "deck": "商店",
+      "cost": 500
+    },
+    {
+      "id": "order0",
+      "name": "巡逻",
+      "side": "p1",
+      "deck": "议程",
+      "cost": 1,
+      "preparation": {
+        "agendaKind": "secret"
+      }
+    },
+    {
+      "id": "order1",
+      "name": "增派",
+      "side": "p1",
+      "deck": "议程",
+      "cost": 1,
+      "preparation": {
+        "agendaKind": "secret"
+      }
+    },
+    {
+      "id": "order2",
+      "name": "清点",
+      "side": "p1",
+      "deck": "议程",
+      "cost": 1,
+      "preparation": {
+        "agendaKind": "secret"
+      }
+    },
+    {
+      "id": "order3",
+      "name": "布防",
+      "side": "p1",
+      "deck": "议程",
+      "cost": 1,
+      "preparation": {
+        "agendaKind": "secret"
+      }
+    },
+    {
+      "id": "order4",
+      "name": "交班",
+      "side": "p1",
+      "deck": "议程",
+      "cost": 1,
+      "preparation": {
+        "agendaKind": "secret"
+      }
+    },
+    {
+      "id": "reward",
+      "name": "工具",
+      "deck": "奖励",
+      "preparation": { "sellable": true, "sellFor": 25 },
+      "side": "p2",
+      "cost": 0
+    },
+    {
+      "id": "p1-cmd0",
+      "commandUser": {
+        "anyFigure": true
+      },
+      "name": "集合",
+      "side": "p1",
+      "deck": "command",
+      "cost": 0
+    },
+    {
+      "id": "p1-cmd1",
+      "name": "准备",
+      "side": "p1",
+      "deck": "command",
+      "cost": 1
+    },
+    {
+      "id": "p2-cmd0",
+      "name": "集合",
+      "side": "p2",
+      "deck": "command",
+      "cost": 0
+    },
+    {
+      "id": "p2-cmd1",
+      "name": "准备",
+      "side": "p2",
+      "deck": "command",
+      "cost": 1
+    },
+    {
+      "id": "kit0",
+      "name": "地图册",
+      "side": "p2",
+      "deck": "补给",
+      "cost": 0
+    },
+    {
+      "id": "kit1",
+      "name": "修理包",
+      "side": "p2",
+      "deck": "补给",
+      "cost": 0
+    },
+    {
+      "id": "kit2",
+      "name": "急救包",
+      "side": "p2",
+      "deck": "补给",
+      "cost": 0
+    },
+    {
+      "id": "kit3",
+      "name": "信号灯",
+      "side": "p2",
+      "deck": "补给",
+      "cost": 0
+    }
+  ],
+  "tokens": [
+    {
+      "id": "crate",
+      "name": "Supply Crate",
+      "nameZh": "补给箱",
+      "color": "#d6ac69",
+      "kind": "crate"
+    },
+    {
+      "id": "beacon",
+      "name": "Beacon",
+      "nameZh": "信标",
+      "color": "#41a694"
+    }
+  ],
+  "maps": [
+    {
+      "id": "depot-map",
+      "name": "Depot",
+      "nameZh": "补给站",
+      "width": 7,
+      "height": 5,
+      "terrain": [
+        ".......",
+        ".......",
+        "....~..",
+        ".......",
+        ".~....."
+      ],
+      "edges": [
+        {
+          "id": "v:3,0",
+          "kind": "wall"
+        },
+        {
+          "id": "v:3,1",
+          "kind": "door",
+          "open": false
+        },
+        {
+          "id": "v:3,2",
+          "kind": "door",
+          "open": false
+        },
+        {
+          "id": "v:3,3",
+          "kind": "wall"
+        },
+        {
+          "id": "v:3,4",
+          "kind": "wall"
+        }
+      ]
+    },
+    {
+      "id": "relay-map",
+      "name": "Relay",
+      "nameZh": "中继站",
+      "width": 4,
+      "height": 3,
+      "terrain": [
+        "....",
+        ".~..",
+        "...."
+      ],
+      "edges": []
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "recover",
+      "name": "Recover the Supplies",
+      "nameZh": "找回补给",
+      "mapId": "depot-map",
+      "tokens": [
+        {
+          "defId": "crate",
+          "ref": "supply",
+          "x": 0,
+          "y": 1,
+          "faceUp": true
+        },
+        {
+          "defId": "crate",
+          "ref": "extra",
+          "x": 3,
+          "y": 1,
+          "faceUp": true
+        },
+        {
+          "defId": "beacon",
+          "ref": "relay",
+          "x": 1,
+          "y": 3,
+          "faceUp": true
+        }
+      ],
+      "zones": [
+        {
+          "seat": "p2",
+          "name": "入口",
+          "cells": [
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ]
+          ]
+        }
+      ],
+      "script": {
+        "briefing": {
+          "text": "与信标互动。三轮内没有送出信号，守卫获胜。"
+        },
+        "objectives": [
+          {
+            "id": "recover",
+            "seat": "p2",
+            "audience": "all",
+            "text": "Send the signal",
+            "textZh": "与信标互动"
+          },
+          {
+            "id": "guard",
+            "seat": "p1",
+            "text": "Guard the beacon",
+            "textZh": "守住信标三轮"
+          }
+        ],
+        "regions": [
+          {
+            "id": "guard-post",
+            "name": "Guard Post",
+            "nameZh": "岗哨",
+            "cells": [
+              [
+                1,
+                1
+              ],
+              [
+                2,
+                1
+              ]
+            ]
+          },
+          {
+            "id": "north-post",
+            "name": "North Door",
+            "nameZh": "北门",
+            "cells": [
+              [
+                5,
+                1
+              ]
+            ],
+            "deployment": {
+              "seat": "p1",
+              "active": false
+            }
+          },
+          {
+            "id": "entrance",
+            "name": "Entrance",
+            "nameZh": "入口",
+            "cells": [
+              [
+                0,
+                2
+              ],
+              [
+                0,
+                3
+              ]
+            ],
+            "deployment": {
+              "seat": "p2",
+              "active": true
+            }
+          },
+          {
+            "id": "exit",
+            "name": "Exit",
+            "nameZh": "漏电区",
+            "cells": [
+              [
+                1,
+                2
+              ]
+            ]
+          }
+        ],
+        "doors": [
+          {
+            "id": "north",
+            "name": "North Door",
+            "nameZh": "北门",
+            "edgeIds": [
+              "v:3,1",
+              "v:3,2"
+            ]
+          }
+        ],
+        "setup": {
+          "groups": [
+            {
+              "ref": "guard",
+              "unitDefId": "infantry",
+              "seat": "p1",
+              "regionId": "guard-post"
+            },
+            {
+              "ref": "reserve",
+              "unitDefId": "heavy",
+              "seat": "p1",
+              "regionId": "north-post"
+            }
+          ],
+          "trackers": [
+            {
+              "id": "signal",
+              "name": "Signal",
+              "nameZh": "信号",
+              "value": 0
+            }
+          ],
+          "actions": [
+            {
+              "type": "door.set",
+              "doorId": "north",
+              "state": "closed"
+            }
+          ]
+        },
+        "events": [
+          {
+            "id": "visit",
+            "name": "漏电",
+            "when": {
+              "type": "figure",
+              "selector": {
+                "heroes": true
+              },
+              "state": "entered",
+              "regionId": "exit"
+            },
+            "actions": [
+              {
+                "type": "tracker.set",
+                "id": "signal",
+                "value": 1
+              },
+              {
+                "type": "objective.set",
+                "objective": {
+                  "id": "relay",
+                  "seat": "p2",
+                  "audience": "all",
+                  "text": "Use the beacon.",
+                  "textZh": "发出警报，立即与信标互动"
+                }
+              }
+            ]
+          },
+          {
+            "id": "beacon-used",
+            "name": "Signal Received",
+            "nameZh": "收到信号",
+            "when": {
+              "type": "token",
+              "refs": [
+                "relay"
+              ],
+              "state": "interacted",
+              "seat": "p2"
+            },
+            "story": {
+              "text": "The relay station answers.",
+              "textZh": "中继站收到了呼叫。"
+            },
+            "actions": [
+              {
+                "type": "token.remove",
+                "ref": "relay",
+                "reason": "disarmed"
+              },
+              {
+                "type": "mission.end",
+                "resultId": "recovered"
+              }
+            ]
+          }
+        ],
+        "results": [
+          {
+            "id": "recovered",
+            "mode": "manual",
+            "when": {
+              "type": "manual"
+            },
+            "winner": "p2",
+            "story": {
+              "text": "The supplies are safe.",
+              "textZh": "补给已经安全送回。"
+            },
+            "rewards": [
+              {
+                "seat": "p2",
+                "kind": "value",
+                "resource": "xp",
+                "unit": "eachHero",
+                "name": "经验",
+                "amount": 2
+              },
+              {
+                "seat": "p2",
+                "kind": "item",
+                "cardDefId": "reward",
+                "chooseHero": true,
+                "name": "工具",
+                "amount": 1
+              }
+            ]
+          },
+          {
+            "id": "held",
+            "when": {
+              "type": "any",
+              "conditions": [
+                {
+                  "type": "figure",
+                  "selector": {
+                    "heroes": true,
+                    "match": "all"
+                  },
+                  "state": "defeated"
+                },
+                {
+                  "type": "round",
+                  "timing": "end",
+                  "rounds": [
+                    3
+                  ]
+                }
+              ]
+            },
+            "winner": "p1",
+            "story": {
+              "text": "The guards hold the depot.",
+              "textZh": "守卫保住了补给站。"
+            }
+          }
+        ],
+        "chooseOpeningHeroPlacement": true
+      }
+    },
+    {
+      "id": "relay",
+      "name": "Restore the Relay",
+      "nameZh": "恢复中继站",
+      "mapId": "relay-map",
+      "tokens": [
+        {
+          "defId": "beacon",
+          "ref": "antenna",
+          "x": 2,
+          "y": 1
+        }
+      ],
+      "zones": [
+        {
+          "seat": "p2",
+          "name": "入口",
+          "cells": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              1
+            ]
+          ]
+        }
+      ],
+      "script": {
+        "briefing": {
+          "text": "Restore the relay before the end of the round.",
+          "textZh": "在本回合结束前恢复中继站。"
+        },
+        "objectives": [
+          {
+            "id": "restart",
+            "seat": "p2",
+            "audience": "all",
+            "text": "Start the beacon.",
+            "textZh": "启动信标。"
+          }
+        ],
+        "setup": {
+          "groups": [],
+          "trackers": [
+            {
+              "id": "signal",
+              "name": "Signal",
+              "nameZh": "信号",
+              "value": 0
+            }
+          ]
+        },
+        "events": [
+          {
+            "id": "restart",
+            "name": "Relay Restored",
+            "nameZh": "中继站恢复",
+            "when": {
+              "type": "token",
+              "refs": [
+                "antenna"
+              ],
+              "state": "interacted",
+              "seat": "p2"
+            },
+            "actions": [
+              {
+                "type": "tracker.set",
+                "id": "signal",
+                "value": 1
+              }
+            ]
+          }
+        ],
+        "results": [
+          {
+            "id": "online",
+            "when": {
+              "type": "all",
+              "conditions": [
+                {
+                  "type": "round",
+                  "timing": "end",
+                  "rounds": [
+                    1
+                  ]
+                },
+                {
+                  "type": "tracker",
+                  "id": "signal",
+                  "op": "eq",
+                  "value": 1
+                }
+              ]
+            },
+            "winner": "p2",
+            "story": {
+              "text": "The relay is back online.",
+              "textZh": "中继站重新上线。"
+            }
+          },
+          {
+            "id": "offline",
+            "when": {
+              "type": "round",
+              "timing": "end",
+              "rounds": [
+                1
+              ]
+            },
+            "winner": "p1",
+            "story": {
+              "text": "The relay remains offline.",
+              "textZh": "中继站仍然离线。"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "storybooks": [
+    {
+      "id": "supply-route",
+      "name": "Supply Route",
+      "nameZh": "补给路线",
+      "intro": {
+        "text": "A crew follows a missing crate through the depot.",
+        "textZh": "运输队追查一箱遗失的补给。"
+      },
+      "opening": {
+        "text": {
+          "text": "The depot missed its last delivery.",
+          "textZh": "上一批补给在途中丢失了。"
+        }
+      },
+      "sides": {
+        "p1": {
+          "name": "Depot Guard",
+          "nameZh": "仓库守卫",
+          "color": "#87483F"
+        },
+        "p2": {
+          "name": "Recovery Crew",
+          "nameZh": "运输队",
+          "color": "#35636C"
+        }
+      },
+      "missions": [
+        {
+          "id": "recover",
+          "scenarioId": "recover",
+          "kind": "intro"
+        },
+        {
+          "id": "relay",
+          "scenarioId": "relay",
+          "kind": "side"
+        }
+      ],
+      "flow": {
+        "start": "depot",
+        "steps": [
+          {
+            "id": "depot",
+            "kind": "mission",
+            "missionId": "recover",
+            "threatLevel": 2,
+            "byResult": {
+              "recovered": {
+                "next": "choose-relay"
+              },
+              "held": {
+                "next": "choose-relay"
+              }
+            },
+            "preparationAfter": {
+              "shopTiers": [
+                "1"
+              ]
+            }
+          },
+          {
+            "id": "choose-relay",
+            "kind": "choice",
+            "missionIds": [
+              "relay"
+            ],
+            "chooseBy": "p2",
+            "byResult": {
+              "online": {
+                "next": null,
+                "campaignWinner": "p2",
+                "epilogue": {
+                  "text": "The route is open again.",
+                  "textZh": "补给路线恢复了。"
+                }
+              },
+              "offline": {
+                "next": null,
+                "campaignWinner": "p1"
+              }
+            }
+          }
+        ]
+      },
+      "preparation": {
+        "decks": [
+          {
+            "id": "scout-class",
+            "kind": "heroClass",
+            "unitDefId": "scout",
+            "currency": "xp",
+            "cardIds": [
+              "scout0",
+              "scout1",
+              "scout2"
+            ],
+            "startingCardIds": [
+              "scout0"
+            ]
+          },
+          {
+            "id": "porter-class",
+            "kind": "heroClass",
+            "unitDefId": "porter",
+            "currency": "xp",
+            "cardIds": [
+              "porter0",
+              "porter1",
+              "porter2"
+            ],
+            "startingCardIds": [
+              "porter0"
+            ]
+          },
+          {
+            "id": "commander",
+            "kind": "commanderClass",
+            "currency": "xp",
+            "cardIds": [
+              "plan0",
+              "plan1"
+            ],
+            "startingCardIds": [
+              "plan0"
+            ]
+          },
+          {
+            "id": "shop",
+            "kind": "shop",
+            "tier": "1",
+            "currency": "credits",
+            "cardIds": [
+              "goods0",
+              "goods1",
+              "goods2"
+            ]
+          },
+          {
+            "id": "agenda",
+            "kind": "agenda",
+            "currency": "influence",
+            "cardIds": [
+              "order0",
+              "order1",
+              "order2",
+              "order3",
+              "order4"
+            ]
+          }
+        ],
+        "agenda": {
+          "setsToChoose": 1,
+          "cardsPerSet": 5,
+          "draw": 5
+        },
+        "shop": {
+          "drawPerTier": 3,
+          "sellRoundUpTo": 25,
+          "sellUnpricedFor": 50
+        },
+        "startingBalances": {
+          "heroXp": 2,
+          "commanderXp": 1,
+          "credits": 75,
+          "influence": 8
+        },
+        "supply": {
+          "cardIds": [
+            "kit0",
+            "kit1",
+            "kit2",
+            "kit3"
+          ],
+          "creditsPerCrate": 50
+        }
+      }
+    }
+  ],
+  "effects": [
+    {
+      "id": "replace-supply",
+      "schemaVersion": 1,
+      "source": {
+        "kind": "unit",
+        "ref": "scout"
+      },
+      "mode": "triggered",
+      "timing": [
+        "interact.beforeSupplyDraw"
+      ],
+      "operations": [
+        {
+          "type": "replaceSupplyDraw",
+          "count": 3,
+          "cardDefIds": [
+            "kit0",
+            "kit1",
+            "kit2",
+            "kit3"
+          ],
+          "prompt": "领取哪一份补给？"
+        }
+      ]
+    },
+    {
+      "id": "boost",
+      "nameZh": "过载",
+      "schemaVersion": 1,
+      "source": {
+        "kind": "unit",
+        "ref": "scout"
+      },
+      "mode": "activated",
+      "timing": [
+        "effect.activate"
+      ],
+      "cost": {
+        "type": "action",
+        "amount": 1
+      },
+      "conditions": {
+        "type": "compare",
+        "ref": "activation.figure",
+        "operator": "eq",
+        "value": {
+          "ref": "source.figure"
+        }
+      },
+      "operations": [
+        {
+          "type": "applyCondition",
+          "conditionId": "bleeding",
+          "target": {
+            "kind": "self"
+          }
+        },
+        {
+          "type": "strain",
+          "target": {
+            "kind": "self"
+          },
+          "amount": 5
+        }
+      ]
+    },
+    {
+      "id": "close-hit",
+      "nameZh": "邻格敲击",
+      "schemaVersion": 1,
+      "source": {
+        "kind": "unit",
+        "ref": "porter"
+      },
+      "mode": "activated",
+      "timing": [
+        "effect.activate"
+      ],
+      "cost": {
+        "type": "action",
+        "amount": 1
+      },
+      "conditions": {
+        "type": "compare",
+        "ref": "activation.figure",
+        "operator": "eq",
+        "value": {
+          "ref": "source.figure"
+        }
+      },
+      "operations": [
+        {
+          "type": "damage",
+          "target": {
+            "kind": "adjacent",
+            "relation": "enemy",
+            "objectKind": "figure"
+          },
+          "amount": 1
+        }
+      ]
+    },
+    {
+      "id": "borrow",
+      "nameZh": "借调",
+      "schemaVersion": 1,
+      "source": {
+        "kind": "card",
+        "ref": "p1-cmd0"
+      },
+      "mode": "triggered",
+      "timing": [
+        "card.commandPlay"
+      ],
+      "cost": {
+        "type": "action",
+        "amount": 1
+      },
+      "operations": [
+        {
+          "type": "borrowCommand"
+        }
+      ]
+    },
+    {
+      "id": "ground",
+      "nameZh": "漏电地板",
+      "schemaVersion": 1,
+      "source": {
+        "kind": "scenario",
+        "ref": "recover"
+      },
+      "mode": "triggered",
+      "visibility": "all",
+      "timing": [
+        "figure.enterSpace"
+      ],
+      "conditions": {
+        "type": "compare",
+        "ref": "movement.toSpace",
+        "operator": "eq",
+        "value": "cell:1:2"
+      },
+      "operations": [
+        {
+          "type": "damage",
+          "target": {
+            "kind": "context",
+            "selector": "movement.figure"
+          },
+          "amount": 1
+        }
+      ]
+    }
+  ]
+}
