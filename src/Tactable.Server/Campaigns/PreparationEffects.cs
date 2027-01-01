@@ -277,7 +277,7 @@ internal static class PreparationEffects
         var moves = start.Candidates.Order(StringComparer.Ordinal).Select((id, i) =>
             CampaignCardMoves.Move("agendaPool", keptIds.Contains(id) ? "agendaPool" : "removed", id,
                 i + 1, StoryVisibility.Only("p1"))).ToList();
-        PreparationRules.Note(campaign, "p1", $"查看 {start.Candidates.Length} 张议程，放回 {keptIds.Length} 张", ledger: moves, ownerOnly: true);
+        PreparationRules.Note(campaign, "p1", $"查看 {start.Candidates.Length} 张议程，放回 {keptIds.Length} 张", source.Card, ledger: moves);
         return AdvanceCommander(campaign, round with { Start = new("p1", start.Sources[1..]) });
     }
 
