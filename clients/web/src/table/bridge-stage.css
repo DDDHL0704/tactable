@@ -1391,6 +1391,20 @@
       width: 12px;
       height: 12px;
     }
+    /* 正好三项时最挤：叉叠到序号下面，字多出一截，两行写得下。 */
+    .bt .duel-order:has(> :nth-child(3):last-child) .slot {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      align-content: center;
+      gap: 1px 4px;
+    }
+    .bt .duel-order:has(> :nth-child(3):last-child) .slot > span {
+      grid-area: 1 / 2 / span 2;
+    }
+    .bt .duel-order:has(> :nth-child(3):last-child) .slot > svg {
+      grid-area: 2 / 1;
+      justify-self: center;
+    }
     .bt-keys {
       width: 100%;
       gap: 10px;

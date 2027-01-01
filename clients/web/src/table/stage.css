@@ -639,6 +639,12 @@ button.duel-die.empty {
 .duel-order:has(> :nth-child(4)) {
   --least: 34%;
 }
+/* 旧画面在手机上只剩一窄条，一项一行，箭头都在行首。 */
+@media (max-width: 640px) {
+  :root:not([data-skin="bridge"]) .duel-order {
+    --least: 100%;
+  }
+}
 .duel-order li {
   flex: 1 1 var(--least);
   min-width: 0;
@@ -668,6 +674,7 @@ button.duel-die.empty {
   flex: 1;
   min-width: 0;
   text-align: center;
+  text-wrap: balance;
 }
 /* “拿掉”的叉在外侧，离箭头远。 */
 .duel-order li:first-child:not(:only-child) .slot > svg {
