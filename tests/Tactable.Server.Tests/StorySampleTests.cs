@@ -7,8 +7,10 @@ namespace Tactable.Server.Tests;
 
 public sealed class StorySampleTests
 {
-    [Fact]
-    public async Task WalkDemoImportsAndReachesFirstSettlement()
+    [Theory]
+    [InlineData("supply-route", "recover")]
+    [InlineData("watch-route", "watch")]
+    public async Task WalkDemoImportsAndReachesFirstSettlement(string storybookId, string missionId)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -25,7 +27,7 @@ public sealed class StorySampleTests
         var side = new { values = Array.Empty<object>(), items = Array.Empty<object>() };
         using var created = await http.PostAsJsonAsync("/api/campaigns", new
         {
-            name = "仓库演练", packageId = "walk-demo", storybookId = "supply-route", seat = "p1",
+            name = "仓库演练", packageId = "walk-demo", storybookId, seat = "p1",
             sides = new { p1 = side, p2 = side },
             heroes = new[]
             {
@@ -39,10 +41,33 @@ public sealed class StorySampleTests
             new { version = 0, commanderDeckId = "commander", agendaSetIds = new[] { "agenda" } }, token);
         setup.EnsureSuccessStatusCode();
         using var opened = await http.PostAsJsonAsync("/api/rooms",
-            new { name = "仓库演练", mode = "campaign", campaignId = id, missionId = "recover", version = 1 }, token);
+            new { name = "仓库演练", mode = "campaign", campaignId = id, missionId, version = 1 }, token);
         opened.EnsureSuccessStatusCode();
         var room = (string)(await opened.Content.ReadFromJsonAsync<JsonObject>(token))!["roomId"]!;
-        await officer.Connect(room, "守卫", token);
+        var opening = await officer.Connect(room, "守卫", token);
+        if (missionId == "watch")
+        {
+            var attach = opening.Action.Choice!;
+            Assert.Contains(attach.Options!, option => option.Id == "vest");
+            opening = await officer.Apply(new
+            {
+                type = "choice.resolve", choiceId = attach.Id, optionId = "vest",
+                seq = opening.Seq, requestId = Guid.NewGuid()
+            }, token);
+            var menu = opening.Action.Choice!;
+            Assert.Contains(menu.OpenGroups!.Candidates, c => c.UnitDefId == "patrol" && c.Remaining >= 2);
+            opening = await officer.Apply(new
+            {
+                type = "choice.resolve", choiceId = menu.Id, optionId = "confirm",
+                unitDefIds = new[] { "patrol", "heavy" }, seq = opening.Seq, requestId = Guid.NewGuid()
+            }, token);
+            while (opening.Action.Choice is { Options.Length: > 0 } pick)
+                opening = await officer.Apply(new
+                {
+                    type = "choice.resolve", choiceId = pick.Id, optionId = pick.Options[0].Id,
+                    seq = opening.Seq, requestId = Guid.NewGuid()
+                }, token);
+        }
         var view = await hero.Join(room, "运输队", "p2", token);
         while (view.Action.Choice is { } choice)
             view = await hero.Apply(new

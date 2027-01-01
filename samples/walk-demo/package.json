@@ -177,6 +177,44 @@
       ]
     },
     {
+      "id": "patrol",
+      "name": "Patrol",
+      "nameZh": "巡兵",
+      "side": "p1",
+      "figures": 2,
+      "size": {
+        "w": 1,
+        "h": 1
+      },
+      "health": 2,
+      "speed": 4,
+      "defense": [
+        "shield"
+      ],
+      "attack": {
+        "type": "ranged",
+        "dice": [
+          "strike",
+          "aim"
+        ]
+      },
+      "surges": [
+        {
+          "cost": 1,
+          "condition": "slowed",
+          "textZh": "迟缓"
+        },
+        {
+          "cost": 1,
+          "damage": 1,
+          "textZh": "伤害＋1"
+        }
+      ],
+      "cost": 2,
+      "reinforceCost": 1,
+      "deploymentCopies": 3
+    },
+    {
       "id": "heavy",
       "name": "Heavy Infantry",
       "nameZh": "重装兵",
@@ -209,7 +247,9 @@
           "damage": 1,
           "textZh": "伤害＋1"
         }
-      ]
+      ],
+      "cost": 3,
+      "deploymentCopies": 2
     },
     {
       "id": "scout",
@@ -478,7 +518,10 @@
       "id": "reward",
       "name": "工具",
       "deck": "奖励",
-      "preparation": { "sellable": true, "sellFor": 25 },
+      "preparation": {
+        "sellable": true,
+        "sellFor": 25
+      },
       "side": "p2",
       "cost": 0
     },
@@ -540,6 +583,16 @@
       "side": "p2",
       "deck": "补给",
       "cost": 0
+    },
+    {
+      "id": "vest",
+      "name": "布甲",
+      "deck": "小组装备"
+    },
+    {
+      "id": "mask",
+      "name": "面罩",
+      "deck": "小组装备"
     }
   ],
   "tokens": [
@@ -1020,6 +1073,292 @@
           }
         ]
       }
+    },
+    {
+      "id": "watch",
+      "name": "Watch",
+      "nameZh": "岗哨演练",
+      "mapId": "depot-map",
+      "tokens": [
+        {
+          "defId": "crate",
+          "ref": "supply",
+          "x": 0,
+          "y": 1,
+          "faceUp": true
+        },
+        {
+          "defId": "crate",
+          "ref": "extra",
+          "x": 3,
+          "y": 1,
+          "faceUp": true
+        },
+        {
+          "defId": "beacon",
+          "ref": "relay",
+          "x": 1,
+          "y": 3,
+          "faceUp": true
+        }
+      ],
+      "zones": [
+        {
+          "seat": "p2",
+          "name": "入口",
+          "cells": [
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ]
+          ]
+        }
+      ],
+      "script": {
+        "briefing": {
+          "text": "与信标互动。三轮内没有送出信号，守卫获胜。"
+        },
+        "objectives": [
+          {
+            "id": "recover",
+            "seat": "p2",
+            "audience": "all",
+            "text": "Send the signal",
+            "textZh": "与信标互动"
+          },
+          {
+            "id": "guard",
+            "seat": "p1",
+            "text": "Guard the beacon",
+            "textZh": "守住信标三轮"
+          }
+        ],
+        "regions": [
+          {
+            "id": "guard-post",
+            "name": "Guard Post",
+            "nameZh": "岗哨",
+            "cells": [
+              [
+                1,
+                1
+              ],
+              [
+                2,
+                1
+              ]
+            ]
+          },
+          {
+            "id": "north-post",
+            "name": "North Door",
+            "nameZh": "北门",
+            "cells": [
+              [
+                5,
+                1
+              ]
+            ],
+            "deployment": {
+              "seat": "p1",
+              "active": true
+            }
+          },
+          {
+            "id": "entrance",
+            "name": "Entrance",
+            "nameZh": "入口",
+            "cells": [
+              [
+                0,
+                2
+              ],
+              [
+                0,
+                3
+              ]
+            ],
+            "deployment": {
+              "seat": "p2",
+              "active": true
+            }
+          },
+          {
+            "id": "exit",
+            "name": "Exit",
+            "nameZh": "漏电区",
+            "cells": [
+              [
+                1,
+                2
+              ]
+            ]
+          }
+        ],
+        "doors": [
+          {
+            "id": "north",
+            "name": "North Door",
+            "nameZh": "北门",
+            "edgeIds": [
+              "v:3,1",
+              "v:3,2"
+            ]
+          }
+        ],
+        "setup": {
+          "groups": [
+            {
+              "ref": "guard",
+              "unitDefId": "patrol",
+              "seat": "p1",
+              "regionId": "guard-post"
+            },
+            {
+              "ref": "reserve",
+              "unitDefId": "heavy",
+              "seat": "p1",
+              "regionId": "north-post"
+            }
+          ],
+          "trackers": [
+            {
+              "id": "signal",
+              "name": "Signal",
+              "nameZh": "信号",
+              "value": 0
+            }
+          ],
+          "actions": [
+            {
+              "type": "door.set",
+              "doorId": "north",
+              "state": "open"
+            }
+          ],
+          "openGroupCount": 2,
+          "sharedOpenSlotLimits": {
+            "patrol": 3
+          }
+        },
+        "events": [
+          {
+            "id": "visit",
+            "name": "后门警铃",
+            "when": {
+              "type": "figure",
+              "selector": {
+                "heroes": true
+              },
+              "state": "entered",
+              "regionId": "exit"
+            },
+            "actions": [
+              {
+                "type": "figure.adjust",
+                "selector": {
+                  "heroes": true
+                },
+                "damage": 1
+              }
+            ],
+            "audience": "only:p1"
+          },
+          {
+            "id": "beacon-used",
+            "name": "Signal Received",
+            "nameZh": "收到信号",
+            "when": {
+              "type": "token",
+              "refs": [
+                "relay"
+              ],
+              "state": "interacted",
+              "seat": "p2"
+            },
+            "story": {
+              "text": "The relay station answers.",
+              "textZh": "中继站收到了呼叫。"
+            },
+            "actions": [
+              {
+                "type": "token.remove",
+                "ref": "relay",
+                "reason": "disarmed"
+              },
+              {
+                "type": "mission.end",
+                "resultId": "recovered"
+              }
+            ]
+          }
+        ],
+        "results": [
+          {
+            "id": "recovered",
+            "mode": "manual",
+            "when": {
+              "type": "manual"
+            },
+            "winner": "p2",
+            "story": {
+              "text": "The supplies are safe.",
+              "textZh": "补给已经安全送回。"
+            },
+            "rewards": [
+              {
+                "seat": "p2",
+                "kind": "value",
+                "resource": "xp",
+                "unit": "eachHero",
+                "name": "经验",
+                "amount": 2
+              },
+              {
+                "seat": "p2",
+                "kind": "item",
+                "cardDefId": "reward",
+                "chooseHero": true,
+                "name": "工具",
+                "amount": 1
+              }
+            ]
+          },
+          {
+            "id": "held",
+            "when": {
+              "type": "any",
+              "conditions": [
+                {
+                  "type": "figure",
+                  "selector": {
+                    "heroes": true,
+                    "match": "all"
+                  },
+                  "state": "defeated"
+                },
+                {
+                  "type": "round",
+                  "timing": "end",
+                  "rounds": [
+                    3
+                  ]
+                }
+              ]
+            },
+            "winner": "p1",
+            "story": {
+              "text": "The guards hold the depot.",
+              "textZh": "守卫保住了补给站。"
+            }
+          }
+        ],
+        "chooseOpeningHeroPlacement": true
+      }
     }
   ],
   "storybooks": [
@@ -1199,6 +1538,152 @@
           "creditsPerCrate": 50
         }
       }
+    },
+    {
+      "id": "watch-route",
+      "name": "Watch Route",
+      "nameZh": "守卫演练",
+      "intro": {
+        "text": "A crew follows a missing crate through the depot.",
+        "textZh": "运输队追查一箱遗失的补给。"
+      },
+      "opening": {
+        "text": {
+          "text": "The depot missed its last delivery.",
+          "textZh": "上一批补给在途中丢失了。"
+        }
+      },
+      "sides": {
+        "p1": {
+          "name": "Depot Guard",
+          "nameZh": "仓库守卫",
+          "color": "#87483F"
+        },
+        "p2": {
+          "name": "Recovery Crew",
+          "nameZh": "运输队",
+          "color": "#35636C"
+        }
+      },
+      "missions": [
+        {
+          "id": "watch",
+          "scenarioId": "watch",
+          "kind": "intro"
+        }
+      ],
+      "flow": {
+        "start": "depot",
+        "steps": [
+          {
+            "id": "depot",
+            "kind": "mission",
+            "missionId": "watch",
+            "threatLevel": 6,
+            "byResult": {
+              "recovered": {
+                "next": null,
+                "campaignWinner": "p2"
+              },
+              "held": {
+                "next": null,
+                "campaignWinner": "p1"
+              }
+            }
+          }
+        ]
+      },
+      "preparation": {
+        "decks": [
+          {
+            "id": "scout-class",
+            "kind": "heroClass",
+            "unitDefId": "scout",
+            "currency": "xp",
+            "cardIds": [
+              "scout0",
+              "scout1",
+              "scout2"
+            ],
+            "startingCardIds": [
+              "scout0"
+            ]
+          },
+          {
+            "id": "porter-class",
+            "kind": "heroClass",
+            "unitDefId": "porter",
+            "currency": "xp",
+            "cardIds": [
+              "porter0",
+              "porter1",
+              "porter2"
+            ],
+            "startingCardIds": [
+              "porter0"
+            ]
+          },
+          {
+            "id": "commander",
+            "kind": "commanderClass",
+            "currency": "xp",
+            "cardIds": [
+              "plan0",
+              "plan1"
+            ],
+            "startingCardIds": [
+              "plan0"
+            ]
+          },
+          {
+            "id": "shop",
+            "kind": "shop",
+            "tier": "1",
+            "currency": "credits",
+            "cardIds": [
+              "goods0",
+              "goods1",
+              "goods2"
+            ]
+          },
+          {
+            "id": "agenda",
+            "kind": "agenda",
+            "currency": "influence",
+            "cardIds": [
+              "order0",
+              "order1",
+              "order2",
+              "order3",
+              "order4"
+            ]
+          }
+        ],
+        "agenda": {
+          "setsToChoose": 1,
+          "cardsPerSet": 5,
+          "draw": 5
+        },
+        "shop": {
+          "drawPerTier": 3,
+          "sellRoundUpTo": 25,
+          "sellUnpricedFor": 50
+        },
+        "startingBalances": {
+          "heroXp": 2,
+          "commanderXp": 1,
+          "credits": 75,
+          "influence": 8
+        },
+        "supply": {
+          "cardIds": [
+            "kit0",
+            "kit1",
+            "kit2"
+          ],
+          "creditsPerCrate": 50
+        }
+      }
     }
   ],
   "effects": [
@@ -1353,6 +1838,186 @@
             "selector": "movement.figure"
           },
           "amount": 1
+        }
+      ]
+    },
+    {
+      "id": "outfit",
+      "schemaVersion": 1,
+      "source": {
+        "kind": "unit",
+        "ref": "patrol"
+      },
+      "mode": "triggered",
+      "timing": [
+        "deploy.after"
+      ],
+      "operations": [
+        {
+          "type": "chooseGroupAttachment",
+          "cardDefIds": [
+            "vest",
+            "mask"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "inspect-kit",
+      "nameZh": "展示补给",
+      "schemaVersion": 1,
+      "source": {
+        "kind": "unit",
+        "ref": "scout"
+      },
+      "mode": "activated",
+      "timing": [
+        "effect.activate"
+      ],
+      "cost": {
+        "type": "action",
+        "amount": 2
+      },
+      "conditions": {
+        "type": "compare",
+        "ref": "activation.figure",
+        "operator": "eq",
+        "value": {
+          "ref": "source.figure"
+        }
+      },
+      "operations": [
+        {
+          "type": "peekDeck",
+          "deck": "supply-deck",
+          "chooser": "p2",
+          "reveal": true
+        }
+      ]
+    },
+    {
+      "id": "signal",
+      "nameZh": "短距照射",
+      "schemaVersion": 1,
+      "source": {
+        "kind": "unit",
+        "ref": "scout"
+      },
+      "mode": "activated",
+      "timing": [
+        "effect.activate"
+      ],
+      "cost": {
+        "type": "action",
+        "amount": 1
+      },
+      "conditions": {
+        "type": "compare",
+        "ref": "activation.figure",
+        "operator": "eq",
+        "value": {
+          "ref": "source.figure"
+        }
+      },
+      "operations": [
+        {
+          "type": "damage",
+          "amount": 1,
+          "target": {
+            "kind": "range",
+            "anchor": "source.figure",
+            "range": 2,
+            "relation": "enemy",
+            "objectKind": "figure"
+          }
+        }
+      ]
+    },
+    {
+      "id": "guide",
+      "nameZh": "引导队友",
+      "schemaVersion": 1,
+      "source": {
+        "kind": "unit",
+        "ref": "scout"
+      },
+      "mode": "activated",
+      "timing": [
+        "effect.activate"
+      ],
+      "cost": {
+        "type": "action",
+        "amount": 1
+      },
+      "conditions": {
+        "type": "compare",
+        "ref": "activation.figure",
+        "operator": "eq",
+        "value": {
+          "ref": "source.figure"
+        }
+      },
+      "operations": [
+        {
+          "type": "move",
+          "mode": "voluntary",
+          "points": 3,
+          "resolveMovementHooks": true,
+          "target": {
+            "kind": "adjacent",
+            "relation": "ally",
+            "objectKind": "hero"
+          },
+          "destination": {
+            "kind": "playerChoice",
+            "objectKind": "space"
+          }
+        }
+      ]
+    },
+    {
+      "id": "pass-kit",
+      "nameZh": "递交地图册",
+      "schemaVersion": 1,
+      "source": {
+        "kind": "card",
+        "ref": "kit0"
+      },
+      "mode": "activated",
+      "visibility": "owner",
+      "timing": [
+        "effect.activate"
+      ],
+      "operations": [
+        {
+          "type": "card.move",
+          "card": "source.card",
+          "destinationHero": {
+            "kind": "adjacent",
+            "objectKind": "hero",
+            "relation": "ally"
+          }
+        }
+      ]
+    },
+    {
+      "id": "use-kit",
+      "nameZh": "读完弃掉地图册",
+      "schemaVersion": 1,
+      "source": {
+        "kind": "card",
+        "ref": "kit0"
+      },
+      "mode": "activated",
+      "visibility": "owner",
+      "timing": [
+        "effect.activate"
+      ],
+      "operations": [
+        {
+          "type": "card.move",
+          "card": "source.card",
+          "destination": "p2-discard"
         }
       ]
     }
