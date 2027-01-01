@@ -578,6 +578,8 @@ export function stageRegions(story: StoryState): StoryRegion[] {
 
 /** 剧情文字的显示：有中文用中文。 */
 export const storyZh = (t: StoryText | null | undefined) => t?.textZh?.trim() || t?.text || "";
+/** 认一条目标：剧本常沿用原编号换内容，连文字一起比。 */
+export const goalKey = (o: Objective) => `${o.id}\t${storyZh(o)}`;
 /** 悬停提示原文：显示的是中文时才有。 */
 export const storyOrig = (t: StoryText | null | undefined) => (t?.textZh?.trim() && t.textZh.trim() !== t.text ? t.text : undefined);
 

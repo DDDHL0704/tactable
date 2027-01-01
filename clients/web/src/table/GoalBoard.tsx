@@ -2,10 +2,10 @@
 
 import { Fragment, useEffect, useReducer, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { otherSeat, type Seat, type TableView, type Token, type TokenDef } from "../api/types";
-import { storyZh } from "../campaign/story";
+import { goalKey, storyZh } from "../campaign/story";
 import type { GoalLine } from "./deeds";
 import { instant } from "./follow";
-import { breakables, countedBy, countLimit, countName, goalCounts, goalKey, goalsGone, type guarded, woundedHeroes } from "./goals";
+import { breakables, countedBy, countLimit, countName, goalCounts, goalsGone, type guarded, woundedHeroes } from "./goals";
 import { tokenLook, tokenName } from "./labels";
 import { jumped } from "./moments";
 import { moving } from "./skin";
