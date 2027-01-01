@@ -2,7 +2,7 @@ const { base, create, observe, controls } = require('./controls.cjs');
 
 module.exports = async ({ browser, open, log, shot }) => {
   let step = 0;
-  for (const task of ['部署', '目标', '号令', '转交', '弃牌']) {
+  for (const task of ['部署', '目标', '号令', '转交', '弃牌', '亮牌']) {
     const a = await open(browser, true);
     const b = await open(browser, false);
     const seats = [a, b];
@@ -38,7 +38,7 @@ module.exports = async ({ browser, open, log, shot }) => {
         const q = seats.find(t=>t.view?.action.choice?.options?.length);
         if (!q || q.view.action.choice.kind==='campaign.reward' || q.view.action.choice.openGroups) return;
         const c = q.view.action.choice;
-        const pick = c.options.find(o=>o.id==='kit0') ?? c.options[0];
+        const pick = c.options.find(o=>o.id===(task==='亮牌'?'bottom':'kit0')) ?? c.options[0];
         await answer(q,pick);
         if (c.id===q.view.action.choice?.id) {
           await answer(q,pick);
@@ -134,6 +134,10 @@ module.exports = async ({ browser, open, log, shot }) => {
       if (task==='部署') {
         await attack();
         await round();
+      } else if (task==='亮牌') {
+        await press(b,b.getByRole('button',{name:/展示补给/}),'展示补给','两席能看到顶牌，只有本人决定放回哪端',1600);
+        await resolve();
+        await record(b,'放回后','只有操作席知道放回哪端');
       } else if (task==='目标') {
         await explainGrey();
         await press(b,b.getByRole('button',{name:/短距照射/}),'发动能力','进入选目标');

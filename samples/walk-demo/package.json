@@ -1863,6 +1863,39 @@
       ]
     },
     {
+      "id": "inspect-kit",
+      "nameZh": "展示补给",
+      "schemaVersion": 1,
+      "source": {
+        "kind": "unit",
+        "ref": "scout"
+      },
+      "mode": "activated",
+      "timing": [
+        "effect.activate"
+      ],
+      "cost": {
+        "type": "action",
+        "amount": 2
+      },
+      "conditions": {
+        "type": "compare",
+        "ref": "activation.figure",
+        "operator": "eq",
+        "value": {
+          "ref": "source.figure"
+        }
+      },
+      "operations": [
+        {
+          "type": "peekDeck",
+          "deck": "supply-deck",
+          "chooser": "p2",
+          "reveal": true
+        }
+      ]
+    },
+    {
       "id": "signal",
       "nameZh": "短距照射",
       "schemaVersion": 1,
