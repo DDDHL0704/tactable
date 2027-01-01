@@ -826,7 +826,8 @@ export type SurgePreview = {
 };
 
 /** 点到的目标为什么不行（QueryTargetReason）。只看本席看得见的，问了不花什么；行不行仍以真正提交为准。 */
-export type TargetAsk = { figureId: string; action: "attack" | "interact"; target: AttackTarget; weaponId?: string };
+/** effectId 是刚发动的能力（available 里那一项的 id），choiceId 是它正在问的这一次：只认眼前这一问，不会建议走过去。 */
+export type TargetAsk = { figureId: string; action: "attack" | "interact" | "effect.activate"; target: AttackTarget; weaponId?: string; effectId?: string; choiceId?: string };
 export type TargetReason = {
   code: "unavailable" | "waiting" | "used" | "ineligible" | "check" | "protected" | "action" | "movement" | "doorClosed" | "distance" | "sight";
   current?: number | null;
@@ -1031,6 +1032,8 @@ export type OpenGroupChoice = {
   unavailable?: { unitDefId: string; cost: number; total: number; reason: string }[];
 };
 export type ChoiceView = {
+  /** 插入行动：选了移动格以后还会接着攻击；false 是只走这一步。旧待选没有。 */
+  attackAfterMove?: boolean;
   optionCount: number;
   /** 发给不选的一方：对方在选什么，一句能公开的话；牵涉暗牌、手牌时没有。 */
   waitText?: string | null;
