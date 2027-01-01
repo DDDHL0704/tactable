@@ -1447,6 +1447,8 @@ function Desk({ view: pushed, follow = null, pkg, actions, connection, pings, pu
   const walkTo = async (figureId: string, x: number, y: number) => {
     setOnto(null);
     const strain = moveCells?.find((c) => c.x === x && c.y === y)?.strain ?? 0;
+    // 要补疲劳的当场就问，不等路线。前面点的那格还在等答复的话就不作数了，再点回去得重新看。
+    if (strain) tapped.current.asking = "";
     // 手指没有悬停：占好几格的先点一下看清占哪几格、打得到谁，再点同一处才走。
     const again = strainAsk?.x === x && strainAsk.y === y;
     const first = !again && (strain > 0 || (finger.touching() && (wide(walker) || (await lookFirst(x, y)))));
