@@ -1,7 +1,5 @@
 name: 演示桌走查
 on:
-  push:
-    branches: [tf/github-walk]
   workflow_dispatch:
     inputs:
       branch:
