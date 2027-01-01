@@ -19,7 +19,8 @@ public sealed partial class AttackPipelineTests
     private static async Task<(string Room, object Attack, TableView Offer)> OfferSurges(
         TactableApp app, TableSession player, TableSession other, CancellationToken token,
         string abilities = NumericSurges, int accuracy = 3, int dodge = 0, string effects = "[]",
-        bool readyCard = false, bool? response = null, int surges = 2)
+        bool readyCard = false, bool? response = null, int surges = 2, bool nearbyAlly = false,
+        bool? hiddenObject = null, bool distantEnemy = false, bool cardPair = false)
     {
         var room = await CreateRoom(app, token, accuracy, dodge, rerolls: 0, customize: package =>
         {
@@ -33,12 +34,24 @@ public sealed partial class AttackPipelineTests
             if (response is not null)
                 package["cards"]!.AsArray().Single(c => (string?)c!["id"] == "p1-card-01")!["commandUser"]
                     = JsonNode.Parse("""{"anyFigure":true}""");
+            if (hiddenObject is not null)
+                package["tokens"]!.AsArray().Single(t => (string?)t!["id"] == "beacon")!["attackable"] =
+                    hiddenObject.Value ? JsonNode.Parse("""{"health":8}""") : null;
             package["effects"] = JsonNode.Parse(effects);
         });
         await player.Join(room, "红方", "p1", token);
         await other.Join(room, "蓝方", "p2", token);
         var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
         var target = await Deploy(other, "p2-unit-1", "p2", 4, 1, token);
+        if (hiddenObject is not null)
+            await other.Apply(new { type = "token.place", defId = "beacon", x = 4, y = 2, faceUp = false }, token);
+        if (distantEnemy)
+            await Deploy(other, "p2-unit-1", "p2", 4, 3, token);
+        if (cardPair)
+            foreach (var defId in new[] { "p1-card-01", "p1-card-02" })
+                await player.Apply(new { type = "card.add", zoneId = "p1-play", defId }, token);
+        if (nearbyAlly)
+            await Deploy(player, "p1-unit-2", "p1", 4, 2, token);
         if (readyCard)
         {
             var added = await player.Apply(new { type = "card.add", zoneId = "p1-play", defId = "p1-card-01" }, token);
@@ -275,6 +288,7 @@ public sealed partial class AttackPipelineTests
         Assert.Equal("surge", view.Action.Choice!.Kind);
         var planned = await QuerySurges(player, view, token, "0");
         Assert.True(planned.Possible);
+        Assert.Equal("hidden", planned.PossibleReason);
         Assert.False(planned.Estimate!.Hit);
         Assert.Equal(0, planned.Estimate.NetDamage);
         Assert.Equal(new[] { "0", "1", "2", "finish" }, view.Action.Choice.Options!.Select(o => o.Id));

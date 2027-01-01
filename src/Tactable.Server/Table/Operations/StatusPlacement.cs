@@ -78,6 +78,7 @@ internal sealed partial class BoardActions
                         JsonSerializer.SerializeToElement(pending with { Selected = selected }, Database.Json),
                         new(figure.Id, GroupDisplay.InSentence(room, board, figure, seat), selected.Length + 1, placing.Length, selected),
                         hideOptionCount: !StoryVisibility.CanSeeGroup(board, pending.GroupId, null), deploymentCell: true);
+                    rules.ReportPlacement(ChoosingPosition, "");
                     return ChoosingPosition;
                 }
                 cell = candidates[0].Cell;
