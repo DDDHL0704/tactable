@@ -11,7 +11,7 @@ import { BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrai
 import { around, closeUp, READ_CELL, shortTop, spreads, spreadTop, TINY_CELL, within } from "./frameMap";
 import { cardsBottom, duelView, type View } from "./duelFrame";
 import type { Base } from "./landing";
-import { placeFlag, type RouteLook } from "./routeLook";
+import { placeFlag, type RouteLook, type Taken } from "./routeLook";
 import type { Strike } from "./strikes";
 import type { Pointed } from "./MapTip";
 import { extraTags } from "./moveCost";
@@ -1222,7 +1222,7 @@ export function MapView(props: MapViewProps) {
           {ghost && <rect className="drop-ghost" x={ghost[0] * CELL + 2} y={ghost[1] * CELL + 2} width={CELL - 4} height={CELL - 4} rx={8} />}
           {base && <rect className="drop-ghost base" x={base.x * CELL + 2} y={base.y * CELL + 2} width={base.w * CELL - 4} height={base.h * CELL - 4} rx={8} />}
           {props.strikes?.map((s) => <StrikeLine key={s.id} strike={s} />)}
-          {walk && <WalkFlags walk={walk} zoom={view.k} busy={new Set([...(props.reach ?? []).filter((c) => c.cost >= 0), ...props.figures.flatMap((f) => (f.x === null || f.defeated ? [] : occupied(f)))].map((c) => `${c.x},${c.y}`))} land={bounds} />}
+          {walk && <WalkFlags walk={walk} zoom={view.k} taken={takenOn(props.reach ?? [], props.figures)} land={bounds} />}
           {base?.note && (
             <text className="base-note" x={(base.x + base.w / 2) * CELL} y={(base.y + base.h / 2) * CELL} pointerEvents="none">
               {base.note}
@@ -1654,9 +1654,9 @@ function WalkCosts({ walk, zoom }: { walk: RouteLook; zoom: number }) {
   return (
     <g className="walk" pointerEvents="none">
       {walk.costs.map((c, i) => {
-        const r = c.why ? 10 : 7.5;
+        const r = c.why ? 9 : 7.5;
         return (
-          <g key={i} className={c.why ? "walk-cost more" : "walk-cost"} transform={`translate(${c.x * CELL + 4} ${c.y * CELL}) scale(${u}) translate(${r} 0)`}>
+          <g key={i} className={c.why ? "walk-cost more" : "walk-cost"} transform={`translate(${c.x * CELL + 3} ${c.y * CELL}) scale(${u}) translate(${r} 0)`}>
             <circle r={r} />
             <text>{c.cost}</text>
             {c.why && (
@@ -1671,17 +1671,23 @@ function WalkCosts({ walk, zoom }: { walk: RouteLook; zoom: number }) {
   );
 }
 
+/** 短牌要让开的：右边中间的步数，棋子和它头上写的生命。棋子要紧一些。 */
+const takenOn = (reach: MapCell[], figures: Figure[]): Taken[] => [
+  ...reach.filter((c) => c.cost >= 0).map((c) => ({ x: c.x + 0.68, y: c.y + 0.39, w: 0.2, h: 0.22, n: 1 })),
+  ...figures.flatMap((f) => (f.x === null || f.y === null || f.defeated ? [] : [{ x: f.x + f.w / 2 - 0.35, y: f.y - 0.36, w: 0.7, h: 0.36, n: 3 }, { x: f.x + 0.1, y: f.y + 0.1, w: f.w - 0.2, h: f.h - 0.2, n: 3 }])),
+];
+
 /** 沿途会碰上的事，挂在那一格旁边。 */
-function WalkFlags({ walk, zoom, busy, land }: { walk: RouteLook; zoom: number; busy: Set<string>; land: { x: number; w: number } }) {
+function WalkFlags({ walk, zoom, taken, land }: { walk: RouteLook; zoom: number; taken: Taken[]; land: { x: number; w: number } }) {
   const u = Math.max(1, 1 / zoom);
   return (
     <g className="walk" pointerEvents="none">
       {walk.flags.map((f) => {
-        const w = textWidth(f.text) + 14;
-        const { x, y } = placeFlag(f, (w * u) / CELL, (22 * u) / CELL, busy, land);
+        const w = textWidth(f.text) + 12;
+        const { x, y } = placeFlag(f, (w * u) / CELL, (18 * u) / CELL, taken, land);
         return (
           <g key={`${f.x},${f.y}`} className={f.sure ? "walk-flag sure" : "walk-flag"} transform={`translate(${x * CELL} ${y * CELL}) scale(${u})`}>
-            <rect x={-w / 2} y={-11} width={w} height={22} rx={5} />
+            <rect x={-w / 2} y={-9} width={w} height={18} rx={4} />
             <text>{f.text}</text>
           </g>
         );

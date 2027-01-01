@@ -83,14 +83,15 @@ test("同一格上好几份伤害加起来写，同名的响应写几份", () =>
   assert.equal(flag(bell("a"), bell("a"), bell("b"), bell("b")), "可能触发「警铃」 ×2");
 });
 
-test("短牌挑盖住步数和棋子最少的一边，左右不出图", () => {
+test("短牌挑盖住东西最少的一边，左右不出图", () => {
   const flag = { x: 2.5, y: 2.5, text: "", sure: true, sides: ["up", "right", "down"] };
-  const land = { x: 0, w: 10 };
-  const put = (busy, more = {}) => placeFlag({ ...flag, ...more }, 2, 0.5, new Set(busy), land);
-  assert.deepEqual(put([]), { x: 2.5, y: 2.5 - 0.81 });
-  assert.deepEqual(put(["2,1"]), { x: 2.5 + 1.56, y: 2.5 });
-  assert.deepEqual(put(["2,1", "3,2"]), { x: 2.5, y: 2.5 + 0.81 });
+  const put = (cells, more = {}) => placeFlag({ ...flag, ...more }, 2, 0.4, cells.map(([x, y, n = 1]) => ({ x: x + 0.1, y: y + 0.1, w: 0.8, h: 0.8, n })), { x: 0, w: 10 });
+  const side = (at) => (at.y < 2 ? "up" : at.y > 3 ? "down" : "right");
+  assert.equal(side(put([])), "up");
+  assert.equal(side(put([[2, 1]])), "right");
+  assert.equal(side(put([[2, 1], [3, 2]])), "down");
+  assert.equal(side(put([[2, 1], [3, 2, 3], [2, 3, 3]])), "up");
   // 靠着左沿：上下摆的往里挪，左边摆不下的不挑。
   assert.equal(put([], { x: 0.5 }).x, 1);
-  assert.equal(put(["0,1"], { x: 0.5, sides: ["left", "up"] }).x, 1);
+  assert.equal(side(put([[0, 1]], { x: 0.5, sides: ["left", "up"] })), "up");
 });

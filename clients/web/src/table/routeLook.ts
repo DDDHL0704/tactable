@@ -97,18 +97,20 @@ function freeSides(points: [number, number][], step: number): Side[] {
   return sides.some((s) => !used.includes(s)) ? sides.filter((s) => !used.includes(s)) : sides;
 }
 
+/** 图上已经占着的一块，按格算。n 是盖住它有多要紧。 */
+export type Taken = { x: number; y: number; w: number; h: number; n: number };
+
 /**
- * 短牌的中心摆在哪，按格算。让得开线的几边里，挑盖住步数和棋子最少的；上下摆的左右不出图，左右摆会出图的不挑。
- * w、h 是牌子多大，busy 是写着步数、站着棋子的格子，land 是图的左沿和宽。
+ * 短牌的中心摆在哪，按格算。让得开线的几边里，挑盖住东西最少的；上下摆的左右不出图，左右摆会出图的不挑。
+ * w、h 是牌子多大，land 是图的左沿和宽。
  */
-export function placeFlag(f: RouteFlag, w: number, h: number, busy: Set<string>, land: { x: number; w: number }): At {
+export function placeFlag(f: RouteFlag, w: number, h: number, taken: Taken[], land: { x: number; w: number }): At {
   const spots = f.sides.map((side) => {
     const [dx, dy] = SIDES[side];
-    const want = f.x + dx * (0.56 + w / 2);
+    const want = f.x + dx * (0.54 + w / 2);
     const x = Math.max(land.x + w / 2, Math.min(land.x + land.w - w / 2, want));
-    const y = f.y + dy * (0.56 + h / 2);
-    let over = dx && x !== want ? 99 : 0;
-    for (let cx = Math.floor(x - w / 2 + 0.01); cx < x + w / 2 - 0.01; cx++) for (let cy = Math.floor(y - h / 2 + 0.01); cy < y + h / 2 - 0.01; cy++) if (busy.has(`${cx},${cy}`)) over++;
+    const y = f.y + dy * (0.54 + h / 2);
+    const over = taken.reduce((n, t) => n + (Math.abs(t.x + t.w / 2 - x) < (t.w + w) / 2 && Math.abs(t.y + t.h / 2 - y) < (t.h + h) / 2 ? t.n : 0), dx && x !== want ? 99 : 0);
     return { x, y, over };
   });
   const { x, y } = spots.reduce((a, b) => (b.over < a.over ? b : a));
