@@ -27,7 +27,7 @@ const LAND: Record<NonNullable<LogChange["destination"]>, Spot> = { top: "deck",
 const same = (a: End, b: End) => a.spot === b.spot && a.seat === b.seat;
 
 /**
- * 一步里的换区并成几下。先一张一张接：打出去又弃掉的接成一路，不露两次面；再把挨着的、同一条路的并成一叠。
+ * 一步里的换区并成几下。先一张一张接：打出去又弃掉的接成一路，不露两次面；再把挨着的或同一刻的、同一条路的并成一叠。
  * 反过来就错了：抽两张、打掉其中一张，会整叠一起飞进弃牌堆。翻面和原地没动的不演。
  */
 export function passesOf(cues: Cue[], zones: Zone[], me: Seat | null): Pass[] {
@@ -56,11 +56,11 @@ export function passesOf(cues: Cue[], zones: Zone[], me: Seat | null): Pass[] {
   }
   const out: Pass[] = [];
   for (const { by, ...p } of each) {
-    const last = out.at(-1);
-    if (last && !p.shuffle && !last.shuffle && same(last.from, p.from) && same(last.to, p.to) && last.read === p.read && Boolean(last.cards.length) === Boolean(p.cards.length)) {
-      last.cards.push(...p.cards);
-      last.units.push(...p.units);
-      last.count += p.count;
+    const on = out.filter((o, i) => (o.at === p.at || i === out.length - 1) && !p.shuffle && !o.shuffle && same(o.from, p.from) && same(o.to, p.to) && o.read === p.read && Boolean(o.cards.length) === Boolean(p.cards.length)).at(-1);
+    if (on) {
+      on.cards.push(...p.cards);
+      on.units.push(...p.units);
+      on.count += p.count;
     } else out.push({ ...p, seat: p.to.seat ?? p.from.seat ?? by ?? "p1" });
   }
   return out;
@@ -72,10 +72,13 @@ const EDGE = 12;
 /** 停在哪（左上角）：队伍那一栏靠里的一侧，和“牌”那个键对齐；手机上队伍占满一行，就停在它朝里的那一边。slot 是这一步里的第几叠。 */
 export function holdAt(squad: Box, chip: Box, size: { w: number; h: number }, screen: { w: number; h: number }, slot: number): { x: number; y: number } {
   const inside = (v: number, max: number) => Math.max(EDGE, Math.min(v, max - EDGE));
-  const shift = slot * (size.w + 10);
+  const step = size.w + 10;
   const leftSide = squad.left + squad.right < screen.w;
   const room = leftSide ? screen.w - squad.right : squad.left;
-  if (room > size.w + 2 * EDGE) return { x: inside(leftSide ? squad.right + EDGE + shift : squad.left - EDGE - size.w - shift, screen.w - size.w), y: inside((chip.top + chip.bottom - size.h) / 2, screen.h - size.h) };
+  if (room > size.w + 2 * EDGE) return { x: inside(leftSide ? squad.right + EDGE + slot * step : squad.left - EDGE - size.w - slot * step, screen.w - size.w), y: inside((chip.top + chip.bottom - size.h) / 2, screen.h - size.h) };
   const upper = squad.top + squad.bottom < screen.h;
-  return { x: inside(chip.right - size.w - shift, screen.w - size.w), y: inside(upper ? squad.bottom + EDGE : squad.top - EDGE - size.h, screen.h - size.h) };
+  // 手机窄，朝里那边摆满了就往外摆，几叠不压在一处。
+  const first = inside(chip.right - size.w, screen.w - size.w);
+  const fit = Math.floor((first - EDGE) / step);
+  return { x: inside(first + (slot <= fit ? -slot : slot - fit) * step, screen.w - size.w), y: inside(upper ? squad.bottom + EDGE : squad.top - EDGE - size.h, screen.h - size.h) };
 }

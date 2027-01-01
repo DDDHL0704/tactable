@@ -46,6 +46,11 @@ test("抽两张、打掉其中一张：只有打掉的那张进弃牌堆", () =>
   assert.deepEqual(passes("p1", ...draw, move("p1-hand", "p1-play", { cardId: "a" }), move("p1-play", "p1-discard", { cardId: "a" })).map(brief), ["p1deck>p1discard a @p1", "p1deck>p1hand b @p1"]);
 });
 
+test("同一刻抽的，中间夹着打牌也并成一叠", () => {
+  const draw = (cardId) => move("p1-deck", "p1-hand", { cardId });
+  assert.deepEqual(passes("p1", draw("a"), move("p1-hand", "p1-discard", { cardId: "b" }), draw("c")).map(brief), ["p1deck>p1hand a+c @p1", "p1hand>p1discard b @p1"]);
+});
+
 test("交给对方的在收牌那一边露面；看不到去向的原样留着，不猜", () => {
   assert.deepEqual(passes("p1", move("p2-hand", "p1-hand", { cardId: "a" }), move("p1-hand", "owned", { amount: 3 }), move("p1-play", "removed", { cardId: "b" })).map(brief), [
     "p2hand>p1hand a @p1",
@@ -80,5 +85,9 @@ test("停在队伍那一栏靠里的一侧，和“牌”对齐；手机上队�
   assert.deepEqual(holdAt(box(1040, 90, 1268, 300), box(1210, 90, 1260, 122), size, wide, 0), { x: 900, y: 12 });
   const low = holdAt(box(0, 600, 390, 690), box(320, 600, 380, 644), size, phone, 0);
   assert.deepEqual(low, { x: 250, y: 398 });
-  assert.equal(holdAt(box(0, 600, 390, 690), box(320, 600, 380, 644), size, phone, 3).x, 12);
+  // 三叠并排放得下，不压在一处，也不出屏。
+  for (const right of [171, 380]) {
+    const xs = [0, 1, 2].map((slot) => holdAt(box(0, 600, 390, 690), box(right - 50, 600, right, 644), { w: 96, h: 134 }, phone, slot).x).sort((a, b) => a - b);
+    assert.ok(xs[0] >= 12 && xs[2] + 96 <= 378 && xs[1] - xs[0] >= 96 && xs[2] - xs[1] >= 96, String(xs));
+  }
 });
