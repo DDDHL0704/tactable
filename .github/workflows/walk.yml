@@ -61,7 +61,8 @@ jobs:
           trap 'kill "$api" "$web" 2>/dev/null || true' EXIT
           curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:5277/api/health
           if [[ "$SCRIPT" == 战役 ]]; then
-            curl --fail-with-body -sS -o out/import.txt -X PUT -H 'Content-Type: application/json' --data-binary @samples/walk-demo/package.json http://127.0.0.1:5288/api/packages/walk-demo || { head -c 1500 out/import.txt; exit 1; }
+            zip -j "$RUNNER_TEMP/sample.zip" samples/walk-demo/package.json
+            curl --fail-with-body -sS -o out/import.txt -F "file=@$RUNNER_TEMP/sample.zip" http://127.0.0.1:5288/api/packages/import || { head -c 1500 out/import.txt; exit 1; }
           else
             curl -fsS -o /dev/null -X PUT -H 'Content-Type: application/json' --data-binary @app/samples/demo/package.json http://127.0.0.1:5288/api/packages/demo
           fi
