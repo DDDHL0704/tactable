@@ -144,10 +144,11 @@ export function FixtureTable() {
   }, []);
   useEffect(() => {
     if (!foe) return;
-    // 轮到自己做的那几步（红方自己增援）要看完上一步才会去点，隔几秒再走。
+    // 轮到自己做的那几步（红方自己增援）要看完上一步才会去点，隔几秒再走。掉血那组一步步隔开，攒着来会直接跳到最新一步。
     let at = 2500;
     const timers = foeTurn(first, foe[1]).map((step) => {
       if (step.log.at(-1)!.seat === step.you) at += 6000;
+      if (foe[1] === "hurt") at += 1600;
       return setTimeout(() => put(step), at);
     });
     return () => timers.forEach(clearTimeout);
