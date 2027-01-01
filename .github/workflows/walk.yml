@@ -1,7 +1,5 @@
 name: 演示桌走查
 on:
-  push:
-    branches: [tf/walk-campaign]
   workflow_dispatch:
     inputs:
       branch:
@@ -50,7 +48,7 @@ jobs:
         env:
           NODE_PATH: ${{ runner.temp }}/tools/node_modules
           Tactable__DataPath: ${{ runner.temp }}/walk-data
-          SCRIPT: ${{ inputs.script || '战役' }}
+          SCRIPT: ${{ inputs.script || 'all' }}
         run: |
           mkdir out
           git -C app rev-parse HEAD > out/result.txt
